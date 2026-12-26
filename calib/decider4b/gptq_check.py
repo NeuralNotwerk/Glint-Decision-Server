@@ -27,7 +27,7 @@ else:
     index = json.load(open(os.path.join(dq.BUNDLE, "backbone", "model.safetensors.index.json")))["weight_map"]
     with safe_open(os.path.join(dq.BUNDLE, "backbone", index[key]), "pt") as f: W = f.get_tensor(key).float()
     st = torch.load(os.path.join(dq.WORK, "stats", f"{gname}.pt")); H = st["H"].double(); g = d1q.Group(gname, W.shape[1])
-    alpha, relerr = d1q.best_alpha(st["samples"], 8); N = relerr * torch.diag(H).mean().item()
+    alpha, relerr = dq.best_alpha(st["samples"], 8); N = relerr * torch.diag(H).mean().item()
     Hn = H + torch.eye(H.shape[0], dtype=torch.float64) * N
     Wr = d1q.rotate_weight(W, g.s).double(); base = ((Wr @ H) * Wr).sum().item()
     def expected(codes, scale):

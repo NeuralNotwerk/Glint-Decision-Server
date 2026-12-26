@@ -251,3 +251,17 @@ def gptq(W, H, bits, damp, blocksize=128, sample=256):
         D = A - Ws; return ((D @ H) * D).sum().item() / max(base, 1e-30)
     rtn = torch.clamp(torch.round(Ws / scale[rows]), lo, hi) * scale[rows]     # for the error figure only; never stored
     return codes, sc1.float(), rel(rtn), rel(codes[rows].double() * scale[rows])
+
+
+def best_alpha(samples, bits):
+    """d1q.best_alpha with the search continued upward: the step factor minimising the mean squared error of
+    quant_rows on calibration rows. d1q's grid stops at 3 x the Gaussian optimum; one input of this model (the first
+    layer's feed-forward middle, heavy-tailed) sits at that edge, so the grid goes on to 8 x. Same result for an
+    input whose optimum is inside d1q's grid."""
+    x = samples.float(); best = (None, 1e30)
+    centre = {4: 0.335, 8: 0.031}.get(bits, 2.0 ** (2 - bits) * 1.3)
+    for f in [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5, 1.7, 2.0, 2.4, 3.0, 3.6, 4.3, 5.2, 6.5, 8.0]:
+        a = centre * f; c, st = d1q.quant_rows(x, a, bits)
+        err = ((c * st - x) ** 2).sum().item()
+        if err < best[1]: best = (a, err)
+    return best[0], best[1] / (x ** 2).sum().item()

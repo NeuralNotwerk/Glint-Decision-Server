@@ -16,7 +16,7 @@ for gname, g in groups.items():
     todo = [ql for ql in q.values() if ql.group is g and (not pat or pat.search(ql.name)) and not os.path.exists(dq.cache_path(ql.name, wbits, abits))]
     if not todo: continue
     st = torch.load(os.path.join(dq.WORK, "stats", f"{gname}.pt")); H = st["H"].double()
-    alpha, relerr = d1q.best_alpha(st["samples"], abits)
+    alpha, relerr = dq.best_alpha(st["samples"], abits)
     # The input's own quantization noise, as d1q models it: independent, variance N per coordinate. GPTQ runs
     # against H + N. (d1's recipe also moves the target to W H (H + N)^-1 first; at 8-bit activations N is about
     # 1e-4 of the mean diagonal and that correction is a full rows x cols^2 product per matrix, so it is applied

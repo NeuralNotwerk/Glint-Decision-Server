@@ -672,8 +672,11 @@ typedef struct glint_gdn_shape {
  *
  * What this leaves to the backend: S(t) depends on S(pred(t)), so the plain
  * form is T steps in sequence per head, each a rank-one update of a 128 x 128
- * matrix (about 4 Dk Dv multiply-adds per head and row: under 2% of the
- * layer's integer GEMM work). Heads are independent; branches are independent
+ * matrix (about 4 Dk Dv multiply-adds per head and row: 2% of the layer's
+ * integer GEMM operations by count, but far more of its time, because they
+ * are float operations in sequence and not integer matrix products: the SYCL
+ * backend measured about 2 microseconds per row per layer on an Arc Pro B50
+ * in the plain form). Heads are independent; branches are independent
  * given S at the end of the state. A device that cannot afford T sequential
  * steps may use any algebraically equal form: the reference model itself
  * evaluates this in chunks of 64 rows, solving each chunk's rows against each
