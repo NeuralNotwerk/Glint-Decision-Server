@@ -986,6 +986,28 @@ int glint_graph_run_features(glint_device* dev, const glint_graph* graph, const 
 /* glint_buffer_alloc, the buffer held in float32. Contents undefined. */
 int glint_buffer_alloc_f32(glint_device* dev, uint64_t rows, uint64_t cols, glint_buffer** out);
 
+/* ------------------------------------------------------------------------ */
+/* A pointer graph with a layer norm in front of its head                    */
+/* (level 3, optional: GLINT_FEATURE_GRAPH_POINTER_LAYERNORM)                */
+/* ------------------------------------------------------------------------ */
+/* The strands family's pointer head normalises the rows it reads once more,
+ * by a LayerNorm with weight and bias, before its two linears. At the stages
+ * and blocks levels that is glint_layernorm between glint_rmsnorm and
+ * glint_pointer_head (GLINT_OP_LAYERNORM and GLINT_OP_POINTER_HEAD). At the
+ * graph level the graph has to hold it: */
+#define GLINT_FEATURE_GRAPH_POINTER_LAYERNORM (1ull << 40) /* glint_graph_create_pointer_layernorm */
+
+/* As glint_graph_create_pointer, for a graph whose glint_graph_run_pointer reads
+ *   x = rmsnorm(h[rows], final_norm);  x = glint_layernorm(x, ln_weight, ln_bias, ln_eps)
+ *   out = glint_pointer_head(x, head, counts, n_questions)
+ * ln_weight, ln_bias [1, d]; they must outlive the graph. Looked up on its
+ * own, as glint_buffer_alloc_f32: a library without it is driven at the block
+ * level for such a model. The graph is run and freed as any pointer graph. */
+int glint_graph_create_pointer_layernorm(glint_device* dev, const glint_block* const* blocks, uint64_t n_blocks,
+                                         const glint_tensor* embed, const glint_tensor* final_norm, float eps,
+                                         const glint_tensor* ln_weight, const glint_tensor* ln_bias, float ln_eps,
+                                         const glint_pointer* head, glint_graph** out);
+
 #ifdef __cplusplus
 }
 #endif

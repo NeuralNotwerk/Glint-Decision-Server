@@ -1322,6 +1322,11 @@ int  glint_graph_create_pointer(glint_device * dev, const glint_block * const *,
     if (out) *out = nullptr;
     NOT_YET(dev, "glint_graph_create_pointer");
 }
+int  glint_graph_create_pointer_layernorm(glint_device * dev, const glint_block * const *, uint64_t, const glint_tensor *, const glint_tensor *, float, const glint_tensor *,
+                                          const glint_tensor *, float, const glint_pointer *, glint_graph ** out) {
+    if (out) *out = nullptr;
+    NOT_YET(dev, "glint_graph_create_pointer_layernorm");
+}
 int  glint_graph_run_pointer(glint_device * dev, const glint_graph *, const glint_pointer_request *, float *) { NOT_YET(dev, "glint_graph_run_pointer"); }
 
 }  // extern "C"

@@ -175,6 +175,15 @@ pub struct DeciderModel {
     pub temperature: f64,
 }
 
+/// A question's option probabilities: the softmax of its logits over the temperature.
+pub fn softmax(logits: &[f32], temperature: f64) -> Vec<f64> {
+    let scores: Vec<f64> = logits.iter().map(|v| *v as f64 / temperature).collect();
+    let m = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let e: Vec<f64> = scores.iter().map(|s| (s - m).exp()).collect();
+    let total: f64 = e.iter().sum();
+    e.iter().map(|v| v / total).collect()
+}
+
 impl Loaded for DeciderModel {
     fn level(&self) -> Level {
         self.model.level
@@ -189,49 +198,17 @@ impl Loaded for DeciderModel {
         self.model.linear_names()
     }
 
-    fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, mut trace: Option<Trace>) -> Result<Vec<Vec<f64>>> {
+    fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<Vec<Vec<f64>>> {
         let [seq] = prep.sequences.as_slice() else {
             bail!("a decider4b request is one sequence, not {}", prep.sequences.len());
         };
-        let n = seq.ends.len();
-        // per question: its decide row, then its option rows
-        let read = |k: usize| -> Vec<usize> { std::iter::once(seq.ends[k]).chain(prep.readouts[k].iter().map(|o| o[0] as usize)).collect() };
-        let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
-        let mut logits: Vec<Vec<f32>> = Vec::with_capacity(n);
-        if self.model.branched {
-            let rows: Vec<i32> = (0..n).flat_map(read).map(|r| r as i32).collect();
-            let counts: Vec<u32> = (0..n).map(|k| prep.readouts[k].len() as u32 + 1).collect();
-            let all = self.model.forward(&ids, Some((seq.state_len, &seq.group)), &rows, &counts, cancel, trace)?;
-            let mut at = 0;
-            for c in &counts {
-                logits.push(all[at..at + *c as usize - 1].to_vec());
-                at += *c as usize - 1;
-            }
-        } else {
-            // the release's way: one causal row per question, the state and then that question
-            let mut b0 = seq.state_len;
-            for k in 0..n {
-                let b1 = seq.ends[k] + 1;
-                let row: Vec<i32> = ids[..seq.state_len].iter().chain(&ids[b0..b1]).copied().collect();
-                let rows: Vec<i32> = read(k).into_iter().map(|r| (r - b0 + seq.state_len) as i32).collect();
-                let reborrow: Option<Trace> = match trace.as_mut() {
-                    Some(t) => Some(&mut **t),
-                    None => None,
-                };
-                logits.push(self.model.forward(&row, None, &rows, &[rows.len() as u32], cancel, reborrow)?);
-                b0 = b1;
-            }
-        }
+        let logits = self.model.sequence_logits(seq, &prep.readouts, cancel, trace)?;
         Ok(logits
             .iter()
             .zip(&prep.questions)
             .zip(&prep.temperatures)
             .map(|((l, (_, q)), t)| {
-                let scores: Vec<f64> = l.iter().map(|v| *v as f64 / t).collect();
-                let m = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                let e: Vec<f64> = scores.iter().map(|s| (s - m).exp()).collect();
-                let total: f64 = e.iter().sum();
-                let mut p: Vec<f64> = e.iter().map(|v| v / total).collect();
+                let mut p = softmax(l, *t);
                 if matches!(q, crate::contract::Question::Noul { .. }) {
                     p.swap(0, 1); // the model's options are "no" then "yes"; the answer reads the first as yes
                 }

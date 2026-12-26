@@ -59,6 +59,8 @@ pub const FEATURE_GRAPH_POINTER: u64 = 1 << 2;
 pub const FEATURE_GRAPH_FEATURES: u64 = 1 << 3;
 /// Level 3, optional: float32 buffers on a backend whose working precision is narrower (`glint_buffer_alloc_f32`).
 pub const FEATURE_BUFFER_F32: u64 = 1 << 4;
+/// Level 3, optional: a pointer graph with a layer norm in front of its head (`glint_graph_create_pointer_layernorm`).
+pub const FEATURE_GRAPH_POINTER_LAYERNORM: u64 = 1 << 40;
 
 /// `glint_grid`: one frame's patch grid, rows in merge-block order.
 #[repr(C)]
@@ -138,7 +140,8 @@ impl Features {
             (BLOCK_GDN, "the gated-delta-net block (GLINT_BLOCK_GDN)"),
             (BLOCK_GATED_ATTENTION, "the gated attention block (GLINT_BLOCK_GATED_ATTENTION)"),
         ];
-        const FLAGS: [(u64, &str); 5] = [
+        const FLAGS: [(u64, &str); 6] = [
+            (FEATURE_GRAPH_POINTER_LAYERNORM, "a layer norm in front of a graph's pointer head (GLINT_FEATURE_GRAPH_POINTER_LAYERNORM)"),
             (FEATURE_BUFFER_F32, "float32 buffers (GLINT_FEATURE_BUFFER_F32)"),
             (FEATURE_GRAPH_FEATURES, "the whole forward with vision features (GLINT_FEATURE_GRAPH_FEATURES)"),
             (FEATURE_PRENORM, "pre-norm blocks (GLINT_FEATURE_PRENORM)"),
@@ -235,6 +238,14 @@ pub struct Pointer<'a> {
     pub wk: &'a Tensor,
     pub bk: &'a Tensor,
     pub scale: f32,
+}
+
+/// A layer norm's constants: over the rows a pointer head reads, before its linears.
+#[derive(Clone, Copy)]
+pub struct HeadNorm<'a> {
+    pub weight: &'a Tensor,
+    pub bias: &'a Tensor,
+    pub eps: f32,
 }
 
 impl Pointer<'_> {
@@ -538,7 +549,11 @@ struct Fns3 {
     graph_run_features: unsafe extern "C" fn(Dev, H, *const RawRequest, H, *const i32, u64, *mut f32) -> i32,
     /// Optional, looked up on its own: buffers held in float32 whatever the working precision.
     buffer_alloc_f32: Option<unsafe extern "C" fn(Dev, u64, u64, *mut H) -> i32>,
+    /// Optional, looked up on its own: a pointer graph whose head has a layer norm in front.
+    graph_create_pointer_layernorm: Option<GraphCreatePointerLayernorm>,
 }
+
+type GraphCreatePointerLayernorm = unsafe extern "C" fn(Dev, *const H, u64, H, H, f32, H, H, f32, *const RawPointer, *mut H) -> i32;
 
 struct Inner {
     fns: Fns,
@@ -683,6 +698,7 @@ impl Device {
                     attention_prepare_axial: sym!(lib, "glint_attention_prepare_axial"),
                     graph_run_features: sym!(lib, "glint_graph_run_features"),
                     buffer_alloc_f32: lib.get::<unsafe extern "C" fn(Dev, u64, u64, *mut H) -> i32>(b"glint_buffer_alloc_f32\0").ok().map(|f| *f),
+                    graph_create_pointer_layernorm: lib.get::<GraphCreatePointerLayernorm>(b"glint_graph_create_pointer_layernorm\0").ok().map(|f| *f),
                 })
             } else {
                 None
@@ -748,6 +764,9 @@ impl Device {
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.buffer_alloc_f32.is_some()) {
             raw.flags &= !FEATURE_BUFFER_F32;
+        }
+        if !self.0.fns3.as_ref().is_some_and(|f| f.graph_create_pointer_layernorm.is_some()) {
+            raw.flags &= !FEATURE_GRAPH_POINTER_LAYERNORM;
         }
         Ok(Features { level: raw.feature_level, ops: raw.ops, block_kinds: raw.block_kinds, flags: raw.flags })
     }
@@ -1133,12 +1152,22 @@ impl Device {
         self.check("block_run", unsafe { (self.0.fns.block_run)(self.0.dev, block.h, &ctx, h.h) })
     }
 
-    /// Level 3 with a pointer head. Blocks and tensors must outlive it.
-    pub fn graph_pointer(&self, blocks: &[Block], embed: &Tensor, final_norm: &Tensor, eps: f32, head: &Pointer) -> Result<Graph> {
+    /// Level 3 with a pointer head, and with `norm` a layer norm in front of
+    /// it. Blocks and tensors must outlive it.
+    pub fn graph_pointer(&self, blocks: &[Block], embed: &Tensor, final_norm: &Tensor, eps: f32, norm: Option<HeadNorm>, head: &Pointer) -> Result<Graph> {
         let f = self.fns2()?;
         let raw: Vec<H> = blocks.iter().map(|b| b.h).collect();
         let mut h: H = std::ptr::null_mut();
         let head = head.raw();
+        if let Some(n) = norm {
+            let Some(create) = self.fns3()?.graph_create_pointer_layernorm else {
+                bail!("backend `{}` has no glint_graph_create_pointer_layernorm", self.0.name);
+            };
+            self.check("graph_create_pointer_layernorm", unsafe {
+                create(self.0.dev, raw.as_ptr(), raw.len() as u64, embed.h, final_norm.h, eps, n.weight.h, n.bias.h, n.eps, &head, &mut h)
+            })?;
+            return Ok(Graph { dev: self.clone(), h });
+        }
         self.check("graph_create_pointer", unsafe {
             (f.graph_create_pointer)(self.0.dev, raw.as_ptr(), raw.len() as u64, embed.h, final_norm.h, eps, &head, &mut h)
         })?;

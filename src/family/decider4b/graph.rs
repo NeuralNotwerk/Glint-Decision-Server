@@ -15,14 +15,19 @@
 //! norms (stored as 1 + w, which is what the trunk multiplies by), the gated
 //! delta net's convolution, gates, recurrence and output norm, the attention
 //! products, and the pointer head.
+//!
+//! The strands family runs the same trunk and head through this file; its
+//! container also holds a layer norm (`float.pointer.norm.*`) over the rows
+//! the head reads, applied after the final norm when it is there.
 
 use crate::backend::{
-    AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
-    BLOCK_GDN, FEATURE_BRANCH, FEATURE_GRAPH_POINTER, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE, OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_MASK_BRANCH,
+    AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, HeadNorm, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
+    BLOCK_GDN, FEATURE_BRANCH, FEATURE_GRAPH_POINTER, FEATURE_GRAPH_POINTER_LAYERNORM, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE, OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_LAYERNORM, OP_MASK_BRANCH,
     OP_POINTER_HEAD,
 };
 use crate::d1q::{Manifest, SafeTensors};
 use crate::family::load::{CodesPool, Loader};
+use crate::family::Sequence;
 use crate::model::{Cancelled, Level, LinearRef, Trace};
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value;
@@ -151,7 +156,12 @@ struct Layer {
     w_down: usize,
 }
 
+/// `torch.nn.LayerNorm`'s epsilon, which the releases with a normalised head use.
+const HEAD_NORM_EPS: f32 = 1e-5;
+
 struct Head {
+    /// Weight and bias of a layer norm over the rows the head reads.
+    norm: Option<(Tensor, Tensor)>,
     wq: Tensor,
     bq: Tensor,
     wk: Tensor,
@@ -160,6 +170,9 @@ struct Head {
 }
 
 impl Head {
+    fn norm(&self) -> Option<HeadNorm<'_>> {
+        self.norm.as_ref().map(|(weight, bias)| HeadNorm { weight, bias, eps: HEAD_NORM_EPS })
+    }
     fn pointer(&self) -> Pointer<'_> {
         Pointer { wq: &self.wq, bq: &self.bq, wk: &self.wk, bk: &self.bk, scale: self.scale }
     }
@@ -194,14 +207,22 @@ impl Drop for Model {
     }
 }
 
-/// What a level needs of a backend beyond feature level 1.
-fn needs(level: Level) -> Features {
+/// What a level needs of a backend beyond feature level 1; `head_norm`: the
+/// model has a layer norm in front of its pointer head.
+fn needs(level: Level, head_norm: bool) -> Features {
     let blocks = (1 << BLOCK_GDN) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
-    match level {
+    let mut f = match level {
         Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | OP_POINTER_HEAD, block_kinds: 0, flags: 0 },
         Level::Blocks => Features { level: 2, ops: OP_POINTER_HEAD, block_kinds: blocks, flags: FEATURE_PRENORM },
         Level::Graph => Features { level: 2, ops: 0, block_kinds: blocks, flags: FEATURE_PRENORM | FEATURE_GRAPH_POINTER },
+    };
+    if head_norm {
+        match level {
+            Level::Graph => f.flags |= FEATURE_GRAPH_POINTER_LAYERNORM,
+            _ => f.ops |= OP_LAYERNORM,
+        }
     }
+    f
 }
 
 impl Model {
@@ -213,6 +234,11 @@ impl Model {
         let manifest = Manifest::from_file(st)?;
         let caps = dev.caps()?;
         let have = dev.features()?;
+        let head_norm = st.has("float.pointer.norm.weight");
+        let who = match manifest.family.as_deref() {
+            Some(f) => format!("the {f} family (Qwen3.5 trunk with a pointer head)"),
+            None => "a Qwen3.5 trunk with a pointer head".into(),
+        };
         let level = match level {
             Some(l) if caps.flags & l.flag() == 0 => bail!("backend `{}` does not implement the {l:?} level", dev.name()),
             Some(l) => l,
@@ -224,13 +250,13 @@ impl Model {
                 };
                 let offered: Vec<Level> = [preferred, Level::Graph, Level::Blocks, Level::Stages].into_iter().filter(|l| caps.flags & l.flag() != 0).collect();
                 // the most the backend can run this model at; if none, the refusal below names what the first lacks
-                match offered.iter().find(|l| have.missing(&needs(**l)).is_none()).or(offered.first()) {
+                match offered.iter().find(|l| have.missing(&needs(**l, head_norm)).is_none()).or(offered.first()) {
                     Some(l) => *l,
                     None => bail!("backend `{}` reports no usable level", dev.name()),
                 }
             }
         };
-        dev.require(&needs(level), "the decider4b family (Qwen3.5 trunk with a pointer head)")?;
+        dev.require(&needs(level, head_norm), &who)?;
         let branched = branch
             && match level {
                 Level::Stages => have.ops & (OP_MASK_BRANCH | OP_GDN_BRANCH) == (OP_MASK_BRANCH | OP_GDN_BRANCH),
@@ -248,7 +274,9 @@ impl Model {
         if dp == 0 {
             bail!("float.pointer.q.weight: no rows");
         }
+        let norm = if head_norm { Some((ld.float("pointer.norm.weight", 1, d)?, ld.float("pointer.norm.bias", 1, d)?)) } else { None };
         let head = Head {
+            norm,
             wq: ld.float("pointer.q.weight", dp, d)?,
             bq: ld.float("pointer.q.bias", 1, dp)?,
             wk: ld.float("pointer.k.weight", dp, d)?,
@@ -364,7 +392,7 @@ impl Model {
                 })?);
             }
             if level == Level::Graph {
-                graph = Some(dev.graph_pointer(&blocks, &embed, &final_norm, eps, &head.pointer())?);
+                graph = Some(dev.graph_pointer(&blocks, &embed, &final_norm, eps, head.norm(), &head.pointer())?);
             }
         }
         dev.sync().context("uploading the model")?;
@@ -382,6 +410,45 @@ impl Model {
         let mut v: Vec<String> = self.linears.keys().cloned().collect();
         v.sort();
         v
+    }
+
+    /// The pointer logits of every question of one sequence, in order:
+    /// `options[k]` lists the rows of question k's options, `seq.ends[k]` is
+    /// its decide row. One branched pass, or on a model loaded without
+    /// branches one causal row per question: the state, then that question.
+    pub fn sequence_logits(&self, seq: &Sequence, options: &[Vec<Vec<u32>>], cancel: Option<&AtomicBool>, mut trace: Option<Trace>) -> Result<Vec<Vec<f32>>> {
+        let n = seq.ends.len();
+        if options.len() != n {
+            bail!("{n} questions in the sequence, options for {}", options.len());
+        }
+        // per question: its decide row, then its option rows
+        let read = |k: usize| -> Vec<usize> { std::iter::once(seq.ends[k]).chain(options[k].iter().map(|o| o[0] as usize)).collect() };
+        let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
+        let mut logits: Vec<Vec<f32>> = Vec::with_capacity(n);
+        if self.branched {
+            let rows: Vec<i32> = (0..n).flat_map(read).map(|r| r as i32).collect();
+            let counts: Vec<u32> = options.iter().map(|o| o.len() as u32 + 1).collect();
+            let all = self.forward(&ids, Some((seq.state_len, &seq.group)), &rows, &counts, cancel, trace)?;
+            let mut at = 0;
+            for o in options {
+                logits.push(all[at..at + o.len()].to_vec());
+                at += o.len();
+            }
+            return Ok(logits);
+        }
+        let mut b0 = seq.state_len;
+        for k in 0..n {
+            let b1 = seq.ends[k] + 1;
+            let row: Vec<i32> = ids[..seq.state_len].iter().chain(&ids[b0..b1]).copied().collect();
+            let rows: Vec<i32> = read(k).into_iter().map(|r| (r - b0 + seq.state_len) as i32).collect();
+            let reborrow: Option<Trace> = match trace.as_mut() {
+                Some(t) => Some(&mut **t),
+                None => None,
+            };
+            logits.push(self.forward(&row, None, &rows, &[rows.len() as u32], cancel, reborrow)?);
+            b0 = b1;
+        }
+        Ok(logits)
     }
 
     /// One pass over `ids`: a causal row (`branches` = `None`), or a state of
@@ -431,6 +498,9 @@ impl Model {
             let picked = dev.buffer(read.len(), d)?;
             dev.gather(h, read, &picked)?;
             dev.rmsnorm(&picked, &self.final_norm, eps, None, &picked)?;
+            if let Some(n) = self.head.norm() {
+                dev.layernorm(&picked, n.weight, n.bias, n.eps, &picked)?;
+            }
             dev.pointer_head(&picked, &self.head.pointer(), counts)
         };
         if self.level == Level::Blocks {
