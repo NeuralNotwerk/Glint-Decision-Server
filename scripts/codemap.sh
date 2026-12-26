@@ -29,3 +29,5 @@ map backend-cuda     kernels/cuda
 map backend-vulkan   kernels/vulkan
 map calib            calib
 map tests            tests
+# The one boundary a call graph cannot show: the host looks backend functions up by name at run time.
+python3 -I "$REPO/scripts/interface_map.py" "$ROOT" "$OUT/interface.md" || { echo "codemap: interface_map.py failed" >&2; exit 1; }

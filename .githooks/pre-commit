@@ -4,7 +4,8 @@
 # Without cgg installed the commit goes ahead and the maps are left as they are.
 REPO=$(git rev-parse --show-toplevel) || exit 0
 [ -x "$REPO/scripts/codemap.sh" ] || exit 0
-# The copy is made inside the git folder: cgg drops Rust module paths for a tree under the system temp folder.
+# The copy is made inside the git folder: cgg 0.22 drops Rust module paths for a tree that is not inside a
+# git repository.
 TMP=$(git rev-parse --absolute-git-dir)/codemap-tmp.$$
 rm -rf "$TMP"; mkdir -p "$TMP" || exit 0
 trap 'rm -rf "$TMP"' EXIT
