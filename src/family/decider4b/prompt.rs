@@ -125,8 +125,22 @@ fn invalid<T>(msg: impl Into<String>) -> Result<T, Refusal> {
     Err(Refusal::Invalid(msg.into()))
 }
 
+/// Whether every number is one a float holds; the release's server refuses a
+/// request with one that reads as infinity (`1e400`).
+fn finite(v: &Value) -> bool {
+    match v {
+        Value::Number(n) => !crate::pyjson::is_non_finite(n),
+        Value::Object(m) => m.values().all(finite),
+        Value::Array(a) => a.iter().all(finite),
+        _ => true,
+    }
+}
+
 /// A request body as the rendered state and questions, refusing what the release's server refuses.
 pub fn parse(body: &Value, limits: &Limits) -> Result<(String, Vec<Asked>), Refusal> {
+    if !finite(body) {
+        return invalid("a number is out of range for a 64-bit float");
+    }
     let Some(obj) = body.as_object() else {
         return invalid("the request body must be a JSON object with \"state\" and \"questions\"");
     };
@@ -327,6 +341,7 @@ mod tests {
         let l = Limits::default();
         let q = json!({"q": {"type": "noul", "instructions": "x"}});
         let refused = |body: Value| matches!(parse(&body, &l), Err(Refusal::Invalid(_)));
+        assert!(refused(serde_json::from_str(r#"{"state": [1e400], "questions": {"a": {"type": "noul", "instructions": "x"}}}"#).unwrap()));
         assert!(parse(&json!({"model": "m", "state": null, "questions": q}), &l).is_ok());
         assert!(refused(json!({"questions": q})), "no state");
         assert!(refused(json!({"state": "s", "questions": {}})));
