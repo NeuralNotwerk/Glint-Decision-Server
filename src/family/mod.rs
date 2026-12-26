@@ -21,6 +21,12 @@
 //!    ABI feature level 2 (`glint_backend.h`); `docs/decider4b.md` has the
 //!    model, what is integer and what is float, and what a backend
 //!    implements.
+//!  - `sensenova` (SenseNova-Decision-4B: structured text requests, a Qwen3.5
+//!    trunk with non-causal full attention and causal gated-delta-net
+//!    recurrence, and a separate classification head). It needs the appended
+//!    full-attention feature (bit 5) and no branching; it serves the
+//!    release's text requests only. `docs/sensenova.md` has the model, the
+//!    results on every backend, and what is not served.
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
@@ -28,6 +34,7 @@
 
 pub mod d1;
 pub mod decider4b;
+pub mod sensenova;
 pub mod load;
 
 use crate::backend::{Device, Quant, Weight};
@@ -181,7 +188,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 2] = [&d1::D1, &decider4b::Decider4b];
+static FAMILIES: [&dyn Family; 3] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -231,5 +238,7 @@ mod tests {
         assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider4b", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider4b");
         assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "sensenova", "arch": {"model_type": "sensenova_decision"}"#), None).unwrap().name(), "sensenova");
+        assert!(e(&manifest(r#", "family": "sensenova", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
     }
 }

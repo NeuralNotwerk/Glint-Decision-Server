@@ -59,6 +59,9 @@ pub const FEATURE_GRAPH_POINTER: u64 = 1 << 2;
 pub const FEATURE_GRAPH_FEATURES: u64 = 1 << 3;
 /// Level 3, optional: float32 buffers on a backend whose working precision is narrower (`glint_buffer_alloc_f32`).
 pub const FEATURE_BUFFER_F32: u64 = 1 << 4;
+/// Gated-attention blocks accept `GLINT_MASK_SET` with an empty state and one
+/// group, which is full (non-causal) attention over the complete sequence.
+pub const FEATURE_FULL_ATTENTION: u64 = 1 << 5;
 
 /// `glint_grid`: one frame's patch grid, rows in merge-block order.
 #[repr(C)]
@@ -138,12 +141,13 @@ impl Features {
             (BLOCK_GDN, "the gated-delta-net block (GLINT_BLOCK_GDN)"),
             (BLOCK_GATED_ATTENTION, "the gated attention block (GLINT_BLOCK_GATED_ATTENTION)"),
         ];
-        const FLAGS: [(u64, &str); 5] = [
+        const FLAGS: [(u64, &str); 6] = [
             (FEATURE_BUFFER_F32, "float32 buffers (GLINT_FEATURE_BUFFER_F32)"),
             (FEATURE_GRAPH_FEATURES, "the whole forward with vision features (GLINT_FEATURE_GRAPH_FEATURES)"),
             (FEATURE_PRENORM, "pre-norm blocks (GLINT_FEATURE_PRENORM)"),
             (FEATURE_BRANCH, "branched sequences in blocks (GLINT_FEATURE_BRANCH)"),
             (FEATURE_GRAPH_POINTER, "the whole forward with a pointer head (GLINT_FEATURE_GRAPH_POINTER)"),
+            (FEATURE_FULL_ATTENTION, "full attention in gated-attention blocks (GLINT_FEATURE_FULL_ATTENTION)"),
         ];
         let lacks = |have: u64, need: u64, bit: u64| need & bit != 0 && have & bit == 0;
         OPS.iter()
@@ -449,6 +453,8 @@ pub enum BlockDesc<'a> {
         rope_dim: u32,
         /// Branch mask (the run context says where the branches are), else plain causal.
         branch: bool,
+        /// Full attention: the set mask with an empty state and one group.
+        full: bool,
     },
 }
 
@@ -1091,7 +1097,7 @@ impl Device {
                     };
                     (self.0.fns.block_create)(self.0.dev, BLOCK_GDN, (&raw as *const RawGdn).cast(), &mut h)
                 }
-                BlockDesc::GatedAttention { norm_in, q_in, w_qkv, w_gate, q_norm, k_norm, q_out, w_o, eps, shape, rope_theta, rope_dim, branch } => {
+                BlockDesc::GatedAttention { norm_in, q_in, w_qkv, w_gate, q_norm, k_norm, q_out, w_o, eps, shape, rope_theta, rope_dim, branch, full } => {
                     let raw = RawGatedAttn {
                         norm_in: norm_in.h,
                         q_in: q_in.h,
@@ -1106,7 +1112,7 @@ impl Device {
                         shape,
                         rope_theta,
                         rope_dim,
-                        mask_kind: if branch { MASK_BRANCH } else { MASK_WINDOW },
+                        mask_kind: if full { MASK_SET } else if branch { MASK_BRANCH } else { MASK_WINDOW },
                         window: u32::MAX,
                         reserved: 0,
                     };

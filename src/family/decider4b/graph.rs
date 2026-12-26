@@ -350,6 +350,7 @@ impl Model {
                         rope_theta: spec.rope_theta,
                         rope_dim: spec.rope_dim,
                         branch: branched,
+                        full: false,
                     },
                 };
                 blocks.push(dev.block(&desc)?);

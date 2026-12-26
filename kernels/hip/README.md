@@ -187,6 +187,18 @@ otherwise idle):
 
   178,326 tokens in 24.5 s of device time (the plain build: 25.5 s).
 
+## SenseNova-Decision-4B (`sensenova`, calibrated 8-bit build, 2026-12-26)
+
+Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created with the set mask
+attends over the whole chain, and is refused for any run context but one chain with one group.
+On a Radeon AI PRO R9700 (210 W cap, card otherwise idle): `backend_conformance` 16 of 16 (the full-attention block held to its stages, told
+apart from causal attention at this backend's own precision, and its three refusals),
+`sensenova_graph` passes, and the real golden request is bit-exact on 208 of 208 products at
+the stage and block levels. The 106 held-out requests (399 answers, 219,395 tokens, one request at a time) took
+32.4 s of device time, 6,760 tokens a second, median 142 ms for a request under 1,500 tokens;
+against the release's float32 model the answers are at mean 0.0105, 99th percentile 0.071, largest 0.092, 10 decisions changed. The whole-forward level is not implemented on this backend. `docs/sensenova.md` has every backend's row and why two correct runs differ by as much.
+d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
+
 ## Pictures and video (ABI feature level 3)
 
 `../glint_vision_gpu.h` (shared with the CUDA backend): the six vision operations and float32

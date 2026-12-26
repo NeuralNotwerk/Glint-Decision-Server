@@ -745,7 +745,7 @@ int glint_get_features(glint_device* dev, glint_features* f) {
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) |
                        (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION);
     mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_GRAPH_FEATURES |
-                 GLINT_FEATURE_BUFFER_F32;
+                 GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION;
     if (dev->report == 3) { // "report=level2"
         mine.feature_level = GLINT_ABI_FEATURE_LEVEL_2;
         mine.ops &= (1ull << 8) - 1;
@@ -1060,7 +1060,7 @@ int glint_block_create(glint_device* dev, uint32_t kind, const void* desc, glint
         b->gattn = *static_cast<const glint_gated_attention_block*>(desc);
         const auto& c = b->gattn;
         ok = c.norm_in && c.q_in && c.w_qkv && c.w_gate && c.q_norm && c.k_norm && c.q_out && c.w_o &&
-             (c.mask_kind == GLINT_MASK_BRANCH || c.mask_kind == GLINT_MASK_WINDOW);
+             (c.mask_kind == GLINT_MASK_SET || c.mask_kind == GLINT_MASK_BRANCH || c.mask_kind == GLINT_MASK_WINDOW);
     } else if (kind == GLINT_BLOCK_ATTENTION) {
         b->attn = *static_cast<const glint_attention_block*>(desc);
         const auto& c = b->attn;
@@ -1115,10 +1115,16 @@ int glint_block_run(glint_device* dev, const glint_block* block, const glint_run
         glint_buffer* gate = s.buf(T, c.w_gate->rows);
         must(dev, glint_gemm(dev, codes, c.w_gate, gate));
         const bool branch = c.mask_kind == GLINT_MASK_BRANCH;
+        const bool full = c.mask_kind == GLINT_MASK_SET;
+        if (full) { // full attention: one complete sequence; anything else is refused, never read as this case
+            bool one = ctx->group && ctx->state_len == T;
+            for (uint64_t i = 1; one && i < T; ++i) one = ctx->group[i] == ctx->group[0];
+            if (!one) throw std::runtime_error("glint_block_run: a full-attention block takes one chain (state_len == rows) with one group id for every row");
+        }
         glint_run_context chain{ctx->pos0, T, nullptr};
         const std::vector<int32_t> pos = branch_positions(branch ? ctx : &chain, T);
         must(dev, glint_attention_prepare_rope(dev, qkv, &c.shape, c.q_norm, c.k_norm, c.eps, c.rope_theta, c.rope_dim, pos.data()));
-        glint_mask mask{c.mask_kind, c.window, branch ? ctx->state_len : 0, branch ? ctx->group : nullptr};
+        glint_mask mask{c.mask_kind, c.window, full ? 0 : (branch ? ctx->state_len : 0), (full || branch) ? ctx->group : nullptr};
         glint_buffer* y = s.buf(T, static_cast<uint64_t>(c.shape.heads) * c.shape.head_dim);
         must(dev, glint_attention(dev, qkv, nullptr, &c.shape, &mask, 0, T, y));
         must(dev, glint_gate(dev, y, gate, y));

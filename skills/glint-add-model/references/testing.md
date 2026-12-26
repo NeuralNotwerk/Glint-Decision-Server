@@ -56,6 +56,15 @@ and the golden file; in a deep model that comparison is only meaningful for the 
 because float differences between two correct runs decorrelate the codes after that. Do not read
 a late-layer code difference as a failure when the sums pass.
 
+**What the golden check does not see.** It feeds each product the golden file's own input, so it
+proves the integer products and the quantizer, and nothing between them: a wrong attention mask,
+recurrence or norm passes it. Those are proven by the conformance test of the operation (section
+3) and show in the answers (section 7). A new mask or operation therefore needs a conformance
+case that tells it apart from its nearest neighbour (full attention from causal, say), with data
+scaled so the difference is visible at the backend's own first precision and float width: a
+backend that lists 4-bit first, or keeps float16 buffers, gets different test tensors, and an
+absolute threshold tuned on the CPU backend fails there for no fault of the backend.
+
 `tests/model_file.rs` does the same at every level from `cargo test` when given a model:
 
     GLINT_TEST_MODEL=<file> GLINT_TEST_RELEASE=<folder> ... cargo test --release --test model_file -- --ignored
@@ -74,6 +83,13 @@ a late-layer code difference as a failure when the sums pass.
   until explained.
 - Compare backends with each other too. Two backends on one card that disagree more than either
   does with the simulation point at one of them.
+- The distance between two correct backends on the same file is the build's noise floor. If the
+  build is no further from float32 than two backends are from each other, there is no backend or
+  solve error left to chase in it; say so, and say what it means at a 0.5 threshold.
+- A family that runs one whole sequence per question pays for the state once per question. Count
+  the evaluation set in tokens, not requests; if the CPU cannot run all of it in the time you
+  have, select a held-out subset by a written rule (kept with the ledger), run the CPU and every
+  card on that same subset, and say how large it was.
 
 ## 8. As a server
 
@@ -109,6 +125,11 @@ A cell is either a result or a stated reason it is empty.
 - Leave power, fan and clock settings alone. Never reset, unbind or hot-remove a device.
 - Watch the kernel log for device errors during and after a run; stop on the first one.
 - Remove test containers when done.
+- A test container mounts the repository read-only. The family graph tests write a small model
+  under `target/test-models`: mount that one folder writable, or the test fails before it reaches
+  the backend.
+- Rerun the conformance test on every card after its last edit. An assertion added while the
+  cards were being visited has only been run on the cards visited after it.
 
 ## When something fails
 

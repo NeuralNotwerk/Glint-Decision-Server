@@ -253,6 +253,18 @@ choice of tile block: HIP's own kernel is 1.5 to 2.5 times faster on the R9700, 
 With less than about 3 GiB free on a card, requests of several thousand tokens fail with a
 clean out-of-memory error and the server keeps serving (seen on the RTX 4090 at 2.2 GiB free).
 
+## SenseNova-Decision-4B (`sensenova`, calibrated 8-bit build, 2026-12-26)
+
+Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created with the set mask
+attends over the whole chain, and is refused for any run context but one chain with one group.
+On an Arc Pro B70, a Radeon AI PRO R9700 and an RTX 4090: `backend_conformance` 16 of 16 (the full-attention block held to its stages, told
+apart from causal attention at this backend's own precision, and its three refusals),
+`sensenova_graph` passes, and the real golden request is bit-exact on 208 of 208 products at
+the stage, block and whole-forward levels on each. The 106 held-out requests (399 answers, 219,395 tokens, one request at a time) took
+76.6, 80.0 and 71.6 s of device time, 2,860, 2,740 and 3,070 tokens a second, median 336, 357 and 331 ms for a request under 1,500 tokens;
+against the release's float32 model the answers are at mean 0.0099 / 0.0101 / 0.0104, 99th percentile 0.062 / 0.075 / 0.063, largest 0.082 / 0.100 / 0.080, with 6 / 6 / 8 decisions changed. `docs/sensenova.md` has every backend's row and why two correct runs differ by as much.
+d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
+
 ## 8-bit float weights (E4M3)
 
 The second form: weights stored as E4M3 bytes with one float scale per output row, activations
