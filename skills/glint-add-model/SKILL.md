@@ -58,6 +58,25 @@ Three reference files hold the detail. Read each before the step that uses it:
 - **Record every measurement** with its configuration where it will be found again (the backend's
   README for results, a ledger outside the repository for raw runs).
 
+## Map the code before you change it
+
+Before the first edit, and again before touching any file outside your own family's folder, map
+the call flow with [cgg](https://github.com/NeuralNotwerk/cgg), a call-graph generator. It is
+faster and more reliable than reading files top to bottom, and it shows who else calls what you
+are about to change.
+
+    cgg src -t mermaid --filter 'family::decider4b' -n 1     # one family and its neighbours
+    cgg src -t mermaid --filter 'contract|readout' -n 1      # shared code and everything that calls it
+    cgg src -t mermaid --filter 'engine::' -n 1              # how a request reaches a family and a device
+
+- Use the mermaid output and a narrow `--filter` with `-n 1` (one hop of neighbours). A graph of
+  the whole repository is too large to be useful.
+- Map the existing family closest to the new model first: it is the path your code will follow.
+- Before changing a shared function, map it and read the callers the graph shows. Every one of
+  them belongs to a family that must keep passing its tests.
+- cgg resolves static calls. Calls through the `Family`, `Text` and `Loaded` traits and across the
+  C ABI into a backend library appear as trait methods or not at all; follow those by name.
+
 ## Working habits that this job punishes you for skipping
 
 - **Read before you write.** Read the release's own code for a part (renderer, model, read-out)
