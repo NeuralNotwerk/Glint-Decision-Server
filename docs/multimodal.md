@@ -758,11 +758,13 @@ the text sample (158 requests, 804 answers) passes its holds.
 |---|---|---|---|---|---|---|---|
 | SYCL, Arc Pro B70 | 16 of 16 | mean 5.0e-6, worst 1.8e-5 | mean 0.0045, largest 0.027, 2 changed | mean 0.0029, largest 0.028, 1 changed | 9.9 s (37x) | 10.9 s (51x) | 3.23 GiB (1.93 GiB) |
 | HIP, Radeon AI PRO R9700 | 16 of 16 | mean 8.3e-6, worst 1.9e-5 | mean 0.0040, largest 0.035, 1 changed | mean 0.0029, largest 0.027, 2 changed | 10.2 s (36x) | 12.0 s (46x) | 3.47 GiB (4.88 GiB on long text: the text peak is the higher one) |
+| CUDA, RTX 4090 (150 W cap) | 16 of 16 | mean 8.6e-6, worst 1.8e-5 | mean 0.0045, largest 0.054, 1 changed | mean 0.0028, largest 0.020, 2 changed | 5.2 s (71x) | 7.0 s (80x) | 3.64 GiB (2.83 GiB on the text sample) |
 
 | Backend | How it does it |
 |---|---|
 | SYCL (Intel Arc) | `gsk_vision.hpp`. Float32 `glint_linear` as an explicit-register kernel (4 rows by 4 outputs a thread, float16 weights widened in registers), 16 times the rate of one work item a value (option `vision=plain` keeps that form as a reference). All-to-all attention streams its softmax, 4 query rows a thread: nothing of T x T is stored, so `attention_query_rows` stays 0. No whole forward with features: media is driven at the block level |
 | HIP (Radeon) | `../glint_vision_gpu.h`, shared with CUDA. The float32 product is a tiled kernel (a block of 256 threads owns 64 rows by 64 outputs, K through shared memory 32 at a time, float16 weights widened as they are loaded). Attention is that product twice a head with a softmax kernel between: scores of a range of query rows against every key in request memory (at most 256 MiB, so it chunks itself and `attention_query_rows` stays 0), then the weighted sum of the values. A first version that kept a query row and its output in a thread's registers was 11 times slower on this card |
+| CUDA | The same kernels as HIP. The products could go through cuBLAS with the weights widened; the tiled kernel reads them as float16 and keeps the tower's weights at one copy |
 
 ## 10. Should the vision tower become integer?
 
