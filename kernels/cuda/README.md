@@ -114,6 +114,29 @@ net (16 key / 32 value heads x 128) 16 ms a layer at 9,288 rows (1.7 us a row), 
 double arithmetic over 300 rows, one chain and branched; attention with heads 256 wide 12 ms a
 layer at 9,288 rows, causal and branch mask, equal to the cuBLAS path within fp16 rounding.
 
+## Decider-4B (calibrated 8-bit build, 32 layers; other users of the card active)
+
+- `gds check --golden` at the stage, block and graph levels: 208 of 208 products bit-exact;
+  quantizer codes differ on at most 0.400% of an input, by one step, steps within 3.8e-4. PASS.
+- 204 real requests (853 answers, 178,326 tokens) against the float32 CPU backend's answers, the
+  same at all three levels: mean 0.0247, 99th percentile 0.097, largest 0.140, 24 decisions
+  changed (2.8%). That is over d1's holds; no scale has been set for this model yet. Device time
+  24 s at the block level, 22 s as a graph, 34 s by stages.
+- `gds serve` answers noul, choice and score questions. Client wall time, made-up states with
+  three questions, least of 3 rounds (rounds within 10% of each other):
+
+| Tokens | CUDA, RTX 4090 | SYCL, Arc Pro B50 |
+|---|---|---|
+| 150 | 25 ms | 176 ms |
+| 410 | 45 ms | 268 ms |
+| 920 | 90 ms | 263 ms |
+| 2,230 | 213 ms | 687 ms |
+| 7,780 | 868 ms | 4.6 s |
+
+  The model takes 5.4 GiB of the card at rest and 5.8 GiB at the longest request. By stage at
+  7,780 tokens (`profile=1`): gated delta net 415 ms, integer product 219, attention 51,
+  quantizer 22 of 739; at 150 tokens product 11 and gated delta net 9 of 25.
+
 ## Proofs
 
 - `test_gemm random`: 1,040 cases (both widths, shapes off every tile size, four tile choices):
@@ -134,9 +157,10 @@ layer at 9,288 rows, causal and branch mask, equal to the cuBLAS path within fp1
 
 ## Not done
 
-- Decider-4B itself (the calibrated file did not exist yet): only the model-free proofs above.
+- An answer scale for Decider-4B: its float16 answers are 0.025 from the float32 CPU backend's on average.
 - Tuning left on the table: the product kernel sits at half the instruction ceiling; the gated
-  delta net's surrounding kernels (convolution over 8,192 channels in fp32) take most of its time;
+  delta net is the largest stage of Decider-4B, ahead of the product (its surrounding kernels,
+  a convolution over 8,192 channels in fp32, take most of that);
   the host-side embedding pick dominates the client time of long requests under `tables=host`.
 - Other NVIDIA generations are unprobed. sm_90 and later need the 8-bit build (no 4-bit form) and
   would want TMA in place of `cp.async`.
