@@ -15,7 +15,7 @@
 use glint::backend::{Caps, Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
 use glint::family::qwen35::graph::{Ask, LayerKind, Model, ReadOut, Spec, Use};
-use glint::family::{decider, decider4b, sensenova, Sequence};
+use glint::family::{decider, decider4b, intern, sensenova, Sequence};
 use glint::model::Level;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -312,6 +312,22 @@ fn decider_branched_read_from_the_vocabulary() {
             assert!(m.forward(&chain(8), None, &[0], Ask::Options(&[1]), None, None).is_err(), "it has no pointer head");
             let got = both_ways(m, caps, &[vec![81], vec![84], vec![93]], Some(&[1, 5, 9, 63]));
             assert_eq!(got.len(), 12);
+            got
+        });
+    }
+}
+
+#[test]
+fn intern_one_chain_read_at_several_places() {
+    for shape in [Shape::Four, Shape::Two] {
+        every_level("intern", shape, intern::uses(), ["glint_add", "GLINT_BLOCK_GDN", "GLINT_BLOCK_GDN"], &|m, _| {
+            let ids = chain(94);
+            let got = m.forward(&ids, None, &[70, 81, 93], Ask::Head(&[1, 5, 9, 63]), None, None).unwrap();
+            assert_eq!(got.len(), 12);
+            // causal: an earlier row does not see what comes after it
+            let short = m.forward(&ids[..71], None, &[70], Ask::Head(&[1, 5, 9, 63]), None, None).unwrap();
+            close(&got[..4], &short, 0.1, "a row and the same row at the end of its own prefix");
+            assert!(m.forward(&ids, None, &[93], Ask::Head(&[64]), None, None).is_err(), "a row past the vocabulary");
             got
         });
     }

@@ -1,0 +1,217 @@
+%% cgg: <framework-entry> nodes are SYNTHESIZED. No call to them exists
+%% in your source; they represent control entering from a framework.
+%% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
+%% missing entry is not proof that nothing calls in.
+flowchart LR
+  N0["glint_decision_server::check::golden"]
+  N1["glint_decision_server::check::vision"]
+  N2["glint_decision_server::engine::Engine::load"]
+  N3["glint_decision_server::family::d1::D1Text::load"]
+  N4["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::new"]
+  N5["glint_decision_server::family::decider::Settings::from_config"]
+  N6["glint_decision_server::family::decider::&lt;Decider as Family&gt;::text"]
+  N7["glint_decision_server::family::decider::&lt;DeciderText as Text&gt;::prepare"]
+  N8["glint_decision_server::family::decider::prompt::&lt;Limits as Default&gt;::default"]
+  N9["glint_decision_server::family::decider::prompt::Prompt&lt;T&gt;::new"]
+  N10["glint_decision_server::family::decider::prompt::Prompt&lt;T&gt;::pack"]
+  N11["glint_decision_server::family::decider4b::DeciderText::load"]
+  N12["glint_decision_server::family::decider4b::&lt;DeciderText as Text&gt;::prepare"]
+  N13["glint_decision_server::family::decider4b::prompt::&lt;Limits as Default&gt;::default"]
+  N14["glint_decision_server::family::decider4b::prompt::Prompt&lt;T&gt;::new"]
+  N15["glint_decision_server::family::decider4b::prompt::Prompt&lt;T&gt;::pack"]
+  N16["glint_decision_server::family::intern::default_temperature"]
+  N17["glint_decision_server::family::intern::settings"]
+  N18["glint_decision_server::family::intern::n"]
+  N19["glint_decision_server::family::intern::uses"]
+  N20["glint_decision_server::family::intern::&lt;Intern as Family&gt;::name"]
+  N21["glint_decision_server::family::intern::&lt;Intern as Family&gt;::architectures"]
+  N22["glint_decision_server::family::intern::&lt;Intern as Family&gt;::text"]
+  N23["glint_decision_server::family::intern::&lt;Intern as Family&gt;::load"]
+  N24["glint_decision_server::family::intern::InternText::load"]
+  N25["glint_decision_server::family::intern::&lt;InternText as Text&gt;::prepare"]
+  N26["glint_decision_server::family::intern::&lt;InternText as Text&gt;::max_tokens"]
+  N27["glint_decision_server::family::intern::&lt;InternText as Text&gt;::limit_tokens"]
+  N28["glint_decision_server::family::intern::&lt;InternModel as Loaded&gt;::level"]
+  N29["glint_decision_server::family::intern::&lt;InternModel as Loaded&gt;::device"]
+  N30["glint_decision_server::family::intern::&lt;InternModel as Loaded&gt;::linear"]
+  N31["glint_decision_server::family::intern::&lt;InternModel as Loaded&gt;::linear_names"]
+  N32["glint_decision_server::family::intern::&lt;InternModel as Loaded&gt;::probabilities"]
+  N33["glint_decision_server::family::intern::tests::the_temperature_is_read_from_the_releases_code"]
+  N34["glint_decision_server::family::intern::tests::temperature_on_probabilities_is_temperature_on_logits"]
+  N35["glint_decision_server::family::intern::prompt::&lt;Limits as Default&gt;::default"]
+  N36["glint_decision_server::family::intern::prompt::invalid"]
+  N37["glint_decision_server::family::intern::prompt::py_space"]
+  N38["glint_decision_server::family::intern::prompt::truthy"]
+  N39["glint_decision_server::family::intern::prompt::parse"]
+  N40["glint_decision_server::family::intern::prompt::bad"]
+  N41["glint_decision_server::family::intern::prompt::named"]
+  N42["glint_decision_server::family::intern::prompt::render"]
+  N43["glint_decision_server::family::intern::prompt::Prompt&lt;T&gt;::new"]
+  N44["glint_decision_server::family::intern::prompt::Prompt&lt;T&gt;::pack"]
+  N45["glint_decision_server::family::intern::prompt::tests::&lt;Chars as Encode&gt;::encode"]
+  N46["glint_decision_server::family::intern::prompt::tests::&lt;Chars as Encode&gt;::token_id"]
+  N47["glint_decision_server::family::intern::prompt::tests::text"]
+  N48["glint_decision_server::family::intern::prompt::tests::renders_the_releases_text"]
+  N49["glint_decision_server::family::intern::prompt::tests::the_end_of_the_schema_is_trimmed"]
+  N50["glint_decision_server::family::intern::prompt::tests::a_think_delimiter_in_a_name_moves_the_reasoning"]
+  N51["glint_decision_server::family::intern::prompt::tests::pack"]
+  N52["glint_decision_server::family::intern::prompt::tests::answers_are_read_before_each_marker"]
+  N53["glint_decision_server::family::intern::prompt::tests::refuses_what_the_release_refuses"]
+  N54["glint_decision_server::family::intern::prompt::tests::refused"]
+  N55["glint_decision_server::family::intern::prompt::tests::options"]
+  N56["glint_decision_server::family::intern::prompt::tests::many"]
+  N57["glint_decision_server::family::Source&lt;'_&gt;::read"]
+  N58["glint_decision_server::family::qwen35::graph::Spec::from_config"]
+  N59["glint_decision_server::family::qwen35::graph::Model::load"]
+  N60["glint_decision_server::family::qwen35::graph::Model::linear"]
+  N61["glint_decision_server::family::qwen35::graph::Model::linear_names"]
+  N62["glint_decision_server::family::qwen35::graph::Model::forward"]
+  N63["glint_decision_server::family::qwen35::softmax"]
+  N64["glint_decision_server::family::qwen35::tokenizer::Encode::encode"]
+  N65["glint_decision_server::family::qwen35::tokenizer::Encode::token_id"]
+  N66["glint_decision_server::family::qwen35::tokenizer::Tokenizer::load"]
+  N67["glint_decision_server::family::qwen35::tokenizer::Tokenizer::split_as_qwen2"]
+  N68["glint_decision_server::family::sensenova::SenseNovaText::load"]
+  N69["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::prepare"]
+  N70["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
+  N71["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::pack"]
+  N72["glint_decision_server::family::sensenova::prompt::tests::structured_prompt_matches_release_layout"]
+  N73["glint_decision_server::media::&lt;Limits as Default&gt;::default"]
+  N74["glint_decision_server::pyjson::dumps_indent2"]
+  N75["glint_decision_server::pyjson::dumps_compact"]
+  N76["glint_decision_server::pyrepr::py_str"]
+  N77["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N17 -->|2x| N18
+  N17 --> N16
+  N22 --> N24
+  N23 --> N17
+  N23 --> N19
+  N24 --> N17
+  N33 -->|3x| N16
+  N39 -->|5x| N36
+  N39 -->|5x| N40
+  N39 -->|2x| N41
+  N42 --> N36
+  N44 --> N42
+  N44 --> N36
+  N47 --> N39
+  N47 --> N35
+  N47 --> N42
+  N48 --> N47
+  N49 --> N47
+  N50 --> N47
+  N50 --> N43
+  N50 --> N35
+  N51 --> N39
+  N51 --> N44
+  N50 -->|2x| N51
+  N52 -->|2x| N43
+  N52 --> N39
+  N52 -->|2x| N44
+  N54 --> N47
+  N53 -->|18x| N54
+  N53 -->|2x| N55
+  N53 -->|2x| N56
+  N72 --> N70
+  N0 -->|?| N29
+  N0 -->|?| N7
+  N0 -->|?| N12
+  N0 -->|?| N25
+  N0 -->|?| N69
+  N1 -->|?| N7
+  N1 -->|?| N12
+  N1 -->|?| N25
+  N1 -->|?| N69
+  N2 -->|?| N27
+  N3 -->|2x| N57
+  N3 -->|?| N4
+  N3 -->|?| N9
+  N3 -->|?| N14
+  N3 -->|?| N43
+  N3 -->|?| N70
+  N5 -->|?| N8
+  N5 -->|?| N13
+  N5 -->|?| N35
+  N5 -->|?| N73
+  N6 --> N67
+  N6 --> N66
+  N6 -->|?| N4
+  N6 -->|?| N9
+  N6 -->|?| N14
+  N6 -->|?| N43
+  N6 -->|?| N70
+  N7 -->|?| N10
+  N7 -->|?| N15
+  N7 -->|?| N44
+  N7 -->|?| N71
+  N9 -->|2x| N64
+  N10 --> N64
+  N11 --> N58
+  N11 --> N66
+  N11 -->|?| N4
+  N11 -->|?| N9
+  N11 -->|?| N14
+  N11 -->|?| N43
+  N11 -->|?| N70
+  N12 -->|?| N10
+  N12 -->|?| N15
+  N12 -->|?| N44
+  N12 -->|?| N71
+  N14 --> N65
+  N17 -->|?| N8
+  N17 -->|?| N13
+  N17 -->|?| N35
+  N17 -->|?| N73
+  N17 --> N57
+  N23 --> N59
+  N23 --> N58
+  N24 --> N58
+  N24 --> N67
+  N24 --> N66
+  N24 -->|?| N4
+  N24 -->|?| N9
+  N24 -->|?| N14
+  N24 -->|?| N43
+  N24 -->|?| N70
+  N25 --> N39
+  N25 -->|?| N10
+  N25 -->|?| N15
+  N25 -->|?| N44
+  N25 -->|?| N71
+  N30 --> N60
+  N31 --> N61
+  N32 --> N62
+  N32 --> N63
+  N34 -->|2x| N63
+  N41 --> N76
+  N39 --> N76
+  N42 --> N74
+  N42 --> N75
+  N43 --> N65
+  N43 --> N64
+  N44 --> N64
+  N68 --> N67
+  N68 --> N66
+  N68 -->|?| N4
+  N68 -->|?| N9
+  N68 -->|?| N14
+  N68 -->|?| N43
+  N68 -->|?| N70
+  N69 -->|?| N10
+  N69 -->|?| N15
+  N69 -->|?| N44
+  N69 -->|?| N71
+  N70 --> N65
+  N71 --> N64
+  N72 -->|?| N10
+  N72 -->|?| N15
+  N72 -->|?| N44
+  N72 -->|?| N71
+  N77 -->|entry| N33
+  N77 -->|entry| N34
+  N77 -->|entry| N48
+  N77 -->|entry| N49
+  N77 -->|entry| N50
+  N77 -->|entry| N52
+  N77 -->|entry| N53
+  N77 -->|entry| N72

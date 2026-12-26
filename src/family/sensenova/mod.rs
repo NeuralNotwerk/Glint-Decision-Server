@@ -74,7 +74,8 @@ pub struct SenseNovaText {
 impl SenseNovaText {
     pub fn load(src: &Source, max_tokens: usize) -> Result<SenseNovaText> {
         let config = release_config(src)?;
-        let Tokenizer(mut tok) = Tokenizer::load(src.release, &["native/tokenizer.json", "tokenizer.json"])?;
+        // the release pins transformers 5.13.1
+        let Tokenizer(mut tok) = Tokenizer::load(src.release, &["native/tokenizer.json", "tokenizer.json"])?.split_as_qwen2()?;
         // The release's processor adds these after loading the native tokenizer.
         let audio = ["<|audio_start|>", "<|audio_end|>", "<tts_pad>", "<tts_text_bos>", "<tts_text_eod>", "<tts_text_bos_single>", "<|audio_pad|>"];
         for token in audio {

@@ -27,7 +27,8 @@
 use crate::contract::{Question, Refusal};
 use crate::family::qwen35::tokenizer::Encode;
 use crate::family::Sequence;
-use crate::pyjson::{holds_infinity, py_str};
+use crate::pyjson::holds_infinity;
+use crate::pyrepr::py_str;
 use anyhow::{anyhow, Result};
 use serde_json::Value;
 

@@ -103,7 +103,8 @@ flowchart LR
   N97["glint_decision_server::tests::qwen35_graph::sensenova_full_attention_with_a_head_of_its_own"]
   N98["glint_decision_server::tests::qwen35_graph::read"]
   N99["glint_decision_server::tests::qwen35_graph::decider_branched_read_from_the_vocabulary"]
-  N100["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N100["glint_decision_server::tests::qwen35_graph::intern_one_chain_read_at_several_places"]
+  N101["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N2 --> N1
   N3 --> N1
@@ -269,6 +270,9 @@ flowchart LR
   N99 --> N90
   N99 --> N95
   N99 --> N94
+  N100 --> N90
+  N100 --> N95
+  N100 --> N88
   N21 -->|?2x| N31
   N21 -->|?2x| N53
   N22 -->|?| N31
@@ -290,26 +294,27 @@ flowchart LR
   N62 -->|?2x| N34
   N62 -->|?2x| N58
   N52 -->|?2x| N31
-  N100 -->|entry| N2
-  N100 -->|entry| N3
-  N100 -->|entry| N20
-  N100 -->|entry| N21
-  N100 -->|entry| N22
-  N100 -->|entry| N23
-  N100 -->|entry| N24
-  N100 -->|entry| N26
-  N100 -->|entry| N30
-  N100 -->|entry| N42
-  N100 -->|entry| N43
-  N100 -->|entry| N45
-  N100 -->|entry| N47
-  N100 -->|entry| N48
-  N100 -->|entry| N52
-  N100 -->|entry| N66
-  N100 -->|entry| N67
-  N100 -->|entry| N68
-  N100 -->|entry| N73
-  N100 -->|entry| N75
-  N100 -->|entry| N96
-  N100 -->|entry| N97
-  N100 -->|entry| N99
+  N101 -->|entry| N2
+  N101 -->|entry| N3
+  N101 -->|entry| N20
+  N101 -->|entry| N21
+  N101 -->|entry| N22
+  N101 -->|entry| N23
+  N101 -->|entry| N24
+  N101 -->|entry| N26
+  N101 -->|entry| N30
+  N101 -->|entry| N42
+  N101 -->|entry| N43
+  N101 -->|entry| N45
+  N101 -->|entry| N47
+  N101 -->|entry| N48
+  N101 -->|entry| N52
+  N101 -->|entry| N66
+  N101 -->|entry| N67
+  N101 -->|entry| N68
+  N101 -->|entry| N73
+  N101 -->|entry| N75
+  N101 -->|entry| N96
+  N101 -->|entry| N97
+  N101 -->|entry| N99
+  N101 -->|entry| N100

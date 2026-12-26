@@ -133,8 +133,8 @@ impl Family for Decider {
         let arch = src.arch()?;
         spec(&arch)?;
         let s = settings(src, &arch)?;
-        // decider-ai requires transformers 5
-        let tok = Tokenizer::load(src.release, &["tokenizer.json"])?.split_as_transformers_5()?;
+        // decider-ai runs on any transformers 5; decider-2b's own file has this pattern already, so every version agrees
+        let tok = Tokenizer::load(src.release, &["tokenizer.json"])?.split_as_qwen2()?;
         Ok(Box::new(DeciderText { prompt: Prompt::new(tok, s.limits)?, settings: s, max_tokens }))
     }
     /// Not measured yet: decider4b's, whose trunk this is. To be set from

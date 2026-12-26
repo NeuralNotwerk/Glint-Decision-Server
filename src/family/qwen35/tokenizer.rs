@@ -26,11 +26,13 @@ impl Tokenizer {
         Ok(Tokenizer(tok))
     }
 
-    /// The split transformers 5 gives every `Qwen2Tokenizer`, whatever the file
-    /// says: its pattern has no `\p{M}`, and some releases' files do, which
-    /// tokenizes combining marks (Hindi, Thai, ...) otherwise. For a family
-    /// whose release runs on transformers 5.
-    pub fn split_as_transformers_5(mut self) -> Result<Tokenizer> {
+    /// The split that transformers 5.0 to 5.17 give every `Qwen2Tokenizer`,
+    /// whatever the file says: their pattern has no `\p{M}`, and the Qwen3.5
+    /// files' has, which tokenizes combining marks (Hindi, Thai, ...)
+    /// otherwise. From 5.19 on the library loads those files with a class of
+    /// their own (`Qwen3_5Tokenizer`), which keeps the file's pattern. So: for
+    /// a family whose release pins one of the older versions.
+    pub fn split_as_qwen2(mut self) -> Result<Tokenizer> {
         const SPLIT: &str = r#"{"type": "Sequence", "pretokenizers": [
             {"type": "Split", "pattern": {"Regex": "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"}, "behavior": "Isolated", "invert": false},
             {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": false}]}"#;

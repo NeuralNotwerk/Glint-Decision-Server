@@ -33,6 +33,10 @@
 //!    logits of the option labels, a score one yes/no row a level). It needs
 //!    of feature level 2 what decider4b needs, without the pointer head;
 //!    `docs/decider.md` has the model.
+//!  - `intern` (internlm/Intern-Decision-4B and its 2B and 0.8B siblings: the
+//!    same trunk, one causal pass over all questions, answers read from the
+//!    vocabulary logits before each field of a JSON skeleton).
+//!    `docs/intern.md`.
 //!
 //! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
 //! above but `d1` runs on, and what those families share (`docs/qwen35.md`).
@@ -44,6 +48,7 @@
 pub mod d1;
 pub mod decider;
 pub mod decider4b;
+pub mod intern;
 pub mod load;
 pub mod qwen35;
 pub mod sensenova;
@@ -199,7 +204,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 4] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider];
+static FAMILIES: [&dyn Family; 5] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -253,5 +258,7 @@ mod tests {
         assert!(e(&manifest(r#", "family": "sensenova", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider");
         assert!(e(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "intern", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "intern");
+        assert!(e(&manifest(r#", "family": "intern", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
     }
 }
