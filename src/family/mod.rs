@@ -34,6 +34,8 @@
 //!    outside d1q-1.
 
 pub mod d1;
+pub mod decider4b;
+pub mod load;
 
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
@@ -123,7 +125,7 @@ pub trait Family: Sync {
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>>;
 }
 
-static FAMILIES: [&dyn Family; 1] = [&d1::D1];
+static FAMILIES: [&dyn Family; 2] = [&d1::D1, &decider4b::Decider4b];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -171,5 +173,7 @@ mod tests {
         assert!(e(&manifest(r#", "family": "pointer""#), None).contains("no model family `pointer`"));
         assert!(e(&manifest(r#", "family": "d1""#), Some("other")).contains("not `other`"));
         assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "decider4b", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider4b");
+        assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
     }
 }

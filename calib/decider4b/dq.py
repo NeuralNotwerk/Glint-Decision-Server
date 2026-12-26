@@ -119,18 +119,22 @@ class Decider:
 
 
 def answer_all(dec, rows, out_path, log=None):
-    done = {json.loads(l)["id"] for l in open(out_path)} if os.path.exists(out_path) else set()
+    """Answers as JSON lines {"id", "answers", "usage", "seconds"}; a request the release refuses goes to
+    <out>.refused instead. Resumes from what both files already hold."""
+    ref_path = out_path + ".refused"
+    done = set()
+    for p in (out_path, ref_path):
+        if os.path.exists(p): done |= {json.loads(l)["id"] for l in open(p)}
     t0 = time.time()
-    with open(out_path, "a") as f, torch.inference_mode():
+    with open(out_path, "a") as f, open(ref_path, "a") as fr, torch.inference_mode():
         for i, r in enumerate(rows):
             if r["id"] in done: continue
             t = time.time()
             try:
                 out = dec.answer(r["request"])
-                row = {"id": r["id"], "answers": out["answers"], "usage": out["usage"], "seconds": round(time.time() - t, 3)}
+                f.write(json.dumps({"id": r["id"], "answers": out["answers"], "usage": out["usage"], "seconds": round(time.time() - t, 3)}) + "\n"); f.flush()
             except ValueError as e:
-                row = {"id": r["id"], "refused": str(e)[:200]}
-            f.write(json.dumps(row) + "\n"); f.flush()
+                fr.write(json.dumps({"id": r["id"], "refused": str(e)[:200]}) + "\n"); fr.flush()
             if log and i % 10 == 0: print(f"{log} {i}/{len(rows)} {time.time() - t0:.0f}s", flush=True)
 
 
@@ -176,3 +180,42 @@ def wrap(dec):
         for g in groups.values(): g._seen = None; g._last = None; g.kind = kind
     dec.on_pass = on_pass; dec.groups = groups
     return q, groups
+
+
+def cache_path(name, w, a): return os.path.join(WORK, "builds", "cache", f"{name}.w{w}a{a}.pt")
+
+
+def choose(cfg, gname):
+    """(weight bits, activation bits) of a GEMM input under a configuration {"default": [w, a], "overrides": [[regex, [w, a]], ...]}."""
+    import re
+    w, a = cfg["default"]
+    for pat, wa in cfg.get("overrides", []):
+        if re.search(pat, gname): w, a = wa
+    return w, a
+
+
+def install(q, groups, cfg, keep_codes=False):
+    """Put a configuration's calibrated integer weights into the wrapped model (exact simulation: values on the
+    integer grid, in the rotated basis). The float weights are dropped to save memory."""
+    for gname, g in groups.items():
+        w, a = choose(cfg, gname); g.mode, g.bits, g._last = "quant", a, None
+        for ql in [x for x in q.values() if x.group is g]:
+            c = torch.load(cache_path(ql.name, w, a))
+            ql.qweight = c["codes"].float() * c["scale"][:, None]; ql.lin = None; g.alpha = c["alpha"]
+            if keep_codes: ql.codes, ql.scale = c["codes"], c["scale"]
+
+
+# The attention query projection (8192 x 2560) yields, per head, 256 query values then 256 gate values. In the
+# container it is two linears, rows regrouped: `q_proj` = every head's query rows, `q_gate` = every head's gate rows.
+def split_q(rows, heads=16, head_dim=256):
+    """Row indices of (query, gate) within q_proj's output."""
+    idx = torch.arange(rows).view(heads, 2 * head_dim)
+    return idx[:, :head_dim].reshape(-1), idx[:, head_dim:].reshape(-1)
+
+
+def container_linears(name, out_rows, cfg_arch):
+    """[(container name, row index tensor or None)] for one calibrated linear."""
+    if name.endswith("self_attn.q_proj"):
+        qi, gi = split_q(out_rows, cfg_arch["num_attention_heads"], cfg_arch["head_dim"])
+        return [(name, qi), (name.replace("q_proj", "q_gate"), gi)]
+    return [(name, None)]

@@ -6,7 +6,8 @@
 //! gated attention, then around a SwiGLU feed-forward; the final norm is
 //! applied only to the rows that are read.
 
-use crate::backend::{AttnShape, Block, BlockDesc, Buffer, Caps, Codes, Device, Graph, Mask, Quant, Tensor, Weight, DTYPE_BF16};
+use crate::backend::{AttnShape, Block, BlockDesc, Buffer, Caps, Device, Graph, Mask, Quant, Tensor, Weight};
+use crate::family::load::{CodesPool, Loader};
 use crate::d1q::{Manifest, SafeTensors};
 use crate::model::{Cancelled, Level, LinearRef, Trace};
 use anyhow::{anyhow, bail, Context, Result};
@@ -131,28 +132,6 @@ struct Layer {
     w2: usize,
 }
 
-struct CodesPool<'a> {
-    dev: &'a Device,
-    rows: usize,
-    map: HashMap<(usize, u32), Codes>,
-}
-
-impl CodesPool<'_> {
-    /// Rotate and quantize `x` into this request's codes of the quantizer's shape.
-    fn quantize(&mut self, x: &Buffer, q: &(String, Quant), trace: &mut Option<Trace>) -> Result<&Codes> {
-        let key = (q.1.cols, q.1.bits);
-        if !self.map.contains_key(&key) {
-            self.map.insert(key, self.dev.codes(self.rows, q.1.cols, q.1.bits)?);
-        }
-        let codes = &self.map[&key];
-        self.dev.quantize(x, &q.1, codes)?;
-        if let Some(f) = trace.as_mut() {
-            f(&q.0, codes)?;
-        }
-        Ok(codes)
-    }
-}
-
 pub struct Model {
     pub dev: Device,
     pub caps: Caps,
@@ -178,89 +157,6 @@ impl Drop for Model {
         // The graph refers to the blocks, the blocks to the tensors and weights.
         self.graph = None;
         self.blocks.clear();
-    }
-}
-
-struct Loader<'a> {
-    dev: &'a Device,
-    st: &'a SafeTensors,
-    manifest: &'a Manifest,
-    prefix: String,
-    weights: Vec<Weight>,
-    quants: Vec<(String, Quant)>,
-    linears: HashMap<String, LinearRef>,
-}
-
-impl Loader<'_> {
-    fn float(&self, name: &str, rows: usize, cols: usize) -> Result<Tensor> {
-        let full = format!("{}{name}", self.prefix);
-        let (bytes, shape) = self.st.bytes(&full, "BF16")?;
-        if shape.iter().product::<usize>() != rows * cols {
-            bail!("{full}: shape {shape:?}, expected {rows} x {cols}");
-        }
-        self.dev.tensor(DTYPE_BF16, bytes, rows, cols)
-    }
-
-    fn quant(&mut self, group: &str) -> Result<usize> {
-        let g = self.manifest.groups.get(group).ok_or_else(|| anyhow!("GEMM input `{group}` is not in the manifest"))?;
-        let signs = self.st.i8(&format!("{group}.signs"))?;
-        if signs.len() != g.width {
-            bail!("{group}.signs: {} values, expected {}", signs.len(), g.width);
-        }
-        let q = self.dev.quant(signs, g.alpha as f32, g.act_bits)?;
-        self.quants.push((group.to_string(), q));
-        Ok(self.quants.len() - 1)
-    }
-
-    /// The named linears, which read one input, stacked by rows into one weight.
-    fn weight(&mut self, names: &[String], quant: usize) -> Result<usize> {
-        let group = &self.quants[quant].0;
-        let mut bits = 0;
-        let mut cols = 0;
-        let mut rows = 0;
-        for n in names {
-            let l = self.manifest.linears.get(n).ok_or_else(|| anyhow!("linear `{n}` is not in the manifest"))?;
-            if &l.input != group {
-                bail!("linear {n} reads {}, expected {group}", l.input);
-            }
-            if bits != 0 && (bits != l.weight_bits || cols != l.shape[1]) {
-                bail!("linears {names:?} read one input but differ in width or bits; cannot stack them");
-            }
-            bits = l.weight_bits;
-            cols = l.shape[1];
-            rows += l.shape[0];
-        }
-        let dtype = if bits == 4 { "U8" } else { "I8" };
-        let index = self.weights.len();
-        let mut codes: Vec<u8> = Vec::new();
-        let mut scale: Vec<f32> = Vec::with_capacity(rows);
-        let mut row0 = 0;
-        for n in names {
-            let l = &self.manifest.linears[n];
-            let (bytes, _) = self.st.bytes(&format!("{n}.codes"), dtype)?;
-            let stride = if bits == 4 { cols.div_ceil(2) } else { cols };
-            if bytes.len() != l.shape[0] * stride {
-                bail!("{n}.codes: {} bytes for {:?} at {bits} bits", bytes.len(), l.shape);
-            }
-            if names.len() > 1 {
-                codes.extend_from_slice(bytes);
-            }
-            let s = self.st.f32(&format!("{n}.scale"))?;
-            if s.len() != l.shape[0] {
-                bail!("{n}.scale: {} values for {} rows", s.len(), l.shape[0]);
-            }
-            scale.extend_from_slice(&s);
-            self.linears.insert(n.clone(), LinearRef { weight: index, row0, rows: l.shape[0], quant });
-            row0 += l.shape[0];
-        }
-        let w = if names.len() > 1 {
-            self.dev.weight(bits, &codes, rows, cols, &scale)?
-        } else {
-            let (bytes, _) = self.st.bytes(&format!("{}.codes", names[0]), dtype)?;
-            self.dev.weight(bits, bytes, rows, cols, &scale)?
-        };
-        self.weights.push(w);
-        Ok(index)
     }
 }
 
@@ -294,7 +190,7 @@ impl Model {
             .find(|k| k.starts_with("float.") && k.ends_with("embed_tokens.weight"))
             .ok_or_else(|| anyhow!("no token embedding in the file"))?;
         let prefix = embed_key.trim_end_matches("embed_tokens.weight").to_string();
-        let mut ld = Loader { dev, st, manifest: &manifest, prefix, weights: Vec::new(), quants: Vec::new(), linears: HashMap::new() };
+        let mut ld = Loader::new(dev, st, &manifest, prefix);
         let d = spec.hidden;
         let embed = ld.float("embed_tokens.weight", spec.vocab, d)?;
         let final_norm = ld.float("embedding_norm.weight", 1, d)?;
@@ -491,7 +387,7 @@ impl Model {
         let mut bcx: Option<Buffer> = None;
         let mut qkv: Option<Buffer> = None;
         let mut gate_buf: Option<Buffer> = None;
-        let mut pool = CodesPool { dev, rows: t, map: HashMap::new() };
+        let mut pool = CodesPool::new(dev, t);
 
         dev.embed(&self.embed, ids, &h)?;
         for layer in &self.layers {

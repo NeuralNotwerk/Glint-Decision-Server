@@ -455,21 +455,39 @@ pub fn tokens(text: &dyn Text, path: &Path, expect: Option<&Path>, out: Option<&
         None if expect.is_none() => Some(Box::new(std::io::stdout().lock())),
         None => None,
     };
-    let (mut same, mut different, mut missing, mut total_tokens) = (0usize, 0usize, 0usize, 0usize);
+    let (mut same, mut different, mut missing, mut total_tokens, mut refused) = (0usize, 0usize, 0usize, 0usize, 0usize);
     for (id, _, body) in &reqs {
-        let view = token_view(text, body).map_err(|e| anyhow!("request {id}: {}", e.body()))?;
+        // a request the family refuses is compared as a refusal: the reference marks its own with "refused"
+        let view = match token_view(text, body) {
+            Ok(v) => v,
+            Err(Refusal::Failed(e)) => return Err(e.context(format!("request {id}"))),
+            Err(e) => {
+                refused += 1;
+                json!({"refused": e.body()["error"]["message"]})
+            }
+        };
         total_tokens += view["sequences"].as_array().map_or(0, |a| a.iter().map(|s| s["ids"].as_array().map_or(0, Vec::len)).sum());
         if let Some(f) = sink.as_mut() {
-            writeln!(f, "{}", json!({"id": id, "sequences": view["sequences"], "readouts": view["readouts"]}))?;
+            match view.get("refused") {
+                Some(why) => writeln!(f, "{}", json!({"id": id, "refused": why}))?,
+                None => writeln!(f, "{}", json!({"id": id, "sequences": view["sequences"], "readouts": view["readouts"]}))?,
+            }
         }
         if expect.is_some() {
             match expected.get(id) {
                 None => missing += 1,
-                Some(want) if want["sequences"] == view["sequences"] && want["readouts"] == view["readouts"] => same += 1,
+                Some(want) if want.get("refused").is_some() == view.get("refused").is_some() && want["sequences"] == view["sequences"] && want["readouts"] == view["readouts"] => {
+                    same += 1
+                }
                 Some(want) => {
                     different += 1;
                     if different <= 5 {
-                        let what = if want["readouts"] != view["readouts"] { "answer tokens" } else { "sequence" };
+                        let what = match (want.get("refused").is_some(), view.get("refused").is_some()) {
+                            (true, false) => "refused by the reference, taken here: tokens",
+                            (false, true) => "taken by the reference, refused here: tokens",
+                            _ if want["readouts"] != view["readouts"] => "answer tokens",
+                            _ => "sequence",
+                        };
                         eprintln!("  {id}: {what} differ from the reference");
                     }
                 }
@@ -477,7 +495,10 @@ pub fn tokens(text: &dyn Text, path: &Path, expect: Option<&Path>, out: Option<&
         }
     }
     if expect.is_some() {
-        println!("tokens: {same} of {} requests identical to the reference ({total_tokens} tokens); {different} differ, {missing} not in the reference", reqs.len());
+        println!(
+            "tokens: {same} of {} requests identical to the reference ({total_tokens} tokens; {refused} refused here); {different} differ, {missing} not in the reference",
+            reqs.len()
+        );
         return Ok(different == 0 && missing == 0);
     }
     Ok(true)
