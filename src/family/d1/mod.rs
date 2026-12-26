@@ -70,6 +70,7 @@ impl Family for D1 {
                         if !tower::has_section(&st) {
                             anyhow::bail!("{}: no vision section (no `vision.*` tensors)", path.display());
                         }
+                        same_model(&st, &arch).map_err(|e| anyhow!("{}: {e}", path.display()))?;
                         tower::Tower::load(dev, &st, ts).map_err(|e| format!("{e:#}"))
                     }
                 }
@@ -77,6 +78,17 @@ impl Family for D1 {
         };
         let id = |key: &str| arch[key].as_u64().map(|v| v as u32);
         Ok(Box::new(D1Model { model, tower, placeholders: [id("image_token_id"), id("video_token_id")] }))
+    }
+}
+
+/// Whether a vision file of its own was made from the model being served, as
+/// far as its manifest tells: d1-2B's and d1-Omni-2B's towers have the same
+/// names and shapes and different weights, so the wrong one would load.
+fn same_model(vision: &SafeTensors, arch: &Value) -> Result<()> {
+    let manifest: Value = vision.metadata.get("manifest").and_then(|m| serde_json::from_str(m).ok()).unwrap_or(Value::Null);
+    match (manifest["arch"]["model_type"].as_str(), arch["model_type"].as_str()) {
+        (Some(v), Some(m)) if v != m => anyhow::bail!("the vision section is of a `{v}` model; the model served is `{m}`"),
+        _ => Ok(()),
     }
 }
 

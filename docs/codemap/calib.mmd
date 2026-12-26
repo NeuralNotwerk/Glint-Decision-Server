@@ -84,18 +84,21 @@ flowchart LR
   N82["selftest.f"]
   N83["spans.spans"]
   N84["spans.entity_missing"]
-  N85["tokens_ref.Reader.__init__"]
-  N86["typed_stats.note"]
-  N87["v2score.request"]
-  N88["v2score.score"]
-  N89["v2score.score.L"]
-  N90["v2score.score.n"]
-  N91["v2score.requests"]
-  N92["vision_pack.header"]
-  N93["vision_pack.read"]
-  N94["vision_pack.main"]
-  N95["vision_ref.picture"]
-  N96["vision_ref.item"]
+  N85["tiny.shape"]
+  N86["tiny_requests.text"]
+  N87["tiny_requests.request"]
+  N88["tokens_ref.Reader.__init__"]
+  N89["typed_stats.note"]
+  N90["v2score.request"]
+  N91["v2score.score"]
+  N92["v2score.score.L"]
+  N93["v2score.score.n"]
+  N94["v2score.requests"]
+  N95["vision_pack.header"]
+  N96["vision_pack.read"]
+  N97["vision_pack.main"]
+  N98["vision_ref.picture"]
+  N99["vision_ref.item"]
   N3 --> N2
   N7 --> N8
   N10 --> N9
@@ -128,11 +131,12 @@ flowchart LR
   N71 --> N69
   N71 -->|2x| N72
   N76 -->|2x| N75
-  N88 -->|8x| N90
-  N88 -->|13x| N89
-  N94 -->|3x| N92
-  N94 -->|3x| N93
-  N96 -->|2x| N95
+  N87 -->|7x| N86
+  N91 -->|8x| N93
+  N91 -->|13x| N92
+  N97 -->|3x| N95
+  N97 -->|3x| N96
+  N99 -->|2x| N98
   N17 -->|?| N13
   N17 -->|?| N34
   N18 -->|?| N12
@@ -148,5 +152,5 @@ flowchart LR
   N54 --> N42
   N73 --> N9
   N73 --> N11
-  N87 --> N83
-  N91 --> N83
+  N90 --> N83
+  N94 --> N83

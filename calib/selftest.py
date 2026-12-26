@@ -14,7 +14,7 @@ with torch.inference_mode():
     d = run(m)
     k = next(iter(a)); f = lambda z: z[k].get("noul", z[k].get("confidence"))
     print("float", f(a), "rotated", f(b), "collect", f(c), "off", f(d), "linears", len(q), "groups", len(groups))
-    g = groups["L2.attn_in"]; ql = q["L2.self_attn.q_proj"]; print("hessian rows", g.n, "samples", sum(len(s) for s in g.samples))
+    g = groups["L2.attn_in"]; g.flush(); ql = q["L2.self_attn.q_proj"]; print("hessian rows", g.n, "samples", sum(len(s) for s in g.samples))
     W = d1q.rotate_weight(ql.lin.weight, g.s)
     for bits in (4, 8):
         codes, scale, e0, e1 = d1q.gptq(W, g.H, bits, 0.01)
