@@ -138,7 +138,17 @@ Feature level 2 (no model file; 2026-12-25 on the same card):
   heads of 128 x 128, whole call: 0.5 ms at 128 rows, 1.6 ms at 512, 6.6 ms at 2,048 (6.9 ms with a
   quarter of the rows in branches). Attention with 256-wide heads and a branch mask: 0.5 ms at
   1,000 rows.
-- Not yet run on a calibrated Decider-4B file (none exists yet).
+- `gds check` on a four-layer random Decider-4B-shaped fixture (calibrated 8-bit), identical at
+  the stage and block levels (2026-12-26): 26 of 26 products bit-exact; quantizer codes differ on at
+  most 0.67% of an input, by one step, steps within 1.9e-4 (golden gate PASS). Inside the pass the
+  share of differing codes grows from 0.49% at the first input to 12.6% after the first gated delta
+  net and 35.0% on average over the 16 inputs (the float32 CPU backend: none differ). Its 215
+  answers against the Python simulation: mean 0.0147, 99th percentile 0.085, largest 0.098, 6
+  decisions changed, over the answer holds (0.012 / 0.07 / 2%) where the CPU backend gets 0.0045 /
+  0.038 / 0.055. The float16 CUDA backend shows the same growth and the same answer distance on
+  this fixture: a random model has no trained margin to absorb half-precision rounding. 70
+  requests, 18,215 tokens, 0.5 s of device time.
+- Not yet run on the calibrated Decider-4B file itself (it does not exist yet).
 
 Not yet: level 3; the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
 fp16 step on 0.006% of values (never more).
