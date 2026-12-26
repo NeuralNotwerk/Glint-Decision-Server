@@ -17,8 +17,8 @@
 // and at the end O * sigmoid(gate) / l is stored. Exponentials are rounded to fp16 before they
 // are summed, so the normaliser is the sum of what was multiplied.
 //
-// Masks: a causal window, the set mask, and the branch mask (causal, a key after the state seen
-// only by its own branch).
+// Masks: a causal window, the set mask, the branch mask (causal, a key after the state seen
+// only by its own branch), and the near mask (keys of the row's own sequence, a window each way).
 #pragma once
 
 #include "gck_gemm.cuh"
@@ -28,13 +28,14 @@ namespace gck {
 struct attn_args {
     const __half * qkv;    // [T][(H + 2 Hk) * D], prepared: Q heads, K heads, V heads
     const __half * gate;   // [T][H] logits, or null
-    const int *    group;  // [T] (set and branch masks)
+    const int *    group;  // [T] (set, branch and near masks); for the near mask then the first row of each row's
+                           // sequence and one past its last, [T] each
     __half *       out;    // [T][H * D]
     int64_t        T, cols, state_len;
     int            H, Hk;
     int            q0, nq;    // query rows q0 .. q0 + nq
     int            qtiles;    // CTAs a head
-    int            mode;      // the mask: 0 window, 1 set, 2 branch
+    int            mode;      // the mask: 0 window, 1 set, 2 branch, 3 near
     unsigned       window;
     float          scale;     // 1 / sqrt(D)
 };
@@ -58,7 +59,8 @@ __global__ void __launch_bounds__(NW * 32) attn_kernel(const attn_args p) {
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, g = lane >> 2, t = lane & 3;
     const int h = blockIdx.x / p.qtiles, qt = blockIdx.x - h * p.qtiles;
     const int64_t i0 = (int64_t) p.q0 + (int64_t) qt * QT, ilast = min((int64_t) p.q0 + p.nq, i0 + QT) - 1;
-    const int64_t kbeg = p.mode ? 0 : max((int64_t) 0, i0 + 1 - (int64_t) p.window), kend = p.mode == 1 ? p.T : ilast + 1;
+    const int64_t kbeg = p.mode == 3 ? max((int64_t) p.group[p.T + i0], i0 - (int64_t) p.window) : p.mode ? 0 : max((int64_t) 0, i0 + 1 - (int64_t) p.window);
+    const int64_t kend = p.mode == 3 ? min((int64_t) p.group[2 * p.T + ilast], ilast + 1 + (int64_t) p.window) : p.mode == 1 ? p.T : ilast + 1;
     const int     stages = (int) ((kend - kbeg + KS - 1) / KS), kvh = h / (p.H / p.Hk);
     const __half * kbase = p.qkv + (int64_t) (p.H + kvh) * D, * vbase = p.qkv + (int64_t) (p.H + p.Hk + kvh) * D;
 
@@ -134,6 +136,10 @@ __global__ void __launch_bounds__(NW * 32) attn_kernel(const attn_args p) {
                                 v0 = v0 || gi0 == gj; v1 = v1 || gi1 == gj;
                             }
                             if (p.mode == 2) { v0 = v0 && j <= c0; v1 = v1 && j <= c1; }
+                            else if (p.mode == 3) {
+                                v0 = v0 && j + (int64_t) p.window >= c0 && j <= c0 + (int64_t) p.window;
+                                v1 = v1 && j + (int64_t) p.window >= c1 && j <= c1 + (int64_t) p.window;
+                            }
                         } else {
                             v0 = j <= c0 && j + (int64_t) p.window > c0; v1 = j <= c1 && j + (int64_t) p.window > c1;
                         }

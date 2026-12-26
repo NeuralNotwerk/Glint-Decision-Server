@@ -5,6 +5,7 @@
 // kind 1 (set):    query i sees key j iff i < state_len or j < state_len or group[i] == group[j]
 // kind 2 (window): iff i - window < j <= i
 // kind 3 (branch): iff j <= i and (j < state_len or group[i] == group[j])
+// kind 8 (near):   iff group[i] == group[j] and |i - j| <= window (state_len is 0)
 // j0 is a multiple of 4.
 #version 460
 #include "common.glsl"
@@ -30,6 +31,7 @@ void main() {
         if (p.kind == 2) ok = bvec4(uvec4(ok) & uvec4(lessThanEqual(j, uvec4(i))) & uvec4(greaterThan(j + p.window, uvec4(i))));
         else if (!all_) ok = bvec4(uvec4(ok) & (uvec4(lessThan(j, uvec4(p.state_len))) | uvec4(equal(g4[(p.j0 >> 2) + e], ivec4(gi)))));
         if (p.kind == 3) ok = bvec4(uvec4(ok) & uvec4(lessThanEqual(j, uvec4(i))));
+        if (p.kind == 8) ok = bvec4(uvec4(ok) & uvec4(lessThanEqual(j, uvec4(i + p.window))) & uvec4(greaterThanEqual(j + p.window, uvec4(i))));
         const vec4 v = mix(vec4(ninf), s4[row4 + e] * p.scale, ok);
         m = max(m, max(max(v.x, v.y), max(v.z, v.w)));
     }
@@ -46,6 +48,7 @@ void main() {
         if (p.kind == 2) ok = bvec4(uvec4(ok) & uvec4(lessThanEqual(j, uvec4(i))) & uvec4(greaterThan(j + p.window, uvec4(i))));
         else if (!all_) ok = bvec4(uvec4(ok) & (uvec4(lessThan(j, uvec4(p.state_len))) | uvec4(equal(g4[(p.j0 >> 2) + e], ivec4(gi)))));
         if (p.kind == 3) ok = bvec4(uvec4(ok) & uvec4(lessThanEqual(j, uvec4(i))));
+        if (p.kind == 8) ok = bvec4(uvec4(ok) & uvec4(lessThanEqual(j, uvec4(i + p.window))) & uvec4(greaterThanEqual(j + p.window, uvec4(i))));
         const vec4 ex = mix(vec4(0.0), exp(s4[row4 + e] * p.scale - m), ok);
         sum += (ex.x + ex.y) + (ex.z + ex.w);
         p4[row4 + e] = FV4(ex * p.pscale);

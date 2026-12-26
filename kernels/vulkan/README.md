@@ -328,3 +328,12 @@ library (`libEGL_nvidia.so.0`; `libGLX_nvidia.so.0` does not load without an X s
 - The SYCL backend: the measuring method, and the arithmetic every backend must reproduce
   (`../cpu/glint_cpu.cpp` is the reference).
 - Nothing from Oktin.
+
+## Encoder section (feature level 4): written, never run
+
+What the `laya` family needs (`docs/laya.md`): `glint_activate` (`activate.comp`), the near mask (a window each way inside a
+row's own sequence) and `glint_attention_prepare_rope` without norms, plus the encoder block kinds and the scorer graph from
+`../glint_encoder.h`, which is the code the CPU backend runs and its tests cover. This backend's own part compiles and has not been
+executed on any card. Before it is used: `backend_conformance` and `laya_graph` against this library,
+the older families' tests and golden checks again (the attention and rotary kernels were edited), then
+`gds check --golden` of a calibrated laya build.

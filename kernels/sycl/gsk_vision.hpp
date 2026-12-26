@@ -33,6 +33,21 @@ template <typename E> sycl::event layernorm_k(sycl::queue & q, const E * x, cons
     });
 }
 
+// glint_activate: v = x + bias, then kind (GLINT_ACT_*): 0 v, 1 max(v, 0), 2 gelu(v),
+// 3 gelu(v[c]) * v[n + c] with n = d / 2. bias float [d] or null; out may be x but for kind 3.
+inline sycl::event activate_f(sycl::queue & q, const sycl::half * x, const float * bias, uint32_t kind, sycl::half * out, size_t T, size_t d) {
+    const size_t n = kind == 3 ? d / 2 : d;
+    return q.parallel_for(sycl::range<2>(T, n), [=](sycl::id<2> idx) {
+        const sycl::half * row = x + idx[0] * d;
+        const size_t c = idx[1];
+        float v = (float) row[c] + (bias ? bias[c] : 0.0f);
+        if (kind == 1) v = v > 0.0f ? v : 0.0f;
+        else if (kind >= 2) v = v * 0.5f * (1.0f + sycl::erf(v * 0.70710678118654752440f));
+        if (kind == 3) v *= (float) row[n + c] + (bias ? bias[n + c] : 0.0f);
+        out[idx[0] * n + c] = (sycl::half) v;
+    });
+}
+
 // The exact GELU, element-wise over n values. out may alias x.
 template <typename E> sycl::event gelu_k(sycl::queue & q, const E * x, E * out, size_t n) {
     return q.parallel_for(sycl::range<1>(n), [=](sycl::id<1> i) {
