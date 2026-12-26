@@ -1,0 +1,51 @@
+// One work group per row: out[r] = w * (x[r] - mean) / sqrt(var + eps) + b, mean and variance over
+// the row. out may be x. The mean is taken twice: a first float32 sum, then the sum of the
+// differences from it, which corrects the first sum's rounding (a row of equal values comes out
+// as b exactly, as it does from the reference's double-precision mean).
+#version 460
+#include "common.glsl"
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols; float eps; } p;
+layout(binding = 0) readonly buffer X { FT x[]; };
+layout(binding = 1) readonly buffer W { FT w[]; };
+layout(binding = 2) readonly buffer B { FT b[]; };
+layout(binding = 3) buffer O { FT dst[]; };
+shared float part[64];
+shared float part2[64];
+void main() {
+    const uint row = gl_WorkGroupID.x, i = gl_LocalInvocationIndex, base = row * p.cols;
+    float s = 0.0;
+    for (uint k = i; k < p.cols; k += 64) s += float(x[base + k]);
+    s = subgroupAdd(s);
+    if (subgroupElect()) part[gl_SubgroupID] = s;
+    barrier();
+    float tot = 0.0;
+    for (uint g = 0; g < gl_NumSubgroups; g++) tot += part[g];
+    const float mean0 = tot / float(p.cols);
+    barrier();
+    s = 0.0;
+    float q = 0.0;
+    for (uint k = i; k < p.cols; k += 64) {
+        const float v = float(x[base + k]) - mean0;
+        s += v;
+        q += v * v;
+    }
+    s = subgroupAdd(s);
+    q = subgroupAdd(q);
+    if (subgroupElect()) {
+        part[gl_SubgroupID] = s;
+        part2[gl_SubgroupID] = q;
+    }
+    barrier();
+    tot = 0.0;
+    float tq = 0.0;
+    for (uint g = 0; g < gl_NumSubgroups; g++) {
+        tot += part[g];
+        tq += part2[g];
+    }
+    const float dm = tot / float(p.cols); // what the first mean missed
+    const float r = 1.0 / sqrt(max(tq / float(p.cols) - dm * dm, 0.0) + p.eps);
+    for (uint k = i; k < p.cols; k += 64) dst[base + k] = FT(float(w[k]) * (((float(x[base + k]) - mean0) - dm) * r) + float(b[k]));
+}

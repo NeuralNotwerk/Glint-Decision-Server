@@ -174,3 +174,25 @@ fn every_level_agrees_with_stages() {
         assert_eq!(ran, [Level::Stages, Level::Blocks, Level::Graph]);
     }
 }
+
+/// Every question is one complete sequence, so the family runs on a backend
+/// that reports no branching (the CPU backend's `report=chains`), at every
+/// level, with the same answers.
+#[test]
+fn a_backend_without_branching_runs_every_level() {
+    if std::env::var_os("GLINT_TEST_BACKEND").is_some() { return; }
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tiny-sensenova-chains.d1q.safetensors");
+    write_model(&path);
+    let st = SafeTensors::open(&path).unwrap();
+    let ids: Vec<i32> = (0..94).map(|i| (i * 7 + 3) % 64).collect();
+    let run = |opt: &str, level: Level| {
+        let dev = Device::open(&library(), &options(opt)).unwrap();
+        let m = Model::load(&dev, &st, Spec::from_config(&arch()).unwrap(), Some(level)).unwrap();
+        m.forward(&ids, &[93], &[0, 1, 2, 3], None, None).unwrap()
+    };
+    for level in [Level::Stages, Level::Blocks, Level::Graph] {
+        close(&run("report=chains", level), &run("", level), 1e-6, &format!("{level:?} without branching"));
+    }
+}

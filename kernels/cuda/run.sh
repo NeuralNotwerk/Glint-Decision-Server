@@ -5,6 +5,7 @@
 #   GDS_DATA   optional directory mounted read-only at /data (model files, golden vectors)
 #   GDS_MOUNTS optional extra "-v host:container[:ro] ..." for the container
 #   GDS_ENV    optional extra "-e NAME=VALUE ..." for the container
+#   GDS_NAME_PREFIX  container name prefix (default gds-cuda); the container is <prefix>-<tag>
 # Output: build/out_<tag>.txt, build/sensors_<tag>.log (time, temperature C, power W, clock MHz,
 # utilisation %, memory used MiB; read with nvidia-smi, nothing is written to the card's settings).
 set -u
@@ -16,7 +17,7 @@ mkdir -p "$HERE/build"
 nvidia-smi -i "$GPU" --query-gpu=timestamp,temperature.gpu,power.draw,clocks.gr,utilization.gpu,memory.used --format=csv,noheader -lms 250 > "$HERE/build/sensors_$TAG.log" 2>/dev/null &
 SP=$!
 DATA=""; [ -n "${GDS_DATA:-}" ] && DATA="-v $GDS_DATA:/data:ro"
-docker run --rm --name gds-cuda-$TAG --network bridge --gpus "device=$GPU" ${GDS_ENV:-} ${GDS_MOUNTS:-} \
+docker run --rm --name ${GDS_NAME_PREFIX:-gds-cuda}-$TAG --network bridge --gpus "device=$GPU" ${GDS_ENV:-} ${GDS_MOUNTS:-} \
   -u "$(id -u):$(id -g)" -e HOME=/tmp $DATA -v "$HERE":/w -w /w \
   --entrypoint timeout "$IMAGE" "$TMO" "$@" > "$HERE/build/out_$TAG.txt" 2>&1
 RC=$?

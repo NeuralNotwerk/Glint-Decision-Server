@@ -177,8 +177,34 @@ Same card, the embedding server running beside the checks, so the times are not 
   36% on average, the same growth this float16 backend shows on d1 (0.5% to 57% on average) where
   the answers hold; on a random model there is no trained margin to absorb it.
 
+## Pictures and video (ABI feature level 3)
+
+`../glint_vision_gpu.h` (shared with the HIP backend): the six vision operations and float32
+buffers (`glint_buffer_alloc_f32`), in which the host runs d1's vision tower; float16 buffers do
+not hold it to the float model (`docs/multimodal.md` section 9.1). `glint_linear`,
+`glint_linear_bias`, `glint_rmsnorm`, `glint_add`, `glint_swiglu` and set-mask `glint_attention`
+take float32 buffers; every other function refuses one. The float32 product is a tiled kernel
+(float16 weights widened as they are loaded, so nothing of the tower is stored twice); attention
+is that product twice a head around a softmax kernel, its scores in request memory (at most
+256 MiB at a time).
+
+On the RTX 4090 at its 150 W cap, d1-2b w8a8, 44 requests with media (14,587 feature rows, 27,433
+tokens):
+
+| | |
+|---|---|
+| features against the float model (held to 1e-3 relative) | mean 8.6e-6, worst 1.8e-5 |
+| answers against the float model, 352 | mean 0.0045, 99th percentile 0.024, largest 0.054, 1 decision changed |
+| time in the tower | 5.2 s (CPU backend, 10 threads: 369 s) |
+| the whole set | 7.0 s of device time (CPU: 558 s) |
+| card memory of the process | 3.64 GiB at peak over the set; 2.83 GiB over the text sample; 2.30 GiB for the golden request, 2.72 GiB with the vision weights loaded |
+
+Text is where it was: the golden check is bit-exact on 142 of 142 products at every level and
+with the vision weights loaded.
+
 ## Not done
 
+- `glint_graph_run_features`: requests with media are driven at the block level.
 - An answer scale for Decider-4B: its float16 answers are 0.025 from the float32 CPU backend's on average.
 - Tuning left on the table: the product kernel sits at half the instruction ceiling; the gated
   delta net is the largest stage of Decider-4B, ahead of the product (its surrounding kernels,

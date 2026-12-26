@@ -1,0 +1,22 @@
+// The exact GELU, element-wise: out = x / 2 * (1 + erf(x / sqrt(2))) = x / 2 * erfc(-x / sqrt(2)).
+// GLSL has no erf: erfc is the Chebyshev fit of Numerical Recipes (erfcc), whose error is below
+// 1.2e-7 of the value everywhere, so the small results of large negative x keep their digits.
+// out may be x.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols; } p;
+layout(binding = 0) readonly buffer X { FT x[]; };
+layout(binding = 1) buffer O { FT dst[]; };
+float erfc_(float v) {
+    const float z = abs(v), t = 1.0 / (1.0 + 0.5 * z);
+    const float r = t * exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+    return v >= 0.0 ? r : 2.0 - r;
+}
+void main() {
+    const uint c = gl_GlobalInvocationID.x, r = gl_GlobalInvocationID.y;
+    if (c >= p.cols) return;
+    const uint e = r * p.cols + c;
+    const float v = float(x[e]);
+    dst[e] = FT(v * 0.5 * erfc_(-v * 0.70710678118654752440));
+}

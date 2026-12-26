@@ -1157,6 +1157,58 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
         let together = run(&ids, Rows::Branched { state_len, group: &group }, &rows, &counts);
         assert_close(&together, &by_chain, 0.1, "one branched pass against one chain per question");
     }
+
+    // A full-attention block (mask_kind GLINT_MASK_SET) over one complete chain equals its
+    // stages, needs no branching, and refuses every other run context.
+    if f.flags & FEATURE_FULL_ATTENTION != 0 {
+        let full = dev
+            .block(&BlockDesc::GatedAttention {
+                norm_in: &norms[1], q_in: &q_ain, w_qkv: &w_qkv, w_gate: &w_gate, q_norm: &qn, k_norm: &kn, q_out: &q_aout, w_o: &w_o,
+                eps, shape, rope_theta: 10_000_000.0, rope_dim: 16, branch: false, full: true,
+            })
+            .unwrap();
+        let ones = vec![1i32; t];
+        let start = |ids: &[i32]| {
+            let h = dev.buffer(t, d).unwrap();
+            dev.embed(&table, ids, &h).unwrap();
+            h
+        };
+        let h = start(&ids);
+        let (n, y2) = (dev.buffer(t, d).unwrap(), dev.buffer(t, d).unwrap());
+        dev.rmsnorm(&h, &norms[1], eps, None, &n).unwrap();
+        let c = dev.codes(t, q_ain.cols, q_ain.bits).unwrap();
+        dev.quantize(&n, &q_ain, &c).unwrap();
+        let (qkv, gate, a) = (dev.buffer(t, qkv_cols).unwrap(), dev.buffer(t, gate_cols).unwrap(), dev.buffer(t, gate_cols).unwrap());
+        dev.gemm(&c, &w_qkv, &qkv).unwrap();
+        dev.gemm(&c, &w_gate, &gate).unwrap();
+        dev.attention_prepare_rope(&qkv, &shape, &qn, &kn, eps, 10_000_000.0, 16, None).unwrap();
+        dev.attention(&qkv, None, &shape, &Mask::Set { state_len: 0, group: &ones }, 0, t, &a).unwrap();
+        dev.gate(&a, &gate, &a).unwrap();
+        let c = dev.codes(t, q_aout.cols, q_aout.bits).unwrap();
+        dev.quantize(&a, &q_aout, &c).unwrap();
+        dev.gemm(&c, &w_o, &y2).unwrap();
+        dev.add(&h, &y2, &h).unwrap();
+        let want = h.read(0, t).unwrap();
+        let hb = start(&ids);
+        dev.block_run_rows(&full, Rows::Branched { state_len: t, group: &ones }, &hb).unwrap();
+        assert_close(&hb.read(0, t).unwrap(), &want, fused_tol, "a full-attention block against its stages");
+        // causal attention over the same rows gives something else: the block really is non-causal
+        let causal = dev.block(&BlockDesc::GatedAttention {
+            norm_in: &norms[1], q_in: &q_ain, w_qkv: &w_qkv, w_gate: &w_gate, q_norm: &qn, k_norm: &kn, q_out: &q_aout, w_o: &w_o,
+            eps, shape, rope_theta: 10_000_000.0, rope_dim: 16, branch: false, full: false,
+        }).unwrap();
+        let hc = start(&ids);
+        dev.block_run_rows(&causal, Rows::Chain, &hc).unwrap();
+        let hc = hc.read(0, t).unwrap();
+        assert!(hc.iter().zip(&want).any(|(x, y)| (x - y).abs() > 1e-2), "full and causal attention must differ");
+        // contexts the block does not stand for are refused, not read as full attention
+        let hb = start(&ids);
+        assert!(dev.block_run_rows(&full, Rows::Chain, &hb).is_err(), "no group ids");
+        assert!(dev.block_run_rows(&full, Rows::Branched { state_len, group: &group }, &hb).is_err(), "a state with branches");
+        let mut two = ones.clone();
+        two[t - 1] = 2;
+        assert!(dev.block_run_rows(&full, Rows::Branched { state_len: t, group: &two }, &hb).is_err(), "two groups");
+    }
 }
 
 // ------------------------------------------------- feature level 3 (vision)
@@ -1199,19 +1251,152 @@ fn level3_reports_are_coherent() {
 #[test]
 fn level3_vision_stages_match_plain_arithmetic() {
     let dev = device();
+    level3_stages(&dev, false);
+}
+
+/// The same stages in float32 buffers (`GLINT_FEATURE_BUFFER_F32`), held to float32 whatever the
+/// backend's working precision, and the level 1 and 2 float stages that take them.
+#[test]
+fn level3_float32_buffers_compute_in_float32() {
+    let dev = device();
     let f = dev.features().unwrap();
-    let tl = tol(&dev);
+    if f.flags & FEATURE_BUFFER_F32 == 0 {
+        assert!(dev.buffer_f32(2, 8).is_err() || dev.caps().unwrap().float_bits >= 32, "float32 buffers without the flag");
+        return;
+    }
+    assert!(f.level >= 3 && f.ops & OP_SCATTER != 0, "float32 buffers belong to feature level 3");
+    level3_stages(&dev, true);
+    let tl = 2e-5f32;
+    let narrow = dev.caps().unwrap().float_bits < 32;
+    let mut rng = Rng(67);
+    // values a float16 buffer cannot hold come back as written
+    let exact = [1.0f32 + 1.0 / 8192.0, 70000.0, -3.0e-7, 0.1, 123456.79];
+    let eb = dev.buffer_f32(1, exact.len()).unwrap();
+    eb.write(&exact).unwrap();
+    assert_eq!(eb.read(0, 1).unwrap(), exact, "a float32 buffer holds float32");
+    for (t, d, o) in [(5usize, 24usize, 7usize), (9, 128, 16), (17, 200, 33)] {
+        let x = rng.floats(t * d, 2.0);
+        let xb = dev.buffer_f32(t, d).unwrap();
+        xb.write(&x).unwrap();
+        // linear and linear with bias, weights as a file gives them (bfloat16) and as float32
+        let w = rng.floats(o * d, 1.0);
+        let bias = rng.floats(o, 1.0);
+        let wbf: Vec<u16> = w.iter().map(|v| (v.to_bits() >> 16) as u16).collect();
+        let wq: Vec<f32> = wbf.iter().map(|h| f32::from_bits((*h as u32) << 16)).collect();
+        let dot = |w: &[f32], r: usize, k: usize| (0..d).map(|i| x[r * d + i] as f64 * w[k * d + i] as f64).sum::<f64>();
+        let bytes = unsafe { std::slice::from_raw_parts(wbf.as_ptr().cast::<u8>(), wbf.len() * 2) };
+        for (wt, wv, what) in [(dev.tensor_f32(&w, o, d).unwrap(), &w, "float32 weight"), (dev.tensor(DTYPE_BF16, bytes, o, d).unwrap(), &wq, "bfloat16 weight")] {
+            // a float32 constant above 65,536 values may be held narrower by the backend; the file's bfloat16 never is
+            let tlw = if what == "float32 weight" && narrow { tol(&dev) } else { tl };
+            let ob = dev.buffer_f32(t, o).unwrap();
+            dev.linear(&xb, &wt, &ob).unwrap();
+            let want: Vec<f32> = (0..t * o).map(|i| dot(wv, i / o, i % o) as f32).collect();
+            assert_close(&ob.read(0, t).unwrap(), &want, tlw, &format!("float32 linear [{t}, {d}] -> {o}, {what}"));
+            if f.ops & OP_LINEAR_BIAS != 0 {
+                let bt = dev.tensor_f32(&bias, 1, o).unwrap();
+                dev.linear_bias(&xb, &wt, &bt, &ob).unwrap();
+                let want: Vec<f32> = (0..t * o).map(|i| (dot(wv, i / o, i % o) + bias[i % o] as f64) as f32).collect();
+                assert_close(&ob.read(0, t).unwrap(), &want, tlw, &format!("float32 linear_bias [{t}, {d}] -> {o}, {what}"));
+            }
+        }
+        // rmsnorm, alone, with a residual and in place
+        let nw = rng.floats(d, 1.0);
+        let nt = dev.tensor_f32(&nw, 1, d).unwrap();
+        let res = rng.floats(t * d, 1.0);
+        let (rb, ob) = (dev.buffer_f32(t, d).unwrap(), dev.buffer_f32(t, d).unwrap());
+        rb.write(&res).unwrap();
+        let want = ref_rmsnorm(&x, &nw, 1e-5, d);
+        dev.rmsnorm(&xb, &nt, 1e-5, None, &ob).unwrap();
+        assert_close(&ob.read(0, t).unwrap(), &want, tl, "float32 rmsnorm");
+        dev.rmsnorm(&xb, &nt, 1e-5, Some(&rb), &ob).unwrap();
+        let with: Vec<f32> = want.iter().zip(&res).map(|(a, b)| a + b).collect();
+        assert_close(&ob.read(0, t).unwrap(), &with, tl, "float32 rmsnorm with a residual");
+        let x2 = dev.buffer_f32(t, d).unwrap();
+        x2.write(&x).unwrap();
+        dev.rmsnorm(&x2, &nt, 1e-5, None, &x2).unwrap();
+        assert_close(&x2.read(0, t).unwrap(), &want, tl, "float32 rmsnorm in place");
+        // add, into a third buffer and into the first
+        if f.ops & OP_ADD != 0 {
+            dev.add(&xb, &rb, &ob).unwrap();
+            let sum: Vec<f32> = x.iter().zip(&res).map(|(a, b)| a + b).collect();
+            assert_close(&ob.read(0, t).unwrap(), &sum, tl, "float32 add");
+            x2.write(&x).unwrap();
+            dev.add(&x2, &rb, &x2).unwrap();
+            assert_close(&x2.read(0, t).unwrap(), &sum, tl, "float32 add in place");
+        }
+        // swiglu
+        if d % 2 == 0 {
+            let n = d / 2;
+            let ob = dev.buffer_f32(t, n).unwrap();
+            dev.swiglu(&xb, &ob).unwrap();
+            let want: Vec<f32> = (0..t * n)
+                .map(|i| {
+                    let (a, b) = (x[i / n * d + i % n] as f64, x[i / n * d + n + i % n] as f64);
+                    (a / (1.0 + (-a).exp()) * b) as f32
+                })
+                .collect();
+            assert_close(&ob.read(0, t).unwrap(), &want, tl, "float32 swiglu");
+        }
+    }
+    // the set mask in float32 buffers, in query ranges: a state every row sees, then groups
+    {
+        let s = Shape { heads: 4, kv: 2, dim: 16 };
+        let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 16, reserved: 0 };
+        let (n, state) = (21usize, 6usize);
+        let cols = (s.heads + 2 * s.kv) * s.dim;
+        let qkv = rng.floats(n * cols, 1.0);
+        let b = dev.buffer_f32(n, cols).unwrap();
+        b.write(&qkv).unwrap();
+        let out = dev.buffer_f32(n, s.heads * s.dim).unwrap();
+        let group: Vec<i32> = (0..n).map(|i| if i < state { 0 } else { 1 + ((i - state) / 4) as i32 }).collect();
+        let mask = Mask::Set { state_len: state, group: &group };
+        for (q0, nq) in [(0usize, 8usize), (8, 1), (9, 12)] {
+            dev.attention(&b, None, &shape, &mask, q0, nq, &out).unwrap();
+        }
+        let want = ref_attention(&qkv, None, &s, &|i, j| i < state || j < state || group[i] == group[j]);
+        assert_close(&out.read(0, n).unwrap(), &want, tl, "float32 attention under the set mask");
+    }
+    // the features go into the language model's rows: float32 into a buffer of the working precision
+    {
+        let (t, d) = (6usize, 40usize);
+        let (x, src) = (rng.floats(t * d, 1.0), rng.floats(2 * d, 1.0));
+        let (dst, sb) = (dev.buffer(t, d).unwrap(), dev.buffer_f32(2, d).unwrap());
+        dst.write(&x).unwrap();
+        sb.write(&src).unwrap();
+        dev.scatter(&sb, &[4, 1], &dst).unwrap();
+        let mut want = x.clone();
+        want[4 * d..5 * d].copy_from_slice(&src[..d]);
+        want[d..2 * d].copy_from_slice(&src[d..]);
+        assert_close(&dst.read(0, t).unwrap(), &want, tol(&dev), "float32 features scattered into working-precision rows");
+        if narrow {
+            // kinds are never mixed otherwise, and never misread
+            let (a, b, c) = (dev.buffer_f32(t, d).unwrap(), dev.buffer(t, d).unwrap(), dev.buffer_f32(t, d).unwrap());
+            a.write(&x).unwrap();
+            b.write(&x).unwrap();
+            assert!(dev.add(&a, &b, &c).is_err(), "a float32 and a float16 buffer in one add");
+            assert!(dev.gelu(&b, &c).is_err(), "a float16 input into a float32 output");
+            assert!(dev.scatter(&dev.buffer(2, d).unwrap(), &[0, 1], &a).is_err(), "working-precision rows into a float32 buffer");
+        }
+    }
+}
+
+fn level3_stages(dev: &Device, wide: bool) {
+    let f = dev.features().unwrap();
+    // float32 buffers are held to float32 on every backend
+    let tl = if wide { 2e-5 } else { tol(dev) };
+    let held32 = wide || dev.caps().unwrap().float_bits >= 32;
+    let mk = |rows: usize, cols: usize| if wide { dev.buffer_f32(rows, cols) } else { dev.buffer(rows, cols) };
     let mut rng = Rng(61);
     let (t, d) = (12usize, 40usize);
     let x = rng.floats(t * d, 3.0);
-    let xb = dev.buffer(t, d).unwrap();
+    let xb = mk(t, d).unwrap();
     xb.write(&x).unwrap();
 
     if f.ops & OP_SCATTER != 0 {
         let src = rng.floats(3 * d, 1.0);
-        let sb = dev.buffer(3, d).unwrap();
+        let sb = mk(3, d).unwrap();
         sb.write(&src).unwrap();
-        let dst = dev.buffer(t, d).unwrap();
+        let dst = mk(t, d).unwrap();
         dst.write(&x).unwrap();
         let rows = [7i32, 0, 11];
         dev.scatter(&sb, &rows, &dst).unwrap();
@@ -1236,15 +1421,15 @@ fn level3_vision_stages_match_plain_arithmetic() {
                 want[r * d + k] = (w[k] as f64 * (v[k] as f64 - mean) / (var + eps as f64).sqrt() + b[k] as f64) as f32;
             }
         }
-        let (wt, bt, ob) = (dev.tensor_f32(&w, 1, d).unwrap(), dev.tensor_f32(&b, 1, d).unwrap(), dev.buffer(t, d).unwrap());
+        let (wt, bt, ob) = (dev.tensor_f32(&w, 1, d).unwrap(), dev.tensor_f32(&b, 1, d).unwrap(), mk(t, d).unwrap());
         dev.layernorm(&xb, &wt, &bt, eps, &ob).unwrap();
         assert_close(&ob.read(0, t).unwrap(), &want, tl, "layernorm");
-        let x2 = dev.buffer(t, d).unwrap();
+        let x2 = mk(t, d).unwrap();
         x2.write(&x).unwrap();
         dev.layernorm(&x2, &wt, &bt, eps, &x2).unwrap();
         assert_close(&x2.read(0, t).unwrap(), &want, tl, "layernorm in place");
         // a constant row has no variance: eps keeps it finite and the answer is the bias
-        let flat = dev.buffer(1, d).unwrap();
+        let flat = mk(1, d).unwrap();
         flat.write(&vec![2.5; d]).unwrap();
         dev.layernorm(&flat, &wt, &bt, eps, &flat).unwrap();
         assert_close(&flat.read(0, 1).unwrap(), &b, tl, "layernorm of a constant row");
@@ -1253,9 +1438,9 @@ fn level3_vision_stages_match_plain_arithmetic() {
         // erf by its series is too slow to converge at 4; a table of exact values instead
         let points = [-6.0f32, -3.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 3.0, 6.0];
         let exact = [-5.9204e-9f32, -0.004049694, -0.15865526, -0.15426877, 0.0, 0.34573123, 0.8413447, 1.9544997, 2.9959502, 6.0];
-        let pb = dev.buffer(1, points.len()).unwrap();
+        let pb = mk(1, points.len()).unwrap();
         pb.write(&points).unwrap();
-        let ob = dev.buffer(1, points.len()).unwrap();
+        let ob = mk(1, points.len()).unwrap();
         dev.gelu(&pb, &ob).unwrap();
         let got = ob.read(0, 1).unwrap();
         for ((g, w), p) in got.iter().zip(&exact).zip(&points) {
@@ -1264,14 +1449,14 @@ fn level3_vision_stages_match_plain_arithmetic() {
         dev.gelu(&pb, &pb).unwrap();
         assert_eq!(pb.read(0, 1).unwrap(), got, "gelu in place");
         // not the tanh approximation, which is 0.8412 at 1 and -0.1588 at -1
-        assert!((got[6] - 0.8413447).abs() < (got[6] - 0.841192).abs() || dev.caps().unwrap().float_bits < 32);
+        assert!((got[6] - 0.8413447).abs() < (got[6] - 0.841192).abs() || !held32);
     }
     if f.ops & OP_MERGE_ROWS != 0 {
-        let ob = dev.buffer(t / 4, d * 4).unwrap();
+        let ob = mk(t / 4, d * 4).unwrap();
         dev.merge_rows(&xb, 4, &ob).unwrap();
         assert_close(&ob.read(0, t / 4).unwrap(), &x, tl, "merge_rows keeps the values in order");
-        assert!(dev.merge_rows(&xb, 5, &dev.buffer(2, d * 5).unwrap()).is_err(), "rows must divide");
-        assert!(dev.merge_rows(&xb, 4, &dev.buffer(t / 4, d * 4 + 1).unwrap()).is_err(), "out must be [rows / n, cols * n]");
+        assert!(dev.merge_rows(&xb, 5, &mk(2, d * 5).unwrap()).is_err(), "rows must divide");
+        assert!(dev.merge_rows(&xb, 4, &mk(t / 4, d * 4 + 1).unwrap()).is_err(), "out must be [rows / n, cols * n]");
     }
     if f.ops & OP_CONV2D_GATE != 0 {
         for (grid, c, k) in [
@@ -1307,7 +1492,7 @@ fn level3_vision_stages_match_plain_arithmetic() {
                     }
                 }
             }
-            let (bb, kt, ob) = (dev.buffer(n, 3 * c).unwrap(), dev.tensor_f32(&kernel, c, k * k).unwrap(), dev.buffer(n, c).unwrap());
+            let (bb, kt, ob) = (mk(n, 3 * c).unwrap(), dev.tensor_f32(&kernel, c, k * k).unwrap(), mk(n, c).unwrap());
             bb.write(&bcx).unwrap();
             dev.conv2d_gate(&bb, &kt, &grid, &ob).unwrap();
             assert_close(&ob.read(0, n).unwrap(), &want, tl, &format!("conv2d_gate {h}x{w} merge {} kernel {k}", grid.merge));
@@ -1315,7 +1500,7 @@ fn level3_vision_stages_match_plain_arithmetic() {
             assert!(dev.conv2d_gate(&bb, &kt, &wrong, &ob).is_err(), "the grid must match the rows");
         }
         // an even kernel has no centre
-        let (bb, kt, ob) = (dev.buffer(4, 3).unwrap(), dev.tensor_f32(&[0.0; 4], 1, 4).unwrap(), dev.buffer(4, 1).unwrap());
+        let (bb, kt, ob) = (mk(4, 3).unwrap(), dev.tensor_f32(&[0.0; 4], 1, 4).unwrap(), mk(4, 1).unwrap());
         assert!(dev.conv2d_gate(&bb, &kt, &Grid { height: 2, width: 2, merge: 2, reserved: 0 }, &ob).is_err());
     }
     if f.ops & OP_ATTENTION_AXIAL != 0 {
@@ -1348,23 +1533,23 @@ fn level3_vision_stages_match_plain_arithmetic() {
                     }
                 }
             }
-            let b = dev.buffer(n, cols).unwrap();
+            let b = mk(n, cols).unwrap();
             b.write(&qkv).unwrap();
             let (qt, kt) = (dev.tensor_f32(&qn, 1, s.dim).unwrap(), dev.tensor_f32(&kn, 1, s.dim).unwrap());
             dev.attention_prepare_axial(&b, &shape, with_q.then_some(&qt), with_k.then_some(&kt), eps, theta, &ys, &xs).unwrap();
-            assert_close(&b.read(0, n).unwrap(), &want, tl.max(1e-4), &format!("attention_prepare_axial (norms {with_q} {with_k})"));
+            assert_close(&b.read(0, n).unwrap(), &want, if wide { tl } else { tl.max(1e-4) }, &format!("attention_prepare_axial (norms {with_q} {with_k})"));
             // V is untouched
             let got = b.read(0, n).unwrap();
             let voff = (s.heads + s.kv) * s.dim;
-            assert!(got.chunks(cols).zip(qkv.chunks(cols)).all(|(g, w)| g[voff..] == w[voff..]) || dev.caps().unwrap().float_bits < 32);
+            assert!(got.chunks(cols).zip(qkv.chunks(cols)).all(|(g, w)| g[voff..] == w[voff..]) || !held32);
         }
         // a patch at the origin is not rotated; two patches of one column share the across angles
-        let b = dev.buffer(n, cols).unwrap();
+        let b = mk(n, cols).unwrap();
         b.write(&qkv).unwrap();
         dev.attention_prepare_axial(&b, &shape, None, None, eps, theta, &ys, &xs).unwrap();
         assert_close(&b.read(0, 1).unwrap(), &qkv[..cols], tl, "the patch at (0, 0) is left as it is");
         let bad = AttnShape { head_dim: 18, ..shape };
-        assert!(dev.attention_prepare_axial(&dev.buffer(n, 8 * 18).unwrap(), &bad, None, None, eps, theta, &ys, &xs).is_err(), "head_dim must divide by 4");
+        assert!(dev.attention_prepare_axial(&mk(n, 8 * 18).unwrap(), &bad, None, None, eps, theta, &ys, &xs).is_err(), "head_dim must divide by 4");
     }
     // all-to-all attention over a frame is the set mask with every row in the state
     if f.ops & OP_ATTENTION_AXIAL != 0 {
@@ -1373,9 +1558,9 @@ fn level3_vision_stages_match_plain_arithmetic() {
         let n = 9;
         let cols = (s.heads + 2 * s.kv) * s.dim;
         let qkv = rng.floats(n * cols, 1.0);
-        let b = dev.buffer(n, cols).unwrap();
+        let b = mk(n, cols).unwrap();
         b.write(&qkv).unwrap();
-        let out = dev.buffer(n, s.heads * s.dim).unwrap();
+        let out = mk(n, s.heads * s.dim).unwrap();
         let group = vec![0i32; n];
         dev.attention(&b, None, &shape, &Mask::Set { state_len: n, group: &group }, 0, n, &out).unwrap();
         assert_close(&out.read(0, n).unwrap(), &ref_attention(&qkv, None, &s, &|_, _| true), tl, "all-to-all attention");

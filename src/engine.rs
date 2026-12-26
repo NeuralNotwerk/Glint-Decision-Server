@@ -62,7 +62,11 @@ impl Engine {
             files.check().map_err(|e| anyhow::anyhow!("--ffmpeg: {e}"))?;
         }
         match &media {
-            Ok(()) => eprintln!("gds: media is served (the vision tower runs in float on the {} backend)", dev.name()),
+            Ok(()) => {
+                // float32 buffers where the backend has them: float16 buffers do not hold the tower to its reference
+                let bits = if dev.features()?.flags & crate::backend::FEATURE_BUFFER_F32 != 0 { 32 } else { caps.float_bits };
+                eprintln!("gds: media is served (the vision tower runs in float{bits} on the {} backend)", dev.name())
+            }
             Err(why) => eprintln!("gds: media is not served: {why}"),
         }
         text.media(media.map(|()| o.media.clone()));

@@ -6,6 +6,7 @@
 #   GDS_MOUNT  optional extra directory mounted read-only at the same path (e.g. a build tree)
 #   GDS_RW     optional directory mounted read-write at the same path (answers written by gds check)
 #   GDS_ENV    optional extra "-e NAME=VALUE ..." for the container
+#   GDS_NAME_PREFIX  container name prefix (default gds-hip); the container is <prefix>-<tag>
 #   GDS_TMAX   junction temperature (C) at which the run is stopped (default 85)
 # Output: build/out_<tag>.txt, build/sensors_<tag>.log (time, sclk MHz, W, edge / junction / memory C).
 set -u
@@ -15,7 +16,7 @@ IMAGE=${GDS_IMAGE:-radiance-build:latest}
 TAG=$1; TMO=$2; shift 2
 H=$(ls -d /sys/bus/pci/devices/$GDS_PCI/hwmon/hwmon* 2>/dev/null | head -1)
 R=$(readlink -f /dev/dri/by-path/pci-$GDS_PCI-render)
-NAME=gds-hip-$TAG
+NAME=${GDS_NAME_PREFIX:-gds-hip}-$TAG
 mkdir -p "$HERE/build"
 ( while :; do
     J=$(( $(cat $H/temp2_input) / 1000 ))

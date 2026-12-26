@@ -120,3 +120,14 @@ A cell is either a result or a stated reason it is empty.
 | Golden passes, a few answers far out | long inputs or many options: an overflow, a buffer limit, a branch restart |
 | Everything passes on CPU and fails on every device the same way | the build or the expected answers, not the kernels |
 | A build fails accuracy on every backend including CPU | the build. Record it as failed |
+
+## Edge cases the token and graph checks must include
+
+- Integers beyond 64 bits and `-0` in a JSON state or criteria: the release's Python prints them
+  exactly; a host that turns them into floats gives different tokens.
+- Non-finite logits: if the release raises an error, the family refuses the request too.
+- A single-chain family (every question its own sequence) must not require the branching feature:
+  run its checks once with the CPU backend's `report=chains` option, which hides it.
+- A mask the family never sends (a non-empty state, more than one group) is refused by its graph
+  code, not silently treated as the case it does send.
+

@@ -1,0 +1,38 @@
+// Attention step 1 with a rotary embedding per image axis, in place: per-head RMSNorm of Q
+// (flag 1) and K (flag 2) where a norm is given, then pairs (k, k + D / 2) of every Q and K head
+// turn by the row's angles. cs [T][D] float32: the cosines of the row's D / 2 angles (the first
+// D / 4 from its y position, the rest from x), then their sines, computed on the host as the
+// reference computes them. One invocation a head vector.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(push_constant) uniform P { uint cols, D, H, NH, T, flags; float eps; } p;
+layout(binding = 0) buffer X { FT qkv[]; };
+layout(binding = 1) readonly buffer QN { FT qn[]; };
+layout(binding = 2) readonly buffer KN { FT kn[]; };
+layout(binding = 3) readonly buffer CS { float cs[]; };
+void main() {
+    const uint h = gl_GlobalInvocationID.x, t = gl_GlobalInvocationID.y;
+    if (h >= p.NH || t >= p.T) return;
+    const uint base = t * p.cols + h * p.D, hd = p.D / 2;
+    const bool isq = h < p.H, norm = (p.flags & (isq ? 1u : 2u)) != 0;
+    float r = 1.0;
+    if (norm) {
+        vec4 s = vec4(0);
+        for (uint k = 0; k < p.D; k += 4) {
+            const vec4 v = vec4(qkv[base + k], qkv[base + k + 1], qkv[base + k + 2], qkv[base + k + 3]);
+            s += v * v;
+        }
+        r = 1.0 / sqrt(((s.x + s.y) + (s.z + s.w)) / float(p.D) + p.eps);
+    }
+    for (uint k = 0; k < hd; k++) {
+        float a = float(qkv[base + k]), b = float(qkv[base + k + hd]);
+        if (norm) {
+            a = (isq ? float(qn[k]) : float(kn[k])) * (a * r);
+            b = (isq ? float(qn[k + hd]) : float(kn[k + hd])) * (b * r);
+        }
+        const float c = cs[t * p.D + k], s = cs[t * p.D + hd + k];
+        qkv[base + k] = FT(a * c - b * s);
+        qkv[base + k + hd] = FT(b * c + a * s);
+    }
+}
