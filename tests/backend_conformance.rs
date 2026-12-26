@@ -1161,46 +1161,63 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
     // A full-attention block (mask_kind GLINT_MASK_SET) over one complete chain equals its
     // stages, needs no branching, and refuses every other run context.
     if f.flags & FEATURE_FULL_ATTENTION != 0 {
-        let full = dev
-            .block(&BlockDesc::GatedAttention {
-                norm_in: &norms[1], q_in: &q_ain, w_qkv: &w_qkv, w_gate: &w_gate, q_norm: &qn, k_norm: &kn, q_out: &q_aout, w_o: &w_o,
-                eps, shape, rope_theta: 10_000_000.0, rope_dim: 16, branch: false, full: true,
+        let block_with = |w_o: &Weight, full: bool| {
+            dev.block(&BlockDesc::GatedAttention {
+                norm_in: &norms[1], q_in: &q_ain, w_qkv: &w_qkv, w_gate: &w_gate, q_norm: &qn, k_norm: &kn, q_out: &q_aout, w_o,
+                eps, shape, rope_theta: 10_000_000.0, rope_dim: 16, branch: false, full,
             })
-            .unwrap();
+            .unwrap()
+        };
         let ones = vec![1i32; t];
         let start = |ids: &[i32]| {
             let h = dev.buffer(t, d).unwrap();
             dev.embed(&table, ids, &h).unwrap();
             h
         };
-        let h = start(&ids);
-        let (n, y2) = (dev.buffer(t, d).unwrap(), dev.buffer(t, d).unwrap());
-        dev.rmsnorm(&h, &norms[1], eps, None, &n).unwrap();
-        let c = dev.codes(t, q_ain.cols, q_ain.bits).unwrap();
-        dev.quantize(&n, &q_ain, &c).unwrap();
-        let (qkv, gate, a) = (dev.buffer(t, qkv_cols).unwrap(), dev.buffer(t, gate_cols).unwrap(), dev.buffer(t, gate_cols).unwrap());
-        dev.gemm(&c, &w_qkv, &qkv).unwrap();
-        dev.gemm(&c, &w_gate, &gate).unwrap();
-        dev.attention_prepare_rope(&qkv, &shape, &qn, &kn, eps, 10_000_000.0, 16, None).unwrap();
-        dev.attention(&qkv, None, &shape, &Mask::Set { state_len: 0, group: &ones }, 0, t, &a).unwrap();
-        dev.gate(&a, &gate, &a).unwrap();
-        let c = dev.codes(t, q_aout.cols, q_aout.bits).unwrap();
-        dev.quantize(&a, &q_aout, &c).unwrap();
-        dev.gemm(&c, &w_o, &y2).unwrap();
-        dev.add(&h, &y2, &h).unwrap();
-        let want = h.read(0, t).unwrap();
+        // the block's stages over one chain, under a given mask
+        let stages_under = |mask: &Mask, w_o: &Weight| {
+            let h = start(&ids);
+            let (n, y2) = (dev.buffer(t, d).unwrap(), dev.buffer(t, d).unwrap());
+            dev.rmsnorm(&h, &norms[1], eps, None, &n).unwrap();
+            let c = dev.codes(t, q_ain.cols, q_ain.bits).unwrap();
+            dev.quantize(&n, &q_ain, &c).unwrap();
+            let (qkv, gate, a) = (dev.buffer(t, qkv_cols).unwrap(), dev.buffer(t, gate_cols).unwrap(), dev.buffer(t, gate_cols).unwrap());
+            dev.gemm(&c, &w_qkv, &qkv).unwrap();
+            dev.gemm(&c, &w_gate, &gate).unwrap();
+            dev.attention_prepare_rope(&qkv, &shape, &qn, &kn, eps, 10_000_000.0, 16, None).unwrap();
+            dev.attention(&qkv, None, &shape, mask, 0, t, &a).unwrap();
+            dev.gate(&a, &gate, &a).unwrap();
+            let c = dev.codes(t, q_aout.cols, q_aout.bits).unwrap();
+            dev.quantize(&a, &q_aout, &c).unwrap();
+            dev.gemm(&c, w_o, &y2).unwrap();
+            dev.add(&h, &y2, &h).unwrap();
+            h.read(0, t).unwrap()
+        };
+        let apart = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0f32, f32::max);
+        // An output projection large enough that the mask shows in the residual stream at the backend's
+        // precision: with 4-bit codes and float16 buffers the usual one moves it by less than a rounding step.
+        let both = |w_o: &Weight| (stages_under(&Mask::Set { state_len: 0, group: &ones }, w_o), stages_under(&Mask::Window(u32::MAX), w_o));
+        let (a, b) = both(&w_o);
+        let boost = (0.5 / apart(&a, &b).max(1e-6)).clamp(1.0, 1e4);
+        let w_big = {
+            let codes = Rng(56).codes(d * gate_cols, wb);
+            let scale: Vec<f32> = (0..d).map(|r| boost * (4e-4 + (r % 7) as f32 * 1e-5)).collect();
+            if wb == 4 { dev.weight(4, &pack4(&codes, d, gate_cols), d, gate_cols, &scale) } else { dev.weight(8, as_bytes(&codes), d, gate_cols, &scale) }.unwrap()
+        };
+        let (want, want_causal) = both(&w_big);
+        let gap = apart(&want, &want_causal);
+        assert!(gap > 0.05, "full and causal attention must differ: the largest difference is {gap}");
+        let (full, causal) = (block_with(&w_big, true), block_with(&w_big, false));
         let hb = start(&ids);
         dev.block_run_rows(&full, Rows::Branched { state_len: t, group: &ones }, &hb).unwrap();
-        assert_close(&hb.read(0, t).unwrap(), &want, fused_tol, "a full-attention block against its stages");
-        // causal attention over the same rows gives something else: the block really is non-causal
-        let causal = dev.block(&BlockDesc::GatedAttention {
-            norm_in: &norms[1], q_in: &q_ain, w_qkv: &w_qkv, w_gate: &w_gate, q_norm: &qn, k_norm: &kn, q_out: &q_aout, w_o: &w_o,
-            eps, shape, rope_theta: 10_000_000.0, rope_dim: 16, branch: false, full: false,
-        }).unwrap();
+        let hb = hb.read(0, t).unwrap();
+        assert_close(&hb, &want, fused_tol, "a full-attention block against its stages");
+        assert!(apart(&hb, &want) < gap / 4.0, "the full-attention block is {} from full attention and {} from causal", apart(&hb, &want), apart(&hb, &want_causal));
+        // the causal block over the same rows stays causal
         let hc = start(&ids);
         dev.block_run_rows(&causal, Rows::Chain, &hc).unwrap();
         let hc = hc.read(0, t).unwrap();
-        assert!(hc.iter().zip(&want).any(|(x, y)| (x - y).abs() > 1e-2), "full and causal attention must differ");
+        assert!(apart(&hc, &want_causal) < gap / 4.0, "the causal block is {} from causal attention and {} from full", apart(&hc, &want_causal), apart(&hc, &want));
         // contexts the block does not stand for are refused, not read as full attention
         let hb = start(&ids);
         assert!(dev.block_run_rows(&full, Rows::Chain, &hb).is_err(), "no group ids");
