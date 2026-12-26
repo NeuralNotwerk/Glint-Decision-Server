@@ -88,6 +88,7 @@ struct glint_device {
     std::vector<int32_t> group_host; int32_t * group_dev = nullptr;  // the last set mask's group ids
     uint32_t * blocks_dev = nullptr; uint32_t group_state = 0;      // and the key-block range of each query tile
     // option "profile=1": every stage waits for the device and its time is summed, printed per request
+    uint32_t gemm_tiles = 480;  // most 16-output tiles per product launch (option "gemm_cols=<outputs>")
     bool profile = false;
     std::map<std::string, std::pair<double, uint64_t>> times;
     explicit glint_device(const sycl::device & d) : q(d, sycl::property::queue::in_order()) {}
@@ -171,6 +172,7 @@ const char * glint_backend_name(void) { return "sycl"; }
 const char * glint_last_error(glint_device * dev) { return dev ? dev->err.c_str() : g_open_error.c_str(); }
 
 // options: "device=<n>" picks the n-th Intel Level Zero GPU (default 0); "w4a4=1" lists the 4x4 pair;
+// "gemm_cols=<n>" sets the most outputs one product launch covers (default 7680);
 // "pool_mb=<n>" caps the idle request memory kept for reuse (default 512); "profile=1" times every stage.
 int glint_open(const char * options, glint_device ** out) {
     if (!out) return fail(nullptr, "glint_open: NULL out");
@@ -188,6 +190,8 @@ int glint_open(const char * options, glint_device ** out) {
                     *out = new glint_device(d);
                     (*out)->list_w4a4 = o.find("w4a4=1") != std::string::npos;
                     (*out)->profile = o.find("profile=1") != std::string::npos;
+                    const size_t gc = o.find("gemm_cols=");
+                    if (gc != std::string::npos) (*out)->gemm_tiles = (uint32_t) std::max(atoi(o.c_str() + gc + 10) / NW, NB);
                     const size_t pm = o.find("pool_mb=");
                     if (pm != std::string::npos) (*out)->pool_cap = (size_t) atoll(o.c_str() + pm + 8) << 20;
                     return 0;
@@ -478,11 +482,21 @@ static int gemm_check(glint_device * dev, const glint_codes * a, const glint_wei
     if (a->bits != w->bits) return fail(dev, std::string(who) + ": weight and activation widths differ; this backend multiplies 8x8 and 4x4 only");
     return 0;
 }
-// the integer sums into a device int32 matrix [a.tiles * 8, w.prows]
-static void gemm_sums(glint_device * dev, const glint_codes * a, const glint_weight * w, int32_t * y) {
-    gemm_shape s{ a->tiles, (uint32_t) (w->prows / NW), (uint32_t) (a->cols / kstep((int) a->bits)), (uint32_t) w->prows };
-    if (a->bits == 8) gemm_int<PT::s8, MA, NB, true, out_kind::i32>(dev->q, s, {}, a->a, w->w, y, nullptr, nullptr);
-    else gemm_int<PT::s4, MA, NB, true, out_kind::i32>(dev->q, s, {}, a->a, w->w, y, nullptr, nullptr);
+// One product, launched in column ranges: measured on an Arc Pro B50, a launch over 15,360 outputs
+// (two stacked 7,680-output layers) runs at a third of the rate of the same work as two launches.
+extern "C++" template <out_kind OUT> static void gemm_launch(glint_device * dev, const glint_codes * a, const glint_weight * w, void * y, size_t stride) {
+    const uint32_t ks = (uint32_t) (a->cols / kstep((int) a->bits)), nbt = (uint32_t) (w->prows / NW);
+    const size_t   el = OUT == out_kind::i32 ? 4 : 2;
+    for (uint32_t c0 = 0; c0 < nbt;) {
+        uint32_t n = std::min<uint32_t>(dev->gemm_tiles, nbt - c0);
+        if (nbt - c0 - n < (uint32_t) NB) n = nbt - c0;  // never leave a range narrower than one block
+        gemm_shape s{ a->tiles, n, ks, (uint32_t) stride };
+        const uint8_t * wp = w->w + (size_t) c0 * ks * BB;
+        void *          yp = (char *) y + (size_t) c0 * NW * el;
+        if (a->bits == 8) gemm_int<PT::s8, MA, NB, true, OUT>(dev->q, s, {}, a->a, wp, yp, a->step, w->scale + (size_t) c0 * NW);
+        else gemm_int<PT::s4, MA, NB, true, OUT>(dev->q, s, {}, a->a, wp, yp, a->step, w->scale + (size_t) c0 * NW);
+        c0 += n;
+    }
 }
 int glint_gemm(glint_device * dev, const glint_codes * a, const glint_weight * w, glint_buffer * out) {
     if (gemm_check(dev, a, w, "glint_gemm")) return -1;
@@ -492,14 +506,12 @@ int glint_gemm(glint_device * dev, const glint_codes * a, const glint_weight * w
         if (dev->profile) snprintf(pname, sizeof(pname), "gemm_%llux%llu", (unsigned long long) w->rows, (unsigned long long) w->cols);
         prof PF(dev, pname);
         if (w->prows == w->rows) {  // whole tiles: scale and store from the product kernel
-            gemm_shape s{ a->tiles, (uint32_t) (w->rows / NW), (uint32_t) (a->cols / kstep((int) a->bits)), (uint32_t) w->rows };
-            if (a->bits == 8) gemm_int<PT::s8, MA, NB, true, out_kind::f16>(dev->q, s, {}, a->a, w->w, out->p, a->step, w->scale);
-            else gemm_int<PT::s4, MA, NB, true, out_kind::f16>(dev->q, s, {}, a->a, w->w, out->p, a->step, w->scale);
+            gemm_launch<out_kind::f16>(dev, a, w, out->p, w->rows);
             return 0;
         }
         // an output count off the tile size: sums to a padded scratch matrix, then a separate epilogue
         int32_t * y = dev->take<int32_t>((size_t) a->tiles * RC * w->prows);
-        gemm_sums(dev, a, w, y);
+        gemm_launch<out_kind::i32>(dev, a, w, y, w->prows);
         const size_t O = w->rows, P = w->prows;
         const float * st = a->step, * sc = w->scale;
         sycl::half *  op = out->p;
@@ -516,7 +528,7 @@ int glint_gemm_i32(glint_device * dev, const glint_codes * a, const glint_weight
     GUARD(dev, {
         const size_t n = (size_t) a->tiles * RC * w->prows;
         int32_t * y = dev->take<int32_t>(n);
-        gemm_sums(dev, a, w, y);
+        gemm_launch<out_kind::i32>(dev, a, w, y, w->prows);
         std::vector<int32_t> hy(n);
         dev->q.memcpy(hy.data(), y, n * 4);
         dev->give(y);
