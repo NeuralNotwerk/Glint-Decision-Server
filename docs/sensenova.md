@@ -121,8 +121,8 @@ The raw answer behavior implemented by gds is:
   matching the release's `rating_stats`.
 
 The release checks that classification logits are finite. The Python reference
-path should use the release's `DecisionModel.forward` or reproduce that check;
-the current direct backbone/head path is being reviewed against it.
+path reproduces that check and was compared with the release's
+`DecisionModel.forward` on a real smoke request; the answers matched exactly.
 
 ## What is integer and what is float
 
@@ -157,8 +157,10 @@ key. GDN continues to receive a causal chain. Blocks and whole-graph runs use
 `state_len = t`, the ABI single-chain sentinel for GDN, while full-attention
 blocks still receive group IDs.
 
-`GLINT_FEATURE_FULL_ATTENTION` (`1 << 3`) was appended without changing an
-existing symbol or bit. A backend that does not implement it must not be asked
+`GLINT_FEATURE_FULL_ATTENTION` (`1 << 4`) was appended without changing an
+existing symbol or bit. `main` owns bit 3 for its vision feature; the branch's
+first checkpoint used bit 3 before the merge, and the merge moved SenseNova's
+flag to the next free bit. A backend that does not implement it must not be asked
 to load this family at the corresponding block/graph level. The CPU backend
 implements the operation first and has a plain-arithmetic conformance case.
 SYCL, HIP, CUDA and Vulkan changes are present but their device results are not
@@ -175,10 +177,13 @@ question execution, raw answer formatting, GEMM grouping, GPTQ, activation-step
 search, calibration, packing, golden vectors, exact integer evaluation, float32
 reference answers, release token dumps, and a tiny release fixture.
 
-The real calibration set is 504 requests / 2,320 questions from the private
-traffic set. The evaluation sets are separate and private. The full real
-calibration pass is running; its statistics, GPTQ codes, packed file, golden
-vectors and evaluation answers are not yet complete.
+The full real calibration set is 504 requests / 2,320 questions / 3,345,859
+tokens in this family's one-sequence-per-question layout. A bounded calibration
+set of 161 requests / 401 questions / 345,467 tokens was selected from that set
+only, with every production purpose and long states capped to three questions.
+The evaluation sets are separate and private. The bounded real calibration pass
+is running; its statistics, GPTQ codes, packed file, golden vectors and
+evaluation answers are not yet complete.
 
 The tiny end-to-end pipeline passed: calibration, GPTQ, pack read-back, golden
 checks at stages/blocks/graph, and evaluation. Those tiny results are fixture
@@ -191,13 +196,19 @@ Completed:
 - Release licence and notices read; model checksum matched.
 - Real and synthetic token gates passed as recorded above.
 - Synthetic SenseNova graph test passes on CPU at stages, blocks and graph.
-- Full Rust suite passed before the latest calibration-script-only change.
-- Tiny end-to-end pipeline passed on CPU.
+- The merged tree passes `cargo build --release` and `cargo test --release`:
+  59 library tests, 15 backend-conformance tests, and both family graph tests.
+- Existing-family CPU golden checks pass at stages, blocks and graph: d1 142/142
+  GEMMs and decider4b 208/208. The SenseNova tiny fixture passes 26/26 at all
+  three levels.
+- Tiny end-to-end pipeline passed on CPU, including exact-integer evaluation and
+  pack read-back. Those tiny results are fixture checks, not real-model accuracy
+  results.
 
 Not yet completed:
 
-- Real full calibration, GPTQ build, pack read-back, real golden check and real
-  evaluation.
+- Bounded real calibration, GPTQ build, pack read-back, real golden check and
+  real evaluation.
 - Real float32 reference answers and family-specific answer holds.
 - Real model load and served `noul`, `choice` and `score` requests.
 - Device-backend conformance, graph, golden, evaluation and timing matrix.

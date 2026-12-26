@@ -143,6 +143,11 @@ GROUP_OF = {"linear_attn.in_proj_qkv": "gdn_in", "linear_attn.in_proj_z": "gdn_i
 
 
 class Group(d1q.Group):
+    def __init__(self, name, d):
+        super().__init__(name, d)
+        self._last_codes = None
+        self._last_step = None
+
     def collect(self, x):
         rows = x.reshape(-1, self.d)
         n = rows.shape[0]
@@ -153,6 +158,41 @@ class Group(d1q.Group):
         if r.shape[0] == 0: return
         self.samples.append(r[torch.randint(0, r.shape[0], (6,))].half())
 
+    def __call__(self, x):
+        # Keep the integer codes as well as the dequantized input. The shared
+        # d1q adapter only needs the latter; SenseNova's exact evaluation needs
+        # both without changing the other families' adapter.
+        if self._last is not None and self._last[0] is x:
+            xr = self._last[1]
+            self._left -= 1
+            if self._left <= 0: self._last = None
+            return xr
+        xr = d1q.rotate(x, self.s)
+        self._last_codes = self._last_step = None
+        if self.mode == "quant" and self.bits:
+            codes, step = d1q.quant_rows(xr, self.alpha, self.bits)
+            self._last_codes, self._last_step = codes, step
+            xr = codes * step
+        self._left = self.fan - 1
+        self._last = (x, xr) if self._left > 0 else None
+        return xr
+
+
+class QLinear(d1q.QLinear):
+    def __init__(self, lin, group, name):
+        super().__init__(lin, group, name)
+        self.codes = None
+        self.scale = None
+
+    def forward(self, x):
+        g = self.group
+        if self.codes is not None and self.qweight is None and g.mode == "quant" and g.bits:
+            g(x)
+            assert g._last_codes is not None and g._last_step is not None
+            acc = g._last_codes.double() @ self.codes.double().T
+            return (acc * g._last_step.double() * self.scale.double()).float()
+        return super().forward(x)
+
 
 def wrap(dec):
     q, groups = {}, {}
@@ -162,7 +202,7 @@ def wrap(dec):
             assert mod.bias is None
             gname = f"L{i}.{GROUP_OF[n]}"
             g = groups.setdefault(gname, Group(gname, mod.in_features))
-            ql = d1q.QLinear(mod, g, f"L{i}.{n}")
+            ql = QLinear(mod, g, f"L{i}.{n}")
             setattr(layer.get_submodule(n.rsplit(".", 1)[0]), n.rsplit(".", 1)[1], ql)
             q[ql.name] = ql
             g.fan += 1

@@ -17,6 +17,10 @@ def unpack4(p, n):
     lo, hi = (p & 0xF).to(torch.int8), (p >> 4).to(torch.int8)
     c = torch.stack([lo, hi], 2).reshape(p.shape[0], -1)[:, :n]
     return torch.where(c > 7, c - 16, c)
+stats_dir = os.path.join(dq.WORK, "stats")
+stats = json.load(open(os.path.join(stats_dir, "meta.json")))
+assert stats.get("complete"), "calibration pass not finished"
+base = os.path.join(stats_dir, stats["generation"]) if stats.get("generation") else stats_dir
 T, man, quantized, expect = {}, {"groups": {}, "linears": {}}, set(), {}
 for gname, g in groups.items():
     w, a = dq.choose(cfg, gname); T[f"{gname}.signs"] = g.s.to(torch.int8)
@@ -26,7 +30,7 @@ for gname, g in groups.items():
         for cname, rows in dq.container_linears(ql.name, c["codes"].shape[0], cfg_arch):
             codes = c["codes"] if rows is None else c["codes"][rows]; scale = c["scale"] if rows is None else c["scale"][rows]
             T[f"{cname}.codes"] = pack4(codes) if w == 4 else codes.contiguous(); T[f"{cname}.scale"] = scale.contiguous(); expect[cname] = (w, codes)
-            man["linears"][cname] = {"weight_bits": w, "shape": list(codes.shape), "input": gname, "rel_output_err": c["err_gptq"], "hessian_rows": c["hessian_rows"]}
+            man["linears"][cname] = {"weight_bits": w, "shape": list(codes.shape), "input": gname, "rel_output_err": c["err_gptq"], "hessian_rows": c["hessian_rows"], "calibration_generation": stats.get("generation", "flat")}
         i, n = ql.name[1:].split(".", 1); quantized.add(f"layers.{i}.{n}.weight")
 nf = 0; bf = lambda v: v.to(torch.bfloat16).contiguous()
 def put(k, v):
@@ -49,8 +53,6 @@ assert len(quantized) == len(q) and all(k in sd for k in quantized)
 # text trunk and the separate classification head from this manifest.
 arch = dq.config()
 arch["model_type"] = "sensenova_decision"
-stats = json.load(open(os.path.join(dq.WORK, "stats", "meta.json")))
-assert stats.get("complete"), "calibration pass not finished"
 man.update({"family": "sensenova", "arch": arch, "model": f"{stem}-{name}", "build": name, "format": "d1q-1", "source": f"{dq.REPO}@{dq.REV}",
             "license": "Apache-2.0 (the release's; base model Qwen3.5-4B, Apache-2.0)", "config": cfg,
             "rotation": "x' = H128 (signs * x) per block of 128, H orthonormal Sylvester-Hadamard",

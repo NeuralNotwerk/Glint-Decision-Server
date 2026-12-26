@@ -54,6 +54,7 @@ def save(done):
     for old in os.listdir(S):
         if old.startswith("checkpoint-") and old != generation:
             shutil.rmtree(os.path.join(S, old))
+last_save = t0
 with torch.inference_mode():
     for i, r in enumerate(rows):
         if i < start: continue
@@ -65,6 +66,7 @@ with torch.inference_mode():
         except (ValueError, TypeError):
             refused += 1
         print(f"calib {i + 1}/{len(rows)} {time.time() - t0:.0f}s tokens {toks} refused {refused} peak_rss_gb {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f}", flush=True)
-        if (i + 1) % 5 == 0: save(i + 1); print("checkpoint", i + 1, flush=True)
+        if time.time() - last_save >= 600:
+            save(i + 1); last_save = time.time(); print("checkpoint", i + 1, flush=True)
     save(len(rows))
 print("done", toks, "tokens", used, "requests", refused, "refused", f"{time.time() - t0:.0f}s")
