@@ -15,6 +15,10 @@
 //! norms (stored as 1 + w, which is what the trunk multiplies by), the gated
 //! delta net's convolution, gates, recurrence and output norm, the attention
 //! products, and the pointer head.
+//!
+//! Another family on the same trunk loads it with `Model::load_read`: one
+//! read by vocabulary logits (`ReadOut::Vocabulary`) has no pointer tensors
+//! in its file and calls `forward_vocabulary` (`family::intern`).
 
 use crate::backend::{
     AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
@@ -165,6 +169,24 @@ impl Head {
     }
 }
 
+/// How a model on this trunk answers: what reads the final hidden states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadOut {
+    /// A pointer head over the options' rows (`Model::forward`; the file's `pointer.*` tensors).
+    Pointer,
+    /// Logits of chosen vocabulary rows, the embedding being the answer head (`Model::forward_vocabulary`).
+    Vocabulary,
+}
+
+/// What a forward pass gives back, and what it reads to give it.
+#[derive(Clone, Copy)]
+enum Ask<'a> {
+    /// Rows per question: its decide row, then its options.
+    Pointer(&'a [u32]),
+    /// Vocabulary rows scored at every row read.
+    Vocabulary(&'a [i32]),
+}
+
 pub struct Model {
     pub dev: Device,
     pub caps: Caps,
@@ -172,7 +194,8 @@ pub struct Model {
     pub manifest: Manifest,
     embed: Tensor,
     final_norm: Tensor,
-    head: Head,
+    /// `None`: read by vocabulary logits.
+    head: Option<Head>,
     layers: Vec<Layer>,
     weights: Vec<Weight>,
     quants: Vec<(String, Quant)>,
@@ -194,13 +217,18 @@ impl Drop for Model {
     }
 }
 
-/// What a level needs of a backend beyond feature level 1.
-fn needs(level: Level) -> Features {
+/// What a level needs of a backend beyond feature level 1. The vocabulary
+/// read itself (`glint_head`, `glint_graph_run`) is feature level 1.
+fn needs(level: Level, read: ReadOut) -> Features {
+    let (op_head, graph_head) = match read {
+        ReadOut::Pointer => (OP_POINTER_HEAD, FEATURE_GRAPH_POINTER),
+        ReadOut::Vocabulary => (0, 0),
+    };
     let blocks = (1 << BLOCK_GDN) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
     match level {
-        Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | OP_POINTER_HEAD, block_kinds: 0, flags: 0 },
-        Level::Blocks => Features { level: 2, ops: OP_POINTER_HEAD, block_kinds: blocks, flags: FEATURE_PRENORM },
-        Level::Graph => Features { level: 2, ops: 0, block_kinds: blocks, flags: FEATURE_PRENORM | FEATURE_GRAPH_POINTER },
+        Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | op_head, block_kinds: 0, flags: 0 },
+        Level::Blocks => Features { level: 2, ops: op_head, block_kinds: blocks, flags: FEATURE_PRENORM },
+        Level::Graph => Features { level: 2, ops: 0, block_kinds: blocks, flags: FEATURE_PRENORM | graph_head },
     }
 }
 
@@ -210,6 +238,12 @@ impl Model {
     /// device does not multiply natively. `branch` = run a request as one
     /// branched sequence when the backend can.
     pub fn load(dev: &Device, st: &SafeTensors, spec: Spec, level: Option<Level>, branch: bool) -> Result<Model> {
+        Model::load_read(dev, st, spec, level, branch, ReadOut::Pointer, "the decider4b family (Qwen3.5 trunk with a pointer head)")
+    }
+
+    /// `load` for any family on this trunk: how its answers are read, and
+    /// what to call it when a backend cannot run it.
+    pub fn load_read(dev: &Device, st: &SafeTensors, spec: Spec, level: Option<Level>, branch: bool, read: ReadOut, who: &str) -> Result<Model> {
         let manifest = Manifest::from_file(st)?;
         let caps = dev.caps()?;
         let have = dev.features()?;
@@ -224,13 +258,13 @@ impl Model {
                 };
                 let offered: Vec<Level> = [preferred, Level::Graph, Level::Blocks, Level::Stages].into_iter().filter(|l| caps.flags & l.flag() != 0).collect();
                 // the most the backend can run this model at; if none, the refusal below names what the first lacks
-                match offered.iter().find(|l| have.missing(&needs(**l)).is_none()).or(offered.first()) {
+                match offered.iter().find(|l| have.missing(&needs(**l, read)).is_none()).or(offered.first()) {
                     Some(l) => *l,
                     None => bail!("backend `{}` reports no usable level", dev.name()),
                 }
             }
         };
-        dev.require(&needs(level), "the decider4b family (Qwen3.5 trunk with a pointer head)")?;
+        dev.require(&needs(level, read), who)?;
         let branched = branch
             && match level {
                 Level::Stages => have.ops & (OP_MASK_BRANCH | OP_GDN_BRANCH) == (OP_MASK_BRANCH | OP_GDN_BRANCH),
@@ -244,16 +278,21 @@ impl Model {
         let g = spec.gdn;
         let embed = ld.float("embed_tokens.weight", spec.vocab, d)?;
         let final_norm = ld.float("norm.weight", 1, d)?;
-        let dp = st.entry("float.pointer.q.weight")?.shape.first().copied().unwrap_or(0);
-        if dp == 0 {
-            bail!("float.pointer.q.weight: no rows");
-        }
-        let head = Head {
-            wq: ld.float("pointer.q.weight", dp, d)?,
-            bq: ld.float("pointer.q.bias", 1, dp)?,
-            wk: ld.float("pointer.k.weight", dp, d)?,
-            bk: ld.float("pointer.k.bias", 1, dp)?,
-            scale: 1.0 / (dp as f32).sqrt(),
+        let head = match read {
+            ReadOut::Vocabulary => None,
+            ReadOut::Pointer => {
+                let dp = st.entry("float.pointer.q.weight")?.shape.first().copied().unwrap_or(0);
+                if dp == 0 {
+                    bail!("float.pointer.q.weight: no rows");
+                }
+                Some(Head {
+                    wq: ld.float("pointer.q.weight", dp, d)?,
+                    bq: ld.float("pointer.q.bias", 1, dp)?,
+                    wk: ld.float("pointer.k.weight", dp, d)?,
+                    bk: ld.float("pointer.k.bias", 1, dp)?,
+                    scale: 1.0 / (dp as f32).sqrt(),
+                })
+            }
         };
         let mut layers = Vec::new();
         for (i, kind) in spec.layer_types.iter().enumerate() {
@@ -364,7 +403,10 @@ impl Model {
                 })?);
             }
             if level == Level::Graph {
-                graph = Some(dev.graph_pointer(&blocks, &embed, &final_norm, eps, &head.pointer())?);
+                graph = Some(match &head {
+                    Some(h) => dev.graph_pointer(&blocks, &embed, &final_norm, eps, &h.pointer())?,
+                    None => dev.graph(&blocks, &embed, &final_norm, eps)?,
+                });
             }
         }
         dev.sync().context("uploading the model")?;
@@ -396,6 +438,36 @@ impl Model {
         read: &[i32],
         counts: &[u32],
         cancel: Option<&AtomicBool>,
+        trace: Option<Trace>,
+    ) -> Result<Vec<f32>> {
+        self.run(ids, branches, read, Ask::Pointer(counts), cancel, trace)
+    }
+
+    /// One pass over `ids`, as `forward`, for a model read by vocabulary
+    /// logits: [read.len() * tokens.len()], the logit of every `tokens` row
+    /// of the embedding at every `read` row.
+    pub fn forward_vocabulary(
+        &self,
+        ids: &[i32],
+        branches: Option<(usize, &[i32])>,
+        read: &[i32],
+        tokens: &[i32],
+        cancel: Option<&AtomicBool>,
+        trace: Option<Trace>,
+    ) -> Result<Vec<f32>> {
+        if tokens.iter().any(|t| *t < 0 || *t as usize >= self.spec.vocab) {
+            bail!("forward: vocabulary rows {tokens:?} of {}", self.spec.vocab);
+        }
+        self.run(ids, branches, read, Ask::Vocabulary(tokens), cancel, trace)
+    }
+
+    fn run(
+        &self,
+        ids: &[i32],
+        branches: Option<(usize, &[i32])>,
+        read: &[i32],
+        ask: Ask,
+        cancel: Option<&AtomicBool>,
         mut trace: Option<Trace>,
     ) -> Result<Vec<f32>> {
         let t = ids.len();
@@ -411,12 +483,22 @@ impl Model {
         if t == 0 || read.iter().any(|r| *r < 0 || *r as usize >= t) {
             bail!("forward: {t} ids, rows read {read:?}");
         }
+        let head = &self.head;
+        if matches!(ask, Ask::Pointer(_)) != head.is_some() {
+            bail!("forward: this model is read by {}", if head.is_some() { "a pointer head" } else { "vocabulary logits" });
+        }
         let (dev, s) = (&self.dev, &self.spec);
         if self.level != Level::Stages && trace.is_some() {
             bail!("intermediate values can only be traced at the stages level");
         }
         if let Some(graph) = &self.graph {
-            return dev.graph_run_pointer(graph, ids, rows, read, counts);
+            return match ask {
+                Ask::Pointer(counts) => dev.graph_run_pointer(graph, ids, rows, read, counts),
+                Ask::Vocabulary(tokens) => match branches {
+                    Some((state_len, group)) => dev.graph_run(graph, ids, state_len, group, read, tokens),
+                    None => dev.graph_run(graph, ids, t, &vec![-1; t], read, tokens),
+                },
+            };
         }
         let check = || -> Result<()> {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -431,7 +513,10 @@ impl Model {
             let picked = dev.buffer(read.len(), d)?;
             dev.gather(h, read, &picked)?;
             dev.rmsnorm(&picked, &self.final_norm, eps, None, &picked)?;
-            dev.pointer_head(&picked, &self.head.pointer(), counts)
+            match ask {
+                Ask::Pointer(counts) => dev.pointer_head(&picked, &head.as_ref().expect("checked above").pointer(), counts),
+                Ask::Vocabulary(tokens) => dev.head(&picked, &self.embed, tokens),
+            }
         };
         if self.level == Level::Blocks {
             for block in &self.blocks {
