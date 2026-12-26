@@ -137,6 +137,28 @@ layer at 9,288 rows, causal and branch mask, equal to the cuBLAS path within fp1
   7,780 tokens (`profile=1`): gated delta net 415 ms, integer product 219, attention 51,
   quantizer 22 of 739; at 150 tokens product 11 and gated delta net 9 of 25.
 
+### The equalised build (`w8a8e`), 2026-12-26
+
+Same card, the embedding server running beside the checks, so the times are not clean.
+
+- `gds check --golden` at the stage, block and graph levels: 208 of 208 products bit-exact;
+  quantizer codes differ on at most 0.567% of an input, by one step, steps within 2.8e-4. PASS
+  at each. Load 7.4 to 8.0 s.
+- 204 real requests (853 answers, 178,326 tokens), block level, 20.0 s of device time:
+
+| Against | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|
+| Python integer simulation of the same file | 0.0142 | 0.062 | 0.129 | 20 (2.3%) |
+| float32 model | 0.0129 | 0.059 | 0.137 | 16 (1.9%) |
+
+  `gds check` PASS under the family's holds (mean 0.045 / p99 0.18 / max 0.3 / 7% of
+  decisions). The plain build's answers from this backend are 0.0216 / 0.090 / 0.157 / 25
+  from the float32 model, so equalisation takes the mean drift from 0.022 to 0.013 here too.
+  The largest difference is one `title_check` answer; the Python simulation is 0.087 at its
+  largest from the float32 model, and this backend and the Vulkan backend on the same card
+  are 0.0135 / 0.117 from each other.
+- The card held 5.6 GiB more at the peak of the request run.
+
 ## Proofs
 
 - `test_gemm random`: 1,040 cases (both widths, shapes off every tile size, four tile choices):
