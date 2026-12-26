@@ -138,7 +138,10 @@ Resolving conflicts:
 
 - **`main` is published; your branch is not.** Where both sides took the same number (an ABI
   feature bit, an operation bit, a feature level, an enum value), `main` keeps it and yours moves
-  to the next free one, in the header, in `src/backend.rs` and in every backend library.
+  to the next free one, in the header, in `src/backend.rs` and in every backend library. Git
+  reports a conflict only where both sides edited the same lines: two flags appended in different
+  places of the header merge without one and share a bit. `cargo test --test abi_constants`
+  fails on that; add every new flag to its list.
 - **Keep both sides' additions.** A conflict in a list (feature flags, registry entries, enum
   variants, match arms) almost always wants both entries.
 - **A type you changed in shared code may have new users on `main`.** After the merge compiles,
@@ -299,6 +302,9 @@ accuracy is recorded as failed, not shipped.
 Two correct runs of the same file differ (float order, float16 against float32). Measure that
 distance for this family: CPU against the Python simulation. Set `Family::answer_holds` to about
 twice it. Do not inherit another family's holds, and do not loosen holds to make a backend pass.
+Once the cards have run, check the figure against the distances between backends on the same
+requests: if two correct backends sit further apart than the CPU and the simulation do, the
+family's distance is the larger one, and the holds follow it.
 
 ## Step 8: every device backend
 
