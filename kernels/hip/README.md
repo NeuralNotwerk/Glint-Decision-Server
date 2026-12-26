@@ -173,5 +173,19 @@ the stage and block levels:
 
   Card memory at peak: 7.0 GiB (model about 5 GiB, plus request memory kept for reuse).
 
+The equalised 8-bit build `decider-4b-w8a8e` (2026-12-26, same card model, block level, card
+otherwise idle):
+
+- `gds check --golden`: PASS. 208 of 208 products bit-exact; quantizer codes differ on at most
+  0.567% of an input, by one step, steps within 2.8e-4; the golden answer 0.0070 away. Load 8.8 s.
+- `gds check --requests`, the same 204 requests (853 answers):
+
+  | against | mean | p99 | max | decisions changed | verdict |
+  |---|---|---|---|---|---|
+  | the Python integer simulation of the same file | 0.0135 | 0.062 | 0.096 | 18 (2.1%) | PASS on the family's holds (0.045 / 0.18 / 0.3 / 7%) |
+  | the float32 model | 0.0131 | 0.056 | 0.081 | 16 (1.9%) | within the same holds |
+
+  178,326 tokens in 24.5 s of device time (the plain build: 25.5 s).
+
 Not yet: level 3; the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
 fp16 step on 0.006% of values (never more).

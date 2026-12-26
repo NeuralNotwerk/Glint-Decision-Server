@@ -134,6 +134,17 @@ the times are not clean.
 | `gds check` verdict under the family's holds (mean 0.045 / p99 0.18 / max 0.3 / 7%) | PASS |
 | device time, graph level, 178,326 tokens | 55.1 s (the plain build: 74.7 s); load 5.8 to 6.7 s |
 
+The equalised build `decider-4b-w8a8e` on the R9700 (2026-12-26, block level, card otherwise
+idle):
+
+| | R9700, `w8a8e` |
+|---|---|
+| golden (a) | 208 of 208 bit-exact |
+| golden (b) quantizer | at most 0.567% of an input's codes differ, by 1 step; steps within 2.8e-4; PASS (the golden answer 0.0140 away) |
+| answers, 204 requests / 853 answers, against the Python integer simulation of the same file | mean 0.0133, p99 0.055, max 0.062; 19 decisions changed (2.2%): PASS on the family's holds (0.045 / 0.18 / 0.3 / 7%) |
+| the same answers against the float32 model | mean 0.0141, p99 0.061, max 0.082; 23 changed (2.7%) |
+| time | load 5.9 s; 178,326 tokens in 63.6 s of device time (HIP on the same card, same hour: 24.5 s) |
+
 The equalised 8-bit build `decider-4b-w8a8e` on an Arc Pro B70 (2026-12-26; this model's first
 run on that card, block level, a live decision server on the card throughout, so the times are
 not clean):

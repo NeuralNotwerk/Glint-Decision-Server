@@ -180,6 +180,8 @@ These were computed on CPU from the integer codes (the Python simulation).
 | d1q 8-bit, `gds` CPU backend | 0.021 | 0.083 | 0.099 | 19 | 6 |
 | d1q 8-bit with channel equalisation (`w8a8e`), Python simulation | 0.013 | 0.056 | 0.087 | 18 | 4 |
 | d1q 8-bit with channel equalisation (`w8a8e`), `gds` CPU backend | 0.014 | 0.055 | 0.086 | 25 | 7 |
+| `w8a8e`, `gds` HIP backend, Radeon AI PRO R9700 (float16) | 0.013 | 0.056 | 0.081 | 16 | not counted |
+| `w8a8e`, `gds` Vulkan backend, Radeon AI PRO R9700 (float16) | 0.014 | 0.061 | 0.082 | 23 | not counted |
 | `w8a8e`, `gds` SYCL backend, Arc Pro B70 (float16) | 0.013 | 0.059 | 0.085 | 26 | not counted |
 | `w8a8e`, `gds` Vulkan backend, Arc Pro B70 (float16) | 0.013 | 0.058 | 0.111 | 14 | not counted |
 | d1q 8-bit with channel equalisation (`w8a8e`), `gds` CUDA backend, RTX 4090 | 0.013 | 0.059 | 0.137 | 16 | not counted |
