@@ -60,10 +60,11 @@ Three reference files hold the detail. Read each before the step that uses it:
 
 ## Map the code before you change it
 
-Before the first edit, and again before touching any file outside your own family's folder, map
-the call flow with [cgg](https://github.com/NeuralNotwerk/cgg), a call-graph generator. It is
-faster and more reliable than reading files top to bottom, and it shows who else calls what you
-are about to change.
+Before the first edit, and again before touching any file outside your own family's folder, read
+the call graphs in `docs/codemap/` (listed in `AGENTS.md` at the repository root). They are made by
+[cgg](https://github.com/NeuralNotwerk/cgg), a call-graph generator, and the pre-commit hook keeps
+them current. A map is faster and more reliable than reading files top to bottom, and it shows who
+else calls what you are about to change. For a narrower question, run cgg yourself:
 
     cgg src -t mermaid --filter 'family::decider4b' -n 1     # one family and its neighbours
     cgg src -t mermaid --filter 'contract|readout' -n 1      # shared code and everything that calls it
