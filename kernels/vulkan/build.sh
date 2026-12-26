@@ -40,9 +40,13 @@ both gemm_dot gemm_dot.comp
 one gemm_dot_i32 gemm_dot.comp -DI32
 both gemm_plain gemm_dot.comp -DPLAIN
 one gemm_plain_i32 gemm_dot.comp -DPLAIN -DI32
+both gemm_f8_plain gemm_f8.comp -DPLAIN
+one gemm_f8_cm_f16 gemm_f8.comp -DF16
+one gemm_f8_cm44_f16 gemm_f8.comp -DF16 -DBM=4 -DBN=4
 one attn_qk_cm_f16 attn_qk_cm.comp -DF16
 one attn_pv_cm_f16 attn_pv_cm.comp -DF16
 one attn_qk_cm44_f16 attn_qk_cm.comp -DF16 -DBM=4 -DBN=4
 one attn_pv_cm44_f16 attn_pv_cm.comp -DF16 -DBM=4 -DBN=4
 g++ -O2 -std=c++17 -fopenmp -fPIC -shared -Wall -Wno-unknown-pragmas -fvisibility=default -Ibuild/spv glint_vulkan.cpp -o build/libglint_vulkan.so -lvulkan
+g++ -O2 -std=c++17 -fopenmp -Wall -I.. -fopenmp test/fp8_test.cpp -o build/fp8_test -ldl
 echo built libglint_vulkan.so'

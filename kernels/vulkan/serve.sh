@@ -6,7 +6,7 @@
 #                     a cache, as Hugging Face snapshots are)
 #   GDS_BIND          host address to publish on (default 127.0.0.1)
 #   GDS_BACKEND_OPT   backend options after the card's (for example "float=32")
-#   GDS_GPU_ARGS      extra docker arguments a card needs (for example "--gpus device=0" for NVIDIA)
+#   GDS_NVIDIA        set to the card's index or UUID for an NVIDIA card (see run.sh)
 # The container is named gds-vulkan-<tag>; stop it with `docker stop gds-vulkan-<tag>`.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -16,8 +16,10 @@ TAG=$1; shift
 R=$(readlink -f /dev/dri/by-path/pci-$GDS_PCI-render)
 C=$(readlink -f /dev/dri/by-path/pci-$GDS_PCI-card)
 ROOT=${GDS_RELEASE_ROOT:-$GDS_RELEASE}
+DEV="--device $R --device $C"
+if [ -n "${GDS_NVIDIA:-}" ]; then DEV="--gpus device=$GDS_NVIDIA -e NVIDIA_DRIVER_CAPABILITIES=all -e VK_ICD_FILENAMES=/w/nvidia_icd.json"; fi
 OPT="pci=$GDS_PCI${GDS_BACKEND_OPT:+;$GDS_BACKEND_OPT}"
-docker run -d --rm --name gds-vulkan-$TAG --network bridge --device $R --device $C ${GDS_GPU_ARGS:-} \
+docker run -d --rm --name gds-vulkan-$TAG --network bridge $DEV \
   -u "$(id -u):$(id -g)" --group-add "$(stat -c %g $R)" -e HOME=/tmp \
   -v "$HERE":/w:ro -w /tmp -v "$GDS_GDS":/gds:ro -v "$GDS_MODEL":/model/$(basename "$GDS_MODEL"):ro -v "$ROOT":"$ROOT":ro \
   -p "${GDS_BIND:-127.0.0.1}:$GDS_PORT:$GDS_PORT" \

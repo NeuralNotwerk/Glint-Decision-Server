@@ -1,0 +1,98 @@
+// Float GEMM with 8-bit float weights: out[t][o] = scale[o] * sum_k x[t][k] * e4m3(w[o][k]).
+// The weights stay E4M3 bytes on the device (OCP 8-bit float: sign, 4 exponent bits biased by
+// 7, 3 mantissa bits, subnormals at exponent 0) and are decoded here, as they are multiplied;
+// every E4M3 value is exact in float16. Sums are float32.
+//   default   cooperative matrix, float16 operands: each K step decodes the weight tiles of
+//             the work group into shared memory and loads the second operand from there
+//   -DPLAIN   scalar form for any device: 4 rows x 2 outputs per invocation, x as stored
+#version 460
+#include "common.glsl"
+vec4 e4m3(uint word) { // the four bytes of a word, lowest first
+    const uvec4 b = (uvec4(word) >> uvec4(0, 8, 16, 24)) & 0xffu;
+    const uvec4 e = (b >> 3) & 15u, m = b & 7u, s = (b & 0x80u) << 24;
+    const vec4 normal = uintBitsToFloat(s | ((e + 120u) << 23) | (m << 20));
+    const vec4 sub = uintBitsToFloat(s | floatBitsToUint(vec4(m) * 0.001953125));
+    return mix(normal, sub, equal(e, uvec4(0)));
+}
+#ifdef PLAIN
+layout(local_size_x = 8, local_size_y = 8) in;
+// T, O: rows and outputs; K: columns of x; KW: words per weight row; O0: first output of this launch
+layout(push_constant) uniform P { uint T, O, K, KW, O0; } p;
+layout(binding = 0) readonly buffer A { FT x[]; };
+layout(binding = 1) readonly buffer W { uint w[]; };
+layout(binding = 2) readonly buffer Q { float scale[]; };
+layout(binding = 3) writeonly buffer C { FT c[]; };
+void main() {
+    const uint t0 = gl_GlobalInvocationID.y * 4, o0 = p.O0 + gl_GlobalInvocationID.x * 2;
+    if (t0 >= p.T || o0 >= p.O) return;
+    const uint t1 = min(t0 + 1, p.T - 1), t2 = min(t0 + 2, p.T - 1), t3 = min(t0 + 3, p.T - 1), o1 = min(o0 + 1, p.O - 1);
+    vec4 a0 = vec4(0.0), a1 = vec4(0.0); // sums of the four rows for outputs o0 and o1
+    for (uint k = 0; k < p.K; k += 4) {
+        const vec4 w0 = e4m3(w[o0 * p.KW + k / 4]), w1 = e4m3(w[o1 * p.KW + k / 4]);
+        mat4 xs; // column r = row t_r's four inputs (inputs past K meet zero weights)
+        xs[0] = vec4(x[t0 * p.K + k], x[t0 * p.K + min(k + 1, p.K - 1)], x[t0 * p.K + min(k + 2, p.K - 1)], x[t0 * p.K + min(k + 3, p.K - 1)]);
+        xs[1] = vec4(x[t1 * p.K + k], x[t1 * p.K + min(k + 1, p.K - 1)], x[t1 * p.K + min(k + 2, p.K - 1)], x[t1 * p.K + min(k + 3, p.K - 1)]);
+        xs[2] = vec4(x[t2 * p.K + k], x[t2 * p.K + min(k + 1, p.K - 1)], x[t2 * p.K + min(k + 2, p.K - 1)], x[t2 * p.K + min(k + 3, p.K - 1)]);
+        xs[3] = vec4(x[t3 * p.K + k], x[t3 * p.K + min(k + 1, p.K - 1)], x[t3 * p.K + min(k + 2, p.K - 1)], x[t3 * p.K + min(k + 3, p.K - 1)]);
+        a0 += w0 * xs;
+        a1 += w1 * xs;
+    }
+    [[unroll]] for (uint r = 0; r < 4; r++) {
+        const uint t = t0 + r;
+        if (t >= p.T) break;
+        c[t * p.O + o0] = FT(a0[r] * scale[o0]);
+        if (o0 + 1 < p.O) c[t * p.O + o0 + 1] = FT(a1[r] * scale[o0 + 1]);
+    }
+}
+#else
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+layout(constant_id = 0) const uint LS = 16;
+layout(constant_id = 1) const uint TM = 8;
+layout(constant_id = 2) const uint TN = 16;
+layout(constant_id = 3) const uint TK = 16;
+#ifndef BM
+#define BM 4
+#define BN 2
+#endif
+layout(local_size_x_id = 0) in;
+layout(push_constant) uniform P { uint T, O, K, KW, O0; } p;
+layout(binding = 0) readonly buffer A { uint x[]; }; // float16 [T, K] as words; K is a multiple of TK
+layout(binding = 1) readonly buffer W { uint w[]; };
+layout(binding = 2) readonly buffer Q { float scale[]; };
+layout(binding = 3) writeonly buffer C { FT c[]; };
+shared float16_t wt[BN * TN * TK];     // [output of the block][k of the step]
+shared float sacc[TM * BM * TN * BN];
+void main() {
+    const uint t0 = gl_WorkGroupID.y * TM * BM, o0 = p.O0 + gl_WorkGroupID.x * TN * BN, xw = p.K / 2;
+    coopmat<float, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator> acc[BM * BN];
+    [[unroll]] for (uint i = 0; i < BM * BN; i++) acc[i] = coopmat<float, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator>(0.0);
+    for (uint k = 0; k < p.K; k += TK) {
+        for (uint e = gl_LocalInvocationIndex; e < BN * TN * TK / 4; e += LS) {
+            const uint o = e / (TK / 4), kq = e % (TK / 4);
+            const vec4 v = e4m3(w[(o0 + o) * p.KW + k / 4 + kq]);
+            wt[e * 4] = float16_t(v.x);
+            wt[e * 4 + 1] = float16_t(v.y);
+            wt[e * 4 + 2] = float16_t(v.z);
+            wt[e * 4 + 3] = float16_t(v.w);
+        }
+        barrier();
+        coopmat<float16_t, gl_ScopeSubgroup, TM, TK, gl_MatrixUseA> ma[BM];
+        coopmat<float16_t, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> mb[BN];
+        [[unroll]] for (uint i = 0; i < BM; i++) coopMatLoad(ma[i], x, (t0 + i * TM) * xw + k / 2, xw, gl_CooperativeMatrixLayoutRowMajor);
+        [[unroll]] for (uint j = 0; j < BN; j++) coopMatLoad(mb[j], wt, j * TN * TK, TK, gl_CooperativeMatrixLayoutColumnMajor);
+        [[unroll]] for (uint i = 0; i < BM; i++)
+            [[unroll]] for (uint j = 0; j < BN; j++) acc[i * BN + j] = coopMatMulAdd(ma[i], mb[j], acc[i * BN + j]);
+        barrier();
+    }
+    const uint RO = TN * BN, RT = TM * BM;
+    [[unroll]] for (uint i = 0; i < BM; i++)
+        [[unroll]] for (uint j = 0; j < BN; j++)
+            coopMatStore(acc[i * BN + j], sacc, (i * TM) * RO + j * TN, RO, gl_CooperativeMatrixLayoutRowMajor);
+    barrier();
+    for (uint e = gl_LocalInvocationIndex; e < RT * RO; e += LS) {
+        const uint t = t0 + e / RO, o = o0 + e % RO;
+        if (t < p.T && o < p.O) c[t * p.O + o] = FT(sacc[e] * scale[o]);
+    }
+}
+#endif

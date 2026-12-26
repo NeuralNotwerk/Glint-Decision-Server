@@ -23,6 +23,7 @@
 //   split=N                       outputs per product launch (default 7680)
 //   tiles=auto|4x4|4x2            cooperative-matrix tiles per work group
 //   subgroup=N                    subgroup size for the cooperative-matrix kernels (default: the smallest)
+//   fp8=auto|plain                the 8-bit float weight product: cooperative matrix where there is one, or scalar
 //   attn_mb=N                     score scratch per attention pass (default 96); sets the queries per pass
 //   pool_mb=N                     idle request memory kept for reuse (default 192)
 //   stage_mb=N                    host staging buffer (default 64)
@@ -49,7 +50,7 @@ thread_local std::string g_open_error;
 
 constexpr uint64_t HBLOCK = 128; // Hadamard block
 constexpr uint32_t PAD = 64;     // rows, outputs and code bytes are padded to this
-constexpr uint64_t SLACK_ROWS = 32;
+constexpr uint64_t SLACK_ROWS = PAD;
 
 uint64_t round_up(uint64_t v, uint64_t m) { return (v + m - 1) / m * m; }
 
@@ -71,6 +72,7 @@ struct glint_tensor {
 struct glint_weight {
     uint64_t rows = 0, cols = 0, rows_p = 0, kw = 0; // kw: 32-bit words per padded row
     uint32_t bits = 8;
+    bool e4m3 = false; // the bytes are 8-bit floats (glint_x_weight_upload_e4m3), not integer codes
     gvk::Buf codes, scale;
 };
 struct glint_quant {
@@ -107,7 +109,8 @@ struct glint_device {
     double prof_t0 = 0;
 
     gvk::Pipe p_rows, p_rmsnorm, p_rowstep, p_quant, p_gemm, p_gemm_i32, p_linear, p_head, p_swiglu, p_conv, p_headnorm, p_rope, p_qk, p_pv, p_qk_cm,
-        p_pv_cm, p_softmax, p_vt;
+        p_pv_cm, p_softmax, p_vt, p_gemm_f8, p_gemm_f8_cm;
+    bool f8_coop = false;
     std::vector<gvk::Pipe*> pipes;
 
     std::multimap<VkDeviceSize, gvk::Buf> pool; // idle request buffers by size
@@ -321,6 +324,22 @@ void op_gemm(Dev* d, const glint_codes* a, const glint_weight* w, const gvk::Buf
     }
 }
 
+// out[t][o] = scale[o] * sum_k x[t][k] * e4m3(w[o][k]): the float product with 8-bit float weights.
+void op_gemm_f8(Dev* d, const glint_buffer* x, const glint_weight* w, glint_buffer* out) {
+    if (!x->rows || !w->rows) return;
+    const bool coop = d->f8_coop && x->cols % d->fm_k == 0 && x->cols % 2 == 0;
+    const uint64_t step_o = std::max<uint64_t>(PAD, d->split / PAD * PAD);
+    for (uint64_t o0 = 0; o0 < w->rows_p; o0 += step_o) {
+        const uint64_t on = std::min(step_o, w->rows_p - o0);
+        const uint32_t push[5] = {static_cast<uint32_t>(x->rows), static_cast<uint32_t>(w->rows), static_cast<uint32_t>(x->cols), static_cast<uint32_t>(w->kw),
+                                  static_cast<uint32_t>(o0)};
+        if (coop)
+            d->run(d->p_gemm_f8_cm, {whole(x->b), whole(w->codes), whole(w->scale), whole(out->b)}, push, sizeof(push), on / (d->fm_n * d->fm_bn),
+                   (x->rows + d->fm_m * d->fm_bm - 1) / (d->fm_m * d->fm_bm));
+        else d->run(d->p_gemm_f8, {whole(x->b), whole(w->codes), whole(w->scale), whole(out->b)}, push, sizeof(push), (on + 15) / 16, (x->rows + 31) / 32);
+    }
+}
+
 void op_linear(Dev* d, const glint_buffer* x, const glint_tensor* w, glint_buffer* out) {
     if (!x->rows) return;
     const uint32_t push[3] = {static_cast<uint32_t>(x->cols), static_cast<uint32_t>(w->rows), static_cast<uint32_t>(x->rows)};
@@ -477,10 +496,10 @@ void parse_options(const char* options, gvk::Options* vo, std::map<std::string, 
         if (item.empty()) continue;
         size_t eq = item.find('=');
         std::string key = item.substr(0, eq), val = eq == std::string::npos ? "" : item.substr(eq + 1);
-        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile", "attn_mb", "tiles", "subgroup"};
+        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile", "attn_mb", "tiles", "subgroup", "fp8"};
         bool ok = false;
         for (const char* k : known) ok = ok || key == k;
-        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, attn_mb, pool_mb, stage_mb, profile, tiles, subgroup)");
+        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, attn_mb, pool_mb, stage_mb, profile, tiles, subgroup, fp8)");
         (*kv)[key] = val;
     }
     if (kv->count("device")) vo->device = std::atoi((*kv)["device"].c_str());
@@ -592,6 +611,12 @@ int glint_open(const char* options, glint_device** out) {
         } else {
             make(d->p_gemm, PICK(gemm_plain), 5);
             make(d->p_gemm_i32, SPV(gemm_plain_i32), 3);
+        }
+        make(d->p_gemm_f8, PICK(gemm_f8_plain), 4);
+        d->f8_coop = cm_flt && (!kv.count("fp8") || kv["fp8"] != "plain");
+        if (d->f8_coop) {
+            const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->fm_m}, {2, d->fm_n}, {3, d->fm_k}};
+            make(d->p_gemm_f8_cm, d->fm_bn == 4 ? SPV(gemm_f8_cm44_f16) : SPV(gemm_f8_cm_f16), 4, spec, d->cm_sg);
         }
         if (d->attn_coop) {
             const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->fm_m}, {2, d->fm_n}, {3, d->fm_k}};
@@ -918,6 +943,7 @@ int glint_quantize(glint_device* dev, const glint_buffer* x, const glint_quant* 
 int glint_gemm(glint_device* dev, const glint_codes* a, const glint_weight* w, glint_buffer* out) {
     if (!dev || !a || !w || !out) return fail(dev, "glint_gemm: NULL argument");
     if (a->cols != w->cols) return fail(dev, "glint_gemm: activation width does not match the weight");
+    if (w->e4m3) return fail(dev, "glint_gemm: the weight holds 8-bit floats, which multiply float rows (glint_x_gemm_float)");
     if (out->rows != a->rows || out->cols != w->rows) return fail(dev, "glint_gemm: out must be [a.rows, w.rows]");
     GUARD_BEGIN
     dev->prof_begin();
@@ -939,6 +965,32 @@ int glint_gemm_i32(glint_device* dev, const glint_codes* a, const glint_weight* 
     });
     dev->give(sums);
     dev->sync();
+    return 0;
+    GUARD_END(dev)
+}
+
+// ---- 8-bit float weights. NOT part of ABI v1 (kernels/glint_backend.h has no float weight kind
+// yet): provisional entry points with the semantics proposed for it, used by test/fp8_test.cpp.
+//   weight: E4M3 bytes [rows, cols] row-major and one float scale per output row
+//   glint_x_gemm_float: out [x.rows, w.rows] = scale[o] * sum_k x[t][k] * e4m3(w[o][k]), float32 sums
+extern "C" int glint_x_weight_upload_e4m3(glint_device* dev, const uint8_t* bytes, uint64_t rows, uint64_t cols, const float* scale, glint_weight** out) {
+    if (!dev || !bytes || !scale || !out) return fail(dev, "glint_x_weight_upload_e4m3: NULL argument");
+    for (uint64_t i = 0; i < rows * cols; i++)
+        if ((bytes[i] & 0x7f) == 0x7f) return fail(dev, "glint_x_weight_upload_e4m3: a weight byte is NaN (0x7F / 0xFF)");
+    const int rc = glint_weight_upload(dev, 8, bytes, rows, cols, scale, out);
+    if (rc == 0) (*out)->e4m3 = true;
+    return rc;
+}
+
+extern "C" int glint_x_gemm_float(glint_device* dev, const glint_buffer* x, const glint_weight* w, glint_buffer* out) {
+    if (!dev || !x || !w || !out) return fail(dev, "glint_x_gemm_float: NULL argument");
+    if (!w->e4m3) return fail(dev, "glint_x_gemm_float: the weight holds integer codes");
+    if (x->cols != w->cols) return fail(dev, "glint_x_gemm_float: input width does not match the weight");
+    if (out->rows != x->rows || out->cols != w->rows || out == x) return fail(dev, "glint_x_gemm_float: out must be [x.rows, w.rows] and not x");
+    GUARD_BEGIN
+    dev->prof_begin();
+    op_gemm_f8(dev, x, w, out);
+    dev->prof_end(ST_GEMM);
     return 0;
     GUARD_END(dev)
 }
