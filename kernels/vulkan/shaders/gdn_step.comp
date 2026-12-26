@@ -1,0 +1,47 @@
+// Gated delta net, step 3: the recurrence over rows [t0, t0 + n) of one chain, in float32.
+// Column j of a value head's state S [Dk, Dv] is only ever combined with itself:
+//     S[.][j] <- decay * S[.][j];  u = beta * (V[j] - S[.][j] . k);  S[.][j] += k * u;  o[j] = S[.][j] . q
+// so one invocation owns one column (value head h, output j) and walks the rows in order.
+// The state lives in a buffer, [Hv][Dv][Dk] (a column's Dk values together), and carries
+// over from one launch (a range of rows) to the next; it is zeroed before row 0.
+//   c    [n][C] float32 from gdn_conv.comp: q, k (unit length) and V of the rows
+//   ab   [T][2 Hv]: decay logits a, then write-strength logits b
+//   o    [n][Hv Dv] float32: the read of every row (before the gated norm)
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint C, Hk, Hv, Dk, Dv, t0, n; } p;
+layout(binding = 0) readonly buffer CC { float c[]; };
+layout(binding = 1) readonly buffer AB { FT ab[]; };
+layout(binding = 2) readonly buffer AL { FT a_log[]; };
+layout(binding = 3) readonly buffer DT { FT dt_bias[]; };
+layout(binding = 4) buffer SS { float S[]; };
+layout(binding = 5) writeonly buffer O { float o[]; };
+void main() {
+    const uint j = gl_GlobalInvocationID.x, h = gl_GlobalInvocationID.y;
+    if (j >= p.Dv) return;
+    const uint g = h / (p.Hv / p.Hk), sb = (h * p.Dv + j) * p.Dk;
+    const float rate = exp(float(a_log[h])), bias = float(dt_bias[h]);
+    for (uint tl = 0; tl < p.n; tl++) {
+        const uint t = p.t0 + tl, row = tl * p.C;
+        const uint qb = row + g * p.Dk, kb = row + (p.Hk + g) * p.Dk;
+        const float a = float(ab[t * 2 * p.Hv + h]) + bias;
+        const float softplus = a > 20.0 ? a : log(1.0 + exp(a));
+        const float decay = exp(-rate * softplus);
+        const float beta = 1.0 / (1.0 + exp(-float(ab[t * 2 * p.Hv + p.Hv + h])));
+        float dotk = 0.0;
+        for (uint i = 0; i < p.Dk; i++) {
+            const float s = S[sb + i] * decay;
+            S[sb + i] = s;
+            dotk += s * c[kb + i];
+        }
+        const float u = beta * (c[row + 2 * p.Hk * p.Dk + h * p.Dv + j] - dotk);
+        float out_ = 0.0;
+        for (uint i = 0; i < p.Dk; i++) {
+            const float s = S[sb + i] + c[kb + i] * u;
+            S[sb + i] = s;
+            out_ += s * c[qb + i];
+        }
+        o[tl * p.Hv * p.Dv + h * p.Dv + j] = out_;
+    }
+}

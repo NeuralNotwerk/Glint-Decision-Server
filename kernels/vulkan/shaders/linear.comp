@@ -1,5 +1,6 @@
 // out[t][o] = dot(x[t], w[o]): the small float linear (the per-head attention gate), and with
-// -DHEAD the answer read out[r][j] = dot(x[r], table[tok[j]]) as float32.
+// -DHEAD the answer read out[r][j] = dot(x[r], table[tok[j]]) as float32; with -DBIAS
+// out[t][o] = dot(x[t], w[o]) + bias[o].
 #version 460
 #include "common.glsl"
 layout(local_size_x = 16, local_size_y = 4) in;
@@ -11,6 +12,9 @@ layout(binding = 2) readonly buffer I { int tok[]; };
 layout(binding = 3) writeonly buffer C { float c[]; };
 #else
 layout(binding = 2) writeonly buffer C { FT c[]; };
+#endif
+#ifdef BIAS
+layout(binding = 3) readonly buffer B { FT bias[]; };
 #endif
 void main() {
     const uint o = gl_GlobalInvocationID.x, t = gl_GlobalInvocationID.y;
@@ -27,6 +31,9 @@ void main() {
         s += vec4(x[xb + k], x[xb + k + 1], x[xb + k + 2], x[xb + k + 3]) * vec4(w[wb + k], w[wb + k + 1], w[wb + k + 2], w[wb + k + 3]);
     float r = (s.x + s.y) + (s.z + s.w);
     for (; k < p.d; k++) r += float(x[xb + k]) * float(w[wb + k]);
+#ifdef BIAS
+    r += float(bias[o]);
+#endif
 #ifdef HEAD
     c[t * p.O + o] = r;
 #else

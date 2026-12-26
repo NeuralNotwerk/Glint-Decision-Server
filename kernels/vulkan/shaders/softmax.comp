@@ -4,6 +4,7 @@
 //   inv[h][q]     = 1 / (pscale * sum_j e[j])   the normalisation, applied where the values are summed
 // kind 1 (set):    query i sees key j iff i < state_len or j < state_len or group[i] == group[j]
 // kind 2 (window): iff i - window < j <= i
+// kind 3 (branch): iff j <= i and (j < state_len or group[i] == group[j])
 // j0 is a multiple of 4.
 #version 460
 #include "common.glsl"
@@ -21,13 +22,14 @@ void main() {
     const uint row4 = (h * p.nqp + q) * (p.spanp / 4), i = p.q0 + q, n4 = p.spanp / 4;
     const float ninf = -1.0 / 0.0;
     const bool all_ = p.kind == 1 && i < p.state_len;
-    const int gi = p.kind == 1 ? g4[i >> 2][i & 3u] : 0;
+    const int gi = p.kind != 2 ? g4[i >> 2][i & 3u] : 0;
     float m = ninf;
     for (uint e = l; e < n4; e += 64) {
         const uvec4 j = p.j0 + e * 4 + uvec4(0, 1, 2, 3);
         bvec4 ok = lessThan(j, uvec4(p.j0 + p.span));
         if (p.kind == 2) ok = bvec4(uvec4(ok) & uvec4(lessThanEqual(j, uvec4(i))) & uvec4(greaterThan(j + p.window, uvec4(i))));
         else if (!all_) ok = bvec4(uvec4(ok) & (uvec4(lessThan(j, uvec4(p.state_len))) | uvec4(equal(g4[(p.j0 >> 2) + e], ivec4(gi)))));
+        if (p.kind == 3) ok = bvec4(uvec4(ok) & uvec4(lessThanEqual(j, uvec4(i))));
         const vec4 v = mix(vec4(ninf), s4[row4 + e] * p.scale, ok);
         m = max(m, max(max(v.x, v.y), max(v.z, v.w)));
     }
@@ -43,6 +45,7 @@ void main() {
         bvec4 ok = lessThan(j, uvec4(p.j0 + p.span));
         if (p.kind == 2) ok = bvec4(uvec4(ok) & uvec4(lessThanEqual(j, uvec4(i))) & uvec4(greaterThan(j + p.window, uvec4(i))));
         else if (!all_) ok = bvec4(uvec4(ok) & (uvec4(lessThan(j, uvec4(p.state_len))) | uvec4(equal(g4[(p.j0 >> 2) + e], ivec4(gi)))));
+        if (p.kind == 3) ok = bvec4(uvec4(ok) & uvec4(lessThanEqual(j, uvec4(i))));
         const vec4 ex = mix(vec4(0.0), exp(s4[row4 + e] * p.scale - m), ok);
         sum += (ex.x + ex.y) + (ex.z + ex.w);
         p4[row4 + e] = FV4(ex * p.pscale);

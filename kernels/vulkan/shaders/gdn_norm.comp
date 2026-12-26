@@ -1,0 +1,30 @@
+// Gated delta net, step 4: gated RMS norm of each value head's read, rows [t0, t0 + n):
+//   out[t][h][j] = norm[j] * o[h][j] / sqrt(mean_j(o[h]^2) + eps) * silu(z[t][h][j])
+// One work group per (value head, row). o is float32 and relative to t0.
+#version 460
+#include "common.glsl"
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint Hv, Dv, t0; float eps; } p;
+layout(binding = 0) readonly buffer OO { float o[]; };
+layout(binding = 1) readonly buffer Z { FT z[]; };
+layout(binding = 2) readonly buffer N { FT norm[]; };
+layout(binding = 3) writeonly buffer D { FT dst[]; };
+shared float part[64];
+void main() {
+    const uint h = gl_WorkGroupID.x, tl = gl_WorkGroupID.y, l = gl_LocalInvocationIndex;
+    const uint ob = (tl * p.Hv + h) * p.Dv, zb = ((p.t0 + tl) * p.Hv + h) * p.Dv;
+    float ss = 0.0;
+    for (uint j = l; j < p.Dv; j += 64) ss += o[ob + j] * o[ob + j];
+    ss = subgroupAdd(ss);
+    if (subgroupElect()) part[gl_SubgroupID] = ss;
+    barrier();
+    float tot = 0.0;
+    for (uint g = 0; g < gl_NumSubgroups; g++) tot += part[g];
+    const float r = 1.0 / sqrt(tot / float(p.Dv) + p.eps);
+    for (uint j = l; j < p.Dv; j += 64) {
+        const float zz = float(z[zb + j]);
+        dst[zb + j] = FT(float(norm[j]) * (o[ob + j] * r) * (zz / (1.0 + exp(-zz))));
+    }
+}

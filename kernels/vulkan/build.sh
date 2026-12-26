@@ -30,6 +30,12 @@ both headnorm headnorm.comp
 both rope rope.comp
 both softmax softmax.comp
 both vt vt.comp
+both ew ew.comp
+both linear_bias linear.comp -DBIAS
+both rope2 rope2.comp
+both gdn_conv gdn_conv.comp
+both gdn_step gdn_step.comp
+both gdn_norm gdn_norm.comp
 both attn_qk attn_qk.comp
 both attn_pv attn_pv.comp
 both gemm_cm gemm_cm.comp
