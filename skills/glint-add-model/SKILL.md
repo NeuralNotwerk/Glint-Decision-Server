@@ -28,6 +28,7 @@ writing anything:
 |---|---|---|---|
 | `d1` | LiquidAI d1 / LFM3 | non-causal convolution + set-attention trunk, answers from vocabulary logits | `src/family/d1/`, `calib/*.py` |
 | `decider4b` | roudone/Decider-4B | causal Qwen3.5 trunk (gated delta net + gated attention), pointer-head read-out | `src/family/decider4b/`, `calib/decider4b/`, `docs/decider4b.md` |
+| `laya` (in progress) | convaiinnovations/laya | ModernBERT encoder, a biased transformer head, scorer at each option's mask; nothing shared between questions | `src/family/laya/`, `calib/laya/` |
 
 `docs/decider4b.md` is the record of the second family being added and is the template for the
 document this job ends with.

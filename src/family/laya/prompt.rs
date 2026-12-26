@@ -289,15 +289,15 @@ mod tests {
     #[test]
     fn cuts_where_the_release_cuts() {
         let q = |body: Value, p: &Prompt<Chars>| rows(p, body).map(|r| r[0].clone());
-        // the state to what is left of the sequence, its [SEP] kept
+        // the state to what is left of the sequence, its [SEP] kept: 24 tokens, 5 of the state, 1
         let got = q(json!({"state": "abcdefghij", "questions": {"q": {"type": "choice", "instructions": "C", "criteria": {"x": null}}}}), &prompt(30, 192)).unwrap();
-        assert_eq!(got, "<choice question: C|# x|abcd|");
+        assert_eq!(got, "<choice question: C|# x|abcde|");
         // an option to 48 tokens after its marker
         let got = q(json!({"state": "", "questions": {"q": {"type": "choice", "instructions": "C", "criteria": {"y".repeat(60): null}}}}), &prompt(512, 192)).unwrap();
         assert_eq!(got.matches('y').count(), 47);
-        // options over the head's budget: all to (40 - 16) / 2, the instructions to what they leave
+        // options over the head's budget: all to (40 - 16) / 2, the question to the 16 they leave
         let got = q(json!({"state": "", "questions": {"q": {"type": "choice", "instructions": "C", "criteria": {"y".repeat(20): null, "z".repeat(20): null}}}}), &prompt(512, 40)).unwrap();
-        assert_eq!(got, format!("<choice question|# {}# {}||", "y".repeat(10), "z".repeat(10)));
+        assert_eq!(got, format!("<choice question:|# {}# {}||", "y".repeat(10), "z".repeat(10)));
     }
 
     #[test]
