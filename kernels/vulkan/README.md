@@ -103,8 +103,42 @@ For scale: the SYCL backend on the same 42-request sample is at mean 0.0044 / ma
 the same reference, the Vulkan backend at 0.0044 / 0.029 (served, B50); the reference itself is
 0.0040 / 0.026 from the float32 model. HIP's full run: mean 0.0054, 11 changed of 3,333.
 
-The Decider-4B family (feature level 2) so far has a 4-layer random-weight fixture in the
-release's layout, not the model. `gds check` on it, at the stages, blocks and graph levels with
+### Decider-4B (feature level 2)
+
+The calibrated 8-bit build `decider-4b-w8a8` (32 layers, 208 GEMMs, 4.9 GB), `gds check` and
+`gds serve`:
+
+| | Arc Pro B50 | R9700 | RTX 4090 |
+|---|---|---|---|
+| golden (a), at stages, blocks and graph | 208 of 208 bit-exact | 208 of 208 bit-exact | 208 of 208 bit-exact |
+| golden (b) quantizer | at most 0.40% of an input's codes differ, by 1 step; steps within 3.8e-4 | same | same |
+| answers, 204 requests / 853 answers, against the float32 CPU backend | mean 0.0250, p99 0.103, max 0.160; 32 decisions changed (3.8%) | mean 0.0251, p99 0.101, max 0.147; 27 changed (3.2%) | mean 0.0249, p99 0.097, max 0.145; 27 changed (3.2%) |
+| `gds serve` | answers noul, choice and score | same | same |
+
+The answer figures are over the holds set for d1, and that is the model, not the backend: on
+the R9700 the same run with `float=32` is at mean 0.0242 / max 0.134 from the CPU, the float16
+and float32 runs of this backend are 0.0253 / 0.131 from each other, and the B50 and R9700
+runs 0.0246 / 0.132 from each other. Any two correct runs of this model at 8 bits differ by
+about that much; its scale is not set yet.
+
+Made-up states with three questions (noul, choice, score), client wall time, minimum of 3
+rounds; the B50 with production serving beside it:
+
+| tokens | Vulkan, B50 | SYCL, B50 | Vulkan, R9700 | Vulkan, RTX 4090 | CUDA, RTX 4090 |
+|---|---|---|---|---|---|
+| 150 | 132 ms | 176 | 64 | 71 | 25 |
+| 410 | 264 | 268 | 153 | 134 | 45 |
+| 920 | 541 | 263 | 322 | 267 | 90 |
+| 2,230 | 1,318 | 687 | 764 | 667 | 213 |
+| 7,780 | 5,177 | 4,600 | 2,737 | 2,634 | 868 |
+
+(The SYCL and CUDA columns are those backends' own measurements at about the same sizes.)
+Where the time goes at 2,230 tokens: on the B50 44% integer products, 28% delta net, the rest
+norms, quantizers and the float products; on the R9700 54% delta net, 34% integer products.
+The delta-net recurrence runs row by row and is the first thing to rewrite (in chunks, as
+matrix products) for this family.
+
+Before the model there was a 4-layer random-weight fixture in the release's layout. `gds check` on it, at the stages, blocks and graph levels with
 the same result at each:
 
 | | Arc Pro B50 | R9700 | RTX 4090 |
