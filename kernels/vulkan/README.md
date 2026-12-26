@@ -77,9 +77,12 @@ Float storage is float16 (`float=32` for float32); sums, norms, softmax and the 
 state are float32. Uploads are copied into a staging buffer first (never mapped from the
 caller's memory); ids and group lists go through a small host-visible arena.
 
-Feature level 2 is implemented for single chains: `glint_get_features` reports every stage
-operation except `GLINT_OP_GDN_BRANCH`, both new block kinds, pre-norm blocks and the pointer
-graph, and not `GLINT_FEATURE_BRANCH` (the host then sends one chain per question).
+Feature level 2 is implemented in full: `glint_get_features` reports every stage operation,
+both new block kinds, pre-norm blocks, the pointer graph and branched sequences (the delta net
+runs the state's rows, keeps its state matrix, and starts every branch from a copy of it;
+`branch=0` reports single chains only). The delta-net recurrence takes 6.6 microseconds a row
+on the B50 at 16 / 32 heads of 128 x 128 (7.6 on the R9700, 5.1 on the RTX 4090;
+`test/gdn_time.cpp`, checked against the plain recurrence on the CPU).
 
 ## Proofs
 
@@ -90,7 +93,7 @@ the CPU simulation's answers, largest probability difference per question.
 | | Arc Pro B50 | R9700 | RTX 4090 |
 |---|---|---|---|
 | `backend_conformance` (13 tests, level 2 included) | pass, also with `float=32`, `gemm=dot;attention=plain`, `gemm=plain` | pass (same modes) | pass (same modes) |
-| `decider4b_graph` (stages, blocks, graph; single chains) | pass | not run yet | not run yet |
+| `decider4b_graph` (stages, blocks, graph) | pass, branched and single chains | pass, single chains (the branched form was written after this card's window) | pass, branched |
 | golden (a) | 142 of 142 bit-exact | 142 of 142 bit-exact | 142 of 142 bit-exact |
 | golden (b) quantizer | 0.56% of codes differ by 1 step at most (float16 input) | same | same |
 | answers, 639 requests / 3,333 answers | mean 0.0056, p99 0.029, max 0.083; 16 decisions changed (0.48%): PASS | mean 0.0056, p99 0.031, max 0.112; 13 changed (0.39%): PASS | mean 0.0056, p99 0.032, max 0.078; 12 changed (0.36%): PASS |
@@ -99,6 +102,25 @@ the CPU simulation's answers, largest probability difference per question.
 For scale: the SYCL backend on the same 42-request sample is at mean 0.0044 / max 0.032 from
 the same reference, the Vulkan backend at 0.0044 / 0.029 (served, B50); the reference itself is
 0.0040 / 0.026 from the float32 model. HIP's full run: mean 0.0054, 11 changed of 3,333.
+
+The Decider-4B family (feature level 2) so far has a 4-layer random-weight fixture in the
+release's layout, not the model. `gds check` on it, at the stages, blocks and graph levels with
+the same result at each:
+
+| | Arc Pro B50 | R9700 | RTX 4090 |
+|---|---|---|---|
+| golden (a) | 26 of 26 bit-exact | 26 of 26 bit-exact | 26 of 26 bit-exact |
+| golden (b) quantizer | at most 0.68% of an input's codes differ, by 1 step | same | same |
+| answers (70 requests / 215 answers), float16 buffers | mean 0.0141, max 0.118, 4 changed: over the hold | mean 0.0147, max 0.112, 3 changed: over the hold | mean 0.0142, max 0.132, 6 changed: over the hold |
+| answers, `float=32` | mean 0.0040, max 0.053, 1 changed: PASS | mean 0.0037, max 0.053, 0 changed: PASS | mean 0.0036, max 0.034, 1 changed: PASS |
+
+The float16 miss is the fixture, not a defect: the HIP and CUDA backends miss it by the same
+amount, and with float32 buffers this backend meets the CPU's own figure (0.0045 / 0.055).
+No single buffer is responsible. With float32 buffers and one class rounded to float16 in
+place (`round16=`), the residual stream alone gives mean 0.0121, the block-input norm alone
+0.0147, the integer-product outputs alone 0.0131, the block output alone 0.0115, all four
+0.0133; keeping only the residual stream in float32 (`residual=32`) gives 0.0131. A random
+model spreads any 1e-3 perturbation the same way, wherever it enters.
 
 ## Speed
 
@@ -147,6 +169,10 @@ float16, no rotation and no activation codes:
   `test/fp8_test.cpp` checks it against a CPU reference on every finite byte value (both zeros
   and the subnormals included): within 1e-5 of the result rms with float32 buffers, within
   float16 rounding (1.5e-3) with float16 buffers.
+- **Rate**, x10^12 multiply-accumulates a second at 1,024 x 7,680 x 2,048: 2.0 on the B50
+  (8 x 16 x 16 tiles), **15.4 on the R9700**, 3.0 on the RTX 4090 at a smaller shape with its
+  services running; the scalar form 0.5 (B50) and 1.7 (R9700). The int8 product on the same
+  cards: 11 to 17, 44 and 18.
 - **Not behind the ABI yet.** ABI 1 has no float weight kind, so the entry points are
   provisional (`glint_x_weight_upload_e4m3`, `glint_x_gemm_float`) and `gds` cannot serve the
   build until the header and the host add it.
@@ -166,6 +192,9 @@ float16, no rotation and no activation codes:
 | `attention=auto\|coop\|plain` | attention products |
 | `tiles=auto\|4x4\|4x2`, `subgroup=N` | cooperative-matrix tiles per work group, subgroup size |
 | `fp8=auto\|plain` | the 8-bit float product |
+| `branch=0` | report single chains only |
+| `residual=32` | whole-forward level with float16 buffers: residual stream in float32 |
+| `round16=MASK` | diagnostic, with `float=32`: round to float16 in place the residual stream (1), block-input norm (2), integer-product outputs (4), block output (8) |
 | `split=N` | outputs per launch of a product (default 7680) |
 | `attn_mb=N`, `gdn_rows=N` | attention score scratch per pass; rows per launch of the delta-net recurrence |
 | `pool_mb=N`, `stage_mb=N` | idle request memory kept; staging buffer |
