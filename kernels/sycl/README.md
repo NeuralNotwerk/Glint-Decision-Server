@@ -82,7 +82,30 @@ the float16 HIP and CUDA backends: 12.6-13% and 35-36%, the same growth). Its 21
 the Python simulation: mean 0.0145, 99th percentile 0.112, largest 0.113, 7 decisions changed,
 over the answer holds (0.012 / 0.07 / 2%) where the CPU backend gets 0.0045 / 0.038 / 0.055: a
 random model has no trained margin to absorb half-precision rounding. 70 requests, 18,215 tokens,
-0.3 s of device time. The real calibrated model has not been run yet.
+0.3 s of device time.
+
+The real calibrated Decider-4B (8-bit, 32 layers), `gds check --golden` at the stage and block
+levels, identical (2026-12-26): 208 of 208 products bit-exact; quantizer codes differ on at most
+0.400% of an input, by one step, steps within 3.8e-4; golden PASS (the float32 CPU backend: the
+same three figures). Load 9 s. Answer statistics over a request sample: not run yet.
+
+Served with `gds serve` at the block level (noul, choice and score questions answered), made-up
+states with three questions, client wall time, best of 6 over two runs, production serving on the
+same card throughout (times of one size varied by up to 2x between runs):
+
+| input tokens | time |
+|---|---|
+| 161 | 176 ms |
+| 426 | 268 ms |
+| 946 | 263 ms |
+| 2,326 | 687 ms |
+| 7,966 | 4.6 s |
+
+Card memory of the process: 6.1-6.4 GiB at peak (the 7,966-token request). Where a 2,326-token
+request spends its time, every stage waited for (so the sum is above the served time): integer
+products 287 ms, the delta-net recurrence 104 of 133 for the whole operation, attention 104
+(8 layers, 256-wide heads), the float a/b projection 90 (since moved to a 128-wide kernel, about a
+third of that), quantizer 53, SwiGLU 24, residual adds 12.
 
     GDS_NAME_PREFIX=<prefix> GDS_ENV="-e GLINT_TEST_BACKEND=/w/build/libglint_sycl.so" GDS_PCI=... \
         ./run.sh conf 120 build/backend_conformance --test-threads=1     # the cargo test binary, copied to build/

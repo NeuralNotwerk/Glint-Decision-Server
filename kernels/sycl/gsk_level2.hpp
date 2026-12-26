@@ -52,6 +52,22 @@ inline sycl::event linear_bias_f(sycl::queue & q, const sycl::half * x, const sy
     });
 }
 
+// The same product without bias, K a multiple of 128: 128 elements per register operation.
+inline sycl::event linear_x(sycl::queue & q, const sycl::half * x, const sycl::half * w, sycl::half * out, size_t T, size_t K, size_t O) {
+    return q.parallel_for(sycl::range<2>(T, O), [=](sycl::id<2> idx) SYCL_ESIMD_KERNEL {
+        const sycl::half * xr = x + idx[0] * K, * wr = w + idx[1] * K;
+        es::simd<float, 128> acc(0.0f);
+        for (size_t b = 0; b < K / 128; ++b) {
+            es::simd<sycl::half, 128> hx, hw;
+            hx.copy_from(xr + b * 128);
+            hw.copy_from(wr + b * 128);
+            acc = acc + es::convert<float>(hx) * es::convert<float>(hw);
+        }
+        es::simd<sycl::half, 1> r = es::convert<sycl::half>(es::simd<float, 1>(hsum<128>(acc)));
+        r.copy_to(out + idx[0] * O + idx[1]);
+    });
+}
+
 // Attention step 1 with the rotation on the first 2 * hr elements of each head, in pairs
 // (i, i + hr), by the precomputed cos / sin tables (float [T, hr]). Every Q and K head vector is
 // RMS-normalised over its D elements first (weights qn / kn, float [D]).

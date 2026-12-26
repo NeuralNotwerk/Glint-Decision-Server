@@ -1001,7 +1001,8 @@ int glint_block_run(glint_device * dev, const glint_block * block, const glint_r
             glint_buffer * z = s.buf(T, c.w_z->rows);
             must(dev, glint_gemm(dev, codes, c.w_z, z));
             glint_buffer * ab = s.buf(T, c.ab->rows);
-            must(dev, glint_linear(dev, n, c.ab, ab));
+            if (c.ab->cols == n->cols && n->cols % 128 == 0) { prof PL(dev, "linear"); linear_x(dev->q, n->p, c.ab->h, ab->p, T, n->cols, c.ab->rows); }
+            else must(dev, glint_linear(dev, n, c.ab, ab));
             glint_buffer * y = s.buf(T, c.w_z->rows);
             must(dev, glint_gdn(dev, qkv, z, ab, &c.shape, c.kernel, c.a_log, c.dt_bias, c.norm, c.eps, ctx, y));
             must(dev, glint_gemm(dev, s.quant(y, c.q_out), c.w_out, n));

@@ -14,7 +14,7 @@ TAG=$1; shift
 R=$(readlink -f /dev/dri/by-path/pci-$GDS_PCI-render)
 C=$(readlink -f /dev/dri/by-path/pci-$GDS_PCI-card)
 ROOT=${GDS_RELEASE_ROOT:-$GDS_RELEASE}
-docker run -d --rm --name gds-sycl-$TAG --device $R --device $C -e UR_LOADER_USE_LEVEL_ZERO_V2=0 \
+docker run -d --rm --name ${GDS_NAME_PREFIX:-gds-sycl}-$TAG --network bridge --device $R --device $C -e UR_LOADER_USE_LEVEL_ZERO_V2=0 \
   -e SYCL_CACHE_PERSISTENT=1 -e SYCL_CACHE_DIR=/w/build/cache \
   -u "$(id -u):$(id -g)" --group-add "$(stat -c %g $R)" -e HOME=/tmp \
   -v "$HERE":/w -w /w -v "$GDS_GDS":/gds:ro -v "$GDS_MODEL":/model/$(basename "$GDS_MODEL"):ro -v "$ROOT":"$ROOT":ro \
