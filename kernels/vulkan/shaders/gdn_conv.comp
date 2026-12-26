@@ -1,6 +1,9 @@
 // Gated delta net, steps 1 and 2, for rows [t0, t0 + n) of one chain: the short causal
 // convolution over the chain and SiLU, then unit-length queries and keys.
-//   c[t][ch] = silu(sum_{i<K} kernel[ch][i] * qkv[t - (K-1-i)][ch])     (rows before 0 count as 0)
+//   c[t][ch] = silu(sum_{i<K} kernel[ch][i] * qkv[the (K-1-i)-th row before t][ch])   (a missing row counts as 0)
+// The rows are one segment of a branched sequence: it starts at row `first`, and the row
+// before `first` is row state - 1 (the end of the state; state == 0 for the state itself, which
+// has nothing before it).
 //   query head g:  c / sqrt(sum(c^2) + 1e-6) / sqrt(Dk);   key head g:  c / sqrt(sum(c^2) + 1e-6)
 // One work group per (segment, row): segments are the Hk query heads, the Hk key heads (Dk
 // channels each), then the Hv value heads (Dv channels, not normalised). Output float32,
@@ -10,7 +13,7 @@
 #extension GL_KHR_shader_subgroup_basic : require
 #extension GL_KHR_shader_subgroup_arithmetic : require
 layout(local_size_x = 64) in;
-layout(push_constant) uniform P { uint C, K, Hk, Dk, Dv, t0; } p;
+layout(push_constant) uniform P { uint C, K, Hk, Dk, Dv, t0, first, state; } p;
 layout(binding = 0) readonly buffer X { FT qkv[]; };
 layout(binding = 1) readonly buffer W { FT kernel[]; };
 layout(binding = 2) buffer O { float c[]; };
@@ -26,7 +29,8 @@ void main() {
         float v = 0.0;
         for (uint i = 0; i < p.K; i++) {
             const uint back = p.K - 1 - i;
-            if (back <= t) v += float(kernel[ch * p.K + i]) * float(qkv[(t - back) * p.C + ch]);
+            const int src = back <= t - p.first ? int(t - back) : int(p.state) - int(back - (t - p.first));
+            if (src >= 0) v += float(kernel[ch * p.K + i]) * float(qkv[uint(src) * p.C + ch]);
         }
         v = v / (1.0 + exp(-v));
         c[tl * p.C + ch] = v;

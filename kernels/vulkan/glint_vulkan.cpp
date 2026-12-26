@@ -24,6 +24,7 @@
 //   tiles=auto|4x4|4x2            cooperative-matrix tiles per work group
 //   subgroup=N                    subgroup size for the cooperative-matrix kernels (default: the smallest)
 //   fp8=auto|plain                the 8-bit float weight product: cooperative matrix where there is one, or scalar
+//   branch=0                      report single chains only (no branched sequences)
 //   gdn_rows=N                    rows per launch of the gated-delta-net recurrence (default 256)
 //   attn_mb=N                     score scratch per attention pass (default 96); sets the queries per pass
 //   pool_mb=N                     idle request memory kept for reuse (default 192)
@@ -103,6 +104,7 @@ struct glint_device {
     uint32_t fm_m = 8, fm_n = 16, fm_k = 16;              // float16 tiles
     uint32_t cm_bm = 4, cm_bn = 2, fm_bm = 4, fm_bn = 2;  // tiles per work group (rows x outputs)
     uint32_t split = 7680;
+    bool chains_only = false;
     uint64_t gdn_rows = 256; // rows per launch of the gated-delta-net recurrence
     uint64_t attn_scratch = 96ull << 20;
     uint64_t pool_cap = 192ull << 20, pool_bytes = 0, stage_bytes = 64ull << 20;
@@ -493,31 +495,74 @@ void op_prepare_rope(Dev* d, glint_buffer* qkv, const glint_attn_shape* s, const
     d->give(own);
 }
 
-// The gated delta net over one chain (see shaders/gdn_*.comp): rows in ranges, the state
-// S [Hv][Dv][Dk] float32 carried from one range to the next.
+// The row segments of a (possibly branched) sequence: the state, then each branch. `first` is
+// the segment's first row and `before` the count of state rows that precede it along its chain.
+struct Segment {
+    uint64_t first, end, before;
+};
+std::vector<Segment> segments(const glint_run_context* ctx, uint64_t T) {
+    const uint64_t state = (ctx && ctx->state_len < T) ? ctx->state_len : T;
+    std::vector<Segment> out;
+    if (state) out.push_back({0, state, 0});
+    for (uint64_t t = state; t < T;) {
+        uint64_t e = t + 1;
+        while (e < T && ctx->group[e] == ctx->group[t]) e++;
+        out.push_back({t, e, state});
+        t = e;
+    }
+    return out;
+}
+
+// pos(t) of a branched sequence
+std::vector<int32_t> branch_positions(const glint_run_context* ctx, uint64_t T) {
+    std::vector<int32_t> pos(T);
+    const uint64_t pos0 = ctx ? ctx->pos0 : 0;
+    for (const Segment& s : segments(ctx, T))
+        for (uint64_t t = s.first; t < s.end; t++) pos[t] = static_cast<int32_t>(pos0 + s.before + (t - s.first));
+    return pos;
+}
+
+// The gated delta net (see shaders/gdn_*.comp): rows in ranges, the state S [Hv][Dv][Dk]
+// float32 carried from one range to the next; every branch starts from a copy of S as the
+// state's rows left it (zero when there are none).
 void op_gdn(Dev* d, const glint_buffer* qkv, const glint_buffer* z, const glint_buffer* ab, const glint_gdn_shape* s, const glint_tensor* kernel,
-            const glint_tensor* a_log, const glint_tensor* dt_bias, const glint_tensor* norm, float eps, glint_buffer* out) {
+            const glint_tensor* a_log, const glint_tensor* dt_bias, const glint_tensor* norm, float eps, const glint_run_context* ctx, glint_buffer* out) {
     const uint64_t T = qkv->rows;
     if (!T) return;
     const uint32_t Hk = s->key_heads, Hv = s->value_heads, Dk = s->key_dim, Dv = s->value_dim, C = static_cast<uint32_t>(qkv->cols);
     const uint64_t rows = std::min<uint64_t>(T, std::max<uint64_t>(16, std::min<uint64_t>(d->gdn_rows, (48ull << 20) / (static_cast<uint64_t>(C) * 4))));
-    gvk::Buf S = d->take(static_cast<uint64_t>(Hv) * Dv * Dk * 4), c = d->take(rows * C * 4), o = d->take(rows * Hv * Dv * 4);
-    d->vk.fill(S.buf, 0, static_cast<uint64_t>(Hv) * Dv * Dk * 4);
-    for (uint64_t t0 = 0; t0 < T; t0 += rows) {
-        const uint64_t n = std::min(rows, T - t0);
-        const uint32_t p1[6] = {C, static_cast<uint32_t>(kernel->cols), Hk, Dk, Dv, static_cast<uint32_t>(t0)};
-        d->run(d->p_gdn_conv, {whole(qkv->b), whole(kernel->b), whole(c)}, p1, sizeof(p1), 2 * Hk + Hv, n);
-        const uint32_t p2[8] = {C, Hk, Hv, Dk, Dv, static_cast<uint32_t>(t0), static_cast<uint32_t>(n), (Dk % 4 == 0 && C % 4 == 0) ? 1u : 0u};
-        d->run(d->p_gdn_step, {whole(c), whole(ab->b), whole(a_log->b), whole(dt_bias->b), whole(S), whole(o), whole(c), whole(S)}, p2, sizeof(p2), (Dv + 63) / 64, Hv);
-        struct {
-            uint32_t Hv, Dv, t0;
-            float eps;
-        } p3 = {Hv, Dv, static_cast<uint32_t>(t0), eps};
-        d->run(d->p_gdn_norm, {whole(o), whole(z->b), whole(norm->b), whole(out->b)}, &p3, sizeof(p3), Hv, n);
+    const uint64_t sbytes = static_cast<uint64_t>(Hv) * Dv * Dk * 4;
+    const std::vector<Segment> segs = segments(ctx, T);
+    const bool has_trunk = segs[0].before == 0 && (ctx == nullptr || ctx->state_len > 0);
+    const bool branched = segs.size() > 1 || !has_trunk;
+    gvk::Buf S = d->take(sbytes), c = d->take(rows * C * 4), o = d->take(rows * Hv * Dv * 4), trunk;
+    if (branched) {
+        trunk = d->take(sbytes);
+        d->vk.fill(trunk.buf, 0, sbytes);
+    }
+    d->vk.fill(S.buf, 0, sbytes);
+    for (size_t si = 0; si < segs.size(); si++) {
+        const Segment& g = segs[si];
+        const bool is_trunk = has_trunk && si == 0;
+        if (!is_trunk) d->vk.copy(trunk.buf, 0, S.buf, 0, sbytes); // a branch starts from the end of the state
+        for (uint64_t t0 = g.first; t0 < g.end; t0 += rows) {
+            const uint64_t n = std::min(rows, g.end - t0);
+            const uint32_t p1[8] = {C, static_cast<uint32_t>(kernel->cols), Hk, Dk, Dv, static_cast<uint32_t>(t0), static_cast<uint32_t>(g.first), static_cast<uint32_t>(g.before)};
+            d->run(d->p_gdn_conv, {whole(qkv->b), whole(kernel->b), whole(c)}, p1, sizeof(p1), 2 * Hk + Hv, n);
+            const uint32_t p2[8] = {C, Hk, Hv, Dk, Dv, static_cast<uint32_t>(t0), static_cast<uint32_t>(n), (Dk % 4 == 0 && C % 4 == 0) ? 1u : 0u};
+            d->run(d->p_gdn_step, {whole(c), whole(ab->b), whole(a_log->b), whole(dt_bias->b), whole(S), whole(o), whole(c), whole(S)}, p2, sizeof(p2), (Dv + 63) / 64, Hv);
+            struct {
+                uint32_t Hv, Dv, t0;
+                float eps;
+            } p3 = {Hv, Dv, static_cast<uint32_t>(t0), eps};
+            d->run(d->p_gdn_norm, {whole(o), whole(z->b), whole(norm->b), whole(out->b)}, &p3, sizeof(p3), Hv, n);
+        }
+        if (is_trunk && branched) d->vk.copy(S.buf, 0, trunk.buf, 0, sbytes); // keep the state's S for the branches
     }
     d->give(S);
     d->give(c);
     d->give(o);
+    d->give(trunk);
 }
 
 const char* gdn_shape_error(const glint_buffer* qkv, const glint_buffer* z, const glint_buffer* ab, const glint_gdn_shape* s, const glint_tensor* kernel,
@@ -632,10 +677,10 @@ void parse_options(const char* options, gvk::Options* vo, std::map<std::string, 
         if (item.empty()) continue;
         size_t eq = item.find('=');
         std::string key = item.substr(0, eq), val = eq == std::string::npos ? "" : item.substr(eq + 1);
-        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile", "attn_mb", "tiles", "subgroup", "fp8", "gdn_rows"};
+        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile", "attn_mb", "tiles", "subgroup", "fp8", "gdn_rows", "branch"};
         bool ok = false;
         for (const char* k : known) ok = ok || key == k;
-        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, attn_mb, pool_mb, stage_mb, profile, tiles, subgroup, fp8, gdn_rows)");
+        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, attn_mb, pool_mb, stage_mb, profile, tiles, subgroup, fp8, gdn_rows, branch)");
         (*kv)[key] = val;
     }
     if (kv->count("device")) vo->device = std::atoi((*kv)["device"].c_str());
@@ -672,6 +717,7 @@ int glint_open(const char* options, glint_device** out) {
         if (kv.count("pool_mb")) d->pool_cap = static_cast<uint64_t>(std::max(0, std::atoi(kv["pool_mb"].c_str()))) << 20;
         if (kv.count("stage_mb")) d->stage_bytes = static_cast<uint64_t>(std::max(1, std::atoi(kv["stage_mb"].c_str()))) << 20;
         if (kv.count("attn_mb")) d->attn_scratch = static_cast<uint64_t>(std::max(1, std::atoi(kv["attn_mb"].c_str()))) << 20;
+        d->chains_only = kv.count("branch") && kv["branch"] == "0";
         if (kv.count("gdn_rows")) d->gdn_rows = static_cast<uint64_t>(std::max(1, std::atoi(kv["gdn_rows"].c_str())));
         d->profile = kv.count("profile") && kv["profile"] != "0";
 
@@ -1360,7 +1406,7 @@ void block_run(Dev* dev, const glint_block* block, const glint_run_context* ctx,
     };
     if (block->kind == GLINT_BLOCK_GDN) {
         const auto& c = block->gdn;
-        if (ctx->state_len < T) throw std::runtime_error("glint_block_run: this backend runs single chains only (it does not report GLINT_FEATURE_BRANCH)");
+        if (ctx->state_len < T && !ctx->group) throw std::runtime_error("glint_block_run: a branched sequence needs group ids for the rows after the state");
         s.norm(h, c.norm_in, c.eps, nullptr, n);
         glint_codes* codes = s.quantize(n, c.q_in);
         glint_buffer *qkv = s.buf(T, c.w_qkv->rows), *z = s.buf(T, c.w_z->rows), *ab = s.buf(T, c.ab->rows);
@@ -1373,7 +1419,7 @@ void block_run(Dev* dev, const glint_block* block, const glint_run_context* ctx,
         if (const char* e = gdn_shape_error(qkv, z, ab, &c.shape, c.kernel, c.a_log, c.dt_bias, c.norm)) throw std::runtime_error(std::string("glint_block_run: ") + e);
         glint_buffer* g = s.buf(T, static_cast<uint64_t>(c.shape.value_heads) * c.shape.value_dim);
         dev->prof_begin();
-        op_gdn(dev, qkv, z, ab, &c.shape, c.kernel, c.a_log, c.dt_bias, c.norm, c.eps, g);
+        op_gdn(dev, qkv, z, ab, &c.shape, c.kernel, c.a_log, c.dt_bias, c.norm, c.eps, ctx, g);
         dev->prof_end(ST_GDN);
         s.gemm(s.quantize(g, c.q_out), c.w_out, n);
         finish(c.norm_out, c.eps);
@@ -1383,7 +1429,8 @@ void block_run(Dev* dev, const glint_block* block, const glint_run_context* ctx,
         if (!D || !Hk || H % Hk || c.w_qkv->rows != (H + 2 * Hk) * D || c.w_gate->rows != H * D || c.rope_dim % 2 || c.rope_dim > D ||
             c.q_norm->rows * c.q_norm->cols != D || c.k_norm->rows * c.k_norm->cols != D)
             throw std::runtime_error("glint_block_run: gated attention shapes do not chain");
-        if (c.mask_kind == GLINT_MASK_BRANCH && ctx->state_len < T) throw std::runtime_error("glint_block_run: this backend runs single chains only (it does not report GLINT_FEATURE_BRANCH)");
+        const bool branched = c.mask_kind == GLINT_MASK_BRANCH && ctx->state_len < T;
+        if (branched && !ctx->group) throw std::runtime_error("glint_block_run: a branched sequence needs group ids for the rows after the state");
         if (c.mask_kind == GLINT_MASK_WINDOW && !c.window) throw std::runtime_error("glint_block_run: window must be at least 1");
         s.norm(h, c.norm_in, c.eps, nullptr, n);
         glint_codes* codes = s.quantize(n, c.q_in);
@@ -1391,7 +1438,10 @@ void block_run(Dev* dev, const glint_block* block, const glint_run_context* ctx,
         s.gemm(codes, c.w_qkv, qkv);
         s.gemm(codes, c.w_gate, gate);
         dev->prof_begin();
-        op_prepare_rope(dev, qkv, &c.shape, c.q_norm, c.k_norm, c.eps, c.rope_theta, c.rope_dim, nullptr, ctx->pos0);
+        if (branched) {
+            const std::vector<int32_t> pos = branch_positions(ctx, T);
+            op_prepare_rope(dev, qkv, &c.shape, c.q_norm, c.k_norm, c.eps, c.rope_theta, c.rope_dim, pos.data(), 0);
+        } else op_prepare_rope(dev, qkv, &c.shape, c.q_norm, c.k_norm, c.eps, c.rope_theta, c.rope_dim, nullptr, ctx->pos0);
         dev->prof_end(ST_PREPARE);
         glint_mask mask{c.mask_kind, c.window, ctx->state_len, ctx->group};
         glint_buffer* y = s.buf(T, H * D);
@@ -1559,11 +1609,15 @@ int glint_get_features(glint_device* dev, glint_features* f) {
     glint_features mine{};
     mine.struct_size = std::min<uint32_t>(f->struct_size, sizeof(glint_features));
     mine.feature_level = GLINT_ABI_FEATURE_LEVEL;
-    // single chains: a branched sequence is not taken (no GLINT_OP_GDN_BRANCH, no GLINT_FEATURE_BRANCH)
-    mine.ops = GLINT_OP_ADD | GLINT_OP_LINEAR_BIAS | GLINT_OP_ATTENTION_ROPE | GLINT_OP_GATE | GLINT_OP_GDN | GLINT_OP_POINTER_HEAD | GLINT_OP_MASK_BRANCH;
+    mine.ops = GLINT_OP_ADD | GLINT_OP_LINEAR_BIAS | GLINT_OP_ATTENTION_ROPE | GLINT_OP_GATE | GLINT_OP_GDN | GLINT_OP_POINTER_HEAD | GLINT_OP_MASK_BRANCH |
+               GLINT_OP_GDN_BRANCH;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) |
                        (1ull << GLINT_BLOCK_GATED_ATTENTION);
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_GRAPH_POINTER;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER;
+    if (dev->chains_only) { // "branch=0": report single chains only (the host then sends one chain per question)
+        mine.ops &= ~static_cast<uint64_t>(GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH);
+        mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_BRANCH);
+    }
     std::memcpy(f, &mine, mine.struct_size);
     return 0;
 }
@@ -1624,10 +1678,10 @@ int glint_gdn(glint_device* dev, const glint_buffer* qkv, const glint_buffer* z,
     if (const char* e = gdn_shape_error(qkv, z, ab, s, kernel, a_log, dt_bias, norm)) return fail(dev, std::string("glint_gdn: ") + e);
     if (out->rows != qkv->rows || out->cols != static_cast<uint64_t>(s->value_heads) * s->value_dim) return fail(dev, "glint_gdn: out must be [T, Hv Dv]");
     if (out == qkv || out == z || out == ab) return fail(dev, "glint_gdn: out must not alias an input");
-    if (ctx && ctx->state_len < qkv->rows) return fail(dev, "glint_gdn: this backend runs single chains only (it does not report GLINT_OP_GDN_BRANCH)");
+    if (ctx && ctx->state_len < qkv->rows && !ctx->group) return fail(dev, "glint_gdn: a branched sequence needs group ids for the rows after the state");
     GUARD_BEGIN
     dev->prof_begin();
-    op_gdn(dev, qkv, z, ab, s, kernel, a_log, dt_bias, norm, eps, out);
+    op_gdn(dev, qkv, z, ab, s, kernel, a_log, dt_bias, norm, eps, ctx, out);
     dev->prof_end(ST_GDN);
     return 0;
     GUARD_END(dev)
@@ -1678,7 +1732,7 @@ int glint_graph_create_pointer(glint_device* dev, const glint_block* const* bloc
 int glint_graph_run_pointer(glint_device* dev, const glint_graph* g, const glint_pointer_request* r, float* out) {
     if (!dev || !g || !r || !out || !r->ids || !r->rows || !r->counts) return fail(dev, "glint_graph_run_pointer: NULL argument");
     if (!g->pointer) return fail(dev, "glint_graph_run_pointer: the graph has no pointer head");
-    if (r->state_len < r->n_tokens) return fail(dev, "glint_graph_run_pointer: this backend runs single chains only (it does not report GLINT_FEATURE_BRANCH)");
+    if (r->state_len < r->n_tokens && !r->group) return fail(dev, "glint_graph_run_pointer: a branched sequence needs group ids for the rows after the state");
     const uint64_t d = g->embed->cols;
     uint64_t n = 0;
     for (uint64_t i = 0; i < r->n_questions; i++) n += r->counts[i];
