@@ -58,6 +58,25 @@ Three reference files hold the detail. Read each before the step that uses it:
 - **Record every measurement** with its configuration where it will be found again (the backend's
   README for results, a ledger outside the repository for raw runs).
 
+## Working habits that this job punishes you for skipping
+
+- **Read before you write.** Read the release's own code for a part (renderer, model, read-out)
+  to the end before drafting that part. A draft written from the model card gets rewritten.
+- **Keep the paperwork current.** `docs/<family>.md`, `tokens_ref.py` and `ref.py` are written in
+  steps 1 and 2, before any Rust. They are what the Rust is checked against.
+- **Long jobs run detached, with a log and checkpoints.** A calibration pass, a GPTQ solve or an
+  evaluation takes from minutes to hours. Start it so it survives your own command limits
+  (`setsid nohup <command> > <log> 2>&1 &`), make it write a checkpoint it can resume from, and
+  say in the ledger when it should finish.
+- **Wait properly.** While a long job runs, do other work that does not depend on it. When there
+  is none, check once every few minutes with a single command that sleeps and then reads the end
+  of the log (`sleep 280; tail -n 5 <log>`). Do not poll in a tight loop.
+- **Shared code is other families' code.** A change to the request contract, the read-out or a
+  backend library must leave every existing family's tests and golden checks passing. Run them
+  before going on, and say in the family document what you changed outside your own folder.
+- **Calibration and evaluation never share a request.** The tiny fixture may use anything; the
+  real build is calibrated on the calibration set only.
+
 ## Step 0: is it a new family or a new build?
 
 A new **build** of an existing family (other bit widths, equalisation, a fine-tune with the same
@@ -149,7 +168,10 @@ The 8-bit integer build comes first and must be accepted before any other type i
 `references/builds.md` has every build type, its conversion commands and where it can run.
 
 `calib/<family>/`, following `calib/decider4b/` (`calibrate.py`, `build.py`, `pack.py`,
-`golden.py`, `evalq.py`). On CPU. Check free memory first and bound the thread count: Hessians
+`golden.py`, `evalq.py`). Most of those scripts are generic. The model-specific unit of work is the
+adapter they all import (`dq.py` there): loading the release, naming each GEMM input and its
+matrices, and the integer forward pass. Write and test that one file first, on the tiny fixture;
+the other scripts then need only their paths and names changed. On CPU. Check free memory first and bound the thread count: Hessians
 for wide inputs are large.
 
 1. `calibrate.py`: one pass of the calibration requests; per GEMM input the Hessian of the
