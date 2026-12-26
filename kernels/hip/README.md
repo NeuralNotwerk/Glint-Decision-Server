@@ -1,6 +1,7 @@
 # Glint HIP backend (AMD RDNA4: Radeon RX 9000 series, Radeon AI PRO R9700)
 
-`libglint_hip.so` implements `../glint_backend.h` at the stage and block levels for gfx12 cards
+`libglint_hip.so` implements `../glint_backend.h` at the stage and block levels, feature level 2 included (gated delta
+net, gated attention, pre-norm blocks, pointer head, branched sequences), for gfx12 cards
 (wave32, 128-bit WMMA operands). It refuses to open any other architecture: RDNA3 has neither the
 `16x16x32_iu4` form nor this fragment layout.
 
@@ -8,6 +9,7 @@
 |---|---|
 | `ghk_gemm.h` | s8 x s8 (`v_wmma_i32_16x16x16_iu8`) and s4 x s4 (`v_wmma_i32_16x16x32_iu4`) products: one kernel over bytes, whole-K int32 sums, fp16 scale on store |
 | `ghk_float.h` | quantizer (sign flip, Hadamard-128 inside a wave, rms, round half even, clamp), RMSNorm, SwiGLU, gated conv, RoPE, attention (two fp16 WMMA products with the softmax streamed in registers), head |
+| `ghk_gdn.h` | gated delta net with a column of the state per lane in registers; pointer head; add, gate |
 | `glint_hip.hip` | the C ABI: uploads, memory, stages, blocks |
 | `tests/test_hip.cpp` | through the ABI only: random shapes, a d1q file on the golden vectors, product rate, attention against the CPU backend |
 | `tests/bench_f16.hip` | rocBLAS fp16 GEMM at the same shape, for comparison |
@@ -30,6 +32,14 @@
   the second (P V); K and V are laid out as WMMA operands once per call; the softmax keeps a running
   maximum per query and rescales only in the rare block where a maximum rises.
 
+- Gated delta net: the columns of a head's state matrix never mix, so one lane owns one column and
+  keeps its 128 numbers in registers; a wave reads the row's key and query once into its own corner
+  of LDS; the previous row's rank-one write is folded into the next row's pass, so a row is one walk
+  over the registers with no barrier and no lane exchange. float32 throughout. The rows before
+  (convolution along the chain, SiLU, unit keys) and after (gated RMS norm) run a block a row.
+  Other key widths, or value widths that are not a multiple of 32, take a plain kernel with the
+  state in memory. Limits: 128 key heads, 256 value heads, 8 convolution taps.
+
 The product kernel's structure follows Radiance's int8 prefill tile (`libr4d/r4d_gemm_8a8_prefill.h`,
 Apache-2.0, Copyright 2026 Deadcode and the radiance contributors): fragment-order weights, the
 4 x 2 wave block, the padded LDS pitch, the LDS-only barrier and the band grouping are its findings.
@@ -50,7 +60,7 @@ Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `pci=<text>`, `w4a4=0
 4 x 4 pair), `pool_mb=<n>` (idle request memory kept for reuse, default 4096), `profile=1`
 (per-stage times on stderr, one line per request; every stage then waits for the device).
 
-## Measured on a Radeon AI PRO R9700 (210 W cap, card otherwise idle), 2026-12-25/26
+## Measured on a Radeon AI PRO R9700 (210 W cap, card otherwise idle), 2026-12-25
 
 Product rate, 7,680 outputs x K 2,048, x10^12 multiply-accumulates per second, fp16 store included.
 "Sustained" is the mean over 1.5 s of back-to-back products (the card settles at the power cap,
@@ -118,6 +128,17 @@ At short inputs the floor is about 700 kernel launches a request.
   | w4a4 | 0.0323 | 0.178 | 0.426 | 114 (3.42%) | over the holds |
 
   The CPU backend's figures for w8a8 are 0.0052 / 0.029 / 0.069.
+
+Feature level 2 (no model file; 2026-12-25 on the same card):
+
+- `backend_conformance`: 13 of 13, branched sequences included. `decider4b_graph` (a synthetic
+  four-layer container through the family's graph): stages and blocks, branched, pass.
+- `../sycl/tests/test_level2.cpp` (ABI only) against the CPU backend: all 18 cases pass, error about
+  5e-4 of the reference rms (the fp16 inputs and outputs). Gated delta net at 16 key / 32 value
+  heads of 128 x 128, whole call: 0.5 ms at 128 rows, 1.6 ms at 512, 6.6 ms at 2,048 (6.9 ms with a
+  quarter of the rows in branches). Attention with 256-wide heads and a branch mask: 0.5 ms at
+  1,000 rows.
+- Not yet run on a calibrated Decider-4B file (none exists yet).
 
 Not yet: level 3; the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
 fp16 step on 0.006% of values (never more).

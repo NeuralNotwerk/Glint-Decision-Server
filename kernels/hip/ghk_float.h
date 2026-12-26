@@ -196,13 +196,13 @@ __device__ __forceinline__ float dot_h(const _Float16* __restrict__ a, const _Fl
     return s;
 }
 
-// out [T][O] = x [T][d] @ w[O][d]^T
-__global__ void linear_kernel(const _Float16* __restrict__ X, const _Float16* __restrict__ W, _Float16* __restrict__ Y, uint32_t T,
-                              uint32_t d, uint32_t O) {
+// out [T][O] = x [T][d] @ w[O][d]^T (+ bias [O] when given)
+__global__ void linear_kernel(const _Float16* __restrict__ X, const _Float16* __restrict__ W, const float* __restrict__ bias,
+                              _Float16* __restrict__ Y, uint32_t T, uint32_t d, uint32_t O) {
     const size_t idx = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= (size_t) T * O) return;
     const size_t t = idx / O, o = idx % O;
-    Y[idx] = (_Float16) dot_h(X + t * d, W + o * d, d);
+    Y[idx] = (_Float16) (dot_h(X + t * d, W + o * d, d) + (bias ? bias[o] : 0.0f));
 }
 
 // out[r * nt + j] = dot(x[r], table[tok[j]])   (float32 out)
@@ -316,15 +316,16 @@ struct AttnArgs {
     const _Float16* vf;    // packed values
     const _Float16* gate;  // [T][H] logits, or NULL
     _Float16*       out;   // [T][H * D]
-    const int32_t*  group; // [nb * 16] (set mask)
+    const int32_t*  group; // [nb * 16] (set and branch masks)
     uint32_t T, cols, H, Hk, D, q0, nq, nb;
-    uint32_t mask_set, window, state_len;
+    uint32_t mask, window, state_len;  // mask: 0 window (also causal: a window of T), 1 set, 2 branch (window = all ones)
     float    sscale;       // log2(e) / sqrt(D): scores are kept as base-2 exponents
 };
 
 __device__ __forceinline__ bool attn_allowed(const AttnArgs& a, uint32_t i, uint32_t j, int gi) {
     if (j >= a.T) return false;
-    if (a.mask_set) return i < a.state_len || j < a.state_len || gi == a.group[j];
+    if (a.mask == 1u) return i < a.state_len || j < a.state_len || gi == a.group[j];
+    if (a.mask == 2u) return j <= i && (j < a.state_len || gi == a.group[j]);
     return j <= i && i - j < a.window;
 }
 
@@ -350,7 +351,7 @@ __global__ __launch_bounds__(256) void attn_kernel(AttnArgs a) {
     const uint32_t qt = wid / a.H, head = wid % a.H, g = head / (a.H / a.Hk);
     const uint32_t qr0 = a.q0 + qt * 16u;
     const uint32_t qi = min(qr0 + c, a.T - 1u);
-    const int      gi = a.mask_set ? a.group[qi] : 0;
+    const int      gi = a.mask ? a.group[qi] : 0;
 
     h8v qf[NS];
     f8v O[NS];
@@ -363,7 +364,7 @@ __global__ __launch_bounds__(256) void attn_kernel(AttnArgs a) {
     float m = kNegInf, l = 0.0f;
 
     uint32_t kb0 = 0, kb1 = a.nb;
-    if (!a.mask_set) {
+    if (a.mask != 1u) {
         kb0 = (qr0 + 1u > a.window ? qr0 + 1u - a.window : 0u) / 16u;
         kb1 = min(a.nb, (min(qr0 + 15u, a.T - 1u)) / 16u + 1u);
     }
@@ -381,8 +382,9 @@ __global__ __launch_bounds__(256) void attn_kernel(AttnArgs a) {
             S = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(kfr, qf[s], S);
         }
         const uint32_t klast = kb * 16u + 15u;
-        const bool full = klast < a.T && (a.mask_set ? (qr0 + 15u < a.state_len || klast < a.state_len)
-                                                     : (klast <= qr0 && qr0 + 15u - kb * 16u < a.window));
+        const bool full = klast < a.T && (a.mask == 1u   ? (qr0 + 15u < a.state_len || klast < a.state_len)
+                                          : a.mask == 2u ? (klast <= qr0 && klast < a.state_len)
+                                                         : (klast <= qr0 && qr0 + 15u - kb * 16u < a.window));
         float sv[8];
 #pragma unroll
         for (uint32_t j = 0; j < 8u; ++j) sv[j] = S[j] * a.sscale;
@@ -448,9 +450,9 @@ __global__ void attn_scalar_kernel(AttnArgs a) {
     const uint32_t ch = (uint32_t) (idx % nch), head = (uint32_t) ((idx / nch) % a.H), i = a.q0 + (uint32_t) (idx / ((size_t) nch * a.H));
     const uint32_t g = head / (a.H / a.Hk);
     const _Float16* q = a.qkv + (size_t) i * a.cols + (size_t) head * a.D;
-    const int gi = a.mask_set ? a.group[i] : 0;
+    const int gi = a.mask ? a.group[i] : 0;
     uint32_t j0 = 0, j1 = a.T;
-    if (!a.mask_set) { j0 = i + 1u > a.window ? i + 1u - a.window : 0u; j1 = i + 1u; }
+    if (a.mask != 1u) { j0 = i + 1u > a.window ? i + 1u - a.window : 0u; j1 = i + 1u; }
     float m = kNegInf;
     for (uint32_t j = j0; j < j1; ++j) {
         if (!attn_allowed(a, i, j, gi)) continue;
