@@ -123,6 +123,14 @@ layer at 9,288 rows, causal and branch mask, equal to the cuBLAS path within fp1
 - `backend_conformance`: 13 of 13, also with `attn=blas;attn_mb=1;gdn_rows=7;tile=small`.
 - `decider4b_graph`: stages, blocks and graph, each branched and as single chains.
 - `gds check --golden` (d1, 8-bit): PASS; quantizer codes differ on at most 0.56% of an input, by one step.
+- `gds check` on a four-layer random Decider-4B-shaped fixture (calibrated 8-bit), identical at the
+  stage, block and graph levels: 26 of 26 products bit-exact; quantizer codes differ on at most
+  0.67% of an input, by one step (golden gate PASS). Its 215 answers against the Python simulation:
+  mean 0.0154, 99th percentile 0.077, largest 0.093, 3 decisions changed, which is over the answer
+  holds (0.012 / 0.07) where the float32 CPU backend gets 0.0045. Inside the pass the share of
+  differing codes grows from 0.5% at the first input to 13% after the first gated delta net and
+  36% on average, the same growth this float16 backend shows on d1 (0.5% to 57% on average) where
+  the answers hold; on a random model there is no trained margin to absorb it.
 
 ## Not done
 
