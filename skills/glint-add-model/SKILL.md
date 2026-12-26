@@ -99,6 +99,23 @@ else calls what you are about to change. For a narrower question, run cgg yourse
 - **Checkpoints must be cheap.** Rewriting many gigabytes of statistics every few requests costs
   more than the work. Checkpoint on a time interval (every 10 to 15 minutes), and never start the
   solve from a partial pass.
+- **A refused command is final.** If a command is denied, or a tool or library is missing, write
+  down what is missing and carry on with what you have. Never reach the same end another way (a
+  different installer, a download, a wrapper). If the release pins a library version that is not
+  installed, compare against the installed one and record the difference.
+- **Commit after every step that passes, and always before a long job.** Reviewed fixes that sit
+  uncommitted for hours are lost with the session.
+- **Review once, early, and small.** If you want a review of your code, ask for one before the
+  long calibration, while its findings can still change the code: one reviewer, a fixed list of
+  files, read-only, no builds, no reviewers of its own.
+- **Use the waiting time.** While calibration runs: float32 reference answers for a few requests,
+  serving the tiny fixture, and the binaries and commands for the device steps.
+- **Say where a long job is.** Its progress lines print tokens done, the total and the time left;
+  request counts mislead when the long requests come last. When a new pass starts, the old pass's
+  "complete" marker is removed first, and a solve refuses statistics from a different pass.
+- **Keep the lists of what is not done current** in the family document and the ledger, at every
+  step. Record every command exactly as it was run, and how the calibration requests were chosen
+  as a rule someone else could apply: both go into the model card and the recipe later.
 - **Wait properly.** While a long job runs, do other work that does not depend on it. When there
   is none, check once every few minutes with a single command that sleeps and then reads the end
   of the log (`sleep 280; tail -n 5 <log>`). Do not poll in a tight loop.
@@ -128,6 +145,9 @@ Resolving conflicts:
   search for every use of what you changed (`docs/codemap/server-core.mmd`, then `cargo build`)
   and bring the new users along. Prefer the change that leaves `main`'s types alone: put what only
   your family needs in your family's own types.
+- **After undoing a change to shared code, search your own family for what used it** and fix
+  that; restoring a shared file can break your scripts.
+- Merge again just before card work: `main` moves during a long job.
 - After every merge, before anything else: `cargo build --release`, `cargo test --release`, the
   golden check of each existing family on CPU, and your own tiny fixture. A merge that passes
   these is committed as its own commit.
