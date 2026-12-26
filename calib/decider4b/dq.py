@@ -91,7 +91,7 @@ class Decider:
         assert not man["option_isolation"] and man["hybrid"]
         self.temperature = float(man.get("temperature", 1.0))
         c = self.model.config
-        HEADS.update(kv=c.num_key_value_heads, per_kv=c.num_attention_heads // c.num_key_value_heads, value=c.linear_num_value_heads)
+        HEADS.update(kv=c.num_key_value_heads, per_kv=c.num_attention_heads // c.num_key_value_heads, value=c.linear_num_value_heads, vdim=c.linear_value_head_dim)
         if EQ: equalize(self.model, torch.load(EQ)["d"])
         self.groups = {}          # set by wrap()
         self.on_pass = None       # called before every forward pass with "state" or "branch"
@@ -186,7 +186,11 @@ def wrap(dec):
     return q, groups
 
 
-def cache_path(name, w, a): return os.path.join(WORK, "builds", "cache-eq" if EQ else "cache", f"{name}.w{w}a{a}.pt")
+def cache_dir():
+    """builds/cache for the plain model; builds/cache-<equalisation file's stem> for an equalised one (eq.pt -> cache-eq)."""
+    return os.path.join(WORK, "builds", "cache-" + os.path.basename(EQ).rsplit(".", 1)[0] if EQ else "cache")
+
+def cache_path(name, w, a): return os.path.join(cache_dir(), f"{name}.w{w}a{a}.pt")
 
 
 def choose(cfg, gname):
@@ -285,15 +289,30 @@ HEADS = {}    # head counts of the loaded model (Decider.__init__): kv, per_kv, 
 def eq_expand(kind, d):
     """A group's free scale vector -> one factor per input channel."""
     if kind == "attn_out": kv, rep = HEADS["kv"], HEADS["per_kv"]; return d.reshape(kv, 1, -1).expand(kv, rep, d.numel() // kv).reshape(-1)   # [kv head][heads it serves][head_dim]
-    if kind == "gdn_out": return d.repeat(HEADS["value"])                                           # [value head][Dv]
-    return d
+    if kind == "gdn_out" and d.numel() == HEADS["vdim"]: return d.repeat(HEADS["value"])           # [value head][Dv], one factor per value channel
+    return d                                                                                        # (gdn_out with a per-head gated norm: any d)
 
 
-def eq_shared(kind, v):
-    """A per-channel quantity summed over the channels that must share one factor."""
+def eq_shared(kind, v, per_head=False):
+    """A per-channel quantity summed over the channels that must share one factor. per_head: the gated norm's
+    weight is [value heads, Dv] instead of [Dv], so a gated delta net's output has one factor per channel."""
+    if kind == "gdn_out" and per_head: return v
     if kind == "attn_out": return v.reshape(HEADS["kv"], HEADS["per_kv"], -1).sum(1).reshape(-1)
     if kind == "gdn_out": return v.reshape(HEADS["value"], -1).sum(0)
     return v
+
+
+class PerHeadGatedNorm(nn.Module):
+    """The release's gated RMS norm with a weight per value head: weight[h][j] in place of weight[j]. The release
+    calls it on rows [tokens * heads, Dv], heads innermost."""
+    def __init__(self, norm, d):
+        super().__init__()
+        self.weight = nn.Parameter(norm.weight.detach()[None, :] * d); self.eps = norm.variance_epsilon
+    def forward(self, hidden_states, gate):
+        h = hidden_states.float(); h = h * torch.rsqrt(h.pow(2).mean(-1, keepdim=True) + self.eps)
+        hv, dv = self.weight.shape
+        h = (self.weight * h.reshape(-1, hv, dv)).reshape(-1, dv)
+        return (h * torch.nn.functional.silu(gate.float())).to(hidden_states.dtype)
 
 
 def equalize(model, eq):
@@ -304,7 +323,9 @@ def equalize(model, eq):
             if hasattr(layer, "linear_attn"):
                 la = layer.linear_attn; d = eq[f"L{i}.gdn_in"]; norm_times(layer.input_layernorm, d)
                 for m in (la.in_proj_qkv, la.in_proj_z, la.in_proj_a, la.in_proj_b): m.weight.div_(d)
-                d = eq[f"L{i}.gdn_out"]; la.norm.weight.mul_(d); la.out_proj.weight.div_(eq_expand("gdn_out", d))
+                d = eq[f"L{i}.gdn_out"]; la.out_proj.weight.div_(eq_expand("gdn_out", d))
+                if d.numel() == la.norm.weight.numel(): la.norm.weight.mul_(d)
+                else: la.norm = PerHeadGatedNorm(la.norm, d.reshape(HEADS["value"], -1))
             else:
                 sa = layer.self_attn; d = eq[f"L{i}.attn_in"]; norm_times(layer.input_layernorm, d)
                 for m in (sa.q_proj, sa.k_proj, sa.v_proj): m.weight.div_(d)
