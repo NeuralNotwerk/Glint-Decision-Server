@@ -3,7 +3,7 @@
   build.py THREADS WBITS ABITS [NAME_REGEX]
 
 Per GEMM input: the activation step factor alpha (MSE search on calibration rows) and its measured relative
-noise. Per linear: Wiener target for that input noise, W_t = W H (H + N)^-1, then GPTQ against H + N.
+noise N. Per linear: GPTQ against H + N (dq.gptq).
 Nothing is rounded: every code comes out of the GPTQ loop. Results cached in $DQ_WORK/builds/cache/."""
 import sys, os, re, json, time, torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -17,14 +17,18 @@ for gname, g in groups.items():
     if not todo: continue
     st = torch.load(os.path.join(dq.WORK, "stats", f"{gname}.pt")); H = st["H"].double()
     alpha, relerr = d1q.best_alpha(st["samples"], abits)
-    N = relerr * torch.diag(H).mean()
-    Hn = H + torch.eye(H.shape[0], dtype=torch.float64) * N
-    shrink = torch.linalg.solve(Hn, H).T           # H (H+N)^-1  (both symmetric)
+    # The input's own quantization noise, as d1q models it: independent, variance N per coordinate. GPTQ runs
+    # against H + N. (d1's recipe also moves the target to W H (H + N)^-1 first; at 8-bit activations N is about
+    # 1e-4 of the mean diagonal and that correction is a full rows x cols^2 product per matrix, so it is applied
+    # only when WIENER=1. gptq_check.py measures what it is worth on this model.)
+    Hn = H + torch.eye(H.shape[0], dtype=torch.float64) * relerr * torch.diag(H).mean()
+    shrink = torch.linalg.solve(Hn, H).T.float() if os.environ.get("WIENER") == "1" else None           # H (H+N)^-1  (both symmetric)
     for ql in todo:
-        W = d1q.rotate_weight(ql.lin.weight.detach(), g.s).double() @ shrink
-        codes, scale, e0, e1 = d1q.gptq(W, Hn, wbits, 0.01)
+        W = d1q.rotate_weight(ql.lin.weight.detach(), g.s)
+        if shrink is not None: W = W @ shrink
+        codes, scale, e0, e1 = dq.gptq(W, Hn, wbits, 0.01)
         tmp = dq.cache_path(ql.name, wbits, abits) + ".tmp"
-        torch.save({"codes": codes, "scale": scale, "alpha": alpha, "act_relerr": relerr, "err_start": e0, "err_gptq": e1, "hessian_rows": st["n"]}, tmp)
+        torch.save({"codes": codes, "scale": scale, "alpha": alpha, "act_relerr": relerr, "err_start": e0, "err_gptq": e1, "hessian_rows": st["n"], "wiener": shrink is not None}, tmp)
         os.replace(tmp, dq.cache_path(ql.name, wbits, abits)); n += 1
         print(f"w{wbits}a{abits} {ql.name} alpha {alpha:.4f} act_relerr {relerr:.5f} out_err start {e0:.3e} gptq {e1:.3e} {time.time() - t0:.0f}s", flush=True)
 print("done", n, f"{time.time() - t0:.0f}s")

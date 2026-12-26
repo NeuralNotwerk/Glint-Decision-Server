@@ -13,7 +13,10 @@
 // model file. The capability report says so (GLINT_CAP_REFERENCE).
 //
 // Options (glint_open): "threads=N", "kernel=auto|scalar|avx2|avx512bw|
-// avx-vnni|avx512-vnni|neon|neon-dotprod".
+// avx-vnni|avx512-vnni|neon|neon-dotprod", and "report=all|chains|level1":
+// what glint_get_features lists (everything; everything but branched
+// sequences; nothing beyond feature level 1). The operations themselves stay,
+// so the host's handling of a lesser backend can be tested against the oracle.
 
 #include "../glint_backend.h"
 
@@ -44,6 +47,7 @@ struct glint_device {
     std::string err;
     int threads = 1;
     glint_cpu::Choice int8; // the integer GEMM kernel (int8_kernels.hpp)
+    int report = 0;         // what glint_get_features lists: 0 everything, 1 no branches, 2 level 1 only
 };
 struct glint_tensor {
     uint64_t rows = 0, cols = 0;
@@ -207,9 +211,11 @@ int glint_open(const char* options, glint_device** out) {
             dev->threads = n;
         } else if (key == "kernel") {
             kernel = val;
+        } else if (key == "report" && (val == "all" || val == "chains" || val == "level1")) {
+            dev->report = val == "all" ? 0 : val == "chains" ? 1 : 2;
         } else {
             delete dev;
-            return fail(nullptr, "cpu backend: unknown option '" + key + "' (known: threads, kernel)");
+            return fail(nullptr, "cpu backend: unknown option '" + kv + "' (known: threads=N, kernel=NAME, report=all|chains|level1)");
         }
     }
     std::string why;
@@ -733,6 +739,15 @@ int glint_get_features(glint_device* dev, glint_features* f) {
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) |
                        (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION);
     mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER;
+    if (dev->report == 1) { // "report=chains"
+        mine.ops &= ~static_cast<uint64_t>(GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH);
+        mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_BRANCH);
+    } else if (dev->report == 2) { // "report=level1"
+        mine.feature_level = 1;
+        mine.ops = 0;
+        mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN);
+        mine.flags = 0;
+    }
     std::memcpy(f, &mine, mine.struct_size);
     return 0;
 }
