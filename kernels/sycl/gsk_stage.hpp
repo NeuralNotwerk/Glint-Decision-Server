@@ -34,6 +34,25 @@ inline sycl::event conv_gate_f(sycl::queue & q, const sycl::half * bcx, const sy
     });
 }
 
+// The same over a branched sequence (glint_conv_gate_branch): a tap reads the row so many steps back
+// along the row's own chain, pred [T] being the row before each row (-1: none). Taps add up in the
+// order above, so a chain gives the same bits either way.
+inline sycl::event conv_gate_branch_f(sycl::queue & q, const sycl::half * bcx, const sycl::half * kernel, const int32_t * pred, sycl::half * out, size_t T, size_t C,
+                                      size_t KW) {
+    return q.parallel_for(sycl::range<2>(T, C), [=](sycl::id<2> idx) {
+        const size_t t = idx[0], c = idx[1];
+        float s = 0.0f;
+        for (size_t i = 0; i < KW; ++i) {
+            int64_t src = (int64_t) t;
+            for (size_t back = KW - 1 - i; back > 0 && src >= 0; --back) src = pred[src];
+            if (src < 0) continue;  // before the chain's first row
+            const sycl::half * r = bcx + (size_t) src * 3 * C;
+            s += (float) kernel[c * KW + i] * ((float) r[c] * (float) r[2 * C + c]);
+        }
+        out[t * C + c] = (sycl::half) ((float) bcx[t * 3 * C + C + c] * s);
+    });
+}
+
 // Attention step 1, in place: RMS-normalise each Q and K head vector (weights qn / kn, float [D]),
 // then rotate by the precomputed cos / sin tables (float [T, D / 2]).
 inline sycl::event attn_prepare_f(sycl::queue & q, sycl::half * qkv, size_t T, size_t cols, size_t H, size_t Hk, size_t D, const float * qn,

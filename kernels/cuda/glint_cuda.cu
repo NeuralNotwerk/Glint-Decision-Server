@@ -332,6 +332,15 @@ chain_info chain_of(glint_device * dev, const glint_run_context * ctx, uint64_t 
     return c;
 }
 
+// the gated convolution along the chains of a run context
+void op_conv_gate_branch(glint_device * dev, const __half * bcx, const float * kernel, const chain_info & chain, __half * out, uint64_t rows, uint64_t C, uint64_t K) {
+    if (!chain.branched) return op_conv_gate(dev, bcx, kernel, out, rows, C, K);
+    prof PF(dev, "conv_gate");
+    if (!rows) return;
+    conv_gate_branch_kernel<<<blocks_for(rows * C, 256), 256>>>(bcx, kernel, chain.pred, out, (int64_t) rows, (int) C, (int) K);
+    launched("conv_gate_branch");
+}
+
 // Attention for query rows [q0, q0 + nq). Head widths of 32, 64 and 128 run the fused kernel of
 // gck_attn.cuh. Any other width (and option attn=blas) goes through cuBLAS in ranges of queries: the head
 // vectors are first laid out contiguously per head; then, per range and per key/value head, one
@@ -1003,6 +1012,15 @@ int glint_conv_gate(glint_device * dev, const glint_buffer * bcx, const glint_te
     GUARD(dev, { op_conv_gate(dev, bcx->p, kernel->f, out->p, bcx->rows, kernel->rows, kernel->cols); return 0; })
 }
 
+int glint_conv_gate_branch(glint_device * dev, const glint_buffer * bcx, const glint_tensor * kernel, const glint_run_context * ctx, glint_buffer * out) {
+    if (!dev || !bcx || !kernel || !out) return fail(dev, "glint_conv_gate_branch: NULL argument");
+    NO_F32(dev, "glint_conv_gate_branch", bcx, out);
+    if (bcx->cols != 3 * kernel->rows || out->rows != bcx->rows || out->cols != kernel->rows || kernel->cols < 1 || !kernel->f)
+        return fail(dev, "glint_conv_gate_branch: shape mismatch");
+    if (out->p == bcx->p) return fail(dev, "glint_conv_gate_branch: out must not alias bcx");
+    GUARD(dev, { op_conv_gate_branch(dev, bcx->p, kernel->f, chain_of(dev, ctx, bcx->rows), out->p, bcx->rows, kernel->rows, kernel->cols); return 0; })
+}
+
 static int attn_shape_check(glint_device * dev, const glint_attn_shape * s, uint64_t cols, const char * who) {
     const uint64_t D = s->head_dim, H = s->heads, Hk = s->kv_heads;
     if (!D || !H || !Hk || H % Hk || cols != (H + 2 * Hk) * D) return fail(dev, std::string(who) + ": qkv must be [T, (heads + 2 kv_heads) * head_dim]");
@@ -1092,10 +1110,12 @@ int glint_get_features(glint_device * dev, glint_features * f) {
     mine.struct_size = std::min<uint32_t>(f->struct_size, sizeof(glint_features));
     mine.feature_level = GLINT_ABI_FEATURE_LEVEL_3;
     mine.ops = GLINT_OP_ADD | GLINT_OP_LINEAR_BIAS | GLINT_OP_ATTENTION_ROPE | GLINT_OP_GATE | GLINT_OP_GDN | GLINT_OP_POINTER_HEAD | GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH |
-               GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL;
-    mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION);
+               GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL |
+               GLINT_OP_CONV_BRANCH;
+    mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION) |
+                       (1ull << GLINT_BLOCK_CONV_BRANCH);
     // no whole forward with features: requests with media are driven at the block level
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_UNGATED;
     memcpy(f, &mine, mine.struct_size);
     return 0;
 }
@@ -1239,7 +1259,7 @@ int glint_block_create(glint_device * dev, uint32_t kind, const void * desc, gli
         auto b = std::make_unique<glint_block>();
         b->kind = kind;
         const char * bad = nullptr;
-        if (kind == GLINT_BLOCK_CONV) {
+        if (kind == GLINT_BLOCK_CONV || kind == GLINT_BLOCK_CONV_BRANCH) {
             const auto & c = b->conv = *(const glint_conv_block *) desc;
             if (!(c.norm_in && c.q_in && c.w_in && c.kernel && c.q_out && c.w_out)) bad = "a NULL handle in the description";
             else if (!c.norm_in->f || !c.kernel->f) bad = "a norm weight or kernel too large for this backend";
@@ -1285,12 +1305,12 @@ int glint_block_create(glint_device * dev, uint32_t kind, const void * desc, gli
         } else if (kind == GLINT_BLOCK_GATED_ATTENTION) {
             const auto & c = b->gattn = *(const glint_gated_attention_block *) desc;
             const uint64_t D = c.shape.head_dim, H = c.shape.heads, Hk = c.shape.kv_heads;
-            if (!(c.norm_in && c.q_in && c.w_qkv && c.w_gate && c.q_norm && c.k_norm && c.q_out && c.w_o)) bad = "a NULL handle in the description";
+            if (!(c.norm_in && c.q_in && c.w_qkv && c.q_norm && c.k_norm && c.q_out && c.w_o)) bad = "a NULL handle in the description";
             else if (c.mask_kind != GLINT_MASK_BRANCH && c.mask_kind != GLINT_MASK_WINDOW) bad = "a gated attention block takes the branch or the window mask";
             else if (c.mask_kind == GLINT_MASK_WINDOW && !c.window) bad = "window must be at least 1";
             else if (!c.norm_in->f || !c.q_norm->f || !c.k_norm->f) bad = "a float tensor of the block is not on the device";
-            else if (!pair_ok(c.q_in, c.w_qkv) || !pair_ok(c.q_in, c.w_gate) || !pair_ok(c.q_out, c.w_o)) bad = "a quantizer does not match its weight (width or bits)";
-            else if (!D || !H || !Hk || H % Hk || c.w_qkv->rows != (H + 2 * Hk) * D || c.w_gate->rows != H * D || c.q_out->cols != H * D || c.q_norm->rows * c.q_norm->cols != D ||
+            else if (!pair_ok(c.q_in, c.w_qkv) || (c.w_gate && !pair_ok(c.q_in, c.w_gate)) || !pair_ok(c.q_out, c.w_o)) bad = "a quantizer does not match its weight (width or bits)";
+            else if (!D || !H || !Hk || H % Hk || c.w_qkv->rows != (H + 2 * Hk) * D || (c.w_gate && c.w_gate->rows != H * D) || c.q_out->cols != H * D || c.q_norm->rows * c.q_norm->cols != D ||
                      c.k_norm->rows * c.k_norm->cols != D || c.rope_dim % 2 || c.rope_dim > D || c.w_o->rows != c.q_in->cols || c.norm_in->rows * c.norm_in->cols != c.q_in->cols ||
                      !norm_out_ok(c.norm_out, c.w_o->rows))
                 bad = "gated attention block shapes do not chain";
@@ -1362,24 +1382,25 @@ void block_run(glint_device * dev, const glint_block * block, const glint_run_co
         op_rmsnorm(dev, h, c.norm_in->f, c.eps, nullptr, n, T, d);
         uint8_t * codes; float * step;
         quantized(c.q_in, c.w_qkv, codes, step);
-        __half * qkv = s.get<__half>(T * qc), * gate = s.get<__half>(T * H * D), * y = s.get<__half>(T * H * D);
+        __half * qkv = s.get<__half>(T * qc), * gate = c.w_gate ? s.get<__half>(T * H * D) : nullptr, * y = s.get<__half>(T * H * D);
         product(codes, step, c.w_qkv, qkv);
-        product(codes, step, c.w_gate, gate);
+        if (gate) product(codes, step, c.w_gate, gate);
         op_attn_prepare_rope(dev, qkv, T, qc, &c.shape, c.q_norm->f, c.k_norm->f, c.eps, c.rope_theta, c.rope_dim, chain.pos, chain.pos0);
         const glint_mask mask = chain.branched ? glint_mask{ GLINT_MASK_BRANCH, 0, ctx->state_len, ctx->group }
                                                : glint_mask{ GLINT_MASK_WINDOW, c.mask_kind == GLINT_MASK_BRANCH ? 0xffffffffu : c.window, 0, nullptr };
         op_attention(dev, qkv, T, qc, nullptr, &c.shape, &mask, 0, T, y);
-        op_gate(dev, y, gate, y, T * H * D);
+        if (gate) op_gate(dev, y, gate, y, T * H * D);
         quant_gemm(dev, s, y, T, c.q_out, c.w_o, n);
         residual(c.norm_out, c.eps);
-    } else if (block->kind == GLINT_BLOCK_CONV) {
+    } else if (block->kind == GLINT_BLOCK_CONV || block->kind == GLINT_BLOCK_CONV_BRANCH) {
         const auto & c = block->conv;
         const uint64_t C = c.kernel->rows;
         op_rmsnorm(dev, h, c.norm_in->f, c.eps, nullptr, n, T, d);
         __half * bcx = s.get<__half>(T * 3 * C);
         quant_gemm(dev, s, n, T, c.q_in, c.w_in, bcx);
         __half * y = s.get<__half>(T * C);
-        op_conv_gate(dev, bcx, c.kernel->f, y, T, C, c.kernel->cols);
+        if (block->kind == GLINT_BLOCK_CONV_BRANCH) op_conv_gate_branch(dev, bcx, c.kernel->f, chain_of(dev, ctx, T), y, T, C, c.kernel->cols);
+        else op_conv_gate(dev, bcx, c.kernel->f, y, T, C, c.kernel->cols);
         quant_gemm(dev, s, y, T, c.q_out, c.w_out, n);
         residual(c.norm_out, c.eps);
     } else if (block->kind == GLINT_BLOCK_ATTENTION) {

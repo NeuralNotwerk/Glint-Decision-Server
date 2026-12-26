@@ -94,9 +94,26 @@ flowchart LR
   N88["glint_decision_server::tests::decider4b_graph::every_level_and_both_ways_of_running_a_request_agree"]
   N89["glint_decision_server::tests::decider4b_graph::spec"]
   N90["glint_decision_server::tests::decider4b_graph::by_rows"]
-  N91["glint_decision_server::tests::model_file::env"]
-  N92["glint_decision_server::tests::model_file::golden_file_passes_at_every_level"]
-  N93["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N91["glint_decision_server::tests::lfm2_graph::library"]
+  N92["glint_decision_server::tests::lfm2_graph::options"]
+  N93["glint_decision_server::tests::lfm2_graph::Rng::next"]
+  N94["glint_decision_server::tests::lfm2_graph::Rng::unit"]
+  N95["glint_decision_server::tests::lfm2_graph::File::put"]
+  N96["glint_decision_server::tests::lfm2_graph::File::floats"]
+  N97["glint_decision_server::tests::lfm2_graph::File::write"]
+  N98["glint_decision_server::tests::lfm2_graph::arch"]
+  N99["glint_decision_server::tests::lfm2_graph::write_model"]
+  N100["glint_decision_server::tests::lfm2_graph::group"]
+  N101["glint_decision_server::tests::lfm2_graph::linear"]
+  N102["glint_decision_server::tests::lfm2_graph::l"]
+  N103["glint_decision_server::tests::lfm2_graph::p"]
+  N104["glint_decision_server::tests::lfm2_graph::close"]
+  N105["glint_decision_server::tests::lfm2_graph::every_level_and_both_ways_of_running_a_request_agree"]
+  N106["glint_decision_server::tests::lfm2_graph::spec"]
+  N107["glint_decision_server::tests::lfm2_graph::by_rows"]
+  N108["glint_decision_server::tests::model_file::env"]
+  N109["glint_decision_server::tests::model_file::golden_file_passes_at_every_level"]
+  N110["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N3 --> N2
   N4 --> N3
@@ -265,7 +282,26 @@ flowchart LR
   N88 -->|3x| N89
   N88 -->|2x| N90
   N88 -->|3x| N87
-  N92 -->|3x| N91
+  N94 --> N93
+  N96 --> N94
+  N96 --> N95
+  N100 -->|?| N93
+  N101 -->|?| N93
+  N99 -->|7x| N96
+  N99 -->|5x| N103
+  N99 -->|6x| N100
+  N99 -->|24x| N102
+  N99 -->|9x| N101
+  N99 --> N97
+  N99 --> N98
+  N105 --> N99
+  N106 --> N98
+  N105 -->|4x| N91
+  N105 -->|4x| N92
+  N105 -->|4x| N106
+  N105 -->|3x| N107
+  N105 -->|4x| N104
+  N109 -->|3x| N108
   N17 -->|?2x| N27
   N17 -->|?2x| N47
   N17 -->|?2x| N58
@@ -302,23 +338,26 @@ flowchart LR
   N63 -->|?| N52
   N83 -->|?| N78
   N84 -->|?2x| N78
-  N93 -->|entry| N16
-  N93 -->|entry| N17
-  N93 -->|entry| N18
-  N93 -->|entry| N19
-  N93 -->|entry| N20
-  N93 -->|entry| N22
-  N93 -->|entry| N26
-  N93 -->|entry| N38
-  N93 -->|entry| N39
-  N93 -->|entry| N41
-  N93 -->|entry| N43
-  N93 -->|entry| N46
-  N93 -->|entry| N54
-  N93 -->|entry| N57
-  N93 -->|entry| N66
-  N93 -->|entry| N67
-  N93 -->|entry| N68
-  N93 -->|entry| N73
-  N93 -->|entry| N88
-  N93 -->|entry| N92
+  N100 -->|?| N95
+  N101 -->|?2x| N95
+  N110 -->|entry| N16
+  N110 -->|entry| N17
+  N110 -->|entry| N18
+  N110 -->|entry| N19
+  N110 -->|entry| N20
+  N110 -->|entry| N22
+  N110 -->|entry| N26
+  N110 -->|entry| N38
+  N110 -->|entry| N39
+  N110 -->|entry| N41
+  N110 -->|entry| N43
+  N110 -->|entry| N46
+  N110 -->|entry| N54
+  N110 -->|entry| N57
+  N110 -->|entry| N66
+  N110 -->|entry| N67
+  N110 -->|entry| N68
+  N110 -->|entry| N73
+  N110 -->|entry| N88
+  N110 -->|entry| N105
+  N110 -->|entry| N109
