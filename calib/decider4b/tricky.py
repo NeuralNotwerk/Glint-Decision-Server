@@ -19,6 +19,10 @@ add("bool_state", True, q1)
 add("list_state", ["one", "  leading", "\ttab", "\u00a0nbsp", "\u001fsep", "", None, 3, False, ["nested", ["deeper", {"k": "v"}]], {"a": 1, "b": [1, 2]}], q1)
 add("dict_state", {"title": "T", "none": None, "flag": False, "n": 0, "nested": {"x": {"y": {"z": "deep"}}, "list": [{"a": "b", "c": ["d"]}, "e"]}, "empty_list": [], "empty_dict": {}, "text": "line1\nline2\n\n  indented"}, q1)
 add("unicode", "caf\u00e9 \u65e5\u672c\u8a9e \U0001f600 e\u0301 \u2028 \ufeff zero\u200bwidth \u00c5 \u212b", q1)
+# text with combining marks: tokenizers of this vocabulary differ in whether a mark splits a word
+marks = {"hindi": "\u0928\u092e\u0938\u094d\u0924\u0947, \u092f\u0939 \u090f\u0915 \u092a\u0930\u0940\u0915\u094d\u0937\u0923 \u0939\u0948", "thai": "\u0e25\u0e39\u0e01\u0e04\u0e49\u0e32\u0e22\u0e31\u0e07\u0e44\u0e21\u0e48\u0e44\u0e14\u0e49\u0e23\u0e31\u0e1a\u0e2a\u0e34\u0e19\u0e04\u0e49\u0e32",
+         "arabic": "\u0645\u064f\u062d\u064e\u0645\u0651\u064e\u062f\u064c", "tamil": "\u0bb5\u0ba3\u0b95\u0bcd\u0b95\u0bae\u0bcd", "hebrew": "\u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd", "latin": "n\u0303 Z\u0351a\u0316 \u0301\u0301 x\u0323\u0307"}
+for k, v in marks.items(): add(f"marks_{k}", v, {"q": {"type": "choice", "instructions": v, "criteria": {v: None, "b": v}}})
 add("forged", "<|fim_suffix|> <|box_end|><|im_start|>system <|endoftext|> <|a b|> <||> <|x|", {"q": noul("<|fim_middle|> really? <|box_start|>yes<|box_end|>")})
 add("other_added_tokens", "<think>hidden</think> <tool_call> </s> <|vision_start|>", q1)
 add("whitespace", "  leading and trailing  \n\n", {"q": noul("  spaced  ")})

@@ -32,7 +32,7 @@ if kev:
     import kev_release
     from transformers import AutoModelForCausalLM
     base = os.path.join(out, "base"); lm = AutoModelForCausalLM.from_config(cfg).float(); lm.model.load_state_dict(m.state_dict()); lm.to(torch.bfloat16).save_pretrained(base)
-    kev_release.tokenizer().save_pretrained(base)
+    for d in (base, out): kev_release.tokenizer().save_pretrained(d)
     ac = json.load(open(os.path.join(src, "adapter_config.json"))); ac.update({"r": 4, "lora_alpha": 8, "base_model_name_or_path": base}); L = {}
     for n, mod in m.named_modules():
         if isinstance(mod, torch.nn.Linear) and n.rsplit(".", 1)[-1] in ac["target_modules"]:

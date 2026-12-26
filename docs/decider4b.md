@@ -292,6 +292,13 @@ refused where kev ignores the field, the bare words `NaN` and `Infinity` are ref
 switches (`KEV_DATE_FACTS`, `KEV_TRUNCATE_STATES`) and its `permute` endpoint are not offered. `gds` takes
 32,768 tokens a request unless told otherwise: `--max-tokens 73728` admits kev's longest single-question request.
 
+**The tokenizer depends on the library version.** The base's `tokenizer.json` keeps combining marks inside a word
+(`[\p{L}\p{M}]+`); transformers 5.17.0, which kev's lock file pins, builds its own splitter without them
+(`\p{L}+`), and 5.27.1 follows the file. Hindi, Thai, Tamil, Bengali and vocalised Arabic come out as different
+tokens (a Hindi sentence: 29 against 19). `gds` matches the pinned version. The copy of the tokenizer in kev's
+adapter repositories has that splitter, so it is the one to use, never the base's file. Decider-4B's own file has it
+as well.
+
 `kev_release.py OUT_DIR` writes the folder `--release` wants (the tokenizer and a `config.json`): kev's `head.pt`
 is a pickle, which `gds` does not read.
 
@@ -305,9 +312,10 @@ is a pickle, which `gds` does not read.
 and then `calibrate.py`, `build.py`, `eq.py`, `pack.py`, `golden.py`, `evalq.py` as for Decider-4B.
 
 Checked so far, on CPU: tokens identical to the release's code on 1,143 real requests (1.37M tokens, none refused;
-Decider-4B refuses 95 of them) and 80 synthetic corner cases, 21 of them refused by both; the small random fixture
+Decider-4B refuses 95 of them) and 86 synthetic corner cases, 21 of them refused by both; the small random fixture
 through calibration, both 8-bit builds and `gds check --golden` (26 of 26 sums bit-exact at every level, all levels
-and both ways of running a request identical). @@REAL@@
+and both ways of running a request identical). On the real kev-4b in float32, the merge is
+bit-identical to the release's loader (426 tensors) and the answers agree to 6e-7 (24 short synthetic requests).
 
 Not yet done: a calibrated file of a kev model (only the small random fixture has been through the integer build);
 its answers against the float model on real requests, and so whether the family's `answer_holds`, measured on

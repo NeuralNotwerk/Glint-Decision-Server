@@ -21,7 +21,7 @@ if sys.argv[1] == "--weights":
 torch.set_num_threads(int(sys.argv[1])); kr.runtime()
 from kev import checkpoint
 import transformers, peft
-tok, model = checkpoint.Checkpoint(kr.BUNDLE).load("cpu"); t0 = time.time()
+_, model = checkpoint.Checkpoint(kr.BUNDLE).load("cpu"); tok = kr.tokenizer(); t0 = time.time()
 json.dump({"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__, "temperature": model.head.temperature,
            "weights": hashes(model.lm)}, open(sys.argv[3] + ".weights.json", "w"), indent=1)
 with open(sys.argv[3], "w") as f, open(sys.argv[3] + ".refused", "w") as fr, torch.inference_mode():

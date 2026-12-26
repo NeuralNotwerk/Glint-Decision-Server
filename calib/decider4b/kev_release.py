@@ -8,8 +8,8 @@ The adapter is merged into the base in float32 as the model is loaded, before an
 W + (alpha / r) B A, which is what the release's own loader does (peft's merge_and_unload). Nothing downstream, and no
 model file, ever sees an adapter. kev_ref.py holds the merged weights and the answers to the release's own loader.
 
-  kev_release.py OUT_DIR      the folder `gds` takes as --release: `tokenizer.json` (the base's, as the release's
-                              tokenizer class runs it) and `config.json` (the text trunk's, with the request rules,
+  kev_release.py OUT_DIR      the folder `gds` takes as --release: `tokenizer.json` (the adapter's own copy: see
+                              tokenizer()) and `config.json` (the text trunk's, with the request rules,
                               limits and temperature under "decider"). `head.pt` is a pickle, which gds does not read."""
 import json, os, re, sys
 
@@ -36,8 +36,13 @@ def meta():
 
 
 def tokenizer():
+    """The adapter's own copy of the tokenizer. kev loads the base's, but what that gives depends on the library: the
+    base's file splits words with [\\p{L}\\p{M}]+, transformers 5.17.0 (kev's lock file) replaces that by \\p{L}+, and
+    5.27.1 keeps it. The two differ on Hindi, Thai, Arabic and any other text with combining marks. The copy was saved
+    when the model was trained, has \\p{L}+, and reads the same under every version. KEV_TOKENIZER=base loads the base's
+    as kev does: under 5.17.0 the two agree (tokens_ref.py on tricky.py's requests)."""
     from transformers import AutoTokenizer
-    return AutoTokenizer.from_pretrained(BASE)          # the release takes the base's tokenizer, not the adapter's copy
+    return AutoTokenizer.from_pretrained(BASE if os.environ.get("KEV_TOKENIZER") == "base" else BUNDLE)
 
 
 def prepare(tok, request):

@@ -125,6 +125,8 @@ A cell is either a result or a stated reason it is empty.
 
 - Integers beyond 64 bits and `-0` in a JSON state or criteria: the release's Python prints them
   exactly; a host that turns them into floats gives different tokens.
+- Text with combining marks (Hindi, Thai, vocalised Arabic): transformers versions differ in whether they follow
+  the split pattern in `tokenizer.json` or build their own. Dump the reference under the version the release pins.
 - Non-finite logits: if the release raises an error, the family refuses the request too.
 - A single-chain family (every question its own sequence) must not require the branching feature:
   run its checks once with the CPU backend's `report=chains` option, which hides it.
