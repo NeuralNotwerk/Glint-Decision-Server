@@ -1095,7 +1095,8 @@ int glint_get_features(glint_device * dev, glint_features * f) {
                GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION);
     // no whole forward with features: requests with media are driven at the block level
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_GATED_ATTENTION_ALL |
+                 GLINT_FEATURE_GRAPH_TAPS;
     memcpy(f, &mine, mine.struct_size);
     return 0;
 }
@@ -1286,7 +1287,7 @@ int glint_block_create(glint_device * dev, uint32_t kind, const void * desc, gli
             const auto & c = b->gattn = *(const glint_gated_attention_block *) desc;
             const uint64_t D = c.shape.head_dim, H = c.shape.heads, Hk = c.shape.kv_heads;
             if (!(c.norm_in && c.q_in && c.w_qkv && c.w_gate && c.q_norm && c.k_norm && c.q_out && c.w_o)) bad = "a NULL handle in the description";
-            else if (c.mask_kind != GLINT_MASK_BRANCH && c.mask_kind != GLINT_MASK_WINDOW) bad = "a gated attention block takes the branch or the window mask";
+            else if (c.mask_kind != GLINT_MASK_BRANCH && c.mask_kind != GLINT_MASK_WINDOW && c.mask_kind != GLINT_MASK_SET) bad = "unknown mask kind";
             else if (c.mask_kind == GLINT_MASK_WINDOW && !c.window) bad = "window must be at least 1";
             else if (!c.norm_in->f || !c.q_norm->f || !c.k_norm->f) bad = "a float tensor of the block is not on the device";
             else if (!pair_ok(c.q_in, c.w_qkv) || !pair_ok(c.q_in, c.w_gate) || !pair_ok(c.q_out, c.w_o)) bad = "a quantizer does not match its weight (width or bits)";
@@ -1356,7 +1357,10 @@ void block_run(glint_device * dev, const glint_block * block, const glint_run_co
     } else if (block->kind == GLINT_BLOCK_GATED_ATTENTION) {
         const auto &   c = block->gattn;
         const uint64_t H = c.shape.heads, D = c.shape.head_dim, qc = c.w_qkv->rows;
-        // positions and mask of the run context; the window mask reads the rows as one chain
+        const bool     all = c.mask_kind == GLINT_MASK_SET;  // every row sees every row
+        if (all && ctx->state_len < T) throw std::runtime_error("glint_block_run: a two-way gated-attention block takes no rows after the state");
+        const std::vector<int32_t> one_state(all ? T : 0, -1);
+        // positions and mask of the run context; the window and the set mask read the rows as one chain
         const glint_run_context one{ ctx->pos0, T, nullptr };
         const chain_info chain = chain_of(dev, c.mask_kind == GLINT_MASK_BRANCH ? ctx : &one, T);
         op_rmsnorm(dev, h, c.norm_in->f, c.eps, nullptr, n, T, d);
@@ -1366,7 +1370,8 @@ void block_run(glint_device * dev, const glint_block * block, const glint_run_co
         product(codes, step, c.w_qkv, qkv);
         product(codes, step, c.w_gate, gate);
         op_attn_prepare_rope(dev, qkv, T, qc, &c.shape, c.q_norm->f, c.k_norm->f, c.eps, c.rope_theta, c.rope_dim, chain.pos, chain.pos0);
-        const glint_mask mask = chain.branched ? glint_mask{ GLINT_MASK_BRANCH, 0, ctx->state_len, ctx->group }
+        const glint_mask mask = all ? glint_mask{ GLINT_MASK_SET, 0, T, one_state.data() }
+                              : chain.branched ? glint_mask{ GLINT_MASK_BRANCH, 0, ctx->state_len, ctx->group }
                                                : glint_mask{ GLINT_MASK_WINDOW, c.mask_kind == GLINT_MASK_BRANCH ? 0xffffffffu : c.window, 0, nullptr };
         op_attention(dev, qkv, T, qc, nullptr, &c.shape, &mask, 0, T, y);
         op_gate(dev, y, gate, y, T * H * D);
@@ -1462,6 +1467,10 @@ int glint_graph_load(glint_device * dev, const char *, glint_graph ** out) {
 void glint_graph_free(glint_device *, glint_graph * g) { delete g; }
 
 int glint_graph_run(glint_device * dev, const glint_graph * g, const glint_forward_request * r, float * out) {
+    return glint_graph_run_taps(dev, g, r, nullptr, out);
+}
+
+int glint_graph_run_taps(glint_device * dev, const glint_graph * g, const glint_forward_request * r, const glint_taps * taps, float * out) {
     if (!dev || !g || !r || !out || !r->ids || !r->slot_rows || !r->token_ids) return fail(dev, "glint_graph_run: NULL argument");
     if (g->pointer) return fail(dev, "glint_graph_run: this graph is read by a pointer head (glint_graph_run_pointer)");
     const uint64_t T = r->n_tokens, d = g->embed->cols;
@@ -1471,20 +1480,45 @@ int glint_graph_run(glint_device * dev, const glint_graph * g, const glint_forwa
         if (r->slot_rows[i] < 0 || (uint64_t) r->slot_rows[i] >= T) return fail(dev, "glint_graph_run: slot row out of range");
     for (uint64_t j = 0; j < r->n_head_tokens; ++j)
         if (r->token_ids[j] < 0 || (uint64_t) r->token_ids[j] >= g->embed->rows) return fail(dev, "glint_graph_run: head token id out of range");
+    const uint64_t n_after = taps ? taps->n_after : 0, n_tap = n_after ? taps->n_rows : 0;
+    if (n_after) {
+        if (!taps->after || !taps->rows || !taps->out) return fail(dev, "glint_graph_run_taps: NULL argument in the taps");
+        if (r->state_len < T) return fail(dev, "glint_graph_run_taps: taps are read from a single chain");
+        for (uint64_t i = 0; i < n_after; ++i)
+            if (taps->after[i] > g->blocks.size() || (i && taps->after[i] <= taps->after[i - 1])) return fail(dev, "glint_graph_run_taps: taps must ascend and lie within the graph");
+        for (uint64_t i = 0; i < n_tap; ++i)
+            if (taps->rows[i] < 0 || (uint64_t) taps->rows[i] >= T) return fail(dev, "glint_graph_run_taps: tapped row out of range");
+    }
     GUARD(dev, {
         if (!T || !r->n_slots || !r->n_head_tokens) return 0;
         scratch  s{ dev, {} };
+        // the tapped rows stay on the device until the answer is read, so a tap does not stall the queue
+        __half * kept = n_tap ? s.get<__half>(n_after * n_tap * d) : nullptr;
+        uint64_t next = 0, ran = 0;
         __half * h = s.get<__half>(T * d), * x = s.get<__half>(r->n_slots * d);
         op_embed(dev, g->embed, r->ids, T, h);
         const glint_run_context ctx{ 0, r->state_len, r->group };
+        auto tap = [&] {  // the rows asked for once `ran` blocks have run
+            if (next == n_after || taps->after[next] != ran) return;
+            if (n_tap) op_gather(dev, h, taps->rows, n_tap, d, kept + next * n_tap * d);
+            ++next;
+        };
         for (const glint_block * b : g->blocks) {
             if (b->width != d) return fail(dev, "glint_graph_run: a block's width does not match the embedding");
+            tap();
             block_run(dev, b, &ctx, h, T, d);
+            ++ran;
         }
+        tap();
         op_gather(dev, h, r->slot_rows, r->n_slots, d, x);
         op_rmsnorm(dev, x, g->final_norm->f, g->eps, nullptr, x, r->n_slots, d);
         prof_report(dev, r->n_slots);
         op_head(dev, x, r->n_slots, d, g->embed, r->token_ids, r->n_head_tokens, out);
+        if (n_tap) {
+            std::vector<uint16_t> v(n_after * n_tap * d);
+            ck(cudaMemcpy(v.data(), kept, v.size() * 2, cudaMemcpyDeviceToHost), "read of the tapped rows");
+            for (size_t i = 0; i < v.size(); ++i) taps->out[i] = h2f(v[i]);
+        }
         return 0;
     })
 }

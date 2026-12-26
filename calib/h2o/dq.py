@@ -142,6 +142,7 @@ class Server:
         except (AttributeError, TypeError, KeyError) as e: raise Refused(f"{type(e).__name__}: {e}") from e      # the handler's 422
         assert s.c.noul_floor_stage == "after_calibrator"
         out["effort_used"].pop("residual_features", None)
+        (out["effort_used"].get("calhead") or {}).pop("trace", None)       # the residual streams in base64
         sh.commit_floor_last(out, s.c.noul_floor); sh.strip_internal(out)
         return mode, out
 
@@ -182,7 +183,8 @@ def load_trunk():
 
 class Decider:
     def __init__(self, threads=None):
-        if threads: torch.set_num_threads(threads)
+        # OMP_NUM_THREADS caps what a script asks for
+        if threads: torch.set_num_threads(min(threads, int(os.environ.get("OMP_NUM_THREADS") or threads)))
         self.model = load_trunk(); c = self.model.config
         HEADS.update(kv=c.num_key_value_heads, per_kv=c.num_attention_heads // c.num_key_value_heads, value=c.linear_num_value_heads, vdim=c.linear_value_head_dim)
         if EQ: equalize(self.model, torch.load(EQ)["d"])

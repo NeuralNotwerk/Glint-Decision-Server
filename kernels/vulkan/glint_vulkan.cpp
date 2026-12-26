@@ -1624,6 +1624,8 @@ void block_run(Dev* dev, const glint_block* block, const glint_run_context* ctx,
             c.q_norm->rows * c.q_norm->cols != D || c.k_norm->rows * c.k_norm->cols != D)
             throw std::runtime_error("glint_block_run: gated attention shapes do not chain");
         const bool branched = c.mask_kind == GLINT_MASK_BRANCH && ctx->state_len < T;
+        const bool all = c.mask_kind == GLINT_MASK_SET; // every row sees every row
+        if (all && ctx->state_len < T) throw std::runtime_error("glint_block_run: a two-way gated-attention block takes no rows after the state");
         if (branched && !ctx->group) throw std::runtime_error("glint_block_run: a branched sequence needs group ids for the rows after the state");
         if (c.mask_kind == GLINT_MASK_WINDOW && !c.window) throw std::runtime_error("glint_block_run: window must be at least 1");
         s.norm(h, c.norm_in, c.eps, nullptr, n);
@@ -1637,7 +1639,8 @@ void block_run(Dev* dev, const glint_block* block, const glint_run_context* ctx,
             op_prepare_rope(dev, qkv, &c.shape, c.q_norm, c.k_norm, c.eps, c.rope_theta, c.rope_dim, pos.data(), 0);
         } else op_prepare_rope(dev, qkv, &c.shape, c.q_norm, c.k_norm, c.eps, c.rope_theta, c.rope_dim, nullptr, ctx->pos0);
         dev->prof_end(ST_PREPARE);
-        glint_mask mask{c.mask_kind, c.window, ctx->state_len, ctx->group};
+        const std::vector<int32_t> one(all ? T : 0, -1);
+        glint_mask mask{c.mask_kind, c.window, all ? T : ctx->state_len, all ? one.data() : ctx->group};
         glint_buffer* y = s.buf(T, H * D);
         dev->prof_begin();
         op_attention(dev, qkv, nullptr, &c.shape, &mask, 0, T, y);
@@ -1730,7 +1733,7 @@ int glint_block_create(glint_device* dev, uint32_t kind, const void* desc, glint
         b->gattn = *static_cast<const glint_gated_attention_block*>(desc);
         const auto& c = b->gattn;
         ok = c.norm_in && c.q_in && c.w_qkv && c.w_gate && c.q_norm && c.k_norm && c.q_out && c.w_o &&
-             (c.mask_kind == GLINT_MASK_BRANCH || c.mask_kind == GLINT_MASK_WINDOW);
+             (c.mask_kind == GLINT_MASK_BRANCH || c.mask_kind == GLINT_MASK_WINDOW || c.mask_kind == GLINT_MASK_SET);
     } else ok = false;
     if (!ok) return fail(dev, "glint_block_create: unknown kind or a NULL handle in the description");
     *out = b.release();
@@ -1769,7 +1772,21 @@ int glint_graph_load(glint_device* dev, const char*, glint_graph** out) {
 void glint_graph_free(glint_device*, glint_graph* g) { delete g; }
 
 int glint_graph_run(glint_device* dev, const glint_graph* g, const glint_forward_request* r, float* out) {
+    return glint_graph_run_taps(dev, g, r, nullptr, out);
+}
+
+int glint_graph_run_taps(glint_device* dev, const glint_graph* g, const glint_forward_request* r, const glint_taps* taps, float* out) {
     if (!dev || !g || !r || !out || !r->ids || !r->group || !r->slot_rows || !r->token_ids) return fail(dev, "glint_graph_run: NULL argument");
+    const uint64_t n_after = taps ? taps->n_after : 0, n_tap = n_after ? taps->n_rows : 0;
+    if (n_after) {
+        if (!taps->after || !taps->rows || !taps->out) return fail(dev, "glint_graph_run_taps: NULL argument in the taps");
+        if (r->state_len < r->n_tokens) return fail(dev, "glint_graph_run_taps: taps are read from a single chain");
+        for (uint64_t i = 0; i < n_after; i++)
+            if (taps->after[i] > g->blocks.size() || (i && taps->after[i] <= taps->after[i - 1]))
+                return fail(dev, "glint_graph_run_taps: taps must ascend and lie within the graph");
+        for (uint64_t i = 0; i < n_tap; i++)
+            if (taps->rows[i] < 0 || static_cast<uint64_t>(taps->rows[i]) >= r->n_tokens) return fail(dev, "glint_graph_run_taps: tapped row out of range");
+    }
     const uint64_t d = g->embed->cols;
     for (uint64_t i = 0; i < r->n_tokens; i++)
         if (r->ids[i] < 0 || static_cast<uint64_t>(r->ids[i]) >= g->embed->rows) return fail(dev, "glint_graph_run: token id out of range");
@@ -1783,10 +1800,21 @@ int glint_graph_run(glint_device* dev, const glint_graph* g, const glint_forward
     glint_buffer* h = s.residual(r->n_tokens, d);
     s.rows(g->embed->b, false, d, r->ids, r->n_tokens, h);
     glint_run_context ctx{0, r->state_len, r->group};
+    // the tapped rows stay on the device until the answer is read, so a tap does not stall the queue
+    std::vector<glint_buffer*> kept;
+    uint64_t ran = 0;
+    auto tap = [&] { // the rows asked for once `ran` blocks have run
+        if (kept.size() == n_after || taps->after[kept.size()] != ran) return;
+        kept.push_back(h->wide ? s.residual(n_tap, d) : s.buf(n_tap, d));
+        s.rows(h->b, h->wide, d, taps->rows, n_tap, kept.back());
+    };
     for (const glint_block* b : g->blocks) {
+        tap();
         block_run(dev, b, &ctx, h);
+        ran++;
         dev->vk.flush();
     }
+    tap();
     glint_buffer* x = s.buf(r->n_slots, d);
     if (h->wide) { // gather wide, normalise into float16
         glint_buffer* xw = s.residual(r->n_slots, d);
@@ -1797,6 +1825,8 @@ int glint_graph_run(glint_device* dev, const glint_graph* g, const glint_forward
         op_rmsnorm(dev, x, g->final_norm, g->eps, nullptr, x);
     }
     op_head(dev, x, g->embed, r->token_ids, r->n_head_tokens, out);
+    for (size_t i = 0; i < kept.size() && n_tap; i++)
+        if (glint_buffer_read(dev, kept[i], 0, n_tap, taps->out + i * n_tap * d)) return -1;
     return 0;
     GUARD_END(dev)
 }
@@ -1815,7 +1845,8 @@ int glint_get_features(glint_device* dev, glint_features* f) {
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) |
                        (1ull << GLINT_BLOCK_GATED_ATTENTION);
     // no whole forward with features: requests with media are driven at the block level
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_GATED_ATTENTION_ALL |
+                 GLINT_FEATURE_GRAPH_TAPS;
     if (dev->chains_only) { // "branch=0": report single chains only (the host then sends one chain per question)
         mine.ops &= ~static_cast<uint64_t>(GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH);
         mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_BRANCH);

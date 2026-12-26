@@ -149,69 +149,70 @@ flowchart LR
   N143["glint_graph_load"]
   N144["glint_graph_free"]
   N145["glint_graph_run"]
-  N146["glint_graph_run_pointer"]
-  N147["glint_scatter"]
-  N148["glint_layernorm"]
-  N149["glint_gelu"]
-  N150["glint_merge_rows"]
-  N151["glint_conv2d_gate"]
-  N152["glint_attention_prepare_axial"]
-  N153["glint_graph_run_features"]
-  N154["now_s @ bench_ops.cu"]
-  N155["OK"]
-  N156["main @ bench_ops.cu"]
-  N157["st::json::get"]
-  N158["st::json::at"]
-  N159["st::json_parser::ws"]
-  N160["st::json_parser::fail"]
-  N161["st::json_parser::str"]
-  N162["st::json_parser::value"]
-  N163["st::parse_json"]
-  N164["st::tensor::count"]
-  N165["st::file::file"]
-  N166["st::file::~file"]
-  N167["st::file::at"]
-  N168["st::file::meta"]
-  N169["now_s @ test_gemm.cu"]
-  N170["CK"]
-  N171["rng::rng"]
-  N172["rng::next"]
-  N173["rng::codes"]
-  N174["ref_gemm"]
-  N175["f2h"]
-  N176["scale_one"]
-  N177["pack"]
-  N178["dbuf::dbuf"]
-  N179["dbuf::~dbuf"]
-  N180["dbuf::up"]
-  N181["dbuf::down"]
-  N182["launch"]
-  N183["check_one"]
-  N184["run_random"]
-  N185["run_golden"]
-  N186["run_codes"]
-  N187["run_bench"]
-  N188["main @ test_gemm.cu"]
-  N189["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_kernel ⟨framework entry callback⟩"]
-  N190["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_conv_kernel ⟨framework entry callback⟩"]
-  N191["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_unit_kernel ⟨framework entry callback⟩"]
-  N192["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_recur_kernel ⟨framework entry callback⟩"]
-  N193["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_norm_kernel ⟨framework entry callback⟩"]
-  N194["&lt;framework-entry&gt;::lifecycle::cuda::gck::gemm_kernel ⟨framework entry callback⟩"]
-  N195["&lt;framework-entry&gt;::lifecycle::cuda::gck::gather_kernel ⟨framework entry callback⟩"]
-  N196["&lt;framework-entry&gt;::lifecycle::cuda::gck::rmsnorm_kernel ⟨framework entry callback⟩"]
-  N197["&lt;framework-entry&gt;::lifecycle::cuda::gck::quantize_kernel ⟨framework entry callback⟩"]
-  N198["&lt;framework-entry&gt;::lifecycle::cuda::gck::swiglu_kernel ⟨framework entry callback⟩"]
-  N199["&lt;framework-entry&gt;::lifecycle::cuda::gck::conv_gate_kernel ⟨framework entry callback⟩"]
-  N200["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_prepare_kernel ⟨framework entry callback⟩"]
-  N201["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_prepare_rope_kernel ⟨framework entry callback⟩"]
-  N202["&lt;framework-entry&gt;::lifecycle::cuda::gck::add_kernel ⟨framework entry callback⟩"]
-  N203["&lt;framework-entry&gt;::lifecycle::cuda::gck::gate_kernel ⟨framework entry callback⟩"]
-  N204["&lt;framework-entry&gt;::lifecycle::cuda::gck::bias_kernel ⟨framework entry callback⟩"]
-  N205["&lt;framework-entry&gt;::lifecycle::cuda::gck::pointer_proj_kernel ⟨framework entry callback⟩"]
-  N206["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_pack_kernel ⟨framework entry callback⟩"]
-  N207["&lt;framework-entry&gt;::lifecycle::cuda::gck::softmax_kernel ⟨framework entry callback⟩"]
-  N208["&lt;framework-entry&gt;::lifecycle::cuda::gck::head_kernel ⟨framework entry callback⟩"]
+  N146["glint_graph_run_taps"]
+  N147["glint_graph_run_pointer"]
+  N148["glint_scatter"]
+  N149["glint_layernorm"]
+  N150["glint_gelu"]
+  N151["glint_merge_rows"]
+  N152["glint_conv2d_gate"]
+  N153["glint_attention_prepare_axial"]
+  N154["glint_graph_run_features"]
+  N155["now_s @ bench_ops.cu"]
+  N156["OK"]
+  N157["main @ bench_ops.cu"]
+  N158["st::json::get"]
+  N159["st::json::at"]
+  N160["st::json_parser::ws"]
+  N161["st::json_parser::fail"]
+  N162["st::json_parser::str"]
+  N163["st::json_parser::value"]
+  N164["st::parse_json"]
+  N165["st::tensor::count"]
+  N166["st::file::file"]
+  N167["st::file::~file"]
+  N168["st::file::at"]
+  N169["st::file::meta"]
+  N170["now_s @ test_gemm.cu"]
+  N171["CK"]
+  N172["rng::rng"]
+  N173["rng::next"]
+  N174["rng::codes"]
+  N175["ref_gemm"]
+  N176["f2h"]
+  N177["scale_one"]
+  N178["pack"]
+  N179["dbuf::dbuf"]
+  N180["dbuf::~dbuf"]
+  N181["dbuf::up"]
+  N182["dbuf::down"]
+  N183["launch"]
+  N184["check_one"]
+  N185["run_random"]
+  N186["run_golden"]
+  N187["run_codes"]
+  N188["run_bench"]
+  N189["main @ test_gemm.cu"]
+  N190["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_kernel ⟨framework entry callback⟩"]
+  N191["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_conv_kernel ⟨framework entry callback⟩"]
+  N192["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_unit_kernel ⟨framework entry callback⟩"]
+  N193["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_recur_kernel ⟨framework entry callback⟩"]
+  N194["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_norm_kernel ⟨framework entry callback⟩"]
+  N195["&lt;framework-entry&gt;::lifecycle::cuda::gck::gemm_kernel ⟨framework entry callback⟩"]
+  N196["&lt;framework-entry&gt;::lifecycle::cuda::gck::gather_kernel ⟨framework entry callback⟩"]
+  N197["&lt;framework-entry&gt;::lifecycle::cuda::gck::rmsnorm_kernel ⟨framework entry callback⟩"]
+  N198["&lt;framework-entry&gt;::lifecycle::cuda::gck::quantize_kernel ⟨framework entry callback⟩"]
+  N199["&lt;framework-entry&gt;::lifecycle::cuda::gck::swiglu_kernel ⟨framework entry callback⟩"]
+  N200["&lt;framework-entry&gt;::lifecycle::cuda::gck::conv_gate_kernel ⟨framework entry callback⟩"]
+  N201["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_prepare_kernel ⟨framework entry callback⟩"]
+  N202["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_prepare_rope_kernel ⟨framework entry callback⟩"]
+  N203["&lt;framework-entry&gt;::lifecycle::cuda::gck::add_kernel ⟨framework entry callback⟩"]
+  N204["&lt;framework-entry&gt;::lifecycle::cuda::gck::gate_kernel ⟨framework entry callback⟩"]
+  N205["&lt;framework-entry&gt;::lifecycle::cuda::gck::bias_kernel ⟨framework entry callback⟩"]
+  N206["&lt;framework-entry&gt;::lifecycle::cuda::gck::pointer_proj_kernel ⟨framework entry callback⟩"]
+  N207["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_pack_kernel ⟨framework entry callback⟩"]
+  N208["&lt;framework-entry&gt;::lifecycle::cuda::gck::softmax_kernel ⟨framework entry callback⟩"]
+  N209["&lt;framework-entry&gt;::lifecycle::cuda::gck::head_kernel ⟨framework entry callback⟩"]
   N2 -->|4x| N1
   N2 --> N0
   N5 -->|8x| N3
@@ -487,100 +488,103 @@ flowchart LR
   N142 --> N132
   N142 --> N141
   N143 --> N56
-  N145 -->|6x| N56
-  N145 --> N57
-  N145 -->|2x| N59
-  N145 --> N85
-  N145 --> N139
-  N145 --> N65
-  N145 --> N66
-  N145 --> N64
-  N145 --> N84
-  N146 -->|7x| N56
+  N145 --> N146
+  N146 -->|10x| N56
   N146 --> N57
-  N146 -->|2x| N59
+  N146 -->|3x| N59
   N146 --> N85
+  N146 -->|2x| N65
   N146 --> N139
-  N146 --> N65
   N146 --> N66
   N146 --> N64
-  N146 --> N83
-  N147 -->|4x| N56
+  N146 --> N84
+  N146 --> N48
+  N146 --> N47
+  N147 -->|7x| N56
   N147 --> N57
-  N147 --> N59
-  N147 --> N48
-  N147 --> N50
-  N147 --> N49
+  N147 -->|2x| N59
+  N147 --> N85
+  N147 --> N139
+  N147 --> N65
+  N147 --> N66
+  N147 --> N64
+  N147 --> N83
   N148 -->|4x| N56
-  N148 --> N61
   N148 --> N57
+  N148 --> N59
+  N148 --> N48
   N148 --> N50
   N148 --> N49
-  N149 -->|3x| N56
+  N149 -->|4x| N56
   N149 --> N61
   N149 --> N57
-  N149 -->|2x| N50
+  N149 --> N50
   N149 --> N49
-  N150 -->|4x| N56
+  N150 -->|3x| N56
   N150 --> N61
   N150 --> N57
   N150 -->|2x| N50
   N150 --> N49
-  N151 -->|7x| N56
+  N151 -->|4x| N56
   N151 --> N61
   N151 --> N57
-  N151 --> N50
+  N151 -->|2x| N50
   N151 --> N49
-  N152 -->|4x| N56
+  N152 -->|7x| N56
+  N152 --> N61
   N152 --> N57
-  N152 -->|4x| N48
-  N152 -->|2x| N59
   N152 --> N50
   N152 --> N49
-  N153 --> N56
-  N156 -->|40x| N155
-  N156 -->|6x| N154
-  N158 --> N157
-  N161 --> N160
-  N162 -->|7x| N159
-  N162 -->|5x| N160
-  N162 -->|2x| N161
-  N162 -->|2x| N162
-  N163 --> N162
-  N165 --> N163
-  N168 -->|2x| N157
-  N173 --> N172
-  N176 --> N175
-  N178 --> N170
-  N180 --> N170
-  N181 --> N170
-  N182 -->|2x| N170
-  N183 -->|2x| N177
-  N183 -->|2x| N172
-  N183 -->|4x| N180
-  N183 -->|3x| N170
-  N183 -->|2x| N182
-  N183 --> N174
-  N183 --> N176
+  N153 -->|4x| N56
+  N153 --> N57
+  N153 -->|4x| N48
+  N153 -->|2x| N59
+  N153 --> N50
+  N153 --> N49
+  N154 --> N56
+  N157 -->|40x| N156
+  N157 -->|6x| N155
+  N159 --> N158
+  N162 --> N161
+  N163 -->|7x| N160
+  N163 -->|5x| N161
+  N163 -->|2x| N162
+  N163 -->|2x| N163
+  N164 --> N163
+  N166 --> N164
+  N169 -->|2x| N158
+  N174 --> N173
+  N177 --> N176
+  N179 --> N171
+  N181 --> N171
+  N182 --> N171
+  N183 -->|2x| N171
+  N184 -->|2x| N178
   N184 -->|2x| N173
-  N184 --> N174
-  N184 --> N183
-  N185 --> N183
-  N186 --> N173
-  N186 --> N183
-  N187 -->|2x| N170
-  N187 -->|2x| N169
-  N187 -->|2x| N173
-  N187 -->|2x| N177
-  N187 -->|6x| N180
-  N187 -->|4x| N182
-  N187 -->|2x| N175
-  N187 -->|2x| N172
-  N188 --> N170
-  N188 --> N184
-  N188 --> N185
-  N188 --> N186
-  N188 --> N187
+  N184 -->|4x| N181
+  N184 -->|3x| N171
+  N184 -->|2x| N183
+  N184 --> N175
+  N184 --> N177
+  N185 -->|2x| N174
+  N185 --> N175
+  N185 --> N184
+  N186 --> N184
+  N187 --> N174
+  N187 --> N184
+  N188 -->|2x| N171
+  N188 -->|2x| N170
+  N188 -->|2x| N174
+  N188 -->|2x| N178
+  N188 -->|6x| N181
+  N188 -->|4x| N183
+  N188 -->|2x| N176
+  N188 -->|2x| N173
+  N189 --> N171
+  N189 --> N185
+  N189 --> N186
+  N189 --> N187
+  N189 --> N188
   N2 --> N15
   N2 -->|2x| N16
   N2 --> N17
@@ -608,12 +612,12 @@ flowchart LR
   N126 --> N62
   N138 --> N62
   N139 --> N62
-  N147 --> N62
   N148 --> N62
   N149 --> N62
   N150 --> N62
   N151 --> N62
   N152 --> N62
+  N153 --> N62
   N67 --> N13
   N68 -->|2x| N24
   N78 --> N4
@@ -622,45 +626,45 @@ flowchart LR
   N97 --> N13
   N104 --> N13
   N130 --> N11
-  N183 -->|2x| N178
-  N184 --> N171
-  N185 -->|2x| N165
-  N185 --> N171
-  N186 --> N165
-  N186 --> N171
-  N187 --> N171
-  N187 -->|4x| N178
-  N177 --> N13
-  N182 -->|4x| N24
-  N183 --> N13
-  N183 -->|?2x| N181
-  N185 --> N163
-  N185 -->|?2x| N168
-  N185 --> N158
-  N186 --> N163
-  N186 -->|?2x| N168
-  N186 -->|2x| N158
-  N187 --> N13
-  N189 -->|entry| N2
-  N190 -->|entry| N7
-  N191 -->|entry| N8
-  N192 -->|entry| N9
-  N193 -->|entry| N10
-  N194 -->|entry| N22
-  N195 -->|entry| N28
-  N196 -->|entry| N29
-  N197 -->|entry| N31
-  N198 -->|entry| N32
-  N199 -->|entry| N33
-  N200 -->|entry| N34
-  N201 -->|entry| N35
-  N202 -->|entry| N36
-  N203 -->|entry| N37
-  N204 -->|entry| N38
-  N205 -->|entry| N39
-  N206 -->|entry| N40
-  N207 -->|entry| N42
-  N208 -->|entry| N43
+  N184 -->|2x| N179
+  N185 --> N172
+  N186 -->|2x| N166
+  N186 --> N172
+  N187 --> N166
+  N187 --> N172
+  N188 --> N172
+  N188 -->|4x| N179
+  N178 --> N13
+  N183 -->|4x| N24
+  N184 --> N13
+  N184 -->|?2x| N182
+  N186 --> N164
+  N186 -->|?2x| N169
+  N186 --> N159
+  N187 --> N164
+  N187 -->|?2x| N169
+  N187 -->|2x| N159
+  N188 --> N13
+  N190 -->|entry| N2
+  N191 -->|entry| N7
+  N192 -->|entry| N8
+  N193 -->|entry| N9
+  N194 -->|entry| N10
+  N195 -->|entry| N22
+  N196 -->|entry| N28
+  N197 -->|entry| N29
+  N198 -->|entry| N31
+  N199 -->|entry| N32
+  N200 -->|entry| N33
+  N201 -->|entry| N34
+  N202 -->|entry| N35
+  N203 -->|entry| N36
+  N204 -->|entry| N37
+  N205 -->|entry| N38
+  N206 -->|entry| N39
+  N207 -->|entry| N40
+  N208 -->|entry| N42
+  N209 -->|entry| N43
   N3 -->|?dispatch| N2
   N12 -->|?dispatch| N7
   N12 -->|?dispatch| N8

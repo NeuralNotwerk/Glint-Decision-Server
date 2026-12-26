@@ -32,11 +32,11 @@ use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
 use crate::d1q::SafeTensors;
 use crate::model::{Level, LinearRef, Trace};
-use answer::{Head, Reads};
+use answer::{Head, Rule};
 use anyhow::{anyhow, bail, Result};
 use prompt::Codec;
 use serde_json::Value;
-use settings::{Mode, Settings, HEAD_OPTIONS};
+use settings::{Mode, Settings};
 use std::sync::atomic::AtomicBool;
 
 pub struct H2o;
@@ -178,13 +178,11 @@ impl Loaded for H2oModel {
                 self.model.forward_vocabulary(&ids, &labels, cancel, trace.as_mut().map(|t| &mut **t as Trace))
             };
             let (logits, residual) = pass(&first[k].ids)?;
-            let again = match second.iter().find(|s| s.first == k) {
-                Some(s) if answer::sureness(q, &logits, *t) < rules.reread_below => Some(pass(&s.ids)?.0),
-                _ => None,
-            };
-            let reads = Reads { first: &logits, again: again.as_deref(), residual: Some(residual.as_slice()).filter(|_| labels.len() <= HEAD_OPTIONS) };
-            let floor = if rules.floor { self.settings.noul_floor } else { 0.0 };
-            out.push(answer::answer(q, &reads, *t, prep.input_tokens, Some(&self.head), floor, rules.idk.then_some(self.settings.idk_below)));
+            let rule = Rule { question: q, t: *t, input_tokens: prep.input_tokens, mode: rules, head: &self.head, noul_floor: self.settings.noul_floor, idk_below: self.settings.idk_below };
+            out.push(rule.answer(&logits, &residual, || match second.iter().find(|s| s.first == k) {
+                Some(s) => Ok(Some(pass(&s.ids)?.0)),
+                None => Ok(None),
+            })?);
         }
         Ok(out)
     }
