@@ -162,12 +162,34 @@ Decoding and resampling are on the host because they are byte-exact integer
 work on small data, differ by release and not by device, and must not depend
 on a card. Nothing of it is in a backend.
 
-**Crates.** `png` (the reference PNG decoder in Rust; pure Rust, the one the
-`image` crate uses) and `zune-jpeg` (pure Rust, no `unsafe` C, the JPEG
-decoder the `image` crate uses). The `image` crate itself was not taken: it
-brings colour management and a dozen formats this server must not parse from
-untrusted callers. Base64 is decoded by forty lines in `src/media/`.
-Nothing is vendored.
+**Crates.** Two decoders, both pure Rust, both built from the cargo
+registry, nothing vendored. The repository is Apache-2.0; every licence
+below is compatible with it (permissive, no copyleft).
+
+| Crate | Version | Licence | What it is | Use and upkeep | Tests |
+|---|---|---|---|---|---|
+| `png` | 0.18.1 | MIT OR Apache-2.0 | the image-rs project's PNG codec (`image-rs/image-png`) | the PNG decoder of the `image` crate, the standard Rust imaging library | its repository holds the PngSuite conformance files and fuzz targets (\*) |
+| `zune-jpeg` | 0.5.19 | MIT OR Apache-2.0 OR Zlib | the JPEG decoder of the zune-image project | the JPEG decoder the `image` crate depends on since 0.25 (its `Cargo.toml` in the local registry names it) | fuzz targets and comparison against libjpeg-turbo in its repository (\*); here: 7 files decoded bit for bit as libjpeg-turbo does (section 4) |
+| `zune-core` | 0.5.6 | MIT OR Apache-2.0 OR Zlib | options and byte readers of `zune-jpeg` | comes with it | |
+| `fdeflate`, `flate2`, `miniz_oxide`, `crc32fast` | | MIT OR Apache-2.0 (and Zlib for miniz_oxide) | inflate and CRC for `png` | `flate2` is the rust-lang project's own | |
+
+(\*) From the projects' repositories as known, not checked from this
+machine: the published crates carry no test folders, and the local registry
+holds no download counts. What was checked here: the licence files inside
+each crate, that `image` 0.25.10 depends on both, and the pixel equality
+of section 4.
+
+`zune-jpeg` was kept over the older `jpeg-decoder` (the `image` crate's
+decoder before 0.25): `image` moved to `zune-jpeg`, it is the maintained
+one, and it reproduced libjpeg-turbo's output exactly on the test files
+(same integer inverse transform and the same "fancy" chroma upsampling),
+which a decoder with another transform would not. It is run with its safe
+options, a size check from the header before any pixel is decoded, and a
+panic in either decoder is caught and becomes an HTTP 400.
+
+The `image` crate itself was not taken: it brings colour management and a
+dozen formats this server must not parse from untrusted callers. Base64 is
+decoded by forty lines in `src/media/`.
 
 ### 3.2 The model file
 
