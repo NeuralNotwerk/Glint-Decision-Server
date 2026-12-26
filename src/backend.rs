@@ -45,10 +45,45 @@ pub const OP_GDN: u64 = 1 << 4;
 pub const OP_POINTER_HEAD: u64 = 1 << 5;
 pub const OP_MASK_BRANCH: u64 = 1 << 6;
 pub const OP_GDN_BRANCH: u64 = 1 << 7;
+// feature level 3: the vision path
+pub const OP_SCATTER: u64 = 1 << 8;
+pub const OP_LAYERNORM: u64 = 1 << 9;
+pub const OP_GELU: u64 = 1 << 10;
+pub const OP_MERGE_ROWS: u64 = 1 << 11;
+pub const OP_CONV2D_GATE: u64 = 1 << 12;
+pub const OP_ATTENTION_AXIAL: u64 = 1 << 13;
 
 pub const FEATURE_PRENORM: u64 = 1 << 0;
 pub const FEATURE_BRANCH: u64 = 1 << 1;
 pub const FEATURE_GRAPH_POINTER: u64 = 1 << 2;
+pub const FEATURE_GRAPH_FEATURES: u64 = 1 << 3;
+
+/// `glint_grid`: one frame's patch grid, rows in merge-block order.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grid {
+    pub height: u32,
+    pub width: u32,
+    pub merge: u32,
+    pub reserved: u32,
+}
+
+impl Grid {
+    /// Each row's patch position, down and across: the patches of a merge
+    /// block are consecutive rows.
+    pub fn positions(&self) -> (Vec<i32>, Vec<i32>) {
+        let (h, w, m) = (self.height as usize, self.width as usize, self.merge as usize);
+        let (mut ys, mut xs) = (vec![0i32; h * w], vec![0i32; h * w]);
+        for y in 0..h {
+            for x in 0..w {
+                let row = ((y / m) * (w / m) + x / m) * m * m + (y % m) * m + x % m;
+                ys[row] = y as i32;
+                xs[row] = x as i32;
+            }
+        }
+        (ys, xs)
+    }
+}
 
 /// `glint_features`
 #[repr(C)]
@@ -78,7 +113,13 @@ impl Features {
 
     /// The first thing in `needs` this backend lacks, by its header name.
     pub fn missing(&self, needs: &Features) -> Option<String> {
-        const OPS: [(u64, &str); 8] = [
+        const OPS: [(u64, &str); 14] = [
+            (OP_SCATTER, "the row scatter (glint_scatter)"),
+            (OP_LAYERNORM, "layer normalisation (glint_layernorm)"),
+            (OP_GELU, "the GELU activation (glint_gelu)"),
+            (OP_MERGE_ROWS, "the row merge (glint_merge_rows)"),
+            (OP_CONV2D_GATE, "the gated 2-D convolution (glint_conv2d_gate)"),
+            (OP_ATTENTION_AXIAL, "the per-axis rotary embedding (glint_attention_prepare_axial)"),
             (OP_ADD, "the residual add (glint_add)"),
             (OP_LINEAR_BIAS, "a linear with bias (glint_linear_bias)"),
             (OP_ATTENTION_ROPE, "the partial rotary embedding (glint_attention_prepare_rope)"),
@@ -95,7 +136,8 @@ impl Features {
             (BLOCK_GDN, "the gated-delta-net block (GLINT_BLOCK_GDN)"),
             (BLOCK_GATED_ATTENTION, "the gated attention block (GLINT_BLOCK_GATED_ATTENTION)"),
         ];
-        const FLAGS: [(u64, &str); 3] = [
+        const FLAGS: [(u64, &str); 4] = [
+            (FEATURE_GRAPH_FEATURES, "the whole forward with vision features (GLINT_FEATURE_GRAPH_FEATURES)"),
             (FEATURE_PRENORM, "pre-norm blocks (GLINT_FEATURE_PRENORM)"),
             (FEATURE_BRANCH, "branched sequences in blocks (GLINT_FEATURE_BRANCH)"),
             (FEATURE_GRAPH_POINTER, "the whole forward with a pointer head (GLINT_FEATURE_GRAPH_POINTER)"),
@@ -482,9 +524,21 @@ struct Fns2 {
     graph_run_pointer: unsafe extern "C" fn(Dev, H, *const RawPointerRequest, *mut f32) -> i32,
 }
 
+/// The functions feature level 3 adds (the vision path); present together or not at all.
+struct Fns3 {
+    scatter: unsafe extern "C" fn(Dev, H, *const i32, u64, H) -> i32,
+    layernorm: unsafe extern "C" fn(Dev, H, H, H, f32, H) -> i32,
+    gelu: unsafe extern "C" fn(Dev, H, H) -> i32,
+    merge_rows: unsafe extern "C" fn(Dev, H, u32, H) -> i32,
+    conv2d_gate: unsafe extern "C" fn(Dev, H, H, *const Grid, H) -> i32,
+    attention_prepare_axial: unsafe extern "C" fn(Dev, H, *const AttnShape, H, H, f32, f64, *const i32, *const i32) -> i32,
+    graph_run_features: unsafe extern "C" fn(Dev, H, *const RawRequest, H, *const i32, u64, *mut f32) -> i32,
+}
+
 struct Inner {
     fns: Fns,
     fns2: Option<Fns2>,
+    fns3: Option<Fns3>,
     dev: Dev,
     name: String,
     // Never unloaded: device runtimes (OpenMP here, SYCL / CUDA / HIP elsewhere)
@@ -613,6 +667,20 @@ impl Device {
             } else {
                 None
             };
+            // Feature level 3, the vision path: told by its first symbol.
+            let fns3 = if lib.get::<unsafe extern "C" fn()>(b"glint_scatter\0").is_ok() {
+                Some(Fns3 {
+                    scatter: sym!(lib, "glint_scatter"),
+                    layernorm: sym!(lib, "glint_layernorm"),
+                    gelu: sym!(lib, "glint_gelu"),
+                    merge_rows: sym!(lib, "glint_merge_rows"),
+                    conv2d_gate: sym!(lib, "glint_conv2d_gate"),
+                    attention_prepare_axial: sym!(lib, "glint_attention_prepare_axial"),
+                    graph_run_features: sym!(lib, "glint_graph_run_features"),
+                })
+            } else {
+                None
+            };
             let abi = (fns.abi_version)();
             if abi != ABI_VERSION {
                 bail!("backend {} speaks ABI {abi}, this gds speaks {ABI_VERSION}", library.display());
@@ -624,7 +692,7 @@ impl Device {
                 let why = CStr::from_ptr((fns.last_error)(std::ptr::null_mut())).to_string_lossy().into_owned();
                 bail!("backend `{name}` could not open a device: {why}");
             }
-            Ok(Device(Arc::new(Inner { fns, fns2, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
+            Ok(Device(Arc::new(Inner { fns, fns2, fns3, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
         }
     }
 
@@ -667,6 +735,11 @@ impl Device {
         };
         let mut raw = RawFeatures { struct_size: std::mem::size_of::<RawFeatures>() as u32, ..Default::default() };
         self.check("get_features", unsafe { (f.get_features)(self.0.dev, &mut raw) })?;
+        if self.0.fns3.is_none() {
+            // a library without the level 3 symbols has none of level 3, whatever it reports
+            raw.ops &= (1 << 8) - 1;
+            raw.flags &= !FEATURE_GRAPH_FEATURES;
+        }
         Ok(Features { level: raw.feature_level, ops: raw.ops, block_kinds: raw.block_kinds, flags: raw.flags })
     }
 
@@ -685,6 +758,10 @@ impl Device {
 
     fn fns2(&self) -> Result<&Fns2> {
         self.0.fns2.as_ref().ok_or_else(|| anyhow!("backend `{}` is a feature level 1 backend: it has no level 2 operations", self.0.name))
+    }
+
+    fn fns3(&self) -> Result<&Fns3> {
+        self.0.fns3.as_ref().ok_or_else(|| anyhow!("backend `{}` has no feature level 3 operations (the vision path)", self.0.name))
     }
 
     pub fn sync(&self) -> Result<()> {
@@ -1079,6 +1156,98 @@ impl Device {
             (self.0.fns.graph_create)(self.0.dev, raw.as_ptr(), raw.len() as u64, embed.h, final_norm.h, eps, &mut h)
         })?;
         Ok(Graph { dev: self.clone(), h })
+    }
+
+    // ------------------------------------------- feature level 3: vision
+
+    /// dst[rows[r]] = src[r].
+    pub fn scatter(&self, src: &Buffer, rows: &[i32], dst: &Buffer) -> Result<()> {
+        let f = self.fns3()?;
+        if rows.len() != src.rows || src.cols != dst.cols {
+            bail!("scatter: {} rows for a [{}, {}] source into width {}", rows.len(), src.rows, src.cols, dst.cols);
+        }
+        self.check("scatter", unsafe { (f.scatter)(self.0.dev, src.h, rows.as_ptr(), rows.len() as u64, dst.h) })
+    }
+
+    /// out = weight * (x - mean) / sqrt(var + eps) + bias, row by row. `out` may be `x`.
+    pub fn layernorm(&self, x: &Buffer, weight: &Tensor, bias: &Tensor, eps: f32, out: &Buffer) -> Result<()> {
+        let f = self.fns3()?;
+        self.check("layernorm", unsafe { (f.layernorm)(self.0.dev, x.h, weight.h, bias.h, eps, out.h) })
+    }
+
+    /// The exact GELU. `out` may be `x`.
+    pub fn gelu(&self, x: &Buffer, out: &Buffer) -> Result<()> {
+        let f = self.fns3()?;
+        self.check("gelu", unsafe { (f.gelu)(self.0.dev, x.h, out.h) })
+    }
+
+    /// Every `n` consecutive rows of `x` as one row of `out`.
+    pub fn merge_rows(&self, x: &Buffer, n: usize, out: &Buffer) -> Result<()> {
+        let f = self.fns3()?;
+        self.check("merge_rows", unsafe { (f.merge_rows)(self.0.dev, x.h, n as u32, out.h) })
+    }
+
+    /// The gated depthwise 2-D convolution over one frame.
+    pub fn conv2d_gate(&self, bcx: &Buffer, kernel: &Tensor, grid: &Grid, out: &Buffer) -> Result<()> {
+        let f = self.fns3()?;
+        self.check("conv2d_gate", unsafe { (f.conv2d_gate)(self.0.dev, bcx.h, kernel.h, grid, out.h) })
+    }
+
+    /// Normalise Q and K heads (a `None` norm: not that side) and rotate them by each row's position down and across.
+    #[allow(clippy::too_many_arguments)]
+    pub fn attention_prepare_axial(
+        &self,
+        qkv: &Buffer,
+        shape: &AttnShape,
+        q_norm: Option<&Tensor>,
+        k_norm: Option<&Tensor>,
+        eps: f32,
+        rope_theta: f64,
+        pos_y: &[i32],
+        pos_x: &[i32],
+    ) -> Result<()> {
+        let f = self.fns3()?;
+        if pos_y.len() != qkv.rows || pos_x.len() != qkv.rows {
+            bail!("attention_prepare_axial: positions for {} rows expected", qkv.rows);
+        }
+        let h = |t: Option<&Tensor>| t.map_or(std::ptr::null_mut(), |t| t.h);
+        self.check("attention_prepare_axial", unsafe {
+            (f.attention_prepare_axial)(self.0.dev, qkv.h, shape, h(q_norm), h(k_norm), eps, rope_theta, pos_y.as_ptr(), pos_x.as_ptr())
+        })
+    }
+
+    /// `graph_run` with the rows `rows` of the embedded input replaced by `features`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn graph_run_features(
+        &self,
+        graph: &Graph,
+        ids: &[i32],
+        state_len: usize,
+        group: &[i32],
+        slots: &[i32],
+        tokens: &[i32],
+        features: &Buffer,
+        rows: &[i32],
+    ) -> Result<Vec<f32>> {
+        let f = self.fns3()?;
+        if group.len() != ids.len() || rows.len() != features.rows {
+            bail!("graph_run_features: {} group ids for {} tokens, {} rows for {} features", group.len(), ids.len(), rows.len(), features.rows);
+        }
+        let req = RawRequest {
+            ids: ids.as_ptr(),
+            n_tokens: ids.len() as u64,
+            state_len: state_len as u64,
+            group: group.as_ptr(),
+            slot_rows: slots.as_ptr(),
+            n_slots: slots.len() as u64,
+            token_ids: tokens.as_ptr(),
+            n_head_tokens: tokens.len() as u64,
+        };
+        let mut out = vec![0f32; slots.len() * tokens.len()];
+        self.check("graph_run_features", unsafe {
+            (f.graph_run_features)(self.0.dev, graph.h, &req, features.h, rows.as_ptr(), rows.len() as u64, out.as_mut_ptr())
+        })?;
+        Ok(out)
     }
 
     /// One request through the whole graph: logits [slots.len() * tokens.len()].

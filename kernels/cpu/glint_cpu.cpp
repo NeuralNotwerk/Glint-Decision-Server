@@ -13,9 +13,10 @@
 // model file. The capability report says so (GLINT_CAP_REFERENCE).
 //
 // Options (glint_open): "threads=N", "kernel=auto|scalar|avx2|avx512bw|
-// avx-vnni|avx512-vnni|neon|neon-dotprod", and "report=all|chains|level1":
+// avx-vnni|avx512-vnni|neon|neon-dotprod", and "report=all|chains|level1|level2":
 // what glint_get_features lists (everything; everything but branched
-// sequences; nothing beyond feature level 1). The operations themselves stay,
+// sequences; nothing beyond feature level 1; with "report=level2", nothing of
+// feature level 3). The operations themselves stay,
 // so the host's handling of a lesser backend can be tested against the oracle.
 
 #include "../glint_backend.h"
@@ -47,7 +48,7 @@ struct glint_device {
     std::string err;
     int threads = 1;
     glint_cpu::Choice int8; // the integer GEMM kernel (int8_kernels.hpp)
-    int report = 0;         // what glint_get_features lists: 0 everything, 1 no branches, 2 level 1 only
+    int report = 0;         // what glint_get_features lists: 0 everything, 1 no branches, 2 level 1 only, 3 level 2 only
 };
 struct glint_tensor {
     uint64_t rows = 0, cols = 0;
@@ -211,11 +212,11 @@ int glint_open(const char* options, glint_device** out) {
             dev->threads = n;
         } else if (key == "kernel") {
             kernel = val;
-        } else if (key == "report" && (val == "all" || val == "chains" || val == "level1")) {
-            dev->report = val == "all" ? 0 : val == "chains" ? 1 : 2;
+        } else if (key == "report" && (val == "all" || val == "chains" || val == "level1" || val == "level2")) {
+            dev->report = val == "all" ? 0 : val == "chains" ? 1 : val == "level1" ? 2 : 3;
         } else {
             delete dev;
-            return fail(nullptr, "cpu backend: unknown option '" + kv + "' (known: threads=N, kernel=NAME, report=all|chains|level1)");
+            return fail(nullptr, "cpu backend: unknown option '" + kv + "' (known: threads=N, kernel=NAME, report=all|chains|level1|level2)");
         }
     }
     std::string why;
@@ -733,13 +734,18 @@ int glint_get_features(glint_device* dev, glint_features* f) {
     if (f->struct_size < 2 * sizeof(uint32_t)) return fail(dev, "glint_get_features: struct_size too small");
     glint_features mine{};
     mine.struct_size = std::min<uint32_t>(f->struct_size, sizeof(glint_features));
-    mine.feature_level = GLINT_ABI_FEATURE_LEVEL;
+    mine.feature_level = GLINT_ABI_FEATURE_LEVEL_3;
     mine.ops = GLINT_OP_ADD | GLINT_OP_LINEAR_BIAS | GLINT_OP_ATTENTION_ROPE | GLINT_OP_GATE | GLINT_OP_GDN |
-               GLINT_OP_POINTER_HEAD | GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH;
+               GLINT_OP_POINTER_HEAD | GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH | GLINT_OP_SCATTER | GLINT_OP_LAYERNORM |
+               GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) |
                        (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION);
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER;
-    if (dev->report == 1) { // "report=chains"
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_GRAPH_FEATURES;
+    if (dev->report == 3) { // "report=level2"
+        mine.feature_level = GLINT_ABI_FEATURE_LEVEL_2;
+        mine.ops &= (1ull << 8) - 1;
+        mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_GRAPH_FEATURES);
+    } else if (dev->report == 1) { // "report=chains"
         mine.ops &= ~static_cast<uint64_t>(GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH);
         mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_BRANCH);
     } else if (dev->report == 2) { // "report=level1"
@@ -1210,6 +1216,180 @@ int glint_graph_run_pointer(glint_device* dev, const glint_graph* g, const glint
     must(dev, glint_gather(dev, h, r->rows, n, x));
     must(dev, glint_rmsnorm(dev, x, g->final_norm, g->eps, nullptr, x));
     must(dev, glint_pointer_head(dev, x, &g->head, r->counts, r->n_questions, out));
+    return 0;
+    GUARD_END(dev)
+}
+
+/* ------------------------------------------- feature level 3: the vision path */
+// All float, in the plain form the header defines: the reference a device
+// backend's vision operations are compared with.
+
+int glint_scatter(glint_device* dev, const glint_buffer* src, const int32_t* rows, uint64_t n, glint_buffer* dst) {
+    if (!dev || !src || !dst || (!rows && n)) return fail(dev, "glint_scatter: NULL argument");
+    if (src->rows != n || src->cols != dst->cols) return fail(dev, "glint_scatter: src must be [n, dst.cols]");
+    for (uint64_t r = 0; r < n; r++)
+        if (rows[r] < 0 || static_cast<uint64_t>(rows[r]) >= dst->rows) return fail(dev, "glint_scatter: row out of range");
+    const uint64_t d = dst->cols;
+    for (uint64_t r = 0; r < n; r++) std::memcpy(&dst->v[static_cast<uint64_t>(rows[r]) * d], &src->v[r * d], d * sizeof(float));
+    return 0;
+}
+
+int glint_layernorm(glint_device* dev, const glint_buffer* x, const glint_tensor* weight, const glint_tensor* bias, float eps,
+                    glint_buffer* out) {
+    if (!dev || !x || !weight || !bias || !out) return fail(dev, "glint_layernorm: NULL argument");
+    const uint64_t T = x->rows, d = x->cols;
+    if (weight->rows * weight->cols != d || bias->rows * bias->cols != d) return fail(dev, "glint_layernorm: weight and bias must be [1, cols]");
+    if (out->rows != T || out->cols != d) return fail(dev, "glint_layernorm: out must have x's shape");
+#pragma omp parallel for num_threads(dev->threads) if (T > 8)
+    for (int64_t t = 0; t < static_cast<int64_t>(T); t++) {
+        const float* v = &x->v[t * d];
+        float* o = &out->v[t * d];
+        double sum = 0;
+        for (uint64_t k = 0; k < d; k++) sum += v[k];
+        const double mean = sum / static_cast<double>(d);
+        double ss = 0;
+        for (uint64_t k = 0; k < d; k++) ss += (v[k] - mean) * (v[k] - mean);
+        const float r = 1.0f / std::sqrt(static_cast<float>(ss / static_cast<double>(d)) + eps);
+        const float m = static_cast<float>(mean);
+        for (uint64_t k = 0; k < d; k++) o[k] = weight->v[k] * ((v[k] - m) * r) + bias->v[k];
+    }
+    return 0;
+}
+
+int glint_gelu(glint_device* dev, const glint_buffer* x, glint_buffer* out) {
+    if (!dev || !x || !out) return fail(dev, "glint_gelu: NULL argument");
+    if (out->rows != x->rows || out->cols != x->cols) return fail(dev, "glint_gelu: out must have x's shape");
+    const int64_t n = static_cast<int64_t>(x->v.size());
+    const float* v = x->v.data();
+    float* o = out->v.data();
+#pragma omp parallel for num_threads(dev->threads) if (n > (1 << 14))
+    for (int64_t i = 0; i < n; i++) o[i] = v[i] * 0.5f * (1.0f + std::erf(v[i] * 0.70710678118654752440f));
+    return 0;
+}
+
+int glint_merge_rows(glint_device* dev, const glint_buffer* x, uint32_t n, glint_buffer* out) {
+    if (!dev || !x || !out) return fail(dev, "glint_merge_rows: NULL argument");
+    if (n == 0 || x->rows % n) return fail(dev, "glint_merge_rows: x.rows must be a multiple of n");
+    if (out == x || out->rows != x->rows / n || out->cols != x->cols * n) return fail(dev, "glint_merge_rows: out must be [x.rows / n, x.cols * n]");
+    std::memcpy(out->v.data(), x->v.data(), x->v.size() * sizeof(float));
+    return 0;
+}
+
+namespace {
+// Row of the patch at (y, x) of a grid in merge-block order.
+inline uint64_t grid_row(const glint_grid* g, uint64_t y, uint64_t x) {
+    const uint64_t m = g->merge;
+    return ((y / m) * (g->width / m) + (x / m)) * m * m + (y % m) * m + (x % m);
+}
+} // namespace
+
+int glint_conv2d_gate(glint_device* dev, const glint_buffer* bcx, const glint_tensor* kernel, const glint_grid* grid, glint_buffer* out) {
+    if (!dev || !bcx || !kernel || !grid || !out) return fail(dev, "glint_conv2d_gate: NULL argument");
+    const uint64_t H = grid->height, W = grid->width, m = grid->merge, T = bcx->rows, C = kernel->rows;
+    if (m == 0 || H % m || W % m || H * W != T) return fail(dev, "glint_conv2d_gate: the grid must be height x width == rows, both multiples of merge");
+    if (bcx->cols != 3 * C) return fail(dev, "glint_conv2d_gate: bcx must be [T, 3 * kernel.rows]");
+    uint64_t K = 1;
+    while (K * K < kernel->cols) K += 2;
+    if (K * K != kernel->cols) return fail(dev, "glint_conv2d_gate: kernel must be [C, K * K] with K odd");
+    if (out == bcx || out->rows != T || out->cols != C) return fail(dev, "glint_conv2d_gate: out must be [T, C] and not bcx");
+    GUARD_BEGIN
+    // g = B * X, in raster order so a neighbour is a fixed offset
+    std::vector<float> g(T * C);
+    std::vector<uint64_t> row_of(T);
+    for (uint64_t y = 0; y < H; y++)
+        for (uint64_t x = 0; x < W; x++) row_of[y * W + x] = grid_row(grid, y, x);
+#pragma omp parallel for num_threads(dev->threads) if (T > 8)
+    for (int64_t p = 0; p < static_cast<int64_t>(T); p++) {
+        const float* r = &bcx->v[row_of[p] * 3 * C];
+        float* o = &g[p * C];
+        for (uint64_t c = 0; c < C; c++) o[c] = r[c] * r[2 * C + c];
+    }
+    const int64_t half = static_cast<int64_t>(K / 2);
+#pragma omp parallel for num_threads(dev->threads) if (T > 8)
+    for (int64_t p = 0; p < static_cast<int64_t>(T); p++) {
+        const int64_t y = p / static_cast<int64_t>(W), x = p % static_cast<int64_t>(W);
+        const uint64_t r = row_of[p];
+        const float* gate = &bcx->v[r * 3 * C + C];
+        float* o = &out->v[r * C];
+        for (uint64_t c = 0; c < C; c++) o[c] = 0.0f;
+        for (int64_t i = 0; i < static_cast<int64_t>(K); i++) {
+            const int64_t yy = y + i - half;
+            if (yy < 0 || yy >= static_cast<int64_t>(H)) continue;
+            for (int64_t j = 0; j < static_cast<int64_t>(K); j++) {
+                const int64_t xx = x + j - half;
+                if (xx < 0 || xx >= static_cast<int64_t>(W)) continue;
+                const float* src = &g[(yy * W + xx) * C];
+                const uint64_t tap = static_cast<uint64_t>(i) * K + static_cast<uint64_t>(j);
+                for (uint64_t c = 0; c < C; c++) o[c] += kernel->v[c * K * K + tap] * src[c];
+            }
+        }
+        for (uint64_t c = 0; c < C; c++) o[c] *= gate[c];
+    }
+    return 0;
+    GUARD_END(dev)
+}
+
+int glint_attention_prepare_axial(glint_device* dev, glint_buffer* qkv, const glint_attn_shape* s, const glint_tensor* q_norm,
+                                  const glint_tensor* k_norm, float eps, double rope_theta, const int32_t* pos_y, const int32_t* pos_x) {
+    if (!dev || !qkv || !s || !pos_y || !pos_x) return fail(dev, "glint_attention_prepare_axial: NULL argument");
+    const uint64_t D = s->head_dim, H = s->heads, Hk = s->kv_heads, half = D / 2, quarter = D / 4, T = qkv->rows;
+    if (D == 0 || D % 4) return fail(dev, "glint_attention_prepare_axial: head_dim must be a multiple of 4");
+    if (qkv->cols != (H + 2 * Hk) * D) return fail(dev, "glint_attention_prepare_axial: qkv must be [T, (heads + 2 kv_heads) * head_dim]");
+    if ((q_norm && q_norm->rows * q_norm->cols != D) || (k_norm && k_norm->rows * k_norm->cols != D))
+        return fail(dev, "glint_attention_prepare_axial: norm width mismatch");
+    GUARD_BEGIN
+    std::vector<float> inv(quarter);
+    for (uint64_t i = 0; i < quarter; i++)
+        inv[i] = 1.0f / std::pow(static_cast<float>(rope_theta), static_cast<float>(2 * i) / static_cast<float>(half));
+#pragma omp parallel num_threads(dev->threads) if (T > 8)
+    {
+        std::vector<float> cs(half), sn(half);
+#pragma omp for
+        for (int64_t t = 0; t < static_cast<int64_t>(T); t++) {
+            const float py = static_cast<float>(pos_y[t]), px = static_cast<float>(pos_x[t]);
+            for (uint64_t i = 0; i < half; i++) {
+                const float ang = (i < quarter ? py : px) * inv[i % quarter];
+                cs[i] = std::cos(ang);
+                sn[i] = std::sin(ang);
+            }
+            float* row = &qkv->v[t * qkv->cols];
+            for (uint64_t h = 0; h < H + Hk; h++) {
+                float* v = row + h * D;
+                if (const glint_tensor* norm = h < H ? q_norm : k_norm) {
+                    const float* w = norm->v.data();
+                    double ss = 0;
+                    for (uint64_t k = 0; k < D; k++) ss += static_cast<double>(v[k]) * v[k];
+                    const float r = 1.0f / std::sqrt(static_cast<float>(ss / static_cast<double>(D)) + eps);
+                    for (uint64_t k = 0; k < D; k++) v[k] = w[k] * (v[k] * r);
+                }
+                for (uint64_t i = 0; i < half; i++) {
+                    const float a = v[i], b = v[i + half];
+                    v[i] = a * cs[i] - b * sn[i];
+                    v[i + half] = b * cs[i] + a * sn[i];
+                }
+            }
+        }
+    }
+    return 0;
+    GUARD_END(dev)
+}
+
+int glint_graph_run_features(glint_device* dev, const glint_graph* g, const glint_forward_request* r, const glint_buffer* features,
+                             const int32_t* rows, uint64_t n_rows, float* out) {
+    if (!dev || !g || !r || !out || !r->ids || !r->group || !r->slot_rows || !r->token_ids || !features || !rows)
+        return fail(dev, "glint_graph_run_features: NULL argument");
+    if (g->pointer) return fail(dev, "glint_graph_run_features: this graph is read by a pointer head");
+    GUARD_BEGIN
+    Scratch s{dev, {}, {}};
+    glint_buffer* h = s.buf(r->n_tokens, g->embed->cols);
+    must(dev, glint_embed(dev, g->embed, r->ids, r->n_tokens, h));
+    must(dev, glint_scatter(dev, features, rows, n_rows, h));
+    glint_run_context ctx{0, r->state_len, r->group};
+    for (const glint_block* b : g->blocks) must(dev, glint_block_run(dev, b, &ctx, h));
+    glint_buffer* x = s.buf(r->n_slots, g->embed->cols);
+    must(dev, glint_gather(dev, h, r->slot_rows, r->n_slots, x));
+    must(dev, glint_rmsnorm(dev, x, g->final_norm, g->eps, nullptr, x));
+    must(dev, glint_head(dev, x, g->embed, r->token_ids, r->n_head_tokens, out));
     return 0;
     GUARD_END(dev)
 }

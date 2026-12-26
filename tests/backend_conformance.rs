@@ -584,6 +584,26 @@ fn blocks_and_graph_equal_the_stages_they_stand_for() {
         let graph = dev.graph(&blocks, &table, &norms[8], eps).unwrap();
         let got = dev.graph_run(&graph, &ids, state_len, &group, &slots, &tokens).unwrap();
         assert_close(&got, &want_logits, fused_tol, "logits from the whole-forward call");
+        // feature level 3: the same forward with embedding rows replaced by given features
+        let f = dev.features().unwrap();
+        if f.flags & FEATURE_GRAPH_FEATURES != 0 && f.ops & OP_SCATTER != 0 {
+            let mut rng = Rng(46);
+            let (rows, feats) = ([3i32, 9, 4], rng.floats(3 * d, 1.0));
+            let fb = dev.buffer(3, d).unwrap();
+            fb.write(&feats).unwrap();
+            let hb = dev.buffer(t, d).unwrap();
+            dev.embed(&table, &ids, &hb).unwrap();
+            dev.scatter(&fb, &rows, &hb).unwrap();
+            for b in &blocks {
+                dev.block_run(b, state_len, &group, &hb).unwrap();
+            }
+            dev.gather(&hb, &slots, &picked).unwrap();
+            dev.rmsnorm(&picked, &norms[8], eps, None, &picked).unwrap();
+            let want = dev.head(&picked, &table, &tokens).unwrap();
+            let got = dev.graph_run_features(&graph, &ids, state_len, &group, &slots, &tokens, &fb, &rows).unwrap();
+            assert_close(&got, &want, fused_tol, "logits from the whole-forward call with features");
+            assert!(got.iter().zip(&want_logits).any(|(a, b)| (a - b).abs() > 1e-3), "the features change the answer");
+        }
         drop(graph);
     }
     drop(blocks);
@@ -1114,6 +1134,229 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
         // the same answers from one pass over the branched sequence, within the noise of a quantization boundary
         let together = run(&ids, Rows::Branched { state_len, group: &group }, &rows, &counts);
         assert_close(&together, &by_chain, 0.1, "one branched pass against one chain per question");
+    }
+}
+
+// ------------------------------------------------- feature level 3 (vision)
+
+/// Row of the patch at (y, x) of a grid in merge-block order (`glint_backend.h`, "Frames").
+fn grid_row(g: &Grid, y: usize, x: usize) -> usize {
+    let (w, m) = (g.width as usize, g.merge as usize);
+    ((y / m) * (w / m) + x / m) * m * m + (y % m) * m + x % m
+}
+
+#[test]
+fn level3_reports_are_coherent() {
+    let dev = device();
+    let f = dev.features().unwrap();
+    const VISION: u64 = OP_SCATTER | OP_LAYERNORM | OP_GELU | OP_MERGE_ROWS | OP_CONV2D_GATE | OP_ATTENTION_AXIAL;
+    if f.ops & VISION != 0 {
+        assert!(f.level >= 3, "a backend listing a level 3 operation reports feature level 3");
+    }
+    if f.flags & FEATURE_GRAPH_FEATURES != 0 {
+        assert!(f.ops & OP_SCATTER != 0, "the whole forward with features is embed, scatter, blocks");
+    }
+    // the refusal names what is missing, and a level 2 backend misses all of it
+    let two = Features { level: 2, ops: (1 << 8) - 1, block_kinds: !0, flags: FEATURE_PRENORM | FEATURE_BRANCH | FEATURE_GRAPH_POINTER };
+    let why = two.missing(&Features { level: 3, ops: VISION, block_kinds: 0, flags: 0 }).unwrap();
+    assert!(why.contains("glint_scatter"), "{why}");
+    assert!(two.missing(&Features { level: 3, ops: OP_CONV2D_GATE, block_kinds: 0, flags: 0 }).unwrap().contains("glint_conv2d_gate"));
+    assert!(two.missing(&Features { level: 3, ops: 0, block_kinds: 0, flags: FEATURE_GRAPH_FEATURES }).unwrap().contains("GLINT_FEATURE_GRAPH_FEATURES"));
+    // the grid's positions are the inverse of the row formula
+    let g = Grid { height: 4, width: 6, merge: 2, reserved: 0 };
+    let (ys, xs) = g.positions();
+    for y in 0..4 {
+        for x in 0..6 {
+            let r = grid_row(&g, y, x);
+            assert_eq!((ys[r], xs[r]), (y as i32, x as i32));
+        }
+    }
+    assert_eq!((&ys[..6], &xs[..6]), (&[0, 0, 1, 1, 0, 0][..], &[0, 1, 0, 1, 2, 3][..]));
+}
+
+#[test]
+fn level3_vision_stages_match_plain_arithmetic() {
+    let dev = device();
+    let f = dev.features().unwrap();
+    let tl = tol(&dev);
+    let mut rng = Rng(61);
+    let (t, d) = (12usize, 40usize);
+    let x = rng.floats(t * d, 3.0);
+    let xb = dev.buffer(t, d).unwrap();
+    xb.write(&x).unwrap();
+
+    if f.ops & OP_SCATTER != 0 {
+        let src = rng.floats(3 * d, 1.0);
+        let sb = dev.buffer(3, d).unwrap();
+        sb.write(&src).unwrap();
+        let dst = dev.buffer(t, d).unwrap();
+        dst.write(&x).unwrap();
+        let rows = [7i32, 0, 11];
+        dev.scatter(&sb, &rows, &dst).unwrap();
+        let mut want = x.clone();
+        for (r, row) in rows.iter().enumerate() {
+            want[*row as usize * d..][..d].copy_from_slice(&src[r * d..][..d]);
+        }
+        assert_close(&dst.read(0, t).unwrap(), &want, tl, "scatter");
+        assert!(dev.scatter(&sb, &[0, 1, t as i32], &dst).is_err(), "a row past the end is refused");
+        assert!(dev.scatter(&sb, &[0, 1, -1], &dst).is_err(), "a negative row is refused");
+        assert_close(&dst.read(0, t).unwrap(), &want, tl, "a refused scatter writes nothing");
+    }
+    if f.ops & OP_LAYERNORM != 0 {
+        let (w, b) = (rng.floats(d, 1.0), rng.floats(d, 0.5));
+        let eps = 1e-6f32;
+        let mut want = vec![0f32; t * d];
+        for r in 0..t {
+            let v = &x[r * d..][..d];
+            let mean = v.iter().map(|a| *a as f64).sum::<f64>() / d as f64;
+            let var = v.iter().map(|a| (*a as f64 - mean).powi(2)).sum::<f64>() / d as f64;
+            for k in 0..d {
+                want[r * d + k] = (w[k] as f64 * (v[k] as f64 - mean) / (var + eps as f64).sqrt() + b[k] as f64) as f32;
+            }
+        }
+        let (wt, bt, ob) = (dev.tensor_f32(&w, 1, d).unwrap(), dev.tensor_f32(&b, 1, d).unwrap(), dev.buffer(t, d).unwrap());
+        dev.layernorm(&xb, &wt, &bt, eps, &ob).unwrap();
+        assert_close(&ob.read(0, t).unwrap(), &want, tl, "layernorm");
+        let x2 = dev.buffer(t, d).unwrap();
+        x2.write(&x).unwrap();
+        dev.layernorm(&x2, &wt, &bt, eps, &x2).unwrap();
+        assert_close(&x2.read(0, t).unwrap(), &want, tl, "layernorm in place");
+        // a constant row has no variance: eps keeps it finite and the answer is the bias
+        let flat = dev.buffer(1, d).unwrap();
+        flat.write(&vec![2.5; d]).unwrap();
+        dev.layernorm(&flat, &wt, &bt, eps, &flat).unwrap();
+        assert_close(&flat.read(0, 1).unwrap(), &b, tl, "layernorm of a constant row");
+    }
+    if f.ops & OP_GELU != 0 {
+        // erf by its series is too slow to converge at 4; a table of exact values instead
+        let points = [-6.0f32, -3.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 3.0, 6.0];
+        let exact = [-5.9204e-9f32, -0.004049694, -0.15865526, -0.15426877, 0.0, 0.34573123, 0.8413447, 1.9544997, 2.9959502, 6.0];
+        let pb = dev.buffer(1, points.len()).unwrap();
+        pb.write(&points).unwrap();
+        let ob = dev.buffer(1, points.len()).unwrap();
+        dev.gelu(&pb, &ob).unwrap();
+        let got = ob.read(0, 1).unwrap();
+        for ((g, w), p) in got.iter().zip(&exact).zip(&points) {
+            assert!((g - w).abs() <= tl.max(2e-6) * w.abs().max(0.05), "gelu({p}): got {g}, want {w}");
+        }
+        dev.gelu(&pb, &pb).unwrap();
+        assert_eq!(pb.read(0, 1).unwrap(), got, "gelu in place");
+        // not the tanh approximation, which is 0.8412 at 1 and -0.1588 at -1
+        assert!((got[6] - 0.8413447).abs() < (got[6] - 0.841192).abs() || dev.caps().unwrap().float_bits < 32);
+    }
+    if f.ops & OP_MERGE_ROWS != 0 {
+        let ob = dev.buffer(t / 4, d * 4).unwrap();
+        dev.merge_rows(&xb, 4, &ob).unwrap();
+        assert_close(&ob.read(0, t / 4).unwrap(), &x, tl, "merge_rows keeps the values in order");
+        assert!(dev.merge_rows(&xb, 5, &dev.buffer(2, d * 5).unwrap()).is_err(), "rows must divide");
+        assert!(dev.merge_rows(&xb, 4, &dev.buffer(t / 4, d * 4 + 1).unwrap()).is_err(), "out must be [rows / n, cols * n]");
+    }
+    if f.ops & OP_CONV2D_GATE != 0 {
+        for (grid, c, k) in [
+            (Grid { height: 4, width: 6, merge: 2, reserved: 0 }, 5usize, 3usize),
+            (Grid { height: 2, width: 2, merge: 2, reserved: 0 }, 3, 3),
+            (Grid { height: 6, width: 3, merge: 1, reserved: 0 }, 4, 5),
+            (Grid { height: 3, width: 9, merge: 3, reserved: 0 }, 2, 1),
+        ] {
+            let (h, w) = (grid.height as usize, grid.width as usize);
+            let n = h * w;
+            let bcx = rng.floats(n * 3 * c, 1.5);
+            let kernel = rng.floats(c * k * k, 1.0);
+            // plain arithmetic on the raster grid
+            let at = |y: i64, x: i64, ch: usize| -> f64 {
+                if y < 0 || x < 0 || y >= h as i64 || x >= w as i64 {
+                    return 0.0;
+                }
+                let r = grid_row(&grid, y as usize, x as usize);
+                bcx[r * 3 * c + ch] as f64 * bcx[r * 3 * c + 2 * c + ch] as f64
+            };
+            let mut want = vec![0f32; n * c];
+            for y in 0..h {
+                for x in 0..w {
+                    let r = grid_row(&grid, y, x);
+                    for ch in 0..c {
+                        let mut sum = 0f64;
+                        for i in 0..k {
+                            for j in 0..k {
+                                sum += kernel[ch * k * k + i * k + j] as f64 * at(y as i64 + i as i64 - (k / 2) as i64, x as i64 + j as i64 - (k / 2) as i64, ch);
+                            }
+                        }
+                        want[r * c + ch] = (bcx[r * 3 * c + c + ch] as f64 * sum) as f32;
+                    }
+                }
+            }
+            let (bb, kt, ob) = (dev.buffer(n, 3 * c).unwrap(), dev.tensor_f32(&kernel, c, k * k).unwrap(), dev.buffer(n, c).unwrap());
+            bb.write(&bcx).unwrap();
+            dev.conv2d_gate(&bb, &kt, &grid, &ob).unwrap();
+            assert_close(&ob.read(0, n).unwrap(), &want, tl, &format!("conv2d_gate {h}x{w} merge {} kernel {k}", grid.merge));
+            let wrong = Grid { height: grid.height + 1, ..grid };
+            assert!(dev.conv2d_gate(&bb, &kt, &wrong, &ob).is_err(), "the grid must match the rows");
+        }
+        // an even kernel has no centre
+        let (bb, kt, ob) = (dev.buffer(4, 3).unwrap(), dev.tensor_f32(&[0.0; 4], 1, 4).unwrap(), dev.buffer(4, 1).unwrap());
+        assert!(dev.conv2d_gate(&bb, &kt, &Grid { height: 2, width: 2, merge: 2, reserved: 0 }, &ob).is_err());
+    }
+    if f.ops & OP_ATTENTION_AXIAL != 0 {
+        let s = Shape { heads: 4, kv: 2, dim: 16 };
+        let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 16, reserved: 0 };
+        let grid = Grid { height: 4, width: 6, merge: 2, reserved: 0 };
+        let (ys, xs) = grid.positions();
+        let n = 24;
+        let cols = (s.heads + 2 * s.kv) * s.dim;
+        let (qn, kn) = (rng.floats(s.dim, 1.0), rng.floats(s.dim, 1.0));
+        let (eps, theta) = (1e-5f32, 1.0e6f64);
+        let qkv = rng.floats(n * cols, 2.0);
+        for (with_q, with_k) in [(true, true), (false, false), (true, false)] {
+            let mut want = qkv.clone();
+            let (half, quarter) = (s.dim / 2, s.dim / 4);
+            for (t, row) in want.chunks_mut(cols).enumerate() {
+                for h in 0..s.heads + s.kv {
+                    let v = &mut row[h * s.dim..(h + 1) * s.dim];
+                    let normed = match (h < s.heads, with_q, with_k) {
+                        (true, true, _) => ref_rmsnorm(v, &qn, eps, s.dim),
+                        (false, _, true) => ref_rmsnorm(v, &kn, eps, s.dim),
+                        _ => v.to_vec(),
+                    };
+                    for i in 0..half {
+                        let pos = if i < quarter { ys[t] } else { xs[t] } as f64;
+                        let ang = pos * theta.powf(-((2 * (i % quarter)) as f64) / half as f64);
+                        let (sin, cos) = (ang.sin() as f32, ang.cos() as f32);
+                        v[i] = normed[i] * cos - normed[i + half] * sin;
+                        v[i + half] = normed[i + half] * cos + normed[i] * sin;
+                    }
+                }
+            }
+            let b = dev.buffer(n, cols).unwrap();
+            b.write(&qkv).unwrap();
+            let (qt, kt) = (dev.tensor_f32(&qn, 1, s.dim).unwrap(), dev.tensor_f32(&kn, 1, s.dim).unwrap());
+            dev.attention_prepare_axial(&b, &shape, with_q.then_some(&qt), with_k.then_some(&kt), eps, theta, &ys, &xs).unwrap();
+            assert_close(&b.read(0, n).unwrap(), &want, tl.max(1e-4), &format!("attention_prepare_axial (norms {with_q} {with_k})"));
+            // V is untouched
+            let got = b.read(0, n).unwrap();
+            let voff = (s.heads + s.kv) * s.dim;
+            assert!(got.chunks(cols).zip(qkv.chunks(cols)).all(|(g, w)| g[voff..] == w[voff..]) || dev.caps().unwrap().float_bits < 32);
+        }
+        // a patch at the origin is not rotated; two patches of one column share the across angles
+        let b = dev.buffer(n, cols).unwrap();
+        b.write(&qkv).unwrap();
+        dev.attention_prepare_axial(&b, &shape, None, None, eps, theta, &ys, &xs).unwrap();
+        assert_close(&b.read(0, 1).unwrap(), &qkv[..cols], tl, "the patch at (0, 0) is left as it is");
+        let bad = AttnShape { head_dim: 18, ..shape };
+        assert!(dev.attention_prepare_axial(&dev.buffer(n, 8 * 18).unwrap(), &bad, None, None, eps, theta, &ys, &xs).is_err(), "head_dim must divide by 4");
+    }
+    // all-to-all attention over a frame is the set mask with every row in the state
+    if f.ops & OP_ATTENTION_AXIAL != 0 {
+        let s = Shape { heads: 4, kv: 2, dim: 16 };
+        let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 16, reserved: 0 };
+        let n = 9;
+        let cols = (s.heads + 2 * s.kv) * s.dim;
+        let qkv = rng.floats(n * cols, 1.0);
+        let b = dev.buffer(n, cols).unwrap();
+        b.write(&qkv).unwrap();
+        let out = dev.buffer(n, s.heads * s.dim).unwrap();
+        let group = vec![0i32; n];
+        dev.attention(&b, None, &shape, &Mask::Set { state_len: n, group: &group }, 0, n, &out).unwrap();
+        assert_close(&out.read(0, n).unwrap(), &ref_attention(&qkv, None, &s, &|_, _| true), tl, "all-to-all attention");
     }
 }
 
