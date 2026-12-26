@@ -8,6 +8,7 @@ kernels for the Xe matrix engine (`dpas`).
 | `gsk_gemm.hpp` | s8 x s8 and s4 x s4 products, whole-K int32 sums, fp16 scale on store; fp16 dpas comparison kernel |
 | `gsk_quant.hpp` | sign flip, Hadamard-128, per-row rms, round half even, clamp, packed straight into dpas operands |
 | `gsk_float.hpp`, `gsk_stage.hpp` | RMSNorm, SwiGLU, gated conv, RoPE, attention (two fp16 dpas products, streaming softmax), head |
+| `gsk_level2.hpp` | ABI feature level 2: add, gate, linear with bias, partial RoPE by position, pointer head, gated delta net |
 | `glint_sycl.cpp` | the C ABI: uploads, memory, stages, blocks |
 | `tests/` | kernel tests against scalar references and golden vectors, stage tests against the CPU backend, benchmarks |
 
@@ -39,6 +40,41 @@ Whole requests, d1-2B w8a8, against llama.cpp Q8_0 on the same card, same reques
 | 367 | 46 ms | 80 ms |
 | 2,346 | 266 ms | 466 ms |
 | 9,288 | 1,807 ms | 2,774 ms |
+
+## Feature level 2 (gated delta net, gated attention, pre-norm, pointer head, branches)
+
+Listed by `glint_get_features`: all six stage operations, `GLINT_MASK_BRANCH`, branched recurrences,
+block kinds `GLINT_BLOCK_GDN` and `GLINT_BLOCK_GATED_ATTENTION`, `norm_out == NULL` in every block
+kind, branched run contexts. Not implemented: the pointer graph (level 3 returns -1).
+
+The gated delta net runs as the plain recurrence, not the chunked form. Each column of S is its own
+recurrence over Dk floats, so one hardware thread owns 16 columns of one value head and keeps that
+16 x Dk piece of S (float32) in 128 of the 256 registers for the whole sequence: one register per
+key element, the columns across its lanes, five register operations per key element and row. The
+state touches memory only at a branch point (written once after the state's last row, reloaded at
+each branch's first row), so a branched sequence is one launch. The chunked form exists to make a
+memory-resident S affordable; here it would add a triangular solve and save nothing. Key widths up
+to 256 (8 columns per thread above 128); other widths are zero-padded to the next register layout.
+
+Measured on the same B50, production serving on it, 16 key x 32 value heads of 128 x 128, one call
+of `glint_gdn` (`tests/test_level2`, best of 3):
+
+| rows | whole call | of which the recurrence |
+|---|---|---|
+| 128 | 0.3-0.4 ms | 0.2 ms |
+| 512 | 1.0 ms | 0.8 ms |
+| 2,048 | 4.1 ms | 3.4 ms |
+
+About 2 us per row and layer, linear in the rows, the same for a branched sequence. Next: the
+compiler emits five operations per key element where three suffice (decay kept as a running
+factor), and the per-row loads could be shared by rows.
+
+Proven for level 2: `backend_conformance` 13 of 13 (also with `w4a4=1`), `decider4b_graph` (stages
+and blocks, branched), `test_level2` against the CPU backend at the shapes above and at every
+register layout. No real model file of the second family has been run yet.
+
+    GDS_NAME_PREFIX=<prefix> GDS_ENV="-e GLINT_TEST_BACKEND=/w/build/libglint_sycl.so" GDS_PCI=... \
+        ./run.sh conf 120 build/backend_conformance --test-threads=1     # the cargo test binary, copied to build/
 
 Proven: the integer sums are bit-exact on all 142 products of the golden vectors (and for the
 4 x 4 and mixed builds against a CPU reference); the host's conformance tests pass. Not yet: the
