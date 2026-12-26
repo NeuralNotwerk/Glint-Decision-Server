@@ -170,8 +170,90 @@ backbone under HF transformers in float32 as the reference:
 | `tokens_ref.py` | the release's token ids for a request file |
 | `selftest.py` | the state-once evaluation against the release's row per question |
 | `calibrate.py` | one pass of the calibration requests: per GEMM input, the Hessian of the rotated activations and sample rows |
-| `build.py` | per GEMM input the activation step (`alpha`), per matrix GPTQ against the Hessian plus the input's quantization noise |
+| `eq.py` | the channel equalisation of every GEMM input (below), chosen on the calibration rows |
+| `build.py` | per GEMM input the activation step (`alpha`), per matrix GPTQ against the Hessian plus the input's quantization noise; with `DQ_EQ` set, of the equalised model |
 | `pack.py` | the `d1q` container, read back and compared with the solved codes |
 | `golden.py` | one request through the integer build: inputs, codes, exact int32 sums |
 | `evalq.py`, `ref.py` | answers of the integer build (exact simulation) and of the float32 model |
+| `ablate.py` | a measurement: the integer build with chosen inputs' activations or weights left float |
 | `tiny.py` | a small random model in the release's layout, to run all of the above and `gds` in a minute |
+
+### Channel equalisation (the `w8a8e` build)
+
+The quantizer has one step per token row: `alpha * rms(row)`. This trunk's
+GEMM inputs are uneven across channels (the residual-stream inputs hold 35 to
+63% of their energy in one block of 128 channels), so a row is a mixture of
+scales, the best `alpha` is 1.5 to 3 times the Gaussian optimum, and the
+small channels get few levels. Measured on the plain `w8a8` build, the
+quantizer noise that reaches a matrix's output is 30 to 40 dB below the
+output; 128 such quantizers over 32 layers add up to a mean answer drift of
+0.021 from the float model, four times d1's.
+
+Scaling channel `j` of a GEMM input by `d[j]` and column `j` of every matrix
+that reads it by `1 / d[j]` leaves the float model unchanged. `d` is folded
+into tensors the file already has, so the format, the ABI and the backends
+are untouched:
+
+| Input | `d` goes into | Freedom |
+|---|---|---|
+| `gdn_in`, `attn_in`, `ffn_in` | the RMSNorm weight in front (stored as `1 + w`) | one factor per channel |
+| `ffn_mid` | the rows of `up_proj` (`silu(gate) * up` is linear in `up`) | one per channel |
+| `attn_out` | the rows of `v_proj` | one per key/value-head channel, shared by the four heads it serves |
+| `gdn_out` | the gated norm's weight | one per value channel, shared by all 32 heads |
+
+`eq.py` tries `d[j] = (w[j] / e[j])^(p/2)` for `p` in 0 to 1 (`e` the
+channel's mean square, `w` the squared norm of the columns that read it),
+quantizes the equalised calibration rows and keeps the `p` with the least
+error at the matrices' outputs. The calibration statistics of the equalised
+input follow exactly from the stored ones (`x' -> H128 diag(d) H128 x'` per
+block), so no second calibration pass is needed; every matrix is solved again
+by GPTQ. Nothing is rounded. The equalised float model gives the same answers
+as the release in float32 (checked on the small model: largest difference
+0.0000 over 215 answers).
+
+Output-referred signal to noise of the 8-bit quantizer, mean over the layers,
+before and after: residual inputs 36-39 dB to 42-45 dB, `ffn_mid` 34.1 to
+39.4, `attn_out` 35.4 to 36.9, `gdn_out` 34.4 to 35.1. The gated delta net's
+output projection is what remains: its input is uneven per head, and the only
+free factor there is per value channel. A gated norm weight of `[Hv, Dv]`
+in place of `[1, Dv]` would give that freedom and is not in the ABI.
+
+## Results
+
+Real requests, CPU. Calibration: 485 requests, 326,368 tokens (19 more were
+refused by the release's own limits). Evaluation: 204 requests the
+calibration did not see (140 claim checks in 70 pairs, 40 soft-fail checks,
+12 title checks, 5 community judgements, 7 bot gates), 178,326 tokens, 853
+answers. Reference: the release's code and backbone in float32. Per answer
+the largest probability difference; a decision is a yes/no answer's side of
+0.5 or a choice / score pick.
+
+| Build, run | Mean | 99th pct | Largest | Decisions changed |
+|---|---|---|---|---|
+| `w8a8`, Python integer simulation | 0.0211 | 0.091 | 0.131 | 28 (3.3%) |
+| `w8a8`, `gds` CPU backend | 0.0207 | 0.083 | 0.099 | 19 (2.2%) |
+| `w8a8e`, `gds` CPU backend | 0.0137 | 0.055 | 0.086 | 25 (2.9%) |
+| d1-2B `w8a8`, for scale (its own 639 requests) | 0.0049 | 0.029 | 0.059 | 0.3% |
+
+Two things to read from it. The 8-bit file of this model sits further from
+its float model than d1's does, equalised or not: 128 eight-bit quantizers in
+a 32-layer trunk. And decisions change more than the drift alone suggests,
+because on these requests the float model itself is undecided often: 78 of
+its 735 yes/no answers lie within 0.05 of 0.5, 32 within 0.02. Counts between
+19 and 32 are sampling noise of one another.
+
+Two correct runs of one file do not agree answer for answer either. Inside a
+pass the integer codes drift away from another run's quickly (on the golden
+request: 0.0000% of codes differ at the first GEMM input, 0.45% by layer 1,
+17% by layer 3, about half on average), each by one step, and the answers
+then differ by about as much as either run differs from the float model
+(`w8a8`: mean 0.025 between any two of the CPU backend, the Python simulation
+and the GPU backends, in float16 or float32 alike). So:
+
+ - the per-input code comparison of `gds check --golden` (part c) means
+   nothing past the first layers for this family; the gates are the exact
+   integer sums, the quantizer, and answer statistics over a sample;
+ - a float32 residual stream is not required of a backend: float16 and
+   float32 backends are the same distance from the float model;
+ - `gds check --requests --expect` holds this family to its own figures
+   (`Family::answer_holds`).

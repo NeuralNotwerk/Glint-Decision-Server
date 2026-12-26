@@ -90,6 +90,17 @@ impl Family for Decider4b {
     fn text(&self, src: &Source, max_tokens: usize) -> Result<Box<dyn Text>> {
         Ok(Box::new(DeciderText::load(src, max_tokens)?))
     }
+    /// Two correct runs of this family's plain 8-bit file (CPU backend, the
+    /// Python simulation, and the GPU backends in float16 or float32) differ
+    /// over 204 real requests by mean 0.024 to 0.026, 99th percentile 0.10,
+    /// largest 0.13 to 0.17, and 2.8 to 4.1% of decisions: the file's own
+    /// distance from the float model, twice over, since the rounding inside
+    /// two passes of this 32-layer trunk is independent after a few layers.
+    /// Float16 and float32 backends show the same figures, so one hold serves
+    /// both, at about twice a correct run as for d1.
+    fn answer_holds(&self, _float_bits: u32) -> crate::check::Tolerance {
+        crate::check::Tolerance { mean: 0.045, p99: 0.18, max: 0.30, flips: 0.07 }
+    }
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let arch = arch(src)?;
         let (temperature, _) = settings(src, &arch)?;

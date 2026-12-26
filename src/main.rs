@@ -168,7 +168,7 @@ fn run() -> Result<bool> {
                 ok &= report.passed;
             }
             if let Some(r) = requests {
-                let hold = glint::check::Tolerance::for_float_bits(engine.device.caps()?.float_bits).with(&tolerance)?;
+                let hold = engine.family.answer_holds(engine.device.caps()?.float_bits).with(&tolerance)?;
                 ok &= glint::check::requests(&engine, &r, expect.as_deref(), out.as_deref(), sample, hold)?;
             }
             Ok(ok)

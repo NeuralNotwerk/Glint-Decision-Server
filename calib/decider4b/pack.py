@@ -36,6 +36,7 @@ for gname, g in groups.items():
             man["linears"][cname] = {"weight_bits": w, "shape": list(codes.shape), "input": gname, "rel_output_err": c["err_gptq"], "hessian_rows": c["hessian_rows"]}
         i, n = ql.name[1:].split(".", 1); quantized.add(f"layers.{i}.{n}.weight")
 nf = 0; bf = lambda v: v.to(torch.bfloat16).contiguous()
+wide = (lambda v: v.float().contiguous()) if dq.EQ else bf     # tensors equalisation rescales are no longer bf16 values: keep float32
 def put(k, v):
     global nf
     T["float." + k] = v; nf += v.numel()
@@ -44,10 +45,11 @@ for k, v in sd.items():
     if k.endswith(("in_proj_a.weight", "in_proj_b.weight")): continue
     if k.endswith("layernorm.weight") or k == "norm.weight" or k.endswith(("q_norm.weight", "k_norm.weight")): put(k, (1.0 + v.float()).contiguous())
     elif k.endswith("conv1d.weight"): put(k, bf(v.squeeze(1)))
+    elif k.endswith("linear_attn.norm.weight"): put(k, wide(v))
     else: put(k, bf(v))
 for i, layer in enumerate(dec.model.layers):
     if hasattr(layer, "linear_attn"):
-        put(f"layers.{i}.linear_attn.in_proj_ab.weight", bf(torch.cat([sd[f"layers.{i}.linear_attn.in_proj_a.weight"], sd[f"layers.{i}.linear_attn.in_proj_b.weight"]])))
+        put(f"layers.{i}.linear_attn.in_proj_ab.weight", wide(torch.cat([sd[f"layers.{i}.linear_attn.in_proj_a.weight"], sd[f"layers.{i}.linear_attn.in_proj_b.weight"]])))
 for k, v in dec.head.state_dict().items(): put("pointer." + k, v.float().contiguous())
 assert len(quantized) == len(q) and all(k in sd for k in quantized)
 bundle = json.load(open(os.path.join(dq.BUNDLE, "model_manifest.json")))
@@ -62,6 +64,7 @@ man.update({"family": "decider4b", "arch": arch, "model": f"{stem}-{name}", "bui
             "float": "embedding, RMSNorm weights (stored as 1 + w), gated-delta-net convolution, decay and write gates (in_proj_ab), A_log, dt_bias and output norm, attention q/k norms, pointer head",
             "q_proj": "self_attn.q_proj holds every head's query rows, self_attn.q_gate every head's gate rows (the release's q_proj interleaves them per head)",
             "float_params": nf,
+            "equalised": bool(dq.EQ),
             "calibration": f"{stats['requests_used']} real requests, {stats['tokens']} tokens ({stats['requests_refused']} more refused by the release's own limits); GPTQ, no rounded tensor"})
 out = os.path.join(dq.WORK, "builds", f"{stem}-{name}.d1q.safetensors"); save_file(T, out, metadata={"manifest": json.dumps(man)})
 back = load_file(out)

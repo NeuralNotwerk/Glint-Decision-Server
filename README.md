@@ -148,9 +148,13 @@ CPU reference and measures its rate on the real device (`kernels/probe/`).
 | Answers, CUDA backend | All 639 evaluation requests (3,333 answers) against the Python simulation of the same file: 8-bit build mean 0.0055, 99th percentile 0.032, largest 0.085, 18 decisions changed; mixB 0.0092 / 0.047 / 0.115, 27 changed. Both within the holds. mixA and the fully 4-bit build are over them (328-answer sample: mean 0.019 and 0.033). |
 | Answers, SYCL backend, 8-bit build | 42 evaluation requests: mean 0.0044, largest 0.032 from the Python simulation. Not yet run on the full set. |
 | HTTP server | Serves on both backends; a request whose caller has gone is dropped before or between device calls. One request runs at a time; no scheduling of short against long requests yet. |
-| Model families | One: `d1`. The core holds nothing d1-specific; a file names its family in its manifest and is refused if this build lacks it. A second family (Decider-4B was read for fit) needs a gated-delta-net layer added to the ABI. |
+| Model families | Two: `d1` (LiquidAI d1 / LFM3) and `decider4b` (roudone/Decider-4B: a Qwen3.5-4B trunk of gated-delta-net and gated attention layers with a pointer head). The core holds nothing family-specific; a file names its family in its manifest and is refused if this build lacks it. One `gds` binary serves either; one process holds one model, so two models are two processes. |
+| `decider4b`: prompt and tokens | Token for token the release's own code on 1,143 real requests (727k tokens) and 48 synthetic corner cases, including the 95 requests both refuse for the release's size limits. |
+| `decider4b`: integer sums | 208 of 208 GEMMs of the golden request bit-exact on the CPU backend at the stage, block and whole-forward levels, for both 8-bit builds. The coordinator's card runs of the plain build report the same on SYCL (Arc Pro B50), HIP (R9700), CUDA (RTX 4090) and Vulkan (all three). |
+| `decider4b`: answers | An 8-bit file of this model sits further from its float model than d1's: mean 0.014 for the equalised build, 0.021 for the plain one (d1: 0.005). See the results below; `docs/decider4b.md` has the cause and what is left. It needs ABI feature level 2, which a backend lists through `glint_get_features`; `gds` refuses the family, naming the missing operation, on a backend without it. |
 | CPU backend speed | About 250 tokens a second at 16 threads on an EPYC 7532 (AVX2) while other jobs loaded the host: 0.3 requests a second on 800-token requests, and about 130 tokens a second on 10,000-token requests, where attention dominates. llama.cpp on the same CPU was measured earlier at about 1 request a second, so this backend is correct but not yet fast. Only the AVX2 kernel has run on real hardware. |
-| HIP / CUDA / Metal / Vulkan backends | None behind the ABI yet. Each is to be tuned on its own; only the oracle is shared. |
+| HIP / CUDA / Vulkan backends | Behind the ABI and proven on d1 (integer sums bit-exact, answers within the holds): see the Backends table and `kernels/hip/README.md`, `kernels/cuda/README.md`, `kernels/vulkan/README.md`. Each is tuned on its own; only the oracle is shared. |
+| Metal backend | None yet. |
 | Block and whole-forward levels of the ABI | Blocks: host, CPU and SYCL. Whole forward: host and CPU only (as the stage operations in order), so a fused backend has a reference at each level. |
 
 ## Results so far (639 real requests, against the 32-bit float model)
@@ -167,6 +171,32 @@ CPU reference and measures its rate on the real device (`kernels/probe/`).
 These were computed on CPU from the integer codes (the Python simulation).
 `gds` on its CPU backend gives 0.005 and 2 for the 8-bit build.
 
+
+### Decider-4B (204 real requests, 853 answers, against its 32-bit float model)
+
+| Build, run | Mean answer shift | 99th percentile | Largest | Decisions changed (of 853) | Production gates changed (of 174) |
+|---|---|---|---|---|---|
+| d1q 8-bit, Python simulation | 0.021 | 0.091 | 0.131 | 28 | 7 |
+| d1q 8-bit, `gds` CPU backend | 0.021 | 0.083 | 0.099 | 19 | 6 |
+| d1q 8-bit with channel equalisation (`w8a8e`), `gds` CPU backend | 0.014 | 0.055 | 0.086 | 25 | 7 |
+
+Calibrated on 485 other real requests (326k tokens); every integer matrix
+(208, about 3.6 billion multiply-adds a token) solved by GPTQ, none rounded.
+The evaluation is a sample, not the whole set: 204 requests covering every
+purpose in the traffic, because the Python simulation of this model runs at
+about 85 tokens a second. The production gates were fitted for d1's answers
+and are applied here unchanged, as a yardstick only.
+
+This family's 8-bit file is three to four times further from its float model
+than d1's. The cause is not one layer: 128 eight-bit activation quantizers in
+a 32-layer trunk, each 35 to 45 dB below its matrix's output. Channel
+equalisation (an exact re-scaling folded into the float tensors, then every
+matrix solved again) removes a third of the drift. Decisions change in 2 to
+3% of answers with either build because this model is undecided often on
+these requests: a tenth of its yes/no answers lie within 0.05 of 0.5. Two
+correct runs of the same file differ from each other by as much as each
+differs from the float model, on every backend and in float16 or float32
+alike, so `gds check` holds this family to its own statistics.
 
 The fully 4-bit build is the only one that doubles the multiply rate
 everywhere, and post-training calibration does not make it accurate enough on
@@ -187,8 +217,10 @@ The mixed builds trade speed for drift roughly in proportion.
               --expect <answers.jsonl> --out <answers.jsonl>
     gds tokens --release <folder> --requests <requests.jsonl> --expect <reference dump>
 
-`--release` is the model release's folder (`tokenizer.json`, `config.json`,
-`tokenizer_config.json`, `calibration.json`). `--backend` is a name
+`--release` is the model release's folder (d1: `tokenizer.json`,
+`config.json`, `tokenizer_config.json`, `calibration.json`; decider4b: the
+release's snapshot, of which `tokenizer/tokenizer.json` is read, the rest
+coming from the model file's manifest). `--backend` is a name
 (`libglint_<name>.so` in `--backend-dir`, `$GLINT_BACKEND_DIR`, or beside the
 executable) or a path. `--backend-opt "key=value;..."` goes to the backend
 unread (the CPU backend takes `threads=N` and `kernel=...`). `--model` may be
@@ -204,7 +236,7 @@ that depend on the backend's float precision; `--tolerance` overrides them.
 The API is the one the llama.cpp server gives for this model: the same request
 and response JSON with `usage`, HTTP 400 with an `error` object for a bad
 request or an over-long input (`--max-tokens`), `GET /health`. Question types
-served: `noul`, `choice`, `score`. Not served: multiple choice, the typed
+served: `noul`, `choice`, `score` (both families). Not served: multiple choice, the typed
 reads (`text`, `number`, `date`, `box`, `boxes`) and media.
 
 
@@ -212,14 +244,15 @@ reads (`text`, `number`, `date`, `box`, `boxes`) and media.
 
 | Path | Contents |
 |---|---|
-| `src/` | The host (Rust). A generic core: the HTTP server, the `/v1/systemone` contract, backend loading, `gds check`. Model families under `src/family/` supply the prompt, the layer graph and the answer read; `d1` (LiquidAI d1 / LFM3) is the first. No device or vendor code. |
+| `src/` | The host (Rust). A generic core: the HTTP server, the `/v1/systemone` contract, backend loading, `gds check`. Model families under `src/family/` supply the prompt, the layer graph and the answer read; `d1` (LiquidAI d1 / LFM3) and `decider4b` (roudone/Decider-4B). No device or vendor code. |
 | `kernels/glint_backend.h` | The one C ABI between the host and a device backend, with the reasoning for its shape. |
 | `kernels/cpu/` | CPU backend (`libglint_cpu.so`): plain C++, exact integer sums, float32 around them. The device-free oracle, and a supported way to serve: the integer GEMM picks an exact SIMD kernel at run time (AVX2 tested; AVX-512, VNNI and NEON kernels written but never run on such hardware, so each is checked against the scalar kernel when the device opens). |
 | `kernels/sycl/` | Intel SYCL backend (`libglint_sycl.so`): stage and block levels, ABI feature level 2 (conformance only so far). See its README for build, options and measurements. |
+| `kernels/hip/`, `kernels/cuda/`, `kernels/vulkan/` | The AMD, NVIDIA and Vulkan backends, each with its own README (build, options, measurements). |
 | `kernels/probe/` | SYCL ESIMD program that checks `dpas` at every precision against a CPU reference and measures its rate. |
-| `calib/` | The `d1q` integer format and its calibration: GPTQ-solved codes, one scale per weight row, no zero point, Hadamard-rotated activations. No weight is ever rounded. Also `tokens_ref.py` (the release's own token ids, for `gds tokens --expect`) and `edge_requests.py` (synthetic prompt corner cases). |
-| `tests/` | `backend_conformance.rs`: every ABI operation against plain arithmetic on small synthetic tensors, for any backend library. `model_file.rs`: the golden check at every level (ignored unless given a model). |
-| `docs/` | Working notes: the calibration ledger, the launch-setting benchmarks and the llama.cpp SYCL review. Not yet tidied for readers outside the original machine. |
+| `calib/` | The `d1q` integer format and its calibration: GPTQ-solved codes, one scale per weight row, no zero point, Hadamard-rotated activations. No weight is ever rounded. Also `tokens_ref.py` (the release's own token ids, for `gds tokens --expect`) and `edge_requests.py` (synthetic prompt corner cases). `calib/decider4b/` is the same for Decider-4B, with its channel equalisation. |
+| `tests/` | `backend_conformance.rs`: every ABI operation against plain arithmetic on small synthetic tensors, for any backend library. `decider4b_graph.rs`: the decider4b graph on a synthetic container, every level against the stages. `model_file.rs`: the golden check at every level (ignored unless given a model). |
+| `docs/` | `decider4b.md`: the second family (model, integer and float parts, ABI needs, calibration, results). Working notes: the calibration ledger, the launch-setting benchmarks and the llama.cpp SYCL review. Not yet tidied for readers outside the original machine. |
 
 
 ## Roadmap
@@ -231,7 +264,10 @@ reads (`text`, `number`, `date`, `box`, `boxes`) and media.
    4-bit.
 4. AMD and NVIDIA backends, each from its own probe and its own design
    (`docs/prior-art-kernels.md`).
-5. A second model family.
+5. A second model family: done on the CPU backend (`decider4b`, 8-bit). Open:
+   its answers on each card over the request sample, and the remaining
+   distance from the float model (wider activations, or a per-head factor in
+   the gated delta net's output norm; both are ABI additions).
 6. Metal, ARM CPUs and Rockchip NPUs.
 
 ## Data

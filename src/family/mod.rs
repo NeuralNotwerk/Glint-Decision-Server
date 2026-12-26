@@ -11,33 +11,27 @@
 //! release's `config.json`). `gds` refuses a file whose family it does not
 //! have.
 //!
-//! Families here: `d1` (LiquidAI d1 / LFM3: convolution + set-attention
-//! trunk, answers read from vocabulary logits at one position per question).
+//! Families here:
+//!  - `d1` (LiquidAI d1 / LFM3: convolution + set-attention trunk, answers
+//!    read from vocabulary logits at one position per question);
+//!  - `decider4b` (roudone/Decider-4B: a pre-norm Qwen3.5-4B trunk, 24
+//!    gated-delta-net layers and 8 gated causal attention layers with
+//!    rotary positions, answers read by a pointer head that scores each
+//!    option's position against the question's decide position). It needs
+//!    ABI feature level 2 (`glint_backend.h`); `docs/decider4b.md` has the
+//!    model, what is integer and what is float, and what a backend
+//!    implements.
 //!
-//! What a second family needs, from the one other decision model read so far
-//! (roudone/Decider-4B: a Qwen3.5-4B trunk, 32 layers of which 24 are
-//! "linear attention" gated-delta-net recurrences and 8 causal attention
-//! with MRoPE, plus a 256-wide pointer head, q and k projections with bias,
-//! that scores option positions against an answer position):
-//!  - host: its own `Family` (chat-template prompt, one causal sequence per
-//!    request or per question, pointer read-out in place of vocabulary
-//!    logits). `Prepared` already carries token sequences, answer positions
-//!    and a free-form read-out table; nothing in the core changes.
-//!  - ABI: causal attention is `GLINT_MASK_WINDOW` with a window of the whole
-//!    sequence, and the pointer head is `glint_gather` + `glint_linear` +
-//!    a small host-side dot product. What is missing is the gated-delta-net
-//!    layer (a recurrence over the sequence, with its own short convolution):
-//!    one new stage and one new block kind, added without changing ABI v1's
-//!    existing symbols. Bias on a linear is also not in v1.
-//!  - file: d1q describes integer GEMMs by name and does not care about the
-//!    trunk, but no calibration exists for that model; a float-only file is
-//!    outside d1q-1.
+//! A family also says how far two correct runs of its files may differ
+//! ([`Family::answer_holds`]): that distance belongs to the model, not to
+//! the server.
 
 pub mod d1;
 pub mod decider4b;
 pub mod load;
 
 use crate::backend::{Device, Quant, Weight};
+use crate::check::Tolerance;
 use crate::contract::{Question, Refusal};
 use crate::d1q::{Manifest, SafeTensors};
 use crate::model::{Level, LinearRef, Trace};
@@ -123,6 +117,12 @@ pub trait Family: Sync {
     fn architectures(&self) -> &'static [&'static str];
     fn text(&self, src: &Source, max_tokens: usize) -> Result<Box<dyn Text>>;
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>>;
+    /// The holds `gds check --requests --expect` applies to a backend of this
+    /// working float precision: about twice the distance between two correct
+    /// runs of the family's 8-bit file. The default is d1's.
+    fn answer_holds(&self, float_bits: u32) -> Tolerance {
+        Tolerance::for_float_bits(float_bits)
+    }
 }
 
 static FAMILIES: [&dyn Family; 2] = [&d1::D1, &decider4b::Decider4b];

@@ -18,6 +18,7 @@ WORK = os.environ.get("DQ_WORK", "/work")
 BUNDLE = os.environ.get("DQ_BUNDLE", "")
 REPO = "roudone/Decider-4B"
 REV = os.path.basename(os.path.normpath(BUNDLE))
+EQ = os.environ.get("DQ_EQ", "")   # a file written by eq.py: per GEMM input, a channel scale folded into the float model
 MAX_STATE, MAX_ROW, MAX_EXPANDED, MAX_QUESTIONS = 8192, 12288, 32768, 16   # vllm-fast-text/server.py
 
 
@@ -89,6 +90,9 @@ class Decider:
         man = json.load(open(os.path.join(BUNDLE, "model_manifest.json")))
         assert not man["option_isolation"] and man["hybrid"]
         self.temperature = float(man.get("temperature", 1.0))
+        c = self.model.config
+        HEADS.update(kv=c.num_key_value_heads, per_kv=c.num_attention_heads // c.num_key_value_heads, value=c.linear_num_value_heads)
+        if EQ: equalize(self.model, torch.load(EQ)["d"])
         self.groups = {}          # set by wrap()
         self.on_pass = None       # called before every forward pass with "state" or "branch"
 
@@ -182,7 +186,7 @@ def wrap(dec):
     return q, groups
 
 
-def cache_path(name, w, a): return os.path.join(WORK, "builds", "cache", f"{name}.w{w}a{a}.pt")
+def cache_path(name, w, a): return os.path.join(WORK, "builds", "cache-eq" if EQ else "cache", f"{name}.w{w}a{a}.pt")
 
 
 def choose(cfg, gname):
@@ -265,3 +269,55 @@ def best_alpha(samples, bits):
         err = ((c * st - x) ** 2).sum().item()
         if err < best[1]: best = (a, err)
     return best[0], best[1] / (x ** 2).sum().item()
+
+
+# Channel equalisation. The quantizer's step is one number per token row (alpha * rms of the whole row), so a GEMM
+# input whose channels differ widely in size spends its 8 bits on the large ones. Scaling channel j of the input by
+# d[j] and column j of every matrix that reads it by 1 / d[j] leaves the float model unchanged and lets the
+# quantizer see an evener row. d is folded where the release already has a free per-channel factor in front of the
+# GEMM input, so the file format and the backends are untouched:
+#   gdn_in / attn_in / ffn_in   the RMSNorm weight before them (stored as 1 + w), any d
+#   ffn_mid                     the rows of up_proj (silu(gate) * up is linear in up), any d
+#   attn_out                    the rows of v_proj: one d per key/value head channel, shared by the heads it serves
+#   gdn_out                     the gated norm's weight: one d per value channel, shared by all heads
+HEADS = {}    # head counts of the loaded model (Decider.__init__): kv, per_kv, value
+
+def eq_expand(kind, d):
+    """A group's free scale vector -> one factor per input channel."""
+    if kind == "attn_out": kv, rep = HEADS["kv"], HEADS["per_kv"]; return d.reshape(kv, 1, -1).expand(kv, rep, d.numel() // kv).reshape(-1)   # [kv head][heads it serves][head_dim]
+    if kind == "gdn_out": return d.repeat(HEADS["value"])                                           # [value head][Dv]
+    return d
+
+
+def eq_shared(kind, v):
+    """A per-channel quantity summed over the channels that must share one factor."""
+    if kind == "attn_out": return v.reshape(HEADS["kv"], HEADS["per_kv"], -1).sum(1).reshape(-1)
+    if kind == "gdn_out": return v.reshape(HEADS["value"], -1).sum(0)
+    return v
+
+
+def equalize(model, eq):
+    """Fold eq = {group name: free scale vector} into the release's float model, in place. Exact up to float rounding."""
+    with torch.no_grad():
+        for i, layer in enumerate(model.layers):
+            def norm_times(norm, d): norm.weight.copy_((1.0 + norm.weight) * d - 1.0)
+            if hasattr(layer, "linear_attn"):
+                la = layer.linear_attn; d = eq[f"L{i}.gdn_in"]; norm_times(layer.input_layernorm, d)
+                for m in (la.in_proj_qkv, la.in_proj_z, la.in_proj_a, la.in_proj_b): m.weight.div_(d)
+                d = eq[f"L{i}.gdn_out"]; la.norm.weight.mul_(d); la.out_proj.weight.div_(eq_expand("gdn_out", d))
+            else:
+                sa = layer.self_attn; d = eq[f"L{i}.attn_in"]; norm_times(layer.input_layernorm, d)
+                for m in (sa.q_proj, sa.k_proj, sa.v_proj): m.weight.div_(d)
+                d = eq[f"L{i}.attn_out"]; sa.v_proj.weight.mul_(d[:, None]); sa.o_proj.weight.div_(eq_expand("attn_out", d))
+            d = eq[f"L{i}.ffn_in"]; norm_times(layer.post_attention_layernorm, d)
+            layer.mlp.gate_proj.weight.div_(d); layer.mlp.up_proj.weight.div_(d)
+            d = eq[f"L{i}.ffn_mid"]; layer.mlp.up_proj.weight.mul_(d[:, None]); layer.mlp.down_proj.weight.div_(d)
+
+
+def eq_stats(st, gname, eq):
+    """Calibration statistics of a GEMM input (rotated basis) after equalisation: x' -> T x', T = H128 diag(d) H128
+    per block (the sign flips commute with d). Exact: no second calibration pass is needed."""
+    d = eq_expand(gname.split(".")[1], eq[gname]).double(); n = d.numel(); H128 = d1q.H128.double()
+    T = torch.zeros(n, n, dtype=torch.float64)
+    for b in range(0, n, 128): T[b:b + 128, b:b + 128] = (H128 * d[b:b + 128]) @ H128
+    return {"H": T @ st["H"].double() @ T, "n": st["n"], "samples": (st["samples"].double() @ T).float()}
