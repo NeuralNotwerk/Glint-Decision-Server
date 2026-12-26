@@ -1,0 +1,198 @@
+# The `intern` family: internlm/Intern-Decision
+
+Intern-Decision-4B is a decision model on the Qwen3.5-4B trunk. The 2B and
+0.8B siblings are the same recipe on the smaller trunks. It answers the
+`/v1/systemone` question types `noul`, `choice` and `score`.
+
+**State: code stage.** The prompt, graph, read-out and conversion scripts
+exist and pass on the CPU backend with a small random model. No build of the
+real model has been calibrated and no device has run the family. "Not yet
+done" at the end lists what is open.
+
+**Licence.** Apache-2.0 (`LICENSE`), derived from Qwen/Qwen3.5-4B, Apache-2.0
+(`LICENSE-QWEN`). Quantizing and redistributing are allowed. A converted file
+must ship both licence texts and say that the weights were modified. The
+release has no `NOTICE` file.
+
+Read from the release at revision `38c9dafb` (`inference.py`,
+`chat_template.jinja`, `config.json`, the weight files' headers) and from
+transformers 5.14.1, the version the release pins.
+
+## Request to tokens
+
+The whole request is one chain in the Qwen chat layout:
+
+    <|im_start|>system
+    You are a careful decision assistant. ...<|im_end|>
+    <|im_start|>user
+    Return one answer for every field using the supplied answer symbols.
+
+    ## State
+    json.dumps(state, ensure_ascii=False, indent=2)
+    ## Decision schema
+    name: instructions
+        A = value: description
+        B = value: description<|im_end|>
+    <|im_start|>assistant
+    <think>
+
+    </think>
+
+    {
+        "name": "<decision>"
+    }<|im_end|>
+
+- Symbols are `A`-`Z`, `a`-`z`, `0`-`9`: at most 62 options. A `noul` is
+  `no` then `yes`, with fixed descriptions unless `criteria` has a key
+  `no`/`false`/`0` or `yes`/`true`/`1` (any case, first one wins). A `score`
+  names its levels `0`, `1`, ...
+- Instructions and descriptions go through Python's `str()`: a null
+  description reads `None`, an object `{'a': 1}`. `src/pyrepr.rs` does that.
+- The user turn is stripped of white space at both ends, so trailing white
+  space of the last description is lost.
+- **The tokenizer is not the one in `tokenizer.json`.** transformers 5.x builds
+  `Qwen2Tokenizer` with its own pre-tokenizer pattern, which lacks the file's
+  `\p{M}`. Text with combining marks (Hindi, Thai) becomes other tokens.
+  `gds` follows the release's pinned library, not the file.
+- **Caller text is not escaped**, as in the release: `<|im_end|>` in a state
+  becomes that token, so a caller can write a turn of its own. Only
+  `<decision>` is refused.
+- Limits: 8,192 tokens in all (the release's default; its caller may raise it,
+  and a model file's `arch.intern.max_tokens` may too), 1 to 16 questions.
+- Later questions see the earlier ones, though never their answers. An answer
+  therefore depends on which questions are asked with it, and in what order.
+
+### Differences from the release
+
+Refused by `gds`, answered by the release:
+
+- images (`images`, `image`, `media`, `videos` when not empty);
+- a `score` whose `criteria` is an object of numeric keys: the served answer
+  has nowhere to put the keys;
+- `"multiple": true`, which the release would silently ignore.
+
+A `score` answer is the median level, as for every family; the release gives
+the expected level, which the returned `probabilities` still determine. The
+release's `decision`, `source`, `timing` and `calibration` fields are not
+returned.
+
+## The trunk
+
+The Qwen3.5 text trunk described in `docs/decider4b.md`, with the same graph
+code (`src/family/decider4b/graph.rs`), GEMM inputs and backend operations.
+Everything that varies comes from the config:
+
+| | 4B | 2B | 0.8B |
+|---|---|---|---|
+| Width | 2,560 | 2,048 | 1,024 |
+| Layers | 32 | 24 | 24 |
+| Feed-forward | 9,216 | 6,144 | 3,584 |
+| Attention heads / key-value heads (256 wide) | 16 / 4 | 8 / 2 | 8 / 2 |
+| Delta-net key / value heads (128 wide) | 16 / 32 | 16 / 16 | 16 / 16 |
+
+All three repeat three gated delta nets and one attention layer. Every
+quantized input width is a multiple of 128, as the format requires.
+
+The release stores the delta nets' `A_log` and output norm in float32 and
+everything else in bfloat16. `pack.py` keeps a tensor in float32 whenever
+bfloat16 would change a value.
+
+## The read-out
+
+At the token before the k-th `<decision>`: the logits of the first n symbols
+(the token embedding is the output matrix), divided by the temperature, through a
+softmax. The release computes `softmax(log(softmax(logits)) / T)`, which is
+the same. The temperature is written only in `inference.py`
+(`DEFAULT_TEMPERATURE`; 1.99241824 for the 4B), one per size. `pack.py` puts
+it in the manifest.
+
+## ABI
+
+No new operation, symbol or feature bit. A backend that serves `decider4b`
+has everything:
+
+| Level | Needs beyond feature level 1 |
+|---|---|
+| stages | `GLINT_OP_ADD`, `_ATTENTION_ROPE`, `_GATE`, `_GDN` |
+| blocks | block kinds GDN, GATED_ATTENTION and FFN with `GLINT_FEATURE_PRENORM` |
+| graph | the same; the read is `glint_graph_create` and `glint_graph_run` |
+
+Neither the pointer head nor branched sequences are needed: a request is one
+chain. The CUDA and Vulkan `glint_graph_run` take these block kinds by reading
+their source; that has not been run.
+
+## Shared code changed
+
+- `src/family/decider4b/graph.rs`: `Model::load_read` takes a `ReadOut`
+  (`Pointer` or `Vocabulary`) and `Model::forward_vocabulary` returns
+  vocabulary logits. `load` and `forward` keep their signatures and results.
+- `Cargo.toml`, `src/pyjson.rs`: numbers keep their digits
+  (`arbitrary_precision`), so integers past 64 bits and `-0` print as Python
+  prints them. Both are taken unchanged from the `sensenova-decision-4b`
+  branch. This applies to every family.
+- `src/pyrepr.rs` (new) and the direct dependency `regex`, which `tokenizers`
+  already brought in.
+
+## Conversion
+
+`calib/intern/`, on CPU. `dq.py` is the adapter; the solver, the integer
+simulation and the equalisation are `calib/decider4b/`'s, imported and not
+copied. `DQ_BUNDLE` is the release folder, `DQ_WORK` the output folder.
+
+    tricky.py OUT                                   synthetic corner cases
+    tokens_ref.py REQUESTS OUT                      the release's token ids
+    calibrate.py THREADS REQUESTS [TOKENS] [REGEX]  Hessians and sample rows
+    run.py build THREADS 8 8                        GPTQ for every matrix
+    pack.py CONFIGS NAME                            the d1q container
+    run.py golden CONFIGS NAME REQUESTS ID          one request, exact sums
+    run.py evalq THREADS REQUESTS CONFIGS NAME      integer simulation
+    run.py ref THREADS REQUESTS OUT                 the release in float32
+    run.py eq | ablate ...                          as for decider4b
+    tiny.py OUT [LAYERS]                            a small random release
+
+`calibrate.py` chooses requests by a fixed rule (one from each purpose in turn,
+in the order of sha1 of the id, up to a token budget). `REGEX` collects part of
+the GEMM inputs, for a machine that cannot hold every Hessian beside the
+model; by size, all of them take about 14 GB for the 4B. Measured on the 4B:
+the float32 model is 18 GB, with the mapped weight file 28 GB resident, and the
+solver passed 30 GB at a `down_proj`.
+
+## Results
+
+Prompt: `gds tokens` gives the release's token ids for 1,143 real requests
+(1.06 million tokens) and 90 synthetic corner cases. 56 of the real requests
+are refused, all for the 8,192-token limit; they are 56 of the 80 long
+community judgements in those sets.
+
+Graph, on a random four-layer model through the scripts above, CPU backend:
+
+| Check | Result |
+|---|---|
+| Golden request, integer sums | 26 of 26 bit-exact at the stage, block and graph levels |
+| 133 answers, against the Python integer simulation | mean 0.0010, largest 0.0046, no decision changed |
+| 133 answers, against the release in float32 | mean 0.0024, largest 0.0120, no decision changed |
+
+A random four-layer model says that the code computes the right thing. It says
+nothing about how far an 8-bit build of the real model will sit from its float
+form.
+
+Real 4B model: the release's engine answers 15 short requests (6,882 tokens)
+in float32 on the CPU. The calibration pass ran on 6 of them (1,931 tokens)
+for six GEMM inputs of layers 0 and 3, and GPTQ solved the 10 matrices that
+read those inputs, out of 208. So few tokens prove the scripts, not a build:
+those codes are not to be used.
+
+`tests/intern_graph.rs` runs the graph on synthetic models of the 4B's and of
+the siblings' shape without any file.
+
+## Not yet done
+
+- Calibration, solve, packing and evaluation of the real model, any size.
+- `Family::answer_holds`: the trait's default applies, which is d1's. Expect
+  this trunk to need wider ones (`decider4b`'s are about four times wider),
+  from its own measurements.
+- Any run on SYCL, HIP, CUDA or Vulkan.
+- The 2B and 0.8B: configs read, a small model of their shape tested, the
+  releases themselves not loaded.
+- Images. The Qwen3.5 vision tower is not implemented.
+- The release pins torch 2.9.1; the references here used 2.11.0.
