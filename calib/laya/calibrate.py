@@ -22,6 +22,7 @@ if os.path.exists(meta_path):
         start, toks = old["done"], old["tokens"]; st = torch.load(os.path.join(S, "stats.pt"))
         for n, g in groups.items(): g.H, g.n, g.samples = st[n]["H"], st[n]["n"], [st[n]["samples"]]
     else: os.remove(meta_path)
+@torch.inference_mode()
 def save(done):
     st = {}
     for n, g in groups.items(): g.flush(); g.samples = [torch.cat(g.samples)]; st[n] = {"H": g.H, "n": g.n, "samples": g.samples[0]}

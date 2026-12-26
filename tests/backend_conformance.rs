@@ -1506,3 +1506,143 @@ fn errors_are_reported_not_fatal() {
     assert!(Device::open(&library(), "no_such_option=1").is_err() || std::env::var_os("GLINT_TEST_BACKEND").is_some());
     dev.sync().unwrap();
 }
+
+// ------------------------------------------------------- the encoder section
+
+const ENCODER_STAGES: u64 = OP_ACTIVATE | OP_MASK_NEAR | OP_ROPE_NO_NORM;
+
+fn ref_gelu(v: f32) -> f32 {
+    // erf by its series (|x| <= 3.5 here), in double
+    let x = (v as f64).clamp(-4.9, 4.9) / 2f64.sqrt();
+    let (mut term, mut sum) = (x, x);
+    for n in 1..80 {
+        term *= -x * x / n as f64;
+        sum += term / (2 * n + 1) as f64;
+    }
+    (v as f64 * 0.5 * (1.0 + 2.0 / std::f64::consts::PI.sqrt() * sum)) as f32
+}
+
+fn ref_activation(v: &[f32], bias: Option<&[f32]>, cols: usize, kind: Activation) -> Vec<f32> {
+    v.chunks(cols)
+        .flat_map(|row| {
+            let x: Vec<f32> = (0..cols).map(|c| row[c] + bias.map_or(0.0, |b| b[c])).collect();
+            match kind {
+                Activation::None => x,
+                Activation::Relu => x.iter().map(|v| v.max(0.0)).collect(),
+                Activation::Gelu => x.iter().map(|v| ref_gelu(*v)).collect(),
+                Activation::Geglu => (0..cols / 2).map(|c| ref_gelu(x[c]) * x[cols / 2 + c]).collect(),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn encoder_reports_are_coherent() {
+    let f = device().features().unwrap();
+    let blocks = (1 << BLOCK_ENCODER_ATTENTION) | (1 << BLOCK_ENCODER_FFN);
+    if f.ops & ENCODER_STAGES != 0 || f.block_kinds & blocks != 0 || f.flags & FEATURE_GRAPH_SCORER != 0 {
+        assert!(f.level >= 4, "a backend listing something of the encoder section reports feature level 4");
+    }
+    if f.flags & FEATURE_GRAPH_SCORER != 0 {
+        assert_eq!(f.block_kinds & blocks, blocks, "a scorer graph is made of encoder blocks");
+    }
+    let three = Features { level: 3, ops: (1 << 14) - 1, block_kinds: 0x3e, flags: 0x1f };
+    for (op, what) in [(OP_ACTIVATE, "glint_activate"), (OP_MASK_NEAR, "GLINT_MASK_NEAR"), (OP_ROPE_NO_NORM, "GLINT_OP_ROPE_NO_NORM")] {
+        let why = three.missing(&Features { level: 4, ops: op, block_kinds: 0, flags: 0 }).unwrap();
+        assert!(why.contains(what), "{why}");
+    }
+}
+
+#[test]
+fn encoder_stages_match_plain_arithmetic() {
+    let dev = device();
+    let (caps, f) = (dev.caps().unwrap(), dev.features().unwrap());
+    let mut rng = Rng(71);
+    if f.ops & OP_ACTIVATE != 0 {
+        let (t, c) = (37usize, 96usize);
+        let (x, b) = (rng.floats(t * c, 3.0), rng.floats(c, 1.0));
+        let bias = dev.tensor_f32(&b, 1, c).unwrap();
+        for kind in [Activation::None, Activation::Relu, Activation::Gelu, Activation::Geglu] {
+            for with in [false, true] {
+                let input = dev.buffer(t, c).unwrap();
+                input.write(&x).unwrap();
+                let want = ref_activation(&x, with.then_some(&b[..]), c, kind);
+                let out = dev.buffer(t, want.len() / t).unwrap();
+                dev.activate(&input, kind, with.then_some(&bias), &out).unwrap();
+                assert_close(&out.read(0, out.rows).unwrap(), &want, tol(&dev), &format!("{kind:?}, bias {with}"));
+                if kind != Activation::Geglu {
+                    dev.activate(&input, kind, with.then_some(&bias), &input).unwrap();
+                    assert_close(&input.read(0, input.rows).unwrap(), &want, tol(&dev), &format!("{kind:?} in place, bias {with}"));
+                } else {
+                    assert!(dev.activate(&input, kind, None, &input).is_err(), "GEGLU halves the width");
+                }
+            }
+        }
+        // an exact zero stays one: what padding a feed-forward to a multiple of 128 rests on
+        let zeros = dev.buffer(2, 8).unwrap();
+        zeros.write(&[0.0, 0.0, 0.0, 0.0, 5.0, -5.0, 0.0, 1e3, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]).unwrap();
+        let half = dev.buffer(2, 4).unwrap();
+        dev.activate(&zeros, Activation::Geglu, None, &half).unwrap();
+        assert!(half.read(0, half.rows).unwrap().iter().all(|v| *v == 0.0));
+    }
+    let shape = AttnShape { heads: 4, kv_heads: 4, head_dim: 64, reserved: 0 };
+    let s = Shape { heads: 4, kv: 4, dim: 64 };
+    let cols = 12 * 64;
+    // three sequences in one call, the second longer than the window
+    let (t, group): (usize, Vec<i32>) = (90, (0..90).map(|i| if i < 20 { 1 } else if i < 70 { 2 } else { 3 }).collect());
+    if f.ops & OP_ROPE_NO_NORM != 0 {
+        let pos: Vec<i32> = (0..t as i32).map(|i| if i < 20 { i } else if i < 70 { i - 20 } else { i - 70 }).collect();
+        for theta in [10_000.0f64, 160_000.0] {
+            let x = rng.floats(t * cols, 1.0);
+            let mut want = x.clone();
+            for (r, row) in want.chunks_mut(cols).enumerate() {
+                for head in row[..8 * 64].chunks_mut(64) {
+                    for i in 0..32 {
+                        let (sin, cos) = (pos[r] as f64 / theta.powf(2.0 * i as f64 / 64.0)).sin_cos();
+                        let (a, b) = (head[i] as f64, head[i + 32] as f64);
+                        head[i] = (a * cos - b * sin) as f32;
+                        head[i + 32] = (b * cos + a * sin) as f32;
+                    }
+                }
+            }
+            let q = dev.buffer(t, cols).unwrap();
+            q.write(&x).unwrap();
+            dev.attention_rope(&q, &shape, theta, 64, Some(&pos)).unwrap();
+            assert_close(&q.read(0, q.rows).unwrap(), &want, tol(&dev), "rotary embedding without norms");
+        }
+    }
+    if f.ops & OP_MASK_NEAR != 0 {
+        let x = rng.floats(t * cols, 0.6);
+        let q = dev.buffer(t, cols).unwrap();
+        q.write(&x).unwrap();
+        for window in [0u32, 1, 8, 19, 49, 1000, u32::MAX] {
+            for grouped in [true, false] {
+                let near = |i: usize, j: usize| i.abs_diff(j) <= window as usize && (!grouped || group[i] == group[j]);
+                let want = ref_attention(&x, None, &s, &near);
+                let mask = Mask::Near { window, group: grouped.then_some(&group[..]) };
+                let out = dev.buffer(t, 4 * 64).unwrap();
+                dev.attention(&q, None, &shape, &mask, 0, t, &out).unwrap();
+                let whole = out.read(0, out.rows).unwrap();
+                assert_close(&whole, &want, tol(&dev), &format!("near mask {window}, grouped {grouped}"));
+                // the same rows in ranges
+                let parts = dev.buffer(t, 4 * 64).unwrap();
+                for (q0, nq) in [(0, 7), (7, 33), (40, 49), (89, 1)] {
+                    dev.attention(&q, None, &shape, &mask, q0, nq, &parts).unwrap();
+                }
+                let parts = parts.read(0, parts.rows).unwrap();
+                if caps.flags & CAP_REFERENCE != 0 {
+                    assert_eq!(parts, whole, "query ranges");
+                } else {
+                    assert_close(&parts, &want, tol(&dev), "query ranges");
+                }
+            }
+        }
+        // a sequence computes the same alone as beside others
+        let alone = dev.buffer(50, cols).unwrap();
+        alone.write(&x[20 * cols..70 * cols]).unwrap();
+        let (a, b) = (dev.buffer(50, 4 * 64).unwrap(), dev.buffer(t, 4 * 64).unwrap());
+        dev.attention(&alone, None, &shape, &Mask::Near { window: 8, group: None }, 0, 50, &a).unwrap();
+        dev.attention(&q, None, &shape, &Mask::Near { window: 8, group: Some(&group) }, 0, t, &b).unwrap();
+        assert_close(&b.read(0, b.rows).unwrap()[20 * 256..70 * 256], &a.read(0, a.rows).unwrap(), tol(&dev), "a sequence beside others");
+    }
+}
