@@ -82,51 +82,53 @@ flowchart LR
   N80["pack.unpack4 @ calib/pack.py"]
   N81["selftest.run"]
   N82["selftest.f"]
-  N83["calibrate.save @ sensenova/calibrate.py"]
-  N84["dq.release"]
-  N85["dq.tokenizer @ sensenova/dq.py"]
-  N86["dq.config"]
-  N87["dq.processor"]
-  N88["dq.prepare @ sensenova/dq.py"]
-  N89["dq.gds_answer @ sensenova/dq.py"]
-  N90["dq.SenseNova.__init__"]
-  N91["dq.SenseNova.probabilities"]
-  N92["dq.SenseNova.answer"]
-  N93["dq.answer_all @ sensenova/dq.py"]
-  N94["dq.read_rows @ sensenova/dq.py"]
-  N95["dq.Group.__init__"]
-  N96["dq.Group.collect @ sensenova/dq.py"]
-  N97["dq.Group.__call__"]
-  N98["dq.QLinear.__init__"]
-  N99["dq.QLinear.forward"]
-  N100["dq.wrap @ sensenova/dq.py"]
-  N101["dq.cache_path @ sensenova/dq.py"]
-  N102["dq.choose @ sensenova/dq.py"]
-  N103["dq.install @ sensenova/dq.py"]
-  N104["dq.split_q @ sensenova/dq.py"]
-  N105["dq.container_linears @ sensenova/dq.py"]
-  N106["dq.gptq @ sensenova/dq.py"]
-  N107["dq.gptq.rel @ sensenova/dq.py"]
-  N108["dq.best_alpha @ sensenova/dq.py"]
-  N109["golden.fwd @ sensenova/golden.py"]
-  N110["pack.pack4 @ sensenova/pack.py"]
-  N111["pack.unpack4 @ sensenova/pack.py"]
-  N112["pack.bf @ sensenova/pack.py"]
-  N113["pack.put @ sensenova/pack.py"]
-  N114["spans.spans"]
-  N115["spans.entity_missing"]
-  N116["tokens_ref.Reader.__init__"]
-  N117["typed_stats.note"]
-  N118["v2score.request"]
-  N119["v2score.score"]
-  N120["v2score.score.L"]
-  N121["v2score.score.n"]
-  N122["v2score.requests"]
-  N123["vision_pack.header"]
-  N124["vision_pack.read"]
-  N125["vision_pack.main"]
-  N126["vision_ref.picture"]
-  N127["vision_ref.item"]
+  N83["build.solved"]
+  N84["calibrate.save @ sensenova/calibrate.py"]
+  N85["dq.release"]
+  N86["dq.tokenizer @ sensenova/dq.py"]
+  N87["dq.config"]
+  N88["dq.processor"]
+  N89["dq.prepare @ sensenova/dq.py"]
+  N90["dq.gds_answer @ sensenova/dq.py"]
+  N91["dq.SenseNova.__init__"]
+  N92["dq.SenseNova.probabilities"]
+  N93["dq.SenseNova.answer"]
+  N94["dq.answer_all @ sensenova/dq.py"]
+  N95["dq.read_rows @ sensenova/dq.py"]
+  N96["dq.Group.__init__"]
+  N97["dq.Group.collect @ sensenova/dq.py"]
+  N98["dq.Group.__call__"]
+  N99["dq.QLinear.__init__"]
+  N100["dq.QLinear.forward"]
+  N101["dq.wrap @ sensenova/dq.py"]
+  N102["dq.cache_path @ sensenova/dq.py"]
+  N103["dq.choose @ sensenova/dq.py"]
+  N104["dq.install @ sensenova/dq.py"]
+  N105["dq.split_q @ sensenova/dq.py"]
+  N106["dq.container_linears @ sensenova/dq.py"]
+  N107["dq.gptq @ sensenova/dq.py"]
+  N108["dq.gptq.rel @ sensenova/dq.py"]
+  N109["dq.best_alpha @ sensenova/dq.py"]
+  N110["dq.calibration_id"]
+  N111["golden.fwd @ sensenova/golden.py"]
+  N112["pack.pack4 @ sensenova/pack.py"]
+  N113["pack.unpack4 @ sensenova/pack.py"]
+  N114["pack.bf @ sensenova/pack.py"]
+  N115["pack.put @ sensenova/pack.py"]
+  N116["spans.spans"]
+  N117["spans.entity_missing"]
+  N118["tokens_ref.Reader.__init__"]
+  N119["typed_stats.note"]
+  N120["v2score.request"]
+  N121["v2score.score"]
+  N122["v2score.score.L"]
+  N123["v2score.score.n"]
+  N124["v2score.requests"]
+  N125["vision_pack.header"]
+  N126["vision_pack.read"]
+  N127["vision_pack.main"]
+  N128["vision_ref.picture"]
+  N129["vision_ref.item"]
   N3 --> N2
   N7 --> N8
   N10 --> N9
@@ -159,36 +161,36 @@ flowchart LR
   N71 --> N69
   N71 -->|2x| N72
   N76 -->|2x| N75
-  N87 --> N84
-  N87 --> N86
-  N87 --> N85
-  N90 --> N84
-  N90 --> N85
-  N90 --> N87
-  N90 --> N86
-  N92 --> N91
-  N92 --> N89
-  N103 --> N102
-  N103 --> N101
-  N105 --> N104
-  N106 -->|2x| N107
-  N119 -->|8x| N121
-  N119 -->|13x| N120
-  N125 -->|3x| N123
-  N125 -->|3x| N124
-  N127 -->|2x| N126
+  N88 --> N85
+  N88 --> N87
+  N88 --> N86
+  N91 --> N85
+  N91 --> N86
+  N91 --> N88
+  N91 --> N87
+  N93 --> N92
+  N93 --> N90
+  N104 --> N103
+  N104 --> N102
+  N106 --> N105
+  N107 -->|2x| N108
+  N121 -->|8x| N123
+  N121 -->|13x| N122
+  N127 -->|3x| N125
+  N127 -->|3x| N126
+  N129 -->|2x| N128
   N17 -->|?| N13
   N17 -->|?| N34
-  N17 -->|?| N96
+  N17 -->|?| N97
   N18 -->|?| N12
-  N18 -->|?| N95
+  N18 -->|?| N96
   N18 -->|?| N16
-  N18 -->|?| N98
+  N18 -->|?| N99
   N32 -->|?| N31
-  N32 -->|?| N92
+  N32 -->|?| N93
   N34 --> N9
   N35 -->|?| N12
-  N35 -->|?| N95
+  N35 -->|?| N96
   N45 --> N11
   N50 -->|?| N48
   N53 --> N47
@@ -197,18 +199,18 @@ flowchart LR
   N54 --> N42
   N73 --> N9
   N73 --> N11
-  N93 -->|?| N31
-  N93 -->|?| N92
-  N96 --> N9
+  N94 -->|?| N31
+  N94 -->|?| N93
   N97 --> N9
-  N97 --> N11
-  N100 -->|?| N12
-  N100 -->|?| N95
-  N100 -->|?| N16
-  N100 -->|?| N98
-  N108 --> N11
-  N109 --> N9
+  N98 --> N9
+  N98 --> N11
+  N101 -->|?| N12
+  N101 -->|?| N96
+  N101 -->|?| N16
+  N101 -->|?| N99
   N109 --> N11
-  N109 --> N105
-  N118 --> N114
-  N122 --> N114
+  N111 --> N9
+  N111 --> N11
+  N111 --> N106
+  N120 --> N116
+  N124 --> N116

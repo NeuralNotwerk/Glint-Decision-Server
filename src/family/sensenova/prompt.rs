@@ -67,6 +67,18 @@ pub fn structured_text(value: &Value) -> Result<String, Refusal> {
             other => other.clone(),
         }
     }
+    // "Structured content requires finite numbers" in the release (a float that reads as inf)
+    fn finite(value: &Value) -> bool {
+        match value {
+            Value::Number(n) => !crate::pyjson::is_non_finite(n),
+            Value::Object(m) => m.values().all(finite),
+            Value::Array(a) => a.iter().all(finite),
+            _ => true,
+        }
+    }
+    if !finite(value) {
+        return Err(Refusal::Invalid("structured content requires finite numbers".into()));
+    }
     text(&normalize(value))
 }
 
@@ -351,6 +363,15 @@ impl<T: Encode> Prompt<T> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn numbers_reach_the_prompt_as_python_writes_them() {
+        // json.dumps(json.loads(...), ensure_ascii=False, separators=(",", ":")) in CPython
+        let v: Value = serde_json::from_str(r#"{"id":123456789012345678901234567890,"z":-0,"f":1E2}"#).unwrap();
+        assert_eq!(structured_text(&v).ok().unwrap(), r#"{"id":123456789012345678901234567890,"z":0,"f":100.0}"#);
+        let v: Value = serde_json::from_str(r#"{"a":[1,{"x":1e400}]}"#).unwrap();
+        assert!(matches!(structured_text(&v), Err(Refusal::Invalid(m)) if m.contains("finite")));
+    }
 
     struct Chars;
     impl Encode for Chars {

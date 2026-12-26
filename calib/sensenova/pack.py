@@ -21,16 +21,18 @@ stats_dir = os.path.join(dq.WORK, "stats")
 stats = json.load(open(os.path.join(stats_dir, "meta.json")))
 assert stats.get("complete"), "calibration pass not finished"
 base = os.path.join(stats_dir, stats["generation"]) if stats.get("generation") else stats_dir
+cal = dq.calibration_id(stats)
 T, man, quantized, expect = {}, {"groups": {}, "linears": {}}, set(), {}
 for gname, g in groups.items():
     w, a = dq.choose(cfg, gname); T[f"{gname}.signs"] = g.s.to(torch.int8)
     for ql in [x for x in q.values() if x.group is g]:
         c = torch.load(dq.cache_path(ql.name, w, a))
+        assert c.get("calibration") == cal, f"{ql.name}: solved against calibration {c.get('calibration')}, the statistics here are {cal}; run build.py again"
         man["groups"][gname] = {"act_bits": a, "alpha": c["alpha"], "act_rel_mse": c["act_relerr"], "width": g.d}
         for cname, rows in dq.container_linears(ql.name, c["codes"].shape[0], cfg_arch):
             codes = c["codes"] if rows is None else c["codes"][rows]; scale = c["scale"] if rows is None else c["scale"][rows]
             T[f"{cname}.codes"] = pack4(codes) if w == 4 else codes.contiguous(); T[f"{cname}.scale"] = scale.contiguous(); expect[cname] = (w, codes)
-            man["linears"][cname] = {"weight_bits": w, "shape": list(codes.shape), "input": gname, "rel_output_err": c["err_gptq"], "hessian_rows": c["hessian_rows"], "calibration_generation": stats.get("generation", "flat")}
+            man["linears"][cname] = {"weight_bits": w, "shape": list(codes.shape), "input": gname, "rel_output_err": c["err_gptq"], "hessian_rows": c["hessian_rows"], "calibration_generation": stats.get("generation", "flat"), "calibration": cal}
         i, n = ql.name[1:].split(".", 1); quantized.add(f"layers.{i}.{n}.weight")
 nf = 0; bf = lambda v: v.to(torch.bfloat16).contiguous()
 def put(k, v):

@@ -26,15 +26,7 @@ fn write_compact(out: &mut String, v: &Value) {
     match v {
         Value::Null => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                let _ = write!(out, "{i}");
-            } else if let Some(u) = n.as_u64() {
-                let _ = write!(out, "{u}");
-            } else {
-                out.push_str(&float_repr(n.as_f64().unwrap_or(0.0)));
-            }
-        }
+        Value::Number(n) => out.push_str(&number(n)),
         Value::String(s) => write_string(out, s),
         Value::Array(a) => {
             out.push('[');
@@ -57,6 +49,31 @@ fn write_compact(out: &mut String, v: &Value) {
     }
 }
 
+/// A JSON number as Python reads and writes it back: `json.loads` makes an
+/// `int` of digits alone, of any size (`-0` is the int 0), and a `float` of
+/// anything with a fraction or an exponent (`1E2` is 100.0, `1e400` is inf).
+pub fn number(n: &serde_json::Number) -> String {
+    if let Some(i) = n.as_i64() {
+        return i.to_string();
+    }
+    if let Some(u) = n.as_u64() {
+        return u.to_string();
+    }
+    let text = n.to_string();
+    if text.bytes().any(|b| matches!(b, b'.' | b'e' | b'E')) {
+        return float_repr(text.parse::<f64>().unwrap_or(f64::NAN));
+    }
+    // an integer beyond 64 bits: its own digits, without a sign on zero
+    let digits = text.trim_start_matches('-');
+    if digits.bytes().all(|b| b == b'0') { "0".into() } else { text }
+}
+
+/// Whether a JSON number is a float Python would read as inf (`1e400`).
+pub fn is_non_finite(n: &serde_json::Number) -> bool {
+    let text = n.to_string();
+    text.bytes().any(|b| matches!(b, b'.' | b'e' | b'E')) && !text.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
 fn newline(out: &mut String, level: usize) {
     out.push('\n');
     for _ in 0..level {
@@ -68,15 +85,7 @@ fn write_value(out: &mut String, v: &Value, level: usize) {
     match v {
         Value::Null => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                let _ = write!(out, "{i}");
-            } else if let Some(u) = n.as_u64() {
-                let _ = write!(out, "{u}");
-            } else {
-                out.push_str(&float_repr(n.as_f64().unwrap_or(0.0)));
-            }
-        }
+        Value::Number(n) => out.push_str(&number(n)),
         Value::String(s) => write_string(out, s),
         Value::Array(a) => {
             if a.is_empty() {
@@ -198,13 +207,7 @@ pub fn py_str(v: &Value) -> String {
         Value::Bool(true) => "True".into(),
         Value::Bool(false) => "False".into(),
         Value::String(s) => s.clone(),
-        Value::Number(n) => {
-            if n.is_f64() {
-                float_repr(n.as_f64().unwrap_or(0.0))
-            } else {
-                n.to_string()
-            }
-        }
+        Value::Number(n) => number(n),
         other => other.to_string(),
     }
 }
@@ -242,6 +245,42 @@ mod tests {
         ] {
             assert_eq!(float_repr(f), want, "{f:e}");
         }
+    }
+
+    #[test]
+    fn numbers_as_python_reads_and_writes_them() {
+        // each pair checked against CPython: json.dumps(json.loads(text))
+        for (text, want) in [
+            ("123456789012345678901234567890", "123456789012345678901234567890"),
+            ("-123456789012345678901234567890", "-123456789012345678901234567890"),
+            ("18446744073709551615", "18446744073709551615"),
+            ("18446744073709551616", "18446744073709551616"),
+            ("-9223372036854775809", "-9223372036854775809"),
+            ("-0", "0"),
+            ("-0.0", "-0.0"),
+            ("0", "0"),
+            ("1E2", "100.0"),
+            ("1e2", "100.0"),
+            ("1.0", "1.0"),
+            ("1.50", "1.5"),
+            ("100000000000000000000.0", "1e+20"),
+            ("0.1", "0.1"),
+            ("1e400", "Infinity"),
+            ("-1e400", "-Infinity"),
+            ("9007199254740993", "9007199254740993"),
+            ("3.141592653589793238462643383279", "3.141592653589793"),
+        ] {
+            let v: Value = serde_json::from_str(text).unwrap();
+            assert_eq!(dumps_compact(&v), want, "{text}");
+            assert_eq!(dumps_indent2(&v), want, "{text}");
+            if want != "Infinity" && want != "-Infinity" {
+                assert_eq!(py_str(&v), want, "str of {text}");
+            }
+            assert_eq!(is_non_finite(v.as_number().unwrap()), want.ends_with("Infinity"), "{text}");
+        }
+        // inside a state, where the release's json.dumps writes them
+        let v: Value = serde_json::from_str(r#"{"id":123456789012345678901234567890,"z":-0,"f":-0.0}"#).unwrap();
+        assert_eq!(dumps_compact(&v), r#"{"id":123456789012345678901234567890,"z":0,"f":-0.0}"#);
     }
 
     #[test]

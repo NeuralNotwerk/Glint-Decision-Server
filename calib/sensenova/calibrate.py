@@ -17,6 +17,11 @@ for g in groups.values(): g.mode = "collect"
 rows = dq.read_rows(src); rows.sort(key=lambda r: len(str(r["request"].get("state", ""))))
 request_sha256 = hashlib.sha256(open(src, "rb").read()).hexdigest()
 torch.manual_seed(0); t0 = time.time(); toks = used = refused = 0
+if not start and os.path.exists(f"{S}/meta.json"):
+    # a new pass: the old pass is no longer what this folder holds, so nothing may solve or pack from it
+    old = json.load(open(f"{S}/meta.json")); old["complete"] = False; old["superseded"] = True
+    with open(f"{S}/meta.json.tmp", "w") as f: json.dump(old, f, indent=1)
+    os.replace(f"{S}/meta.json.tmp", f"{S}/meta.json")
 if start:
     start_meta = json.load(open(f"{S}/meta.json"))
     assert start_meta["requests_done"] == start, start_meta["requests_done"]

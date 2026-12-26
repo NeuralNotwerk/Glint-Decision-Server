@@ -285,3 +285,10 @@ def best_alpha(samples, bits):
         err = ((c * st - x) ** 2).sum().item()
         if err < best[1]: best = (a, err)
     return best[0], best[1] / (x ** 2).sum().item()
+
+
+def calibration_id(meta):
+    """Which calibration pass a statistic or a solved matrix belongs to: the
+    request file's hash and the pass's final generation. A solve is reused, and
+    a container packed, only when this matches the statistics on disk."""
+    return f"{meta.get('request_sha256', 'unknown')[:16]}:{meta.get('generation', 'flat')}"

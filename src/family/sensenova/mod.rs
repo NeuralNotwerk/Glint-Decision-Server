@@ -168,17 +168,47 @@ impl Loaded for SenseNovaModel {
             let tokens: Vec<i32> = prep.readouts[k].iter().flatten().map(|id| *id as i32).collect();
             let reborrow: Option<Trace> = match trace.as_mut() { Some(t) => Some(&mut **t), None => None };
             let logits = self.model.forward(&ids, &slots, &tokens, cancel, reborrow)?;
-            let row = &logits[..tokens.len()];
-            // The release slices the head logits to the question's options
-            // before its softmax; do the same here.
-            let selected: Vec<f64> = prep.readouts[k].iter().map(|group| {
-                group.iter().map(|id| row[*id as usize] as f64).fold(f64::NEG_INFINITY, f64::max)
-            }).collect();
-            let max = selected.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            let exps: Vec<f64> = selected.iter().map(|v| (v - max).exp()).collect();
-            let total: f64 = exps.iter().sum();
-            out.push(exps.iter().map(|v| v / total).collect());
+            out.push(probabilities_of(&logits, &prep.readouts[k])?);
         }
         Ok(out)
+    }
+}
+
+/// The release slices the head logits to the question's options, refuses
+/// non-finite values ("Non-finite classification logits"), then takes the
+/// softmax. `logits[i]` belongs to the i-th head row of the flattened groups.
+fn probabilities_of(logits: &[f32], groups: &[Vec<u32>]) -> Result<Vec<f64>> {
+    let n: usize = groups.iter().map(Vec::len).sum();
+    if logits.len() < n { return Err(anyhow!("the head returned {} logits for {n} options", logits.len())); }
+    if logits[..n].iter().any(|v| !v.is_finite()) { return Err(anyhow!("non-finite classification logits")); }
+    let mut at = 0;
+    let selected: Vec<f64> = groups.iter().map(|group| {
+        let best = logits[at..at + group.len()].iter().map(|v| *v as f64).fold(f64::NEG_INFINITY, f64::max);
+        at += group.len();
+        best
+    }).collect();
+    let max = selected.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let exps: Vec<f64> = selected.iter().map(|v| (v - max).exp()).collect();
+    let total: f64 = exps.iter().sum();
+    Ok(exps.iter().map(|v| v / total).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::probabilities_of;
+
+    #[test]
+    fn softmax_over_the_options_and_no_non_finite_logits() {
+        let p = probabilities_of(&[0.0, 0.0, 9.0], &[vec![0], vec![1]]).unwrap();
+        assert_eq!(p, vec![0.5, 0.5]);
+        let p = probabilities_of(&[1.0, 2.0, 3.0], &[vec![0], vec![1], vec![2]]).unwrap();
+        assert!((p.iter().sum::<f64>() - 1.0).abs() < 1e-12 && p[2] > p[1] && p[1] > p[0]);
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let e = probabilities_of(&[0.0, bad], &[vec![0], vec![1]]).unwrap_err();
+            assert!(e.to_string().contains("non-finite"), "{e}");
+        }
+        // a non-finite value beyond the options asked for is not read, as in the release
+        assert!(probabilities_of(&[0.0, 1.0, f32::NAN], &[vec![0], vec![1]]).is_ok());
+        assert!(probabilities_of(&[0.0], &[vec![0], vec![1]]).is_err());
     }
 }
