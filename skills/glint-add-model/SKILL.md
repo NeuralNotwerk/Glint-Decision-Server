@@ -88,6 +88,17 @@ else calls what you are about to change. For a narrower question, run cgg yourse
   evaluation takes from minutes to hours. Start it so it survives your own command limits
   (`setsid nohup <command> > <log> 2>&1 &`), make it write a checkpoint it can resume from, and
   say in the ledger when it should finish.
+- **Estimate before you start a long job.** Count what it will process and time a small piece
+  first: tokens in the calibration set in THIS model's layout (a model that runs each question as
+  its own full sequence multiplies the state by the number of questions), then tokens per second on
+  three short requests. Write the estimate in the ledger. If it is more than about three hours,
+  shrink the job before starting it, never after: calibration needs coverage, not volume. The
+  second family was calibrated on about 330k tokens; choose a subset of the calibration set to a
+  token budget of that order (shortest requests first, then a spread of lengths and question
+  types, at most a few questions for each long state), and say which requests were used.
+- **Checkpoints must be cheap.** Rewriting many gigabytes of statistics every few requests costs
+  more than the work. Checkpoint on a time interval (every 10 to 15 minutes), and never start the
+  solve from a partial pass.
 - **Wait properly.** While a long job runs, do other work that does not depend on it. When there
   is none, check once every few minutes with a single command that sleeps and then reads the end
   of the log (`sleep 280; tail -n 5 <log>`). Do not poll in a tight loop.
