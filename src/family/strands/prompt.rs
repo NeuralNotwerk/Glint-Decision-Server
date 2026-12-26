@@ -44,10 +44,13 @@ pub const SCORE_LEVELS: std::ops::RangeInclusive<usize> = 2..=10;
 const NOUL_FALSE: &str = "the statement does not hold for this state";
 const NOUL_TRUE: &str = "the statement holds for this state";
 
+/// Start and end, in characters.
+pub type Span = (usize, usize);
+
 pub trait Encode {
     /// Token ids of `text` with no special tokens added, and each token's
-    /// (start, end) in characters of `text`.
-    fn encode(&self, text: &str) -> Result<(Vec<u32>, Vec<(usize, usize)>)>;
+    /// place in `text`.
+    fn encode(&self, text: &str) -> Result<(Vec<u32>, Vec<Span>)>;
 }
 
 /// Python's `str.isspace`, which `strip` and `split` go by: Unicode
@@ -78,12 +81,11 @@ pub struct Asked {
     /// What the answer is shaped from (`readout::answer`).
     pub question: Question,
     pub text: String,
-    /// Each option's line, (start, end) in characters of `text`. In the
-    /// release's order: for a noul, "false" then "true".
-    pub options: Vec<(usize, usize)>,
+    /// Each option's line within `text`. In the release's order: for a noul, "false" then "true".
+    pub options: Vec<Span>,
 }
 
-fn write_question(kind: &str, header: &str, instructions: &str, options: &[(String, String)]) -> (String, Vec<(usize, usize)>) {
+fn write_question(kind: &str, header: &str, instructions: &str, options: &[(String, String)]) -> (String, Vec<Span>) {
     let mut text = format!("<question type=\"{kind}\">\n{header}\n{instructions}\n<options>\n");
     let mut at = text.chars().count();
     let mut spans = Vec::with_capacity(options.len());
@@ -124,8 +126,11 @@ const CHOICE_CRITERIA: &str =
     r#"a choice's "criteria" names 2 to 255 options, each described by text, an object, a list or null: {"billing": "Charges and refunds", "shipping": null}"#;
 const SCORE_CRITERIA: &str = r#"a score's "criteria" lists 2 to 10 levels as text, lowest first: ["Can wait", "Today", "Now"]"#;
 
-/// The false and the true description of a noul.
-fn noul_options(criteria: Option<&Value>) -> Option<(Option<Map<String, Value>>, Vec<(String, String)>)> {
+/// Options as (name, description).
+type Pairs = Vec<(String, String)>;
+
+/// A noul's criteria, and its two options.
+fn noul_options(criteria: Option<&Value>) -> Option<(Option<Map<String, Value>>, Pairs)> {
     let c = match criteria {
         None | Some(Value::Null) => None,
         Some(Value::Object(m)) if m.keys().all(|k| k == "false" || k == "true") => Some(m),
@@ -138,7 +143,7 @@ fn noul_options(criteria: Option<&Value>) -> Option<(Option<Map<String, Value>>,
     Some((c.cloned(), vec![("false".into(), side("false", NOUL_FALSE)?), ("true".into(), side("true", NOUL_TRUE)?)]))
 }
 
-fn choice_options(criteria: Option<&Value>) -> Option<Vec<(String, String)>> {
+fn choice_options(criteria: Option<&Value>) -> Option<Pairs> {
     let m = criteria?.as_object().filter(|m| (2..=MAX_CHOICE_OPTIONS).contains(&m.len()))?;
     m.iter().map(|(k, v)| Some((k.clone(), description(v)?))).collect()
 }
@@ -182,7 +187,7 @@ fn question(name: &str, q: &Value) -> Result<Asked, String> {
         }
         _ => {
             let levels = score_levels(criteria).ok_or(SCORE_CRITERIA)?;
-            let options: Vec<(String, String)> = levels.iter().enumerate().map(|(i, l)| (i.to_string(), l.clone())).collect();
+            let options: Pairs = levels.iter().enumerate().map(|(i, l)| (i.to_string(), l.clone())).collect();
             (
                 Question::Score { instructions: instructions.clone(), criteria: levels },
                 write_question(kind, "Rate the state against the ordered levels below (lowest first).", &instructions, &options),
@@ -224,7 +229,7 @@ pub fn parse(body: &Value) -> Result<(String, Vec<Asked>), Refusal> {
 }
 
 /// The last token that lies wholly inside `span`, as `option_token_index` finds it.
-fn last_inside(offsets: &[(usize, usize)], span: (usize, usize)) -> Option<usize> {
+fn last_inside(offsets: &[Span], span: Span) -> Option<usize> {
     offsets.iter().rposition(|&(lo, hi)| hi > lo && lo >= span.0 && hi <= span.1)
 }
 
@@ -282,8 +287,8 @@ mod tests {
     /// as the model's tokenizer joins them.
     struct Chars;
     impl Encode for Chars {
-        fn encode(&self, text: &str) -> Result<(Vec<u32>, Vec<(usize, usize)>)> {
-            let (mut ids, mut off): (Vec<u32>, Vec<(usize, usize)>) = (Vec::new(), Vec::new());
+        fn encode(&self, text: &str) -> Result<(Vec<u32>, Vec<Span>)> {
+            let (mut ids, mut off): (Vec<u32>, Vec<Span>) = (Vec::new(), Vec::new());
             for (i, c) in text.chars().enumerate() {
                 if c == '\n' && ids.last() == Some(&('?' as u32)) {
                     *ids.last_mut().unwrap() = 1;

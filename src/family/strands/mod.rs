@@ -36,7 +36,7 @@ use crate::contract::{Question, Refusal};
 use crate::d1q::SafeTensors;
 use crate::model::{Level, LinearRef, Trace};
 use anyhow::{anyhow, bail, Context, Result};
-use prompt::Encode;
+use prompt::{Encode, Span};
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
 
@@ -124,7 +124,7 @@ impl Family for Strands {
 pub struct HfTokenizer(tokenizers::Tokenizer);
 
 impl Encode for HfTokenizer {
-    fn encode(&self, text: &str) -> Result<(Vec<u32>, Vec<(usize, usize)>)> {
+    fn encode(&self, text: &str) -> Result<(Vec<u32>, Vec<Span>)> {
         let enc = self.0.encode_char_offsets(text, false).map_err(|e| anyhow!("tokenizer: {e}"))?;
         Ok((enc.get_ids().to_vec(), enc.get_offsets().to_vec()))
     }

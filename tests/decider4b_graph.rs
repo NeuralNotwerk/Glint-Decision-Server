@@ -1,6 +1,7 @@
 //! The decider4b family's graph on a backend, with a small synthetic model
 //! written here (random integer codes, four layers): needs no model file and
-//! no tokenizer.
+//! no tokenizer. The strands family runs the same graph at other sizes with
+//! a layer norm in front of the pointer head: the second model here.
 //!
 //! - every level the backend offers gives the stages level's logits;
 //! - one branched pass gives what one causal row per question gives;
@@ -21,6 +22,12 @@ fn library() -> PathBuf {
     if let Some(p) = std::env::var_os("GLINT_TEST_BACKEND") {
         return PathBuf::from(p);
     }
+    // the tests run in parallel: one of them builds
+    static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    BUILT.get_or_init(build).clone()
+}
+
+fn build() -> PathBuf {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let out = root.join("target/backends-test");
     let status = std::process::Command::new("make").arg("-C").arg(root.join("kernels/cpu")).arg(format!("OUT={}", out.display())).status().expect("running make");
@@ -70,12 +77,46 @@ impl File {
     }
 }
 
-fn arch() -> Value {
+/// The two shapes tested: decider4b's (twice as many value heads as key
+/// heads, attention last), and strands' (as many of each, a layer norm in
+/// front of the head; here also with attention first and an odd layer count).
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    Decider4b,
+    Strands,
+}
+use Shape::*;
+
+impl Shape {
+    fn family(self) -> &'static str {
+        match self {
+            Decider4b => "decider4b",
+            Strands => "strands",
+        }
+    }
+    fn full_attention(self) -> &'static [bool] {
+        match self {
+            Decider4b => &[false, false, false, true],
+            Strands => &[true, false, false, false, true],
+        }
+    }
+    /// (key heads, value head width): 4 value heads and key heads of 32 in both.
+    fn gdn(self) -> (usize, usize) {
+        match self {
+            Decider4b => (2, 64),
+            Strands => (4, 32),
+        }
+    }
+}
+
+fn arch(shape: Shape) -> Value {
+    let kinds: Vec<&str> = shape.full_attention().iter().map(|a| if *a { "full_attention" } else { "linear_attention" }).collect();
+    let (hk, dv) = shape.gdn();
     json!({
         "model_type": "qwen3_5_text", "attn_output_gate": true, "attention_bias": false, "hidden_act": "silu",
-        "layer_types": ["linear_attention", "linear_attention", "linear_attention", "full_attention"], "num_hidden_layers": 4,
+        "layer_types": kinds, "num_hidden_layers": kinds.len(),
         "hidden_size": 256, "intermediate_size": 384, "num_attention_heads": 4, "num_key_value_heads": 2, "head_dim": 64,
-        "linear_num_key_heads": 2, "linear_num_value_heads": 4, "linear_key_head_dim": 32, "linear_value_head_dim": 64, "linear_conv_kernel_dim": 4,
+        "linear_num_key_heads": hk, "linear_num_value_heads": 4, "linear_key_head_dim": 32, "linear_value_head_dim": dv, "linear_conv_kernel_dim": 4,
         "rms_norm_eps": 1e-6, "vocab_size": 64,
         "rope_parameters": {"rope_type": "default", "rope_theta": 10000000, "partial_rotary_factor": 0.25},
         "decider": {"temperature": 1.0},
@@ -83,7 +124,9 @@ fn arch() -> Value {
 }
 
 /// Write a small model in the container layout `calib/decider4b/pack.py` writes.
-fn write_model(path: &Path) {
+fn write_model(path: &Path, shape: Shape) {
+    let ((hk, dv), values) = (shape.gdn(), 4 * shape.gdn().1);
+    let conv = 2 * hk * 32 + values;
     let (d, inter) = (256usize, 384usize);
     let mut rng = Rng(2026);
     let mut f = File::default();
@@ -105,22 +148,26 @@ fn write_model(path: &Path) {
     for (name, shape) in [("pointer.q.weight", vec![16, d]), ("pointer.q.bias", vec![16]), ("pointer.k.weight", vec![16, d]), ("pointer.k.bias", vec![16])] {
         f.floats(name, &shape, &mut rng, 0.3, 0.0);
     }
-    for i in 0..4 {
+    if shape == Strands {
+        f.floats("pointer.norm.weight", &[d], &mut rng, 0.3, 1.0);
+        f.floats("pointer.norm.bias", &[d], &mut rng, 0.3, 0.0);
+    }
+    for (i, attention) in shape.full_attention().iter().enumerate() {
         let l = |s: &str| format!("L{i}.{s}");
         let p = |s: &str| format!("layers.{i}.{s}");
         f.floats(&p("input_layernorm.weight"), &[d], &mut rng, 0.2, 1.0);
         f.floats(&p("post_attention_layernorm.weight"), &[d], &mut rng, 0.2, 1.0);
-        if i < 3 {
+        if !attention {
             group(&mut f, &mut rng, l("gdn_in"), d);
-            linear(&mut f, &mut rng, l("linear_attn.in_proj_qkv"), l("gdn_in"), 384, d);
-            linear(&mut f, &mut rng, l("linear_attn.in_proj_z"), l("gdn_in"), 256, d);
-            group(&mut f, &mut rng, l("gdn_out"), 256);
-            linear(&mut f, &mut rng, l("linear_attn.out_proj"), l("gdn_out"), d, 256);
+            linear(&mut f, &mut rng, l("linear_attn.in_proj_qkv"), l("gdn_in"), conv, d);
+            linear(&mut f, &mut rng, l("linear_attn.in_proj_z"), l("gdn_in"), values, d);
+            group(&mut f, &mut rng, l("gdn_out"), values);
+            linear(&mut f, &mut rng, l("linear_attn.out_proj"), l("gdn_out"), d, values);
             f.floats(&p("linear_attn.in_proj_ab.weight"), &[8, d], &mut rng, 0.1, 0.0);
-            f.floats(&p("linear_attn.conv1d.weight"), &[384, 4], &mut rng, 0.5, 0.0);
+            f.floats(&p("linear_attn.conv1d.weight"), &[conv, 4], &mut rng, 0.5, 0.0);
             f.floats(&p("linear_attn.A_log"), &[4], &mut rng, 1.5, -0.5);
             f.floats(&p("linear_attn.dt_bias"), &[4], &mut rng, 1.0, 0.0);
-            f.floats(&p("linear_attn.norm.weight"), &[64], &mut rng, 0.2, 1.0);
+            f.floats(&p("linear_attn.norm.weight"), &[dv], &mut rng, 0.2, 1.0);
         } else {
             group(&mut f, &mut rng, l("attn_in"), d);
             linear(&mut f, &mut rng, l("self_attn.q_proj"), l("attn_in"), 256, d);
@@ -138,7 +185,7 @@ fn write_model(path: &Path) {
         group(&mut f, &mut rng, l("ffn_mid"), inter);
         linear(&mut f, &mut rng, l("mlp.down_proj"), l("ffn_mid"), d, inter);
     }
-    f.write(path, &json!({"format": "d1q-1", "family": "decider4b", "arch": arch(), "model": "tiny", "groups": groups, "linears": linears}));
+    f.write(path, &json!({"format": "d1q-1", "family": shape.family(), "arch": arch(shape), "model": "tiny", "groups": groups, "linears": linears}));
 }
 
 fn close(got: &[f32], want: &[f32], tol: f32, what: &str) {
@@ -151,12 +198,21 @@ fn close(got: &[f32], want: &[f32], tol: f32, what: &str) {
 
 #[test]
 fn every_level_and_both_ways_of_running_a_request_agree() {
+    agree(Decider4b);
+}
+
+#[test]
+fn a_head_with_a_layer_norm_agrees_too() {
+    agree(Strands);
+}
+
+fn agree(shape: Shape) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("tiny-decider4b.d1q.safetensors");
-    write_model(&path);
+    let path = dir.join(format!("tiny-{}.d1q.safetensors", shape.family()));
+    write_model(&path, shape);
     let st = SafeTensors::open(&path).unwrap();
-    let spec = || Spec::from_config(&arch()).unwrap();
+    let spec = || Spec::from_config(&arch(shape)).unwrap();
 
     // a state of 70 tokens (longer than the reference model's chunk of 64), then questions of 12, 3 and 9 tokens
     let (state_len, t) = (70usize, 94usize);
@@ -201,6 +257,9 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
         assert_eq!(rows.len(), 6);
         assert!(rows.iter().all(|v| v.is_finite()) && rows.iter().any(|v| v.abs() > 1e-3), "{rows:?}");
         let want = reference.get_or_insert_with(|| rows.clone());
+        if std::env::var_os("GLINT_TEST_BACKEND").is_none() {
+            assert_eq!(&rows, want, "{level:?}: the CPU backend's levels agree bit for bit");
+        }
         close(&rows, want, fused, &format!("{level:?}, one row per question, against the first level run"));
         if m.branched {
             let one = m.forward(&ids, Some((state_len, &group)), &read, &counts, None, None).unwrap();
@@ -223,7 +282,18 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
         let old = Device::open(&library(), &options("report=level1")).unwrap();
         for (level, what) in [(None, "glint_"), (Some(Level::Stages), "glint_add"), (Some(Level::Blocks), "glint_pointer_head"), (Some(Level::Graph), "GLINT_BLOCK_GDN")] {
             let why = format!("{:#}", Model::load(&old, &st, spec(), level, true).err().expect("a level 1 backend cannot run this model"));
-            assert!(why.contains("feature level 1") && why.contains("does not implement") && why.contains(what) && why.contains("decider4b"), "{why}");
+            assert!(why.contains("feature level 1") && why.contains("does not implement") && (shape == Strands || why.contains(what)) && why.contains(shape.family()), "{why}");
+        }
+        // a level 2 backend runs decider4b whole, and is refused the head norm by name
+        let two = Device::open(&library(), &options("report=level2")).unwrap();
+        for (level, what) in [(Level::Stages, "glint_layernorm"), (Level::Blocks, "glint_layernorm"), (Level::Graph, "GLINT_FEATURE_GRAPH_POINTER_LAYERNORM")] {
+            match (shape, Model::load(&two, &st, spec(), Some(level), true)) {
+                (Decider4b, m) => close(&by_rows(&m.unwrap()), reference.as_ref().unwrap(), 2e-4, "a level 2 backend"),
+                (Strands, m) => {
+                    let why = format!("{:#}", m.err().expect("the head norm is a level 3 operation"));
+                    assert!(why.contains(what) && why.contains("strands"), "{why}");
+                }
+            }
         }
     }
 }
