@@ -1292,6 +1292,17 @@ int glint_gather(glint_device* dev, const glint_buffer* x, const int32_t* rows, 
     GUARD_END(dev)
 }
 
+static void prof_print(glint_device* dev, uint64_t rows) {
+    double total = 0;
+    for (int i = 0; i <= ST_GDN; i++) total += dev->prof[i];
+    std::fprintf(stderr, "glint-vulkan profile: %llu rows, %.1f ms:", static_cast<unsigned long long>(rows), total * 1e3);
+    for (int i = 0; i < ST_COUNT; i++) {
+        std::fprintf(stderr, " %s %.1f", stage_names[i], dev->prof[i] * 1e3);
+        dev->prof[i] = 0;
+    }
+    std::fprintf(stderr, "\n");
+}
+
 int glint_head(glint_device* dev, const glint_buffer* x, const glint_tensor* table, const int32_t* token_ids, uint64_t n_tokens, float* out) {
     if (!dev || !x || !table || !token_ids || !out) return fail(dev, "glint_head: NULL argument");
     if (x->cols != table->cols) return fail(dev, "glint_head: width mismatch");
@@ -1302,14 +1313,7 @@ int glint_head(glint_device* dev, const glint_buffer* x, const glint_tensor* tab
     op_head(dev, x, table, token_ids, n_tokens, out);
     if (dev->profile) {
         dev->prof[ST_HEAD] += gvk::now() - dev->prof_t0;
-        double total = 0;
-        for (int i = 0; i <= ST_GDN; i++) total += dev->prof[i];
-        std::fprintf(stderr, "glint-vulkan profile: %llu rows, %.1f ms:", static_cast<unsigned long long>(x->rows), total * 1e3);
-        for (int i = 0; i < ST_COUNT; i++) {
-            std::fprintf(stderr, " %s %.1f", stage_names[i], dev->prof[i] * 1e3);
-            dev->prof[i] = 0;
-        }
-        std::fprintf(stderr, "\n");
+        prof_print(dev, x->rows);
     }
     return 0;
     GUARD_END(dev)
@@ -1757,6 +1761,7 @@ int glint_pointer_head(glint_device* dev, const glint_buffer* x, const glint_poi
     op_pointer_head(dev, x, head, counts, n_questions, out);
     dev->sync();
     dev->prof_end(ST_HEAD);
+    if (dev->profile) prof_print(dev, x->rows);
     return 0;
     GUARD_END(dev)
 }
