@@ -157,6 +157,20 @@ The mixed build is 4% faster over the set: 32 of its 142 products are 4-bit, and
 the products are no longer most of a request. All 639 requests (894,837 tokens) took 76.3 s of device time on
 mixB. Card memory of the serving process: 2.4 GiB (w8a8), 2.0 GiB (mixB).
 
+### Decider-4B, equalised 8-bit build (`w8a8e`), on the Arc Pro B70 (2026-12-26)
+
+The first Decider-4B run on the B70; the Decider-4B figures further up are B50 figures. The card
+was shared with a live decision server throughout (its image generator stopped), so the times are
+not clean.
+
+| check (block level) | result on the B70 |
+|---|---|
+| `gds check --golden` | PASS: 208 of 208 products bit-exact; quantizer codes differ on at most 0.567% of an input, by one step, steps within 2.8e-4; the golden answer 0.0035 away |
+| 204 requests / 853 answers against the build's Python integer simulation | mean 0.0139, 99th percentile 0.062, largest 0.093, 20 decisions changed (2.3%): PASS on the family's holds (0.045 / 0.18 / 0.3 / 7%) |
+| the same answers against the float32 model | mean 0.0134, 99th percentile 0.059, largest 0.085, 26 decisions changed (3.0%) |
+| time | load 7.5-8.6 s; 178,326 tokens in 34.6 s of device time (the plain build took 90.9 s on the B50) |
+| card memory of the process | 5.6 GiB at peak |
+
 Proven: the integer sums are bit-exact on all 142 products of the golden vectors (and for the
 4 x 4 and mixed builds against a CPU reference); the host's conformance tests pass. Not yet:
 level 3 is not implemented, and

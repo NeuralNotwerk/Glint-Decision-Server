@@ -121,6 +121,32 @@ and float32 runs of this backend are 0.0253 / 0.131 from each other, and the B50
 runs 0.0246 / 0.132 from each other. Any two correct runs of this model at 8 bits differ by
 about that much; its scale is not set yet.
 
+The equalised build `decider-4b-w8a8e` on the RTX 4090 (2026-12-26; the other cards are in
+their own rows when run). The embedding server was running on the card beside the checks, so
+the times are not clean.
+
+| | RTX 4090, `w8a8e` |
+|---|---|
+| golden (a), at stages, blocks and graph | 208 of 208 bit-exact |
+| golden (b) quantizer | at most 0.567% of an input's codes differ, by 1 step; steps within 2.8e-4; PASS at each level |
+| answers, 204 requests / 853 answers, against the Python integer simulation of the same file | mean 0.0134, p99 0.055, max 0.073; 18 decisions changed (2.1%) |
+| the same answers against the float32 model | mean 0.0133, p99 0.061, max 0.105; 18 changed (2.1%) |
+| `gds check` verdict under the family's holds (mean 0.045 / p99 0.18 / max 0.3 / 7%) | PASS |
+| device time, graph level, 178,326 tokens | 55.1 s (the plain build: 74.7 s); load 5.8 to 6.7 s |
+
+The equalised 8-bit build `decider-4b-w8a8e` on an Arc Pro B70 (2026-12-26; this model's first
+run on that card, block level, a live decision server on the card throughout, so the times are
+not clean):
+
+| | Arc Pro B70 |
+|---|---|
+| golden (a) | 208 of 208 bit-exact |
+| golden (b) quantizer | at most 0.567% of an input's codes differ, by 1 step; steps within 2.8e-4; PASS (the golden answer 0.0036 away) |
+| answers, 204 requests / 853 answers, against the build's Python integer simulation | mean 0.0133, p99 0.056, max 0.085; 18 decisions changed (2.1%): PASS on the family's holds (0.045 / 0.18 / 0.3 / 7%) |
+| the same answers against the float32 model | mean 0.0134, p99 0.058, max 0.111; 14 decisions changed (1.6%) |
+| time | load 5.5-6.0 s; 178,326 tokens in 60.7 s of device time (SYCL on the same card, same hour: 34.6 s) |
+| card memory of the process | 5.0 GiB at peak |
+
 Made-up states with three questions (noul, choice, score), client wall time, minimum of 3
 rounds; the B50 with production serving beside it:
 
