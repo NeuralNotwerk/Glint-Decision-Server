@@ -1,0 +1,178 @@
+"""Decider-4B (roudone/Decider-4B) on CPU: the release's own request code (jev_runtime: to_record, encode, rows_of,
+PointerHead) around its backbone under HF transformers (Qwen3_5TextModel), in full precision or with calibrated
+integer GEMMs simulated exactly. Shared by every script in this folder. The integer format is ../d1q.py's.
+
+Environment: DQ_BUNDLE = the release's snapshot folder; DQ_WORK = where statistics, builds and outputs go.
+
+One request is a state and Q questions. The release runs Q causal rows, state + branch k. The trunk is causal, so
+the state's hidden values are the same in every row: here the state is run once and each branch continues from its
+cache (attention keys and values, gated-delta-net state and convolution tail). Same model code, same numbers up to
+float rounding (selftest.py measures the difference), 1/Q of the work on the state."""
+import copy, json, math, os, sys, time
+import torch, torch.nn as nn
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import d1q  # noqa: E402  the format: rotation, quantizer, GPTQ
+
+WORK = os.environ.get("DQ_WORK", "/work")
+BUNDLE = os.environ.get("DQ_BUNDLE", "")
+REPO = "roudone/Decider-4B"
+REV = os.path.basename(os.path.normpath(BUNDLE))
+MAX_STATE, MAX_ROW, MAX_EXPANDED, MAX_QUESTIONS = 8192, 12288, 32768, 16   # vllm-fast-text/server.py
+
+
+def runtime():
+    """The release's request code (no vLLM import)."""
+    p = os.path.join(BUNDLE, "vllm-fast-text")
+    if p not in sys.path: sys.path.insert(0, p)
+    from jev_runtime import model as jm, schema as js
+    return jm, js
+
+
+def tokenizer():
+    from transformers import AutoTokenizer
+    return AutoTokenizer.from_pretrained(os.path.join(BUNDLE, "tokenizer"))
+
+
+def prepare(tok, request):
+    """vllm-fast-text/server.py VLLMFast.prepare, check for check (it cannot be imported without vLLM).
+    Returns (packed encoding, state ids, branch rows, per-question metadata). Raises ValueError as the release does."""
+    jm, js = runtime()
+    if not isinstance(request, dict): raise ValueError("Request must be a JSON object")
+    unknown = set(request) - {"model", "state", "questions", "image"}
+    if unknown: raise ValueError("Unknown request fields: " + ", ".join(sorted(unknown)))
+    questions = request.get("questions")
+    if not isinstance(questions, dict) or not 1 <= len(questions) <= MAX_QUESTIONS: raise ValueError("Expected 1..16 questions")
+    for q in questions.values():
+        if not isinstance(q, dict) or set(q) - {"type", "instructions", "criteria"}: raise ValueError("Unknown or invalid question fields")
+        if q.get("type") == "noul" and isinstance(q.get("criteria"), dict) and set(q["criteria"]) - {"false", "true"}:
+            raise ValueError("Noul criteria keys must be false and/or true")
+    if request.get("image") is not None: raise ValueError("Image requests are not supported")
+    json.dumps(request, allow_nan=False)
+    try:
+        record, meta = js.to_record(js.SystemOneRequest(**{k: v for k, v in request.items() if k != "model"}))
+    except Exception as e:  # pydantic's ValidationError is a ValueError; keep one type for callers
+        raise ValueError(str(e)) from e
+    packed = jm.encode(tok, record, strict=True, option_isolation=False, max_state=MAX_STATE, max_branch=MAX_ROW)
+    state, state_pos, branches = jm.rows_of(packed)
+    for b in branches:
+        if state_pos + b["pos"] != list(range(len(state) + len(b["ids"]))) or len(state) + len(b["ids"]) > MAX_ROW:
+            raise ValueError("Unsupported positions or question too long")
+    if sum(len(state) + len(b["ids"]) for b in branches) > MAX_EXPANDED: raise ValueError("Expanded input exceeds 32768 tokens")
+    return packed, state, branches, meta
+
+
+def gds_answer(meta, p):
+    """The answer object in the shape `gds` serves (src/readout.rs), from option probabilities in the release's order."""
+    if meta["type"] == "noul": return {"type": "noul", "noul": p[1]}
+    best = max(range(len(p)), key=p.__getitem__)
+    if meta["type"] == "choice":
+        return {"type": "choice", "choice": meta["keys"][best], "probabilities": dict(zip(meta["keys"], p)), "confidence": p[best]}
+    mass, median = 0.0, len(p) - 1
+    for i, v in enumerate(p):
+        mass += v / (sum(p) or 1.0)
+        if mass >= 0.5: median = i; break
+    return {"type": "score", "score": float(median), "legend": meta["legend"], "probabilities": {str(i): v for i, v in enumerate(p)}, "confidence": p[best]}
+
+
+class Decider:
+    def __init__(self, threads=None):
+        from transformers import AutoModel
+        from safetensors.torch import load_file
+        jm, _ = runtime()
+        if threads: torch.set_num_threads(threads)
+        self.tok = tokenizer()
+        self.model = AutoModel.from_pretrained(os.path.join(BUNDLE, "backbone"), dtype=torch.float32).eval()
+        w = load_file(os.path.join(BUNDLE, "pointer_head.safetensors"))
+        self.head = jm.PointerHead(w["q.weight"].shape[1], w["q.weight"].shape[0]).float().eval()
+        self.head.load_state_dict(w, strict=True)
+        man = json.load(open(os.path.join(BUNDLE, "model_manifest.json")))
+        assert not man["option_isolation"] and man["hybrid"]
+        self.temperature = float(man.get("temperature", 1.0))
+        self.groups = {}          # set by wrap()
+        self.on_pass = None       # called before every forward pass with "state" or "branch"
+
+    def _pass(self, kind, ids, cache=None):
+        if self.on_pass: self.on_pass(kind)
+        return self.model(input_ids=torch.tensor([ids]), past_key_values=cache, use_cache=True)
+
+    def probabilities(self, request, rows=False):
+        """Per question: option probabilities in the release's order. rows=True runs the release's way (one full row
+        per question) instead of continuing from the state's cache."""
+        _, state, branches, meta = prepare(self.tok, request)
+        out = []
+        st = None if rows else self._pass("state", state)
+        for b in branches:
+            if rows:
+                h = self._pass("branch", state + b["ids"]).last_hidden_state[0][len(state):]
+            else:
+                h = self._pass("branch", b["ids"], copy.deepcopy(st.past_key_values)).last_hidden_state[0]
+            if not torch.isfinite(h).all(): raise ValueError("Non-finite hidden states")
+            logits = self.head(h[b["decide"]].float(), h[b["opts"]].float())
+            out.append((logits / self.temperature).softmax(-1).tolist())
+        packed = len(state) + sum(len(b["ids"]) for b in branches)
+        return out, meta, {"input_tokens": packed, "output_tokens": 0, "expanded_input_tokens": len(state) * len(branches) + packed - len(state)}
+
+    def answer(self, request, rows=False):
+        probs, meta, usage = self.probabilities(request, rows)
+        return {"answers": {m["id"]: gds_answer(m, p) for m, p in zip(meta, probs)}, "usage": usage}
+
+
+def answer_all(dec, rows, out_path, log=None):
+    done = {json.loads(l)["id"] for l in open(out_path)} if os.path.exists(out_path) else set()
+    t0 = time.time()
+    with open(out_path, "a") as f, torch.inference_mode():
+        for i, r in enumerate(rows):
+            if r["id"] in done: continue
+            t = time.time()
+            try:
+                out = dec.answer(r["request"])
+                row = {"id": r["id"], "answers": out["answers"], "usage": out["usage"], "seconds": round(time.time() - t, 3)}
+            except ValueError as e:
+                row = {"id": r["id"], "refused": str(e)[:200]}
+            f.write(json.dumps(row) + "\n"); f.flush()
+            if log and i % 10 == 0: print(f"{log} {i}/{len(rows)} {time.time() - t0:.0f}s", flush=True)
+
+
+def read_rows(path): return [json.loads(l) for l in open(path)]
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Which matrices become integer GEMMs. Everything else stays float: the token embedding, every RMSNorm, the
+# gated-delta-net's short convolution, its decay and write gates (in_proj_a, in_proj_b: 32 x 2560 each, and they
+# set an exponent), its state recurrence and gated output norm, the attention products, and the pointer head.
+GROUP_OF = {"linear_attn.in_proj_qkv": "gdn_in", "linear_attn.in_proj_z": "gdn_in", "linear_attn.out_proj": "gdn_out",
+            "self_attn.q_proj": "attn_in", "self_attn.k_proj": "attn_in", "self_attn.v_proj": "attn_in", "self_attn.o_proj": "attn_out",
+            "mlp.gate_proj": "ffn_in", "mlp.up_proj": "ffn_in", "mlp.down_proj": "ffn_mid"}
+
+
+class Group(d1q.Group):
+    """A GEMM input. Statistics: from a state pass, 256 rows at random; from a branch pass (the question, its
+    options and the decide token, which is what the head reads), every row up to 320."""
+    kind = "branch"
+    def collect(self, x):
+        rows = x.reshape(-1, self.d); n = rows.shape[0]
+        idx = torch.randperm(n)[:256] if self.kind == "state" else torch.arange(max(n - 320, 0), n)
+        r = d1q.rotate(rows[idx].float(), self.s)
+        self.buf.append(r); self.nbuf += r.shape[0]
+        if self.nbuf >= 2048: self.flush()
+        k = 4 if self.kind == "state" else 6
+        self.samples.append(r[torch.randint(0, r.shape[0], (k,))].half())
+
+
+def wrap(dec):
+    """Replace the trunk's weight linears with d1q.QLinear. Returns ({name: QLinear}, {group name: Group})."""
+    q, groups = {}, {}
+    for i, layer in enumerate(dec.model.layers):
+        for n, mod in list(layer.named_modules()):
+            if not isinstance(mod, nn.Linear) or n not in GROUP_OF: continue
+            assert mod.bias is None
+            gname = f"L{i}.{GROUP_OF[n]}"
+            g = groups.setdefault(gname, Group(gname, mod.in_features))
+            ql = d1q.QLinear(mod, g, f"L{i}.{n}")
+            setattr(layer.get_submodule(n.rsplit(".", 1)[0]), n.rsplit(".", 1)[1], ql); q[ql.name] = ql
+            g.fan += 1
+    def on_pass(kind):
+        for g in groups.values(): g._seen = None; g._last = None; g.kind = kind
+    dec.on_pass = on_pass; dec.groups = groups
+    return q, groups

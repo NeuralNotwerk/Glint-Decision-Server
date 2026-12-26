@@ -486,6 +486,329 @@ typedef struct glint_forward_request {
 /* SYNC. out is host float32 [n_slots * n_head_tokens], as glint_head. */
 int glint_graph_run(glint_device* dev, const glint_graph* graph, const glint_forward_request* req, float* out);
 
+/* ======================================================================== */
+/* Feature level 2 (append-only; GLINT_ABI_VERSION stays 1)                  */
+/* ======================================================================== */
+/* Everything above this line is feature level 1 and is unchanged: no symbol,
+ * struct layout or meaning differs. Level 2 adds what a second model family
+ * needs (decider4b: a Qwen3.5 trunk of pre-norm layers, 24 of them
+ * gated-delta-net recurrences and 8 gated causal attention, read by a pointer
+ * head), as new functions, new enum values and new structs only.
+ *
+ * How a backend says what it has: `glint_get_features`. A library that does
+ * not export that symbol is a level 1 backend and is used exactly as before;
+ * the host never calls a level 2 function on it and never hands it a level 2
+ * enum value. A library that does export it must export every symbol of this
+ * section (one it does not implement fails with -1) and lists what works in
+ * the report. The host loads a model only if the backend lists every
+ * operation, block kind and flag the model's family needs at the level in
+ * use, and says which one is missing otherwise.
+ *
+ * Summary of the additions:
+ *   report    glint_features, glint_get_features
+ *   stages    glint_add, glint_linear_bias, glint_attention_prepare_rope,
+ *             glint_gate, glint_gdn, glint_pointer_head (SYNC)
+ *   mask      GLINT_MASK_BRANCH (glint_attention, and the blocks)
+ *   blocks    GLINT_BLOCK_GDN (glint_gdn_block),
+ *             GLINT_BLOCK_GATED_ATTENTION (glint_gated_attention_block),
+ *             and `norm_out == NULL` in any block: a pre-norm block
+ *   graph     glint_graph_create_pointer, glint_graph_run_pointer (SYNC)
+ */
+
+#define GLINT_ABI_FEATURE_LEVEL 2u
+
+/* Level 1 stage operations a level 2 backend adds (glint_features.ops). */
+#define GLINT_OP_ADD            (1ull << 0) /* glint_add */
+#define GLINT_OP_LINEAR_BIAS    (1ull << 1) /* glint_linear_bias */
+#define GLINT_OP_ATTENTION_ROPE (1ull << 2) /* glint_attention_prepare_rope */
+#define GLINT_OP_GATE           (1ull << 3) /* glint_gate */
+#define GLINT_OP_GDN            (1ull << 4) /* glint_gdn on a single chain (ctx NULL, or no rows after the state) */
+#define GLINT_OP_POINTER_HEAD   (1ull << 5) /* glint_pointer_head */
+#define GLINT_OP_MASK_BRANCH    (1ull << 6) /* GLINT_MASK_BRANCH in glint_attention */
+#define GLINT_OP_GDN_BRANCH     (1ull << 7) /* glint_gdn over a branched sequence */
+
+/* glint_features.flags */
+#define GLINT_FEATURE_PRENORM       (1ull << 0) /* every listed block kind accepts norm_out == NULL */
+#define GLINT_FEATURE_BRANCH        (1ull << 1) /* the listed GDN and gated-attention blocks (and a pointer graph) take a branched run context */
+#define GLINT_FEATURE_GRAPH_POINTER (1ull << 2) /* level 3: glint_graph_create_pointer / glint_graph_run_pointer */
+
+typedef struct glint_features {
+    uint32_t struct_size;   /* host sets to the sizeof(glint_features) it was built with; the backend
+                               writes no more than that many bytes and sets it to what it wrote */
+    uint32_t feature_level; /* the GLINT_ABI_FEATURE_LEVEL the backend was built against */
+    uint64_t ops;           /* GLINT_OP_*: level 2 stage operations that work */
+    uint64_t block_kinds;   /* bit (1ull << GLINT_BLOCK_*) for every block kind glint_block_create
+                               takes, the level 1 kinds included */
+    uint64_t flags;         /* GLINT_FEATURE_* */
+} glint_features;
+
+/* What this device implements beyond feature level 1. Later levels append
+ * fields to the struct; `struct_size` says how much of it both sides know. */
+int glint_get_features(glint_device* dev, glint_features* features);
+
+/* ------------------------------------------------------------------------ */
+/* Branched sequences                                                        */
+/* ------------------------------------------------------------------------ */
+/* A request to a causal model is one state followed by several questions,
+ * each of which must be read as if it alone followed the state. Run one row
+ * per question, the state is computed once per question; a causal model's
+ * state rows do not depend on what follows them, so the same answers come
+ * from ONE pass over [state][branch 1][branch 2]... in which every branch
+ * continues from the end of the state. That is a branched sequence, described
+ * by the fields glint_run_context already has:
+ *
+ *   rows [0, state_len)   the state (the trunk)
+ *   rows >= state_len     branches: each a maximal run of rows with one
+ *                         group[] value, in order; group[] is read only there
+ *
+ * and it means, for every operation that looks at other rows:
+ *
+ *   pred(t)  the row before t along its own chain:
+ *              t - 1            if t < state_len, or t is not the first row of its branch
+ *              state_len - 1    if t is the first row of a branch
+ *              none             if t == 0
+ *   pos(t)   the position of row t (rotary embedding):
+ *              pos0 + t                                        if t < state_len
+ *              pos0 + state_len + (t - first row of t's branch) otherwise
+ *   sees(i, j), GLINT_MASK_BRANCH: query row i attends to key row j iff
+ *              j <= i  and  (j < state_len  or  group[j] == group[i])
+ *
+ * A single chain is the special case with no rows after the state:
+ * state_len == T (group is then not read and may be NULL); pred(t) = t - 1,
+ * pos(t) = pos0 + t, and GLINT_MASK_BRANCH is plain causal attention.
+ *
+ * The host sends a branched context only to a backend that reports it
+ * (GLINT_OP_MASK_BRANCH and GLINT_OP_GDN_BRANCH at level 1,
+ * GLINT_FEATURE_BRANCH above); to others it sends one single chain per
+ * question. How a backend runs a branch (a copy of the state's recurrence
+ * state per branch, a key range per branch, all branches in one batch) is its
+ * own business. Results must equal the single chains [state][branch k] run
+ * one by one, within the float tolerance. */
+
+#define GLINT_MASK_BRANCH 3u /* glint_mask.kind: sees(i, j) above; uses state_len and group, not window */
+
+/* ------------------------------------------------------------------------ */
+/* Level 1: stage operations added at feature level 2                        */
+/* ------------------------------------------------------------------------ */
+
+/* out[r][c] = a[r][c] + b[r][c].  All three [rows, cols]. out may alias a or b.
+ * (The residual add of a pre-norm layer.) */
+int glint_add(glint_device* dev, const glint_buffer* a, const glint_buffer* b, glint_buffer* out);
+
+/* Float linear with bias: out [x.rows, w.rows] = x @ w^T + bias.
+ * w [o, x.cols], bias [1, o]. */
+int glint_linear_bias(glint_device* dev, const glint_buffer* x, const glint_tensor* w,
+                      const glint_tensor* bias, glint_buffer* out);
+
+/* Attention, step 1, with the rotary embedding on a leading part of each
+ * head and explicit positions. In place on qkv, laid out as for
+ * glint_attention_prepare: [Q: heads x head_dim][K: kv_heads x head_dim][V].
+ *   every Q head vector and K head vector is RMS-normalised over head_dim
+ *   with q_norm / k_norm ([1, head_dim]) and `eps`, as glint_attention_prepare
+ *   does, then its first `rope_dim` elements are rotated in pairs
+ *   (i, i + rope_dim / 2):
+ *     angle[t][i]            = positions[t] * rope_theta^(-2i / rope_dim)     i < rope_dim / 2
+ *     v'[i]                  = v[i] * cos - v[i + rope_dim/2] * sin
+ *     v'[i + rope_dim/2]     = v[i + rope_dim/2] * cos + v[i] * sin
+ *   elements rope_dim .. head_dim - 1 and all of V are left as they are.
+ * rope_dim is even and <= head_dim. positions [T], or NULL for positions[t] = t.
+ * (glint_attention_prepare is the case rope_dim == head_dim with only the
+ * first rope_angles pairs turning, a different pairing when rope_angles <
+ * head_dim / 2; neither function can stand in for the other.)
+ * A model with "multi-axis" rotary embedding (MRoPE) whose input is text
+ * only gives every axis the same position, which is exactly this function;
+ * there is no separate MRoPE operation. */
+int glint_attention_prepare_rope(glint_device* dev, glint_buffer* qkv, const glint_attn_shape* shape,
+                                 const glint_tensor* q_norm, const glint_tensor* k_norm, float eps,
+                                 double rope_theta, uint32_t rope_dim, const int32_t* positions);
+
+/* Element-wise gate: out[r][c] = x[r][c] * sigmoid(gate[r][c]).
+ * All three [rows, cols]. out may alias x. */
+int glint_gate(glint_device* dev, const glint_buffer* x, const glint_buffer* gate, glint_buffer* out);
+
+typedef struct glint_gdn_shape {
+    uint32_t key_heads;   /* Hk (16) */
+    uint32_t value_heads; /* Hv (32), a multiple of Hk; value head h reads key head h / (Hv / Hk) */
+    uint32_t key_dim;     /* Dk (128) */
+    uint32_t value_dim;   /* Dv (128) */
+} glint_gdn_shape;
+
+/* Gated delta net: the token mixer of a "linear attention" layer. A
+ * recurrence along each chain of the (possibly branched) sequence: every
+ * value head keeps a matrix S [Dk, Dv] that decays, is corrected by the
+ * delta rule with the row's key and value, and is read with the row's query.
+ *
+ * Inputs, T rows each:
+ *   qkv [T, C], C = 2 Hk Dk + Hv Dv   columns [Q: Hk x Dk][K: Hk x Dk][V: Hv x Dv]
+ *   z   [T, Hv Dv]                    output gate logits
+ *   ab  [T, 2 Hv]                     columns [a: Hv][b: Hv]: decay and write-strength logits
+ * Constants: kernel [C, K] (K = 4), a_log [1, Hv], dt_bias [1, Hv], norm [1, Dv].
+ * ctx: the branched sequence (pred above); NULL = one chain. pos0 is not read.
+ *
+ * For every row t, with x^(n) the n-th predecessor of t along pred (a missing
+ * predecessor contributes 0 in step 1, and S = 0 before the first row):
+ *
+ *  1. short causal convolution over the chain, per channel, then SiLU
+ *       c[t][ch] = silu( sum_{i<K} kernel[ch][i] * qkv[t^(K-1-i)][ch] )         silu(v) = v * sigmoid(v)
+ *     (i = K-1 is row t itself, i = 0 its (K-1)-th predecessor)
+ *  2. split c[t] as qkv is laid out; per key head g
+ *       q[g] = Q[g] / sqrt(sum(Q[g]^2) + 1e-6) / sqrt(Dk)
+ *       k[g] = K[g] / sqrt(sum(K[g]^2) + 1e-6)
+ *  3. per value head h, with g = h / (Hv / Hk)
+ *       beta  = sigmoid(b[t][h])
+ *       decay = exp( -exp(a_log[h]) * softplus(a[t][h] + dt_bias[h]) )           softplus(v) = log(1 + exp(v))
+ *       S     = decay * S(pred(t))                                              [Dk, Dv]
+ *       u[j]  = V[h][j] - sum_i S[i][j] * k[g][i]
+ *       S[i][j] += k[g][i] * (beta * u[j])                                      this is S(t)
+ *       o[h][j]  = sum_i S[i][j] * q[g][i]
+ *  4. gated RMS normalisation over each head's Dv values
+ *       out[t][h][j] = norm[j] * o[h][j] / sqrt(mean_j(o[h]^2) + eps) * silu(z[t][h][j])
+ *
+ * out [T, Hv Dv], columns [value head][Dv]. out must not alias an input.
+ *
+ * Precision: steps 3 and 4 (S, u, o and the sums over them) are computed in
+ * float32 or wider, whatever the backend's working precision; S accumulates
+ * over the whole chain and half precision does not hold it.
+ *
+ * What this leaves to the backend: S(t) depends on S(pred(t)), so the plain
+ * form is T steps in sequence per head, each a rank-one update of a 128 x 128
+ * matrix (about 4 Dk Dv multiply-adds per head and row: under 2% of the
+ * layer's integer GEMM work). Heads are independent; branches are independent
+ * given S at the end of the state. A device that cannot afford T sequential
+ * steps may use any algebraically equal form: the reference model itself
+ * evaluates this in chunks of 64 rows, solving each chunk's rows against each
+ * other with a triangular system and touching S once per chunk. Steps 1, 2
+ * and 4 are independent per row. Memory beyond the inputs is one S per head
+ * and chain being advanced (32 x 128 x 128 floats), never T of them. */
+int glint_gdn(glint_device* dev, const glint_buffer* qkv, const glint_buffer* z, const glint_buffer* ab,
+              const glint_gdn_shape* shape, const glint_tensor* kernel, const glint_tensor* a_log,
+              const glint_tensor* dt_bias, const glint_tensor* norm, float eps,
+              const glint_run_context* ctx, glint_buffer* out);
+
+/* A pointer head: scores a question's options by the hidden state at each
+ * option's row against the hidden state at the question's decide row. */
+typedef struct glint_pointer {
+    const glint_tensor* wq; /* [p, d]  (p = 256) */
+    const glint_tensor* bq; /* [1, p] */
+    const glint_tensor* wk; /* [p, d] */
+    const glint_tensor* bk; /* [1, p] */
+    float scale;            /* 1 / sqrt(p) */
+    uint32_t reserved;
+} glint_pointer;
+
+/* SYNC. The answer read of a pointer model (in place of glint_head).
+ * x [n, d] holds, for each of `n_questions` questions in turn, the normalised
+ * hidden state at its decide row and then at each of its option rows:
+ * counts[i] = 1 + (options of question i), n = sum(counts).
+ * For question i with rows r0 (decide), r1 .. rK:
+ *     q      = glint_linear_bias(x[r0], wq, bq)                [p]
+ *     k[j]   = glint_linear_bias(x[rj], wk, bk)                [p]
+ *     out[.] = scale * dot(k[j], q)                            j = 1 .. K
+ * out is host float32 [n - n_questions], the questions' options in order:
+ * the logits the host turns into probabilities. */
+int glint_pointer_head(glint_device* dev, const glint_buffer* x, const glint_pointer* head,
+                       const uint32_t* counts, uint64_t n_questions, float* out);
+
+/* ------------------------------------------------------------------------ */
+/* Level 2: blocks added at feature level 2                                  */
+/* ------------------------------------------------------------------------ */
+/* Pre-norm blocks (GLINT_FEATURE_PRENORM). In ANY block description,
+ * `norm_out == NULL` means the block has no output norm:
+ *
+ *     h <- h + F(rmsnorm(h, norm_in))
+ *
+ * (rmsnorm without residual, then glint_add). A non-NULL norm_out means what
+ * it always did. A backend without the flag is never given a NULL.
+ * The feed-forward block of a pre-norm model is GLINT_BLOCK_FFN with
+ * norm_out == NULL, unchanged otherwise.
+ *
+ * A model whose RMSNorm computes (1 + weight) * x / rms(x) is uploaded with
+ * 1 + weight as the weight; there is one RMSNorm arithmetic. */
+
+/* F(n) = gemm(quantize(G, q_out), w_out), where
+ *   c   = quantize(n, q_in)
+ *   G   = glint_gdn(gemm(c, w_qkv), gemm(c, w_z), glint_linear(n, ab),
+ *                   shape, kernel, a_log, dt_bias, norm, eps, run context)
+ * The two GEMMs read the same codes; a backend may run them as one. */
+typedef struct glint_gdn_block {
+    const glint_tensor* norm_in;
+    const glint_quant*  q_in;
+    const glint_weight* w_qkv;   /* [2 Hk Dk + Hv Dv, d]: Q, K, V stacked */
+    const glint_weight* w_z;     /* [Hv Dv, d] */
+    const glint_tensor* ab;      /* [2 Hv, d] float: the a rows, then the b rows */
+    const glint_tensor* kernel;  /* [2 Hk Dk + Hv Dv, K] */
+    const glint_tensor* a_log;   /* [1, Hv] */
+    const glint_tensor* dt_bias; /* [1, Hv] */
+    const glint_tensor* norm;    /* [1, Dv] */
+    const glint_quant*  q_out;
+    const glint_weight* w_out;   /* [d, Hv Dv] */
+    const glint_tensor* norm_out; /* NULL for a pre-norm block */
+    float eps;
+    glint_gdn_shape shape;
+} glint_gdn_block;
+
+/* Attention whose output gate is per element and comes from the same integer
+ * GEMM input as Q, K and V.
+ * F(n) = gemm(quantize(glint_gate(A, gemm(c, w_gate)), q_out), w_o), where
+ *   c   = quantize(n, q_in)
+ *   qkv = gemm(c, w_qkv), through glint_attention_prepare_rope with pos(t)
+ *   A   = glint_attention(qkv, NULL, mask) over every query row
+ * mask_kind GLINT_MASK_BRANCH takes state_len / group from the run context
+ * and positions pos(t) of the branched sequence; GLINT_MASK_WINDOW uses
+ * `window` and positions pos0 + t (window >= T: plain causal). */
+typedef struct glint_gated_attention_block {
+    const glint_tensor* norm_in;
+    const glint_quant*  q_in;
+    const glint_weight* w_qkv;  /* [(heads + 2 kv_heads) * head_dim, d]: Q, K, V stacked */
+    const glint_weight* w_gate; /* [heads * head_dim, d] */
+    const glint_tensor* q_norm; /* [1, head_dim] */
+    const glint_tensor* k_norm;
+    const glint_quant*  q_out;
+    const glint_weight* w_o;    /* [d, heads * head_dim] */
+    const glint_tensor* norm_out; /* NULL for a pre-norm block */
+    float eps;
+    glint_attn_shape shape;
+    double rope_theta;
+    uint32_t rope_dim;
+    uint32_t mask_kind;
+    uint32_t window;
+    uint32_t reserved;
+} glint_gated_attention_block;
+
+#define GLINT_BLOCK_GDN             4u
+#define GLINT_BLOCK_GATED_ATTENTION 5u
+
+/* glint_block_create and glint_block_run take the new kinds as they take the
+ * old. For them the run context describes a branched sequence (state_len ==
+ * T, the row count of h, for a single chain). */
+
+/* ------------------------------------------------------------------------ */
+/* Level 3: a whole forward read by a pointer head                           */
+/* ------------------------------------------------------------------------ */
+
+/* As glint_graph_create, with the pointer head in place of the vocabulary
+ * read. `head` is copied; the tensors it names must outlive the graph. */
+int glint_graph_create_pointer(glint_device* dev, const glint_block* const* blocks, uint64_t n_blocks,
+                               const glint_tensor* embed, const glint_tensor* final_norm, float eps,
+                               const glint_pointer* head, glint_graph** out);
+
+typedef struct glint_pointer_request {
+    const int32_t* ids;       /* [n_tokens] */
+    uint64_t n_tokens;
+    uint64_t state_len;       /* the branched sequence; n_tokens for a single chain */
+    const int32_t* group;     /* [n_tokens]; may be NULL when state_len == n_tokens */
+    const int32_t* rows;      /* [sum(counts)]: per question, its decide row, then its option rows */
+    const uint32_t* counts;   /* [n_questions]: 1 + options */
+    uint64_t n_questions;
+} glint_pointer_request;
+
+/* SYNC. One request:
+ *   h = embed(ids); every block in order under the run context
+ *   {pos0 = 0, state_len, group}; x = rmsnorm(h[rows], final_norm);
+ *   out = glint_pointer_head(x, head, counts, n_questions)
+ * out is host float32 [sum(counts) - n_questions]. */
+int glint_graph_run_pointer(glint_device* dev, const glint_graph* graph, const glint_pointer_request* req, float* out);
+
 #ifdef __cplusplus
 }
 #endif

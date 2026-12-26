@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const ABI_VERSION: u32 = 1;
+/// The feature level of the header this host was written against.
+pub const FEATURE_LEVEL: u32 = 2;
 
 type Dev = *mut c_void;
 type H = *mut c_void;
@@ -28,8 +30,181 @@ pub const BLOCK_CONV: u32 = 1;
 pub const BLOCK_ATTENTION: u32 = 2;
 pub const BLOCK_FFN: u32 = 3;
 
+pub const BLOCK_GDN: u32 = 4;
+pub const BLOCK_GATED_ATTENTION: u32 = 5;
+
 pub const MASK_SET: u32 = 1;
 pub const MASK_WINDOW: u32 = 2;
+pub const MASK_BRANCH: u32 = 3;
+
+pub const OP_ADD: u64 = 1 << 0;
+pub const OP_LINEAR_BIAS: u64 = 1 << 1;
+pub const OP_ATTENTION_ROPE: u64 = 1 << 2;
+pub const OP_GATE: u64 = 1 << 3;
+pub const OP_GDN: u64 = 1 << 4;
+pub const OP_POINTER_HEAD: u64 = 1 << 5;
+pub const OP_MASK_BRANCH: u64 = 1 << 6;
+pub const OP_GDN_BRANCH: u64 = 1 << 7;
+
+pub const FEATURE_PRENORM: u64 = 1 << 0;
+pub const FEATURE_BRANCH: u64 = 1 << 1;
+pub const FEATURE_GRAPH_POINTER: u64 = 1 << 2;
+
+/// `glint_features`
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct RawFeatures {
+    struct_size: u32,
+    feature_level: u32,
+    ops: u64,
+    block_kinds: u64,
+    flags: u64,
+}
+
+/// What a backend implements beyond feature level 1 (`glint_get_features`).
+/// A library without that symbol is a level 1 backend: the three first block
+/// kinds, none of the later operations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Features {
+    pub level: u32,
+    pub ops: u64,
+    pub block_kinds: u64,
+    pub flags: u64,
+}
+
+impl Features {
+    pub const LEVEL_1: Features =
+        Features { level: 1, ops: 0, block_kinds: (1 << BLOCK_CONV) | (1 << BLOCK_ATTENTION) | (1 << BLOCK_FFN), flags: 0 };
+
+    /// The first thing in `needs` this backend lacks, by its header name.
+    pub fn missing(&self, needs: &Features) -> Option<String> {
+        const OPS: [(u64, &str); 8] = [
+            (OP_ADD, "the residual add (glint_add)"),
+            (OP_LINEAR_BIAS, "a linear with bias (glint_linear_bias)"),
+            (OP_ATTENTION_ROPE, "the partial rotary embedding (glint_attention_prepare_rope)"),
+            (OP_GATE, "the element-wise gate (glint_gate)"),
+            (OP_GDN, "the gated-delta-net stage (glint_gdn)"),
+            (OP_POINTER_HEAD, "the pointer read (glint_pointer_head)"),
+            (OP_MASK_BRANCH, "the branch mask (GLINT_MASK_BRANCH)"),
+            (OP_GDN_BRANCH, "the gated-delta-net stage over a branched sequence (GLINT_OP_GDN_BRANCH)"),
+        ];
+        const KINDS: [(u32, &str); 5] = [
+            (BLOCK_CONV, "the convolution block (GLINT_BLOCK_CONV)"),
+            (BLOCK_ATTENTION, "the attention block (GLINT_BLOCK_ATTENTION)"),
+            (BLOCK_FFN, "the feed-forward block (GLINT_BLOCK_FFN)"),
+            (BLOCK_GDN, "the gated-delta-net block (GLINT_BLOCK_GDN)"),
+            (BLOCK_GATED_ATTENTION, "the gated attention block (GLINT_BLOCK_GATED_ATTENTION)"),
+        ];
+        const FLAGS: [(u64, &str); 3] = [
+            (FEATURE_PRENORM, "pre-norm blocks (GLINT_FEATURE_PRENORM)"),
+            (FEATURE_BRANCH, "branched sequences in blocks (GLINT_FEATURE_BRANCH)"),
+            (FEATURE_GRAPH_POINTER, "the whole forward with a pointer head (GLINT_FEATURE_GRAPH_POINTER)"),
+        ];
+        let lacks = |have: u64, need: u64, bit: u64| need & bit != 0 && have & bit == 0;
+        OPS.iter()
+            .find(|(b, _)| lacks(self.ops, needs.ops, *b))
+            .map(|(_, n)| *n)
+            .or_else(|| KINDS.iter().find(|(k, _)| lacks(self.block_kinds, needs.block_kinds, 1 << k)).map(|(_, n)| *n))
+            .or_else(|| FLAGS.iter().find(|(b, _)| lacks(self.flags, needs.flags, *b)).map(|(_, n)| *n))
+            .map(str::to_string)
+    }
+}
+
+/// `glint_gdn_shape`
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct GdnShape {
+    pub key_heads: u32,
+    pub value_heads: u32,
+    pub key_dim: u32,
+    pub value_dim: u32,
+}
+
+/// `glint_pointer`
+#[repr(C)]
+struct RawPointer {
+    wq: H,
+    bq: H,
+    wk: H,
+    bk: H,
+    scale: f32,
+    reserved: u32,
+}
+
+/// `glint_gdn_block`
+#[repr(C)]
+struct RawGdn {
+    norm_in: H,
+    q_in: H,
+    w_qkv: H,
+    w_z: H,
+    ab: H,
+    kernel: H,
+    a_log: H,
+    dt_bias: H,
+    norm: H,
+    q_out: H,
+    w_out: H,
+    norm_out: H,
+    eps: f32,
+    shape: GdnShape,
+}
+
+/// `glint_gated_attention_block`
+#[repr(C)]
+struct RawGatedAttn {
+    norm_in: H,
+    q_in: H,
+    w_qkv: H,
+    w_gate: H,
+    q_norm: H,
+    k_norm: H,
+    q_out: H,
+    w_o: H,
+    norm_out: H,
+    eps: f32,
+    shape: AttnShape,
+    rope_theta: f64,
+    rope_dim: u32,
+    mask_kind: u32,
+    window: u32,
+    reserved: u32,
+}
+
+/// `glint_pointer_request`
+#[repr(C)]
+struct RawPointerRequest {
+    ids: *const i32,
+    n_tokens: u64,
+    state_len: u64,
+    group: *const i32,
+    rows: *const i32,
+    counts: *const u32,
+    n_questions: u64,
+}
+
+/// A pointer head's tensors on the device (`glint_pointer`).
+pub struct Pointer<'a> {
+    pub wq: &'a Tensor,
+    pub bq: &'a Tensor,
+    pub wk: &'a Tensor,
+    pub bk: &'a Tensor,
+    pub scale: f32,
+}
+
+impl Pointer<'_> {
+    fn raw(&self) -> RawPointer {
+        RawPointer { wq: self.wq.h, bq: self.bq.h, wk: self.wk.h, bk: self.bk.h, scale: self.scale, reserved: 0 }
+    }
+}
+
+/// A branched sequence (`glint_run_context`): the state, then branches that
+/// each continue from its end. `Chain` is one row after another.
+#[derive(Clone, Copy, Debug)]
+pub enum Rows<'a> {
+    Chain,
+    Branched { state_len: usize, group: &'a [i32] },
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -195,7 +370,41 @@ pub enum BlockDesc<'a> {
         /// `Some(window)` for a sliding layer, `None` for the set mask.
         window: Option<u32>,
     },
-    Ffn { norm_in: &'a Tensor, q_in: &'a Quant, w_ab: &'a Weight, q_mid: &'a Quant, w_out: &'a Weight, norm_out: &'a Tensor, eps: f32 },
+    /// `norm_out: None` is a pre-norm block (feature level 2).
+    Ffn { norm_in: &'a Tensor, q_in: &'a Quant, w_ab: &'a Weight, q_mid: &'a Quant, w_out: &'a Weight, norm_out: Option<&'a Tensor>, eps: f32 },
+    /// A pre-norm gated-delta-net block (feature level 2).
+    Gdn {
+        norm_in: &'a Tensor,
+        q_in: &'a Quant,
+        w_qkv: &'a Weight,
+        w_z: &'a Weight,
+        ab: &'a Tensor,
+        kernel: &'a Tensor,
+        a_log: &'a Tensor,
+        dt_bias: &'a Tensor,
+        norm: &'a Tensor,
+        q_out: &'a Quant,
+        w_out: &'a Weight,
+        eps: f32,
+        shape: GdnShape,
+    },
+    /// A pre-norm attention block with a per-element gate (feature level 2).
+    GatedAttention {
+        norm_in: &'a Tensor,
+        q_in: &'a Quant,
+        w_qkv: &'a Weight,
+        w_gate: &'a Weight,
+        q_norm: &'a Tensor,
+        k_norm: &'a Tensor,
+        q_out: &'a Quant,
+        w_o: &'a Weight,
+        eps: f32,
+        shape: AttnShape,
+        rope_theta: f64,
+        rope_dim: u32,
+        /// Branch mask (the run context says where the branches are), else plain causal.
+        branch: bool,
+    },
 }
 
 #[repr(C)]
@@ -213,6 +422,8 @@ pub enum Mask<'a> {
     Set { state_len: usize, group: &'a [i32] },
     /// Query i sees key j iff i - window < j <= i.
     Window(u32),
+    /// Query i sees key j iff j <= i and (j < state_len or group[j] == group[i]).
+    Branch { state_len: usize, group: &'a [i32] },
 }
 
 
@@ -258,8 +469,22 @@ struct Fns {
     graph_run: unsafe extern "C" fn(Dev, H, *const RawRequest, *mut f32) -> i32,
 }
 
+/// The functions feature level 2 adds; present together or not at all.
+struct Fns2 {
+    get_features: unsafe extern "C" fn(Dev, *mut RawFeatures) -> i32,
+    add: unsafe extern "C" fn(Dev, H, H, H) -> i32,
+    linear_bias: unsafe extern "C" fn(Dev, H, H, H, H) -> i32,
+    attention_prepare_rope: unsafe extern "C" fn(Dev, H, *const AttnShape, H, H, f32, f64, u32, *const i32) -> i32,
+    gate: unsafe extern "C" fn(Dev, H, H, H) -> i32,
+    gdn: unsafe extern "C" fn(Dev, H, H, H, *const GdnShape, H, H, H, H, f32, *const RawContext, H) -> i32,
+    pointer_head: unsafe extern "C" fn(Dev, H, *const RawPointer, *const u32, u64, *mut f32) -> i32,
+    graph_create_pointer: unsafe extern "C" fn(Dev, *const H, u64, H, H, f32, *const RawPointer, *mut H) -> i32,
+    graph_run_pointer: unsafe extern "C" fn(Dev, H, *const RawPointerRequest, *mut f32) -> i32,
+}
+
 struct Inner {
     fns: Fns,
+    fns2: Option<Fns2>,
     dev: Dev,
     name: String,
     // Never unloaded: device runtimes (OpenMP here, SYCL / CUDA / HIP elsewhere)
@@ -371,6 +596,23 @@ impl Device {
                 graph_free: sym!(lib, "glint_graph_free"),
                 graph_run: sym!(lib, "glint_graph_run"),
             };
+            // Feature level 2: a library either has none of it (a level 1
+            // backend, used as before) or exports all of its symbols.
+            let fns2 = if lib.get::<unsafe extern "C" fn()>(b"glint_get_features\0").is_ok() {
+                Some(Fns2 {
+                    get_features: sym!(lib, "glint_get_features"),
+                    add: sym!(lib, "glint_add"),
+                    linear_bias: sym!(lib, "glint_linear_bias"),
+                    attention_prepare_rope: sym!(lib, "glint_attention_prepare_rope"),
+                    gate: sym!(lib, "glint_gate"),
+                    gdn: sym!(lib, "glint_gdn"),
+                    pointer_head: sym!(lib, "glint_pointer_head"),
+                    graph_create_pointer: sym!(lib, "glint_graph_create_pointer"),
+                    graph_run_pointer: sym!(lib, "glint_graph_run_pointer"),
+                })
+            } else {
+                None
+            };
             let abi = (fns.abi_version)();
             if abi != ABI_VERSION {
                 bail!("backend {} speaks ABI {abi}, this gds speaks {ABI_VERSION}", library.display());
@@ -382,7 +624,7 @@ impl Device {
                 let why = CStr::from_ptr((fns.last_error)(std::ptr::null_mut())).to_string_lossy().into_owned();
                 bail!("backend `{name}` could not open a device: {why}");
             }
-            Ok(Device(Arc::new(Inner { fns, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
+            Ok(Device(Arc::new(Inner { fns, fns2, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
         }
     }
 
@@ -416,6 +658,33 @@ impl Device {
             memory_free: raw.memory_free,
             device_name: name,
         })
+    }
+
+    /// What the backend implements beyond feature level 1.
+    pub fn features(&self) -> Result<Features> {
+        let Some(f) = &self.0.fns2 else {
+            return Ok(Features::LEVEL_1);
+        };
+        let mut raw = RawFeatures { struct_size: std::mem::size_of::<RawFeatures>() as u32, ..Default::default() };
+        self.check("get_features", unsafe { (f.get_features)(self.0.dev, &mut raw) })?;
+        Ok(Features { level: raw.feature_level, ops: raw.ops, block_kinds: raw.block_kinds, flags: raw.flags })
+    }
+
+    /// Refuse, by name, when the backend lacks something `needs` lists.
+    pub fn require(&self, needs: &Features, who: &str) -> Result<()> {
+        let have = self.features()?;
+        match have.missing(needs) {
+            None => Ok(()),
+            Some(what) => bail!(
+                "backend `{}` (ABI feature level {}) does not implement {what}, which {who} needs; it cannot run this model",
+                self.0.name,
+                have.level
+            ),
+        }
+    }
+
+    fn fns2(&self) -> Result<&Fns2> {
+        self.0.fns2.as_ref().ok_or_else(|| anyhow!("backend `{}` is a feature level 1 backend: it has no level 2 operations", self.0.name))
     }
 
     pub fn sync(&self) -> Result<()> {
@@ -552,6 +821,12 @@ impl Device {
                 RawMask { kind: MASK_SET, window: 0, state_len: state_len as u64, group: group.as_ptr() }
             }
             Mask::Window(w) => RawMask { kind: MASK_WINDOW, window: w, state_len: 0, group: std::ptr::null() },
+            Mask::Branch { state_len, group } => {
+                if group.len() != qkv.rows {
+                    bail!("attention: {} group ids for {} rows", group.len(), qkv.rows);
+                }
+                RawMask { kind: MASK_BRANCH, window: 0, state_len: state_len as u64, group: group.as_ptr() }
+            }
         };
         let g = gate.map_or(std::ptr::null_mut(), |b| b.h);
         self.check("attention", unsafe {
@@ -570,6 +845,97 @@ impl Device {
             (self.0.fns.head)(self.0.dev, x.h, table.h, tokens.as_ptr(), tokens.len() as u64, out.as_mut_ptr())
         })?;
         Ok(out)
+    }
+
+    // ------------------------------------------- feature level 2 stages
+
+    /// out = a + b. `out` may be either.
+    pub fn add(&self, a: &Buffer, b: &Buffer, out: &Buffer) -> Result<()> {
+        let f = self.fns2()?;
+        self.check("add", unsafe { (f.add)(self.0.dev, a.h, b.h, out.h) })
+    }
+
+    pub fn linear_bias(&self, x: &Buffer, w: &Tensor, bias: &Tensor, out: &Buffer) -> Result<()> {
+        let f = self.fns2()?;
+        self.check("linear_bias", unsafe { (f.linear_bias)(self.0.dev, x.h, w.h, bias.h, out.h) })
+    }
+
+    /// Normalise Q and K heads and rotate their first `rope_dim` elements by `positions` (row index when `None`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn attention_prepare_rope(
+        &self,
+        qkv: &Buffer,
+        shape: &AttnShape,
+        q_norm: &Tensor,
+        k_norm: &Tensor,
+        eps: f32,
+        rope_theta: f64,
+        rope_dim: u32,
+        positions: Option<&[i32]>,
+    ) -> Result<()> {
+        let f = self.fns2()?;
+        if positions.is_some_and(|p| p.len() != qkv.rows) {
+            bail!("attention_prepare_rope: positions for {} rows expected", qkv.rows);
+        }
+        let p = positions.map_or(std::ptr::null(), |p| p.as_ptr());
+        self.check("attention_prepare_rope", unsafe {
+            (f.attention_prepare_rope)(self.0.dev, qkv.h, shape, q_norm.h, k_norm.h, eps, rope_theta, rope_dim, p)
+        })
+    }
+
+    /// out = x * sigmoid(gate), element by element. `out` may be `x`.
+    pub fn gate(&self, x: &Buffer, gate: &Buffer, out: &Buffer) -> Result<()> {
+        let f = self.fns2()?;
+        self.check("gate", unsafe { (f.gate)(self.0.dev, x.h, gate.h, out.h) })
+    }
+
+    /// The gated-delta-net stage over a chain or a branched sequence.
+    #[allow(clippy::too_many_arguments)]
+    pub fn gdn(
+        &self,
+        qkv: &Buffer,
+        z: &Buffer,
+        ab: &Buffer,
+        shape: &GdnShape,
+        kernel: &Tensor,
+        a_log: &Tensor,
+        dt_bias: &Tensor,
+        norm: &Tensor,
+        eps: f32,
+        rows: Rows,
+        out: &Buffer,
+    ) -> Result<()> {
+        let f = self.fns2()?;
+        let ctx = self.context(rows, qkv.rows)?;
+        self.check("gdn", unsafe {
+            (f.gdn)(self.0.dev, qkv.h, z.h, ab.h, shape, kernel.h, a_log.h, dt_bias.h, norm.h, eps, &ctx, out.h)
+        })
+    }
+
+    /// The pointer read: per question, logits of its options. `x` holds each
+    /// question's decide row then its option rows; `counts[i]` = 1 + options.
+    pub fn pointer_head(&self, x: &Buffer, head: &Pointer, counts: &[u32]) -> Result<Vec<f32>> {
+        let f = self.fns2()?;
+        let n: usize = counts.iter().map(|c| *c as usize).sum();
+        if n != x.rows || counts.contains(&0) {
+            bail!("pointer_head: {} rows for counts summing to {n}", x.rows);
+        }
+        let mut out = vec![0f32; n - counts.len()];
+        let raw = head.raw();
+        self.check("pointer_head", unsafe { (f.pointer_head)(self.0.dev, x.h, &raw, counts.as_ptr(), counts.len() as u64, out.as_mut_ptr()) })?;
+        Ok(out)
+    }
+
+    fn context(&self, rows: Rows, t: usize) -> Result<RawContext> {
+        Ok(match rows {
+            Rows::Chain => RawContext { pos0: 0, state_len: t as u64, group: std::ptr::null() },
+            Rows::Branched { state_len, group } => {
+                if group.len() != t || state_len > t {
+                    bail!("branched sequence: {} group ids and a state of {state_len} for {t} rows", group.len());
+                }
+                RawContext { pos0: 0, state_len: state_len as u64, group: group.as_ptr() }
+            }
+        })
     }
 
     // ----------------------------------------------------- blocks, graph
@@ -605,8 +971,49 @@ impl Device {
                     (self.0.fns.block_create)(self.0.dev, BLOCK_ATTENTION, (&raw as *const RawAttn).cast(), &mut h)
                 }
                 BlockDesc::Ffn { norm_in, q_in, w_ab, q_mid, w_out, norm_out, eps } => {
-                    let raw = RawFfn { norm_in: norm_in.h, q_in: q_in.h, w_ab: w_ab.h, q_mid: q_mid.h, w_out: w_out.h, norm_out: norm_out.h, eps };
+                    let norm_out = norm_out.map_or(std::ptr::null_mut(), |t| t.h);
+                    let raw = RawFfn { norm_in: norm_in.h, q_in: q_in.h, w_ab: w_ab.h, q_mid: q_mid.h, w_out: w_out.h, norm_out, eps };
                     (self.0.fns.block_create)(self.0.dev, BLOCK_FFN, (&raw as *const RawFfn).cast(), &mut h)
+                }
+                BlockDesc::Gdn { norm_in, q_in, w_qkv, w_z, ab, kernel, a_log, dt_bias, norm, q_out, w_out, eps, shape } => {
+                    let raw = RawGdn {
+                        norm_in: norm_in.h,
+                        q_in: q_in.h,
+                        w_qkv: w_qkv.h,
+                        w_z: w_z.h,
+                        ab: ab.h,
+                        kernel: kernel.h,
+                        a_log: a_log.h,
+                        dt_bias: dt_bias.h,
+                        norm: norm.h,
+                        q_out: q_out.h,
+                        w_out: w_out.h,
+                        norm_out: std::ptr::null_mut(),
+                        eps,
+                        shape,
+                    };
+                    (self.0.fns.block_create)(self.0.dev, BLOCK_GDN, (&raw as *const RawGdn).cast(), &mut h)
+                }
+                BlockDesc::GatedAttention { norm_in, q_in, w_qkv, w_gate, q_norm, k_norm, q_out, w_o, eps, shape, rope_theta, rope_dim, branch } => {
+                    let raw = RawGatedAttn {
+                        norm_in: norm_in.h,
+                        q_in: q_in.h,
+                        w_qkv: w_qkv.h,
+                        w_gate: w_gate.h,
+                        q_norm: q_norm.h,
+                        k_norm: k_norm.h,
+                        q_out: q_out.h,
+                        w_o: w_o.h,
+                        norm_out: std::ptr::null_mut(),
+                        eps,
+                        shape,
+                        rope_theta,
+                        rope_dim,
+                        mask_kind: if branch { MASK_BRANCH } else { MASK_WINDOW },
+                        window: u32::MAX,
+                        reserved: 0,
+                    };
+                    (self.0.fns.block_create)(self.0.dev, BLOCK_GATED_ATTENTION, (&raw as *const RawGatedAttn).cast(), &mut h)
                 }
             }
         };
@@ -621,6 +1028,47 @@ impl Device {
         }
         let ctx = RawContext { pos0: 0, state_len: state_len as u64, group: group.as_ptr() };
         self.check("block_run", unsafe { (self.0.fns.block_run)(self.0.dev, block.h, &ctx, h.h) })
+    }
+
+    /// Run a block in place on the hidden state of a chain or a branched sequence (feature level 2 kinds).
+    pub fn block_run_rows(&self, block: &Block, rows: Rows, h: &Buffer) -> Result<()> {
+        let ctx = self.context(rows, h.rows)?;
+        self.check("block_run", unsafe { (self.0.fns.block_run)(self.0.dev, block.h, &ctx, h.h) })
+    }
+
+    /// Level 3 with a pointer head. Blocks and tensors must outlive it.
+    pub fn graph_pointer(&self, blocks: &[Block], embed: &Tensor, final_norm: &Tensor, eps: f32, head: &Pointer) -> Result<Graph> {
+        let f = self.fns2()?;
+        let raw: Vec<H> = blocks.iter().map(|b| b.h).collect();
+        let mut h: H = std::ptr::null_mut();
+        let head = head.raw();
+        self.check("graph_create_pointer", unsafe {
+            (f.graph_create_pointer)(self.0.dev, raw.as_ptr(), raw.len() as u64, embed.h, final_norm.h, eps, &head, &mut h)
+        })?;
+        Ok(Graph { dev: self.clone(), h })
+    }
+
+    /// One request through a pointer graph: per question, logits of its
+    /// options. `rows` holds each question's decide row then its option rows.
+    pub fn graph_run_pointer(&self, graph: &Graph, ids: &[i32], seq: Rows, rows: &[i32], counts: &[u32]) -> Result<Vec<f32>> {
+        let f = self.fns2()?;
+        let n: usize = counts.iter().map(|c| *c as usize).sum();
+        if n != rows.len() || counts.contains(&0) {
+            bail!("graph_run_pointer: {} rows for counts summing to {n}", rows.len());
+        }
+        let ctx = self.context(seq, ids.len())?;
+        let req = RawPointerRequest {
+            ids: ids.as_ptr(),
+            n_tokens: ids.len() as u64,
+            state_len: ctx.state_len,
+            group: ctx.group,
+            rows: rows.as_ptr(),
+            counts: counts.as_ptr(),
+            n_questions: counts.len() as u64,
+        };
+        let mut out = vec![0f32; n - counts.len()];
+        self.check("graph_run_pointer", unsafe { (f.graph_run_pointer)(self.0.dev, graph.h, &req, out.as_mut_ptr()) })?;
+        Ok(out)
     }
 
     /// Level 3: the whole model. Blocks and tensors must outlive it.

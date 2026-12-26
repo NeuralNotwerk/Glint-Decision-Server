@@ -565,7 +565,7 @@ fn blocks_and_graph_equal_the_stages_they_stand_for() {
         dev.block(&BlockDesc::Conv { norm_in: &norms[0], q_in: &q_cin, w_in: &w_in, kernel: &kernel, q_out: &q_cout, w_out: &w_out, norm_out: &norms[1], eps }).unwrap(),
         dev.block(&attn(2, None)).unwrap(),
         dev.block(&attn(4, Some(5))).unwrap(),
-        dev.block(&BlockDesc::Ffn { norm_in: &norms[6], q_in: &q_fin, w_ab: &w_ab, q_mid: &q_mid, w_out: &w_2, norm_out: &norms[7], eps }).unwrap(),
+        dev.block(&BlockDesc::Ffn { norm_in: &norms[6], q_in: &q_fin, w_ab: &w_ab, q_mid: &q_mid, w_out: &w_2, norm_out: Some(&norms[7]), eps }).unwrap(),
     ];
     // Fused kernels may round differently from the stages, and a rounding
     // boundary crossed is a whole quantization step: hold fused levels to the
@@ -587,6 +587,534 @@ fn blocks_and_graph_equal_the_stages_they_stand_for() {
         drop(graph);
     }
     drop(blocks);
+}
+
+// ------------------------------------------------- feature level 2 (reference)
+
+/// The row before each row along its own chain, and each row's position, for
+/// a state of `state_len` rows followed by branches (`glint_backend.h`,
+/// "Branched sequences").
+fn ref_chain(state_len: usize, group: &[i32]) -> (Vec<Option<usize>>, Vec<i32>) {
+    let t = group.len();
+    let mut pred = vec![None; t];
+    let mut pos = vec![0i32; t];
+    for i in 0..t {
+        let first = i >= state_len && (i == state_len || group[i] != group[i - 1]);
+        pred[i] = if first { state_len.checked_sub(1) } else { i.checked_sub(1) };
+        pos[i] = pred[i].map_or(0, |p| pos[p] + 1);
+    }
+    (pred, pos)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ref_prepare_rope(qkv: &mut [f32], s: &Shape, qn: &[f32], kn: &[f32], eps: f32, theta: f64, rope_dim: usize, pos: &[i32]) {
+    let cols = (s.heads + 2 * s.kv) * s.dim;
+    let half = rope_dim / 2;
+    for (t, row) in qkv.chunks_mut(cols).enumerate() {
+        for h in 0..s.heads + s.kv {
+            let v = &mut row[h * s.dim..(h + 1) * s.dim];
+            let normed = ref_rmsnorm(v, if h < s.heads { qn } else { kn }, eps, s.dim);
+            v.copy_from_slice(&normed);
+            for i in 0..half {
+                let inv = 1.0 / (theta as f32).powf((2 * i) as f32 / rope_dim as f32);
+                let (sin, cos) = (pos[t] as f32 * inv).sin_cos();
+                v[i] = normed[i] * cos - normed[i + half] * sin;
+                v[i + half] = normed[i + half] * cos + normed[i] * sin;
+            }
+        }
+    }
+}
+
+struct Gdn {
+    hk: usize,
+    hv: usize,
+    dk: usize,
+    dv: usize,
+    k: usize,
+}
+
+/// The gated delta net exactly as the header writes it, in double precision,
+/// one row after another along `pred`.
+#[allow(clippy::too_many_arguments)]
+fn ref_gdn(g: &Gdn, qkv: &[f32], z: &[f32], ab: &[f32], kernel: &[f32], a_log: &[f32], dt_bias: &[f32], norm: &[f32], eps: f32, pred: &[Option<usize>]) -> Vec<f32> {
+    let c = 2 * g.hk * g.dk + g.hv * g.dv;
+    let t = qkv.len() / c;
+    let silu = |v: f64| v / (1.0 + (-v).exp());
+    // 1, 2: convolution along the chain, SiLU, unit queries and keys
+    let mut conv = vec![0f64; t * c];
+    for r in 0..t {
+        let mut src = Some(r);
+        for n in 0..g.k {
+            let Some(p) = src else { break };
+            for ch in 0..c {
+                conv[r * c + ch] += kernel[ch * g.k + (g.k - 1 - n)] as f64 * qkv[p * c + ch] as f64;
+            }
+            src = pred[p];
+        }
+        for ch in 0..c {
+            conv[r * c + ch] = silu(conv[r * c + ch]);
+        }
+        for head in 0..2 * g.hk {
+            let v = &mut conv[r * c + head * g.dk..][..g.dk];
+            let n = (v.iter().map(|x| x * x).sum::<f64>() + 1e-6).sqrt() * if head < g.hk { (g.dk as f64).sqrt() } else { 1.0 };
+            v.iter_mut().for_each(|x| *x /= n);
+        }
+    }
+    // 3, 4: the recurrence and the gated norm; S after every row is kept so a branch can start from the state's
+    let mut out = vec![0f32; t * g.hv * g.dv];
+    for h in 0..g.hv {
+        let kh = h / (g.hv / g.hk);
+        let mut states: Vec<Vec<f64>> = Vec::with_capacity(t);
+        for r in 0..t {
+            let mut s = pred[r].map_or_else(|| vec![0f64; g.dk * g.dv], |p| states[p].clone());
+            let row = &conv[r * c..(r + 1) * c];
+            let (q, k, v) = (&row[kh * g.dk..][..g.dk], &row[(g.hk + kh) * g.dk..][..g.dk], &row[2 * g.hk * g.dk + h * g.dv..][..g.dv]);
+            let beta = 1.0 / (1.0 + (-(ab[r * 2 * g.hv + g.hv + h] as f64)).exp());
+            let a = ab[r * 2 * g.hv + h] as f64 + dt_bias[h] as f64;
+            let decay = (-(a_log[h] as f64).exp() * a.exp().ln_1p()).exp();
+            s.iter_mut().for_each(|x| *x *= decay);
+            let u: Vec<f64> = (0..g.dv).map(|j| v[j] - (0..g.dk).map(|i| s[i * g.dv + j] * k[i]).sum::<f64>()).collect();
+            for i in 0..g.dk {
+                for j in 0..g.dv {
+                    s[i * g.dv + j] += k[i] * beta * u[j];
+                }
+            }
+            let o: Vec<f64> = (0..g.dv).map(|j| (0..g.dk).map(|i| s[i * g.dv + j] * q[i]).sum()).collect();
+            let rms = (o.iter().map(|x| x * x).sum::<f64>() / g.dv as f64 + eps as f64).sqrt();
+            for j in 0..g.dv {
+                out[(r * g.hv + h) * g.dv + j] = (norm[j] as f64 * o[j] / rms * silu(z[(r * g.hv + h) * g.dv + j] as f64)) as f32;
+            }
+            states.push(s);
+        }
+    }
+    out
+}
+
+/// The rows of branch `b` as the single chain [state][branch b].
+fn chain_rows(state_len: usize, group: &[i32], b: i32) -> Vec<usize> {
+    (0..group.len()).filter(|i| *i < state_len || group[*i] == b).collect()
+}
+
+fn take_rows(x: &[f32], cols: usize, rows: &[usize]) -> Vec<f32> {
+    rows.iter().flat_map(|r| x[r * cols..(r + 1) * cols].to_vec()).collect()
+}
+
+// ----------------------------------------------------- feature level 2 (tests)
+
+#[test]
+fn features_are_coherent() {
+    let dev = device();
+    let (c, f) = (dev.caps().unwrap(), dev.features().unwrap());
+    assert!(f.level >= 1);
+    if f.level == 1 {
+        assert_eq!(f, Features::LEVEL_1, "a backend without glint_get_features is a level 1 backend");
+        return;
+    }
+    if c.flags & CAP_BLOCKS != 0 {
+        for kind in [BLOCK_CONV, BLOCK_ATTENTION, BLOCK_FFN] {
+            assert!(f.block_kinds & (1 << kind) != 0, "the report lists the level 1 block kinds too");
+        }
+    }
+    if f.ops & OP_GDN_BRANCH != 0 {
+        assert!(f.ops & OP_GDN != 0, "branches are an extension of the single chain");
+    }
+    // the refusal names what is missing
+    let none = Features { level: 2, ops: 0, block_kinds: 0, flags: 0 };
+    let why = none.missing(&Features { level: 2, ops: OP_GDN, block_kinds: 1 << BLOCK_GDN, flags: FEATURE_PRENORM }).unwrap();
+    assert!(why.contains("glint_gdn"), "{why}");
+    assert!(none.missing(&Features { level: 2, ops: 0, block_kinds: 1 << BLOCK_GDN, flags: 0 }).unwrap().contains("GLINT_BLOCK_GDN"));
+    assert!(f.missing(&f).is_none());
+}
+
+#[test]
+fn level2_float_stages_match_plain_arithmetic() {
+    let dev = device();
+    let f = dev.features().unwrap();
+    let (t, d) = (9, 48);
+    let mut rng = Rng(21);
+    let tl = tol(&dev);
+    let x = rng.floats(t * d, 2.0);
+    let y = rng.floats(t * d, 2.0);
+    let (xb, yb, ob) = (dev.buffer(t, d).unwrap(), dev.buffer(t, d).unwrap(), dev.buffer(t, d).unwrap());
+    xb.write(&x).unwrap();
+    yb.write(&y).unwrap();
+
+    if f.ops & OP_ADD != 0 {
+        let want: Vec<f32> = x.iter().zip(&y).map(|(a, b)| a + b).collect();
+        dev.add(&xb, &yb, &ob).unwrap();
+        assert_close(&ob.read(0, t).unwrap(), &want, tl, "add");
+        dev.add(&xb, &yb, &yb).unwrap();
+        assert_close(&yb.read(0, t).unwrap(), &want, tl, "add written over an input");
+        yb.write(&y).unwrap();
+        assert!(dev.add(&xb, &dev.buffer(t, d + 1).unwrap(), &ob).is_err(), "shapes must agree");
+    }
+    if f.ops & OP_GATE != 0 {
+        let want: Vec<f32> = x.iter().zip(&y).map(|(a, g)| a / (1.0 + (-g).exp())).collect();
+        dev.gate(&xb, &yb, &ob).unwrap();
+        assert_close(&ob.read(0, t).unwrap(), &want, tl, "gate");
+        let xb2 = dev.buffer(t, d).unwrap();
+        xb2.write(&x).unwrap();
+        dev.gate(&xb2, &yb, &xb2).unwrap();
+        assert_close(&xb2.read(0, t).unwrap(), &want, tl, "gate in place");
+    }
+    let (w, bias) = (rng.floats(5 * d, 1.0), rng.floats(5, 3.0));
+    let (wt, bt) = (dev.tensor_f32(&w, 5, d).unwrap(), dev.tensor_f32(&bias, 1, 5).unwrap());
+    let lin = |row: &[f32], o: usize, w: &[f32], b: &[f32]| -> f32 { row.iter().zip(&w[o * d..(o + 1) * d]).map(|(a, b)| a * b).sum::<f32>() + b[o] };
+    if f.ops & OP_LINEAR_BIAS != 0 {
+        let lo = dev.buffer(t, 5).unwrap();
+        dev.linear_bias(&xb, &wt, &bt, &lo).unwrap();
+        let want: Vec<f32> = (0..t * 5).map(|i| lin(&x[(i / 5) * d..(i / 5 + 1) * d], i % 5, &w, &bias)).collect();
+        assert_close(&lo.read(0, t).unwrap(), &want, tl, "linear with bias");
+    }
+    if f.ops & OP_POINTER_HEAD != 0 {
+        // two questions: rows [decide, 3 options], then [decide, 4 options]
+        let (wk, bk) = (rng.floats(5 * d, 1.0), rng.floats(5, 3.0));
+        let (wkt, bkt) = (dev.tensor_f32(&wk, 5, d).unwrap(), dev.tensor_f32(&bk, 1, 5).unwrap());
+        let scale = 1.0 / (5f32).sqrt();
+        let head = Pointer { wq: &wt, bq: &bt, wk: &wkt, bk: &bkt, scale };
+        let counts = [4u32, 5];
+        let got = dev.pointer_head(&xb, &head, &counts).unwrap();
+        let mut want = Vec::new();
+        for (r0, n) in [(0usize, 4usize), (4, 5)] {
+            let q: Vec<f32> = (0..5).map(|o| lin(&x[r0 * d..(r0 + 1) * d], o, &w, &bias)).collect();
+            for j in 1..n {
+                let k: Vec<f32> = (0..5).map(|o| lin(&x[(r0 + j) * d..(r0 + j + 1) * d], o, &wk, &bk)).collect();
+                want.push(scale * k.iter().zip(&q).map(|(a, b)| a * b).sum::<f32>());
+            }
+        }
+        assert_eq!(got.len(), 7);
+        assert_close(&got, &want, tl, "pointer head");
+        assert!(dev.pointer_head(&xb, &head, &[4, 4]).is_err(), "the counts must cover every row");
+    }
+    if f.ops & OP_ATTENTION_ROPE != 0 {
+        let s = Shape { heads: 4, kv: 2, dim: 32 };
+        let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 32, reserved: 0 };
+        let cols = (4 + 4) * 32;
+        let raw = rng.floats(t * cols, 2.0);
+        let (qn, kn) = (rng.floats(32, 1.0), rng.floats(32, 1.0));
+        let (qt, kt) = (dev.tensor_f32(&qn, 1, 32).unwrap(), dev.tensor_f32(&kn, 1, 32).unwrap());
+        let positions = [0, 1, 2, 3, 4, 3, 4, 5, 3];
+        for (theta, rope_dim, pos) in [(10_000_000.0, 8usize, Some(&positions[..])), (10_000.0, 32, None)] {
+            let plain: Vec<i32> = (0..t as i32).collect();
+            let mut want = raw.clone();
+            ref_prepare_rope(&mut want, &s, &qn, &kn, 1e-6, theta, rope_dim, pos.unwrap_or(&plain));
+            let qb = dev.buffer(t, cols).unwrap();
+            qb.write(&raw).unwrap();
+            dev.attention_prepare_rope(&qb, &shape, &qt, &kt, 1e-6, theta, rope_dim as u32, pos).unwrap();
+            assert_close(&qb.read(0, t).unwrap(), &want, tl * 5.0, "attention_prepare_rope (norm, partial rotation by position; V untouched)");
+            if rope_dim == 8 {
+                // elements past rope_dim are normalised and not rotated
+                let got = qb.read(5, 1).unwrap();
+                assert_close(&got[8..32], &ref_rmsnorm(&raw[5 * cols..5 * cols + 32], &qn, 1e-6, 32)[8..32], tl * 5.0, "past rope_dim");
+            }
+        }
+        // with the rotation over the whole head it is glint_attention_prepare with every pair turning
+        let (a, b) = (dev.buffer(t, cols).unwrap(), dev.buffer(t, cols).unwrap());
+        a.write(&raw).unwrap();
+        b.write(&raw).unwrap();
+        dev.attention_prepare(&a, &shape, &qt, &kt, 1e-5, 10_000.0, 16, 0).unwrap();
+        dev.attention_prepare_rope(&b, &shape, &qt, &kt, 1e-5, 10_000.0, 32, None).unwrap();
+        assert_close(&b.read(0, t).unwrap(), &a.read(0, t).unwrap(), tl * 5.0, "the full-head case of both prepare functions");
+    }
+}
+
+#[test]
+fn branch_mask_is_each_question_alone_after_the_state() {
+    let dev = device();
+    let f = dev.features().unwrap();
+    if f.ops & OP_MASK_BRANCH == 0 || f.ops & OP_ATTENTION_ROPE == 0 {
+        return;
+    }
+    let s = Shape { heads: 4, kv: 2, dim: 32 };
+    let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 32, reserved: 0 };
+    let (t, cols, eps) = (41usize, (4 + 4) * 32, 1e-6f32);
+    let mut rng = Rng(8);
+    let raw = rng.floats(t * cols, 2.0);
+    let (qn, kn) = (rng.floats(32, 1.0), rng.floats(32, 1.0));
+    let (qt, kt) = (dev.tensor_f32(&qn, 1, 32).unwrap(), dev.tensor_f32(&kn, 1, 32).unwrap());
+    let tl = tol(&dev) * 5.0;
+    // state of 20 rows, then branches of 8, 9 and 4 rows
+    let state_len = 20;
+    let group: Vec<i32> = (0..t).map(|i| if i < 20 { -1 } else if i < 28 { 1 } else if i < 37 { 2 } else { 3 }).collect();
+    let (_, pos) = ref_chain(state_len, &group);
+    assert_eq!((pos[19], pos[20], pos[27], pos[28], pos[37], pos[40]), (19, 20, 27, 20, 20, 23), "every branch restarts after the state");
+
+    let mut prepared = raw.clone();
+    ref_prepare_rope(&mut prepared, &s, &qn, &kn, eps, 10_000_000.0, 8, &pos);
+    let qb = dev.buffer(t, cols).unwrap();
+    qb.write(&raw).unwrap();
+    dev.attention_prepare_rope(&qb, &shape, &qt, &kt, eps, 10_000_000.0, 8, Some(&pos)).unwrap();
+    let sees = |i: usize, j: usize| j <= i && (j < state_len || group[j] == group[i]);
+    let want = ref_attention(&prepared, None, &s, &sees);
+    let mask = Mask::Branch { state_len, group: &group };
+    let whole = dev.buffer(t, s.heads * s.dim).unwrap();
+    dev.attention(&qb, None, &shape, &mask, 0, t, &whole).unwrap();
+    let got = whole.read(0, t).unwrap();
+    assert_close(&got, &want, tl, "attention under the branch mask");
+    let parts = dev.buffer(t, s.heads * s.dim).unwrap();
+    for (q0, nq) in [(30, 11), (0, 1), (1, 16), (17, 13)] {
+        dev.attention(&qb, None, &shape, &mask, q0, nq, &parts).unwrap();
+    }
+    assert_close(&parts.read(0, t).unwrap(), &want, tl, "branch mask in query ranges");
+
+    // what it means: every branch gives what the single chain [state][branch] gives under plain causal attention
+    let ocols = s.heads * s.dim;
+    for b in 1..=3 {
+        let rows = chain_rows(state_len, &group, b);
+        let n = rows.len();
+        let cb = dev.buffer(n, cols).unwrap();
+        cb.write(&take_rows(&raw, cols, &rows)).unwrap();
+        dev.attention_prepare_rope(&cb, &shape, &qt, &kt, eps, 10_000_000.0, 8, None).unwrap();
+        let co = dev.buffer(n, ocols).unwrap();
+        dev.attention(&cb, None, &shape, &Mask::Window(u32::MAX), 0, n, &co).unwrap();
+        assert_close(&co.read(0, n).unwrap(), &take_rows(&got, ocols, &rows), tl, "a branch against its own single chain");
+        // a branch mask with no rows after the state is plain causal attention
+        let cm = dev.buffer(n, ocols).unwrap();
+        dev.attention(&cb, None, &shape, &Mask::Branch { state_len: n, group: &vec![0; n] }, 0, n, &cm).unwrap();
+        assert_close(&cm.read(0, n).unwrap(), &co.read(0, n).unwrap(), tl, "a branch mask over a single chain");
+    }
+}
+
+#[test]
+fn gated_delta_net_is_the_recurrence_along_each_chain() {
+    let dev = device();
+    let f = dev.features().unwrap();
+    if f.ops & OP_GDN == 0 {
+        return;
+    }
+    // more rows than the reference model's chunk of 64, so a chunked backend crosses a chunk boundary
+    let g = Gdn { hk: 2, hv: 4, dk: 16, dv: 24, k: 4 };
+    let shape = GdnShape { key_heads: 2, value_heads: 4, key_dim: 16, value_dim: 24 };
+    let (c, zc) = (2 * g.hk * g.dk + g.hv * g.dv, g.hv * g.dv);
+    let (t, eps) = (150usize, 1e-6f32);
+    let mut rng = Rng(77);
+    let qkv = rng.floats(t * c, 2.0);
+    let z = rng.floats(t * zc, 2.0);
+    let ab = rng.floats(t * 2 * g.hv, 3.0);
+    let kernel = rng.floats(c * g.k, 0.7);
+    let a_log: Vec<f32> = (0..g.hv).map(|h| -3.0 + h as f32).collect(); // decays from slow to fast
+    let dt_bias = rng.floats(g.hv, 1.0);
+    let norm: Vec<f32> = rng.floats(g.dv, 0.3).iter().map(|v| 1.0 + v).collect();
+    let up = |v: &[f32], cols: usize| dev.tensor_f32(v, v.len() / cols, cols).unwrap();
+    let (kt, at, dt, nt) = (up(&kernel, g.k), up(&a_log, g.hv), up(&dt_bias, g.hv), up(&norm, g.dv));
+    // float32 state against the double-precision reference over 150 rows
+    let tl = tol(&dev).max(1e-3);
+    let run = |rows: Rows, qkv: &[f32], z: &[f32], ab: &[f32]| -> Vec<f32> {
+        let n = qkv.len() / c;
+        let (qb, zb, abb, ob) = (dev.buffer(n, c).unwrap(), dev.buffer(n, zc).unwrap(), dev.buffer(n, 2 * g.hv).unwrap(), dev.buffer(n, zc).unwrap());
+        qb.write(qkv).unwrap();
+        zb.write(z).unwrap();
+        abb.write(ab).unwrap();
+        dev.gdn(&qb, &zb, &abb, &shape, &kt, &at, &dt, &nt, eps, rows, &ob).unwrap();
+        ob.read(0, n).unwrap()
+    };
+
+    // one chain
+    let chain: Vec<Option<usize>> = (0..t).map(|i| i.checked_sub(1)).collect();
+    let want = ref_gdn(&g, &qkv, &z, &ab, &kernel, &a_log, &dt_bias, &norm, eps, &chain);
+    assert!(want.iter().all(|v| v.is_finite()) && want.iter().any(|v| v.abs() > 0.05));
+    let got = run(Rows::Chain, &qkv, &z, &ab);
+    assert_close(&got, &want, tl, "gated delta net over one chain");
+    // causal: a prefix of the rows gives the same rows
+    let head = run(Rows::Chain, &qkv[..70 * c], &z[..70 * zc], &ab[..70 * 2 * g.hv]);
+    assert_close(&head, &want[..70 * zc], tl, "the first 70 rows alone");
+
+    if f.ops & OP_GDN_BRANCH == 0 {
+        return;
+    }
+    // a state of 70 rows, then branches of 30, 2 and 48 rows (the second shorter than the convolution)
+    let state_len = 70;
+    let group: Vec<i32> = (0..t).map(|i| if i < 70 { -1 } else if i < 100 { 1 } else if i < 102 { 2 } else { 3 }).collect();
+    let (pred, _) = ref_chain(state_len, &group);
+    assert_eq!((pred[0], pred[70], pred[100], pred[102], pred[103]), (None, Some(69), Some(69), Some(69), Some(102)));
+    let want = ref_gdn(&g, &qkv, &z, &ab, &kernel, &a_log, &dt_bias, &norm, eps, &pred);
+    let got = run(Rows::Branched { state_len, group: &group }, &qkv, &z, &ab);
+    assert_close(&got, &want, tl, "gated delta net over a branched sequence");
+    // what a branch means: the single chain [state][branch], run alone
+    for b in 1..=3 {
+        let rows = chain_rows(state_len, &group, b);
+        let alone = run(Rows::Chain, &take_rows(&qkv, c, &rows), &take_rows(&z, zc, &rows), &take_rows(&ab, 2 * g.hv, &rows));
+        assert_close(&alone, &take_rows(&got, zc, &rows), tl, "a branch against its own single chain");
+    }
+    // branches straight from an empty state
+    let none: Vec<i32> = (0..t).map(|i| if i < 60 { 1 } else { 2 }).collect();
+    let (pred0, _) = ref_chain(0, &none);
+    let want0 = ref_gdn(&g, &qkv, &z, &ab, &kernel, &a_log, &dt_bias, &norm, eps, &pred0);
+    assert_close(&run(Rows::Branched { state_len: 0, group: &none }, &qkv, &z, &ab), &want0, tl, "branches with no state before them");
+}
+
+#[test]
+fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
+    let dev = device();
+    let (caps, f) = (dev.caps().unwrap(), dev.features().unwrap());
+    let stage_ops = OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | OP_POINTER_HEAD;
+    let kinds = (1 << BLOCK_GDN) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
+    if caps.flags & CAP_STAGES == 0 || caps.flags & CAP_BLOCKS == 0 || f.ops & stage_ops != stage_ops || f.block_kinds & kinds != kinds || f.flags & FEATURE_PRENORM == 0 {
+        return;
+    }
+    let p = caps.precisions[0];
+    let (wb, ab) = (p.weight_bits as u32, p.activation_bits as u32);
+    let alpha = if ab == 8 { 0.031 } else { 0.335 };
+    let (d, inter, t, eps) = (256usize, 384usize, 90usize, 1e-6f32);
+    let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 64, reserved: 0 };
+    let gshape = GdnShape { key_heads: 2, value_heads: 4, key_dim: 32, value_dim: 64 };
+    let (qkv_cols, gate_cols, gdn_c, gdn_v) = ((4 + 2 * 2) * 64, 4 * 64, 2 * 2 * 32 + 4 * 64, 4 * 64);
+    let mut rng = Rng(52);
+    let mut weight = |o: usize, i: usize| {
+        let codes = rng.codes(o * i, wb);
+        let scale: Vec<f32> = (0..o).map(|r| 4e-4 + (r % 7) as f32 * 1e-5).collect();
+        if wb == 4 { dev.weight(4, &pack4(&codes, o, i), o, i, &scale) } else { dev.weight(8, as_bytes(&codes), o, i, &scale) }.unwrap()
+    };
+    let (w_gqkv, w_z, w_gout) = (weight(gdn_c, d), weight(gdn_v, d), weight(d, gdn_v));
+    let (w_qkv, w_gate, w_o, w_ab, w_2) = (weight(qkv_cols, d), weight(gate_cols, d), weight(d, gate_cols), weight(2 * inter, d), weight(d, inter));
+    let mut rng = Rng(53);
+    let mut quant = |n: usize| dev.quant(&rng.signs(n), alpha, ab).unwrap();
+    let (q_gin, q_gout, q_ain, q_aout, q_fin, q_mid) = (quant(d), quant(gdn_v), quant(d), quant(gate_cols), quant(d), quant(inter));
+    let mut rng = Rng(54);
+    let mut norm = |n: usize| dev.tensor_f32(&rng.floats(n, 1.0).iter().map(|v| 1.0 + 0.2 * v).collect::<Vec<_>>(), 1, n).unwrap();
+    let norms: Vec<Tensor> = (0..4).map(|_| norm(d)).collect();
+    let (qn, kn, gn) = (norm(64), norm(64), norm(64));
+    let mut rng = Rng(55);
+    let kernel = dev.tensor_f32(&rng.floats(gdn_c * 4, 0.5), gdn_c, 4).unwrap();
+    let ab_proj = dev.tensor_f32(&rng.floats(8 * d, 0.1), 8, d).unwrap();
+    let a_log = dev.tensor_f32(&[-2.0, -1.0, 0.0, 1.0], 1, 4).unwrap();
+    let dt_bias = dev.tensor_f32(&rng.floats(4, 1.0), 1, 4).unwrap();
+    let table = dev.tensor_f32(&rng.floats(50 * d, 1.0), 50, d).unwrap();
+    let (pw, pb) = (rng.floats(2 * 16 * d, 0.2), rng.floats(2 * 16, 0.5));
+    let (wq, wk) = (dev.tensor_f32(&pw[..16 * d], 16, d).unwrap(), dev.tensor_f32(&pw[16 * d..], 16, d).unwrap());
+    let (bq, bk) = (dev.tensor_f32(&pb[..16], 1, 16).unwrap(), dev.tensor_f32(&pb[16..], 1, 16).unwrap());
+    let head = Pointer { wq: &wq, bq: &bq, wk: &wk, bk: &bk, scale: 0.25 };
+    let ids: Vec<i32> = (0..t as i32).map(|i| (i * 7) % 50).collect();
+    // a state of 70 rows and two questions of 12 and 8 rows; each reads its last row against two option rows
+    let state_len = 70;
+    let group: Vec<i32> = (0..t).map(|i| if i < 70 { -1 } else if i < 82 { 1 } else { 2 }).collect();
+    let (rows, counts) = ([81, 75, 79, 89, 84, 86, 88], [3u32, 4]);
+    let branched = f.ops & (OP_MASK_BRANCH | OP_GDN_BRANCH) == (OP_MASK_BRANCH | OP_GDN_BRANCH) && f.flags & FEATURE_BRANCH != 0;
+
+    let blocks = |branch: bool| {
+        vec![
+            dev.block(&BlockDesc::Gdn {
+                norm_in: &norms[0],
+                q_in: &q_gin,
+                w_qkv: &w_gqkv,
+                w_z: &w_z,
+                ab: &ab_proj,
+                kernel: &kernel,
+                a_log: &a_log,
+                dt_bias: &dt_bias,
+                norm: &gn,
+                q_out: &q_gout,
+                w_out: &w_gout,
+                eps,
+                shape: gshape,
+            })
+            .unwrap(),
+            dev.block(&BlockDesc::GatedAttention {
+                norm_in: &norms[1],
+                q_in: &q_ain,
+                w_qkv: &w_qkv,
+                w_gate: &w_gate,
+                q_norm: &qn,
+                k_norm: &kn,
+                q_out: &q_aout,
+                w_o: &w_o,
+                eps,
+                shape,
+                rope_theta: 10_000_000.0,
+                rope_dim: 16,
+                branch,
+            })
+            .unwrap(),
+            dev.block(&BlockDesc::Ffn { norm_in: &norms[2], q_in: &q_fin, w_ab: &w_ab, q_mid: &q_mid, w_out: &w_2, norm_out: None, eps }).unwrap(),
+        ]
+    };
+    let fused_tol = if caps.flags & CAP_REFERENCE != 0 { tol(&dev) } else { 0.1 };
+
+    // the stages in the order the header documents, over `ids` as a chain or a branched sequence
+    let stages = |ids: &[i32], seq: Rows, rows: &[i32], counts: &[u32]| -> (Vec<f32>, Vec<f32>) {
+        let t = ids.len();
+        let h = dev.buffer(t, d).unwrap();
+        dev.embed(&table, ids, &h).unwrap();
+        let (n, y2) = (dev.buffer(t, d).unwrap(), dev.buffer(t, d).unwrap());
+        let quantize = |x: &Buffer, q: &Quant| {
+            let c = dev.codes(t, q.cols, q.bits).unwrap();
+            dev.quantize(x, q, &c).unwrap();
+            c
+        };
+        // gated delta net block
+        dev.rmsnorm(&h, &norms[0], eps, None, &n).unwrap();
+        let c = quantize(&n, &q_gin);
+        let (qkv, z, abb, g) = (dev.buffer(t, gdn_c).unwrap(), dev.buffer(t, gdn_v).unwrap(), dev.buffer(t, 8).unwrap(), dev.buffer(t, gdn_v).unwrap());
+        dev.gemm(&c, &w_gqkv, &qkv).unwrap();
+        dev.gemm(&c, &w_z, &z).unwrap();
+        dev.linear(&n, &ab_proj, &abb).unwrap();
+        dev.gdn(&qkv, &z, &abb, &gshape, &kernel, &a_log, &dt_bias, &gn, eps, seq, &g).unwrap();
+        dev.gemm(&quantize(&g, &q_gout), &w_gout, &y2).unwrap();
+        dev.add(&h, &y2, &h).unwrap();
+        // gated attention block
+        dev.rmsnorm(&h, &norms[1], eps, None, &n).unwrap();
+        let c = quantize(&n, &q_ain);
+        let (qkv, gate, a) = (dev.buffer(t, qkv_cols).unwrap(), dev.buffer(t, gate_cols).unwrap(), dev.buffer(t, gate_cols).unwrap());
+        dev.gemm(&c, &w_qkv, &qkv).unwrap();
+        dev.gemm(&c, &w_gate, &gate).unwrap();
+        match seq {
+            Rows::Chain => {
+                dev.attention_prepare_rope(&qkv, &shape, &qn, &kn, eps, 10_000_000.0, 16, None).unwrap();
+                dev.attention(&qkv, None, &shape, &Mask::Window(u32::MAX), 0, t, &a).unwrap();
+            }
+            Rows::Branched { state_len, group } => {
+                let (_, pos) = ref_chain(state_len, group);
+                dev.attention_prepare_rope(&qkv, &shape, &qn, &kn, eps, 10_000_000.0, 16, Some(&pos)).unwrap();
+                dev.attention(&qkv, None, &shape, &Mask::Branch { state_len, group }, 0, t, &a).unwrap();
+            }
+        }
+        dev.gate(&a, &gate, &a).unwrap();
+        dev.gemm(&quantize(&a, &q_aout), &w_o, &y2).unwrap();
+        dev.add(&h, &y2, &h).unwrap();
+        // pre-norm feed-forward block
+        dev.rmsnorm(&h, &norms[2], eps, None, &n).unwrap();
+        let (abuf, mid) = (dev.buffer(t, 2 * inter).unwrap(), dev.buffer(t, inter).unwrap());
+        dev.gemm(&quantize(&n, &q_fin), &w_ab, &abuf).unwrap();
+        dev.swiglu(&abuf, &mid).unwrap();
+        dev.gemm(&quantize(&mid, &q_mid), &w_2, &y2).unwrap();
+        dev.add(&h, &y2, &h).unwrap();
+        let picked = dev.buffer(rows.len(), d).unwrap();
+        dev.gather(&h, rows, &picked).unwrap();
+        dev.rmsnorm(&picked, &norms[3], eps, None, &picked).unwrap();
+        (h.read(0, t).unwrap(), dev.pointer_head(&picked, &head, counts).unwrap())
+    };
+    let run = |ids: &[i32], seq: Rows, rows: &[i32], counts: &[u32]| {
+        let (want_h, want_logits) = stages(ids, seq, rows, counts);
+        assert!(want_h.iter().all(|v| v.is_finite()) && want_logits.iter().any(|v| *v != 0.0));
+        let bl = blocks(matches!(seq, Rows::Branched { .. }));
+        let hb = dev.buffer(ids.len(), d).unwrap();
+        dev.embed(&table, ids, &hb).unwrap();
+        for b in &bl {
+            dev.block_run_rows(b, seq, &hb).unwrap();
+        }
+        assert_close(&hb.read(0, ids.len()).unwrap(), &want_h, fused_tol, "hidden state after the level 2 blocks");
+        if caps.flags & CAP_WHOLE_FORWARD != 0 && f.flags & FEATURE_GRAPH_POINTER != 0 {
+            let graph = dev.graph_pointer(&bl, &table, &norms[3], eps, &head).unwrap();
+            let got = dev.graph_run_pointer(&graph, ids, seq, rows, counts).unwrap();
+            assert_close(&got, &want_logits, fused_tol, "logits from the whole forward with a pointer head");
+        }
+        want_logits
+    };
+
+    // one chain per question: [state][branch]
+    let mut by_chain = Vec::new();
+    for (b, (r, c)) in [(1, (&rows[..3], &counts[..1])), (2, (&rows[3..], &counts[1..]))] {
+        let keep = chain_rows(state_len, &group, b);
+        let chain_ids: Vec<i32> = keep.iter().map(|i| ids[*i]).collect();
+        let local: Vec<i32> = r.iter().map(|x| keep.iter().position(|k| *k == *x as usize).unwrap() as i32).collect();
+        by_chain.extend(run(&chain_ids, Rows::Chain, &local, c));
+    }
+    assert_eq!(by_chain.len(), 5);
+    if branched {
+        // the same answers from one pass over the branched sequence, within the noise of a quantization boundary
+        let together = run(&ids, Rows::Branched { state_len, group: &group }, &rows, &counts);
+        assert_close(&together, &by_chain, 0.1, "one branched pass against one chain per question");
+    }
 }
 
 #[test]

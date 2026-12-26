@@ -392,7 +392,7 @@ impl Model {
                     w_ab: &weights[l.w13],
                     q_mid: &quants[l.q_ffn_mid].1,
                     w_out: &weights[l.w2],
-                    norm_out: &l.post_ffn_norm,
+                    norm_out: Some(&l.post_ffn_norm),
                     eps,
                 })?);
             }
