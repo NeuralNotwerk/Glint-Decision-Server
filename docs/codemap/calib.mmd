@@ -21,123 +21,142 @@ flowchart LR
   N19["d1q.best_alpha"]
   N20["d1q.gptq"]
   N21["d1q.gptq.rel"]
-  N22["ablate.hit"]
-  N23["calibrate.save @ decider4b/calibrate.py"]
-  N24["dq.runtime"]
-  N25["dq.tokenizer @ decider4b/dq.py"]
-  N26["dq.prepare @ decider4b/dq.py"]
-  N27["dq.gds_answer @ decider4b/dq.py"]
-  N28["dq.Decider.__init__"]
-  N29["dq.Decider._pass"]
-  N30["dq.Decider.probabilities"]
-  N31["dq.Decider.answer"]
-  N32["dq.answer_all @ decider4b/dq.py"]
-  N33["dq.read_rows @ decider4b/dq.py"]
-  N34["dq.Group.collect @ decider4b/dq.py"]
-  N35["dq.wrap @ decider4b/dq.py"]
-  N36["dq.wrap.on_pass"]
-  N37["dq.cache_dir"]
-  N38["dq.cache_path @ decider4b/dq.py"]
-  N39["dq.choose @ decider4b/dq.py"]
-  N40["dq.install @ decider4b/dq.py"]
-  N41["dq.split_q @ decider4b/dq.py"]
-  N42["dq.container_linears @ decider4b/dq.py"]
-  N43["dq.gptq @ decider4b/dq.py"]
-  N44["dq.gptq.rel @ decider4b/dq.py"]
-  N45["dq.best_alpha @ decider4b/dq.py"]
-  N46["dq.eq_expand"]
-  N47["dq.eq_shared"]
-  N48["dq.PerHeadGatedNorm.__init__"]
-  N49["dq.PerHeadGatedNorm.forward"]
-  N50["dq.equalize"]
-  N51["dq.equalize.norm_times"]
-  N52["dq.eq_stats"]
-  N53["eq.shared"]
-  N54["golden.fwd @ decider4b/golden.py"]
-  N55["gptq_check.expected"]
-  N56["kev_ref.hashes"]
-  N57["kev_release.runtime"]
-  N58["kev_release.meta"]
-  N59["kev_release.tokenizer"]
-  N60["kev_release.prepare"]
-  N61["kev_release.merge"]
-  N62["kev_release.load"]
-  N63["kev_release.decider"]
-  N64["pack.pack4 @ decider4b/pack.py"]
-  N65["pack.unpack4 @ decider4b/pack.py"]
-  N66["pack.bf @ decider4b/pack.py"]
-  N67["pack.put @ decider4b/pack.py"]
-  N68["sample.spaced"]
-  N69["selftest.flat"]
-  N70["selftest.md"]
-  N71["tricky.add"]
-  N72["tricky.noul"]
-  N73["tricky.nest"]
-  N74["edge_requests.noul"]
-  N75["evalq.choose"]
-  N76["fp8.table"]
-  N77["fp8.nearest"]
-  N78["fp8.decode"]
-  N79["fp8.unrotate_hessian"]
-  N80["fp8.gptq"]
-  N81["fp8.gptq.rel"]
-  N82["golden.fwd @ calib/golden.py"]
-  N83["media_ref.Reader.__init__"]
-  N84["media_ref.picture"]
-  N85["media_ref.item"]
-  N86["media_ref.slot_ids"]
-  N87["pack.choose"]
-  N88["pack.pack4 @ calib/pack.py"]
-  N89["pack.unpack4 @ calib/pack.py"]
-  N90["selftest.run"]
-  N91["selftest.f"]
-  N92["build.solved"]
-  N93["calibrate.save @ sensenova/calibrate.py"]
-  N94["dq.release"]
-  N95["dq.tokenizer @ sensenova/dq.py"]
-  N96["dq.config"]
-  N97["dq.processor"]
-  N98["dq.prepare @ sensenova/dq.py"]
-  N99["dq.gds_answer @ sensenova/dq.py"]
-  N100["dq.SenseNova.__init__"]
-  N101["dq.SenseNova.probabilities"]
-  N102["dq.SenseNova.answer"]
-  N103["dq.answer_all @ sensenova/dq.py"]
-  N104["dq.read_rows @ sensenova/dq.py"]
-  N105["dq.Group.__init__"]
-  N106["dq.Group.collect @ sensenova/dq.py"]
-  N107["dq.Group.__call__"]
-  N108["dq.QLinear.__init__"]
-  N109["dq.QLinear.forward"]
-  N110["dq.wrap @ sensenova/dq.py"]
-  N111["dq.cache_path @ sensenova/dq.py"]
-  N112["dq.choose @ sensenova/dq.py"]
-  N113["dq.install @ sensenova/dq.py"]
-  N114["dq.split_q @ sensenova/dq.py"]
-  N115["dq.container_linears @ sensenova/dq.py"]
-  N116["dq.gptq @ sensenova/dq.py"]
-  N117["dq.gptq.rel @ sensenova/dq.py"]
-  N118["dq.best_alpha @ sensenova/dq.py"]
-  N119["dq.calibration_id"]
-  N120["golden.fwd @ sensenova/golden.py"]
-  N121["pack.pack4 @ sensenova/pack.py"]
-  N122["pack.unpack4 @ sensenova/pack.py"]
-  N123["pack.bf @ sensenova/pack.py"]
-  N124["pack.put @ sensenova/pack.py"]
-  N125["spans.spans"]
-  N126["spans.entity_missing"]
-  N127["tokens_ref.Reader.__init__"]
-  N128["typed_stats.note"]
-  N129["v2score.request"]
-  N130["v2score.score"]
-  N131["v2score.score.L"]
-  N132["v2score.score.n"]
-  N133["v2score.requests"]
-  N134["vision_pack.header"]
-  N135["vision_pack.read"]
-  N136["vision_pack.main"]
-  N137["vision_ref.picture"]
-  N138["vision_ref.item"]
+  N22["calibrate.save @ decider/calibrate.py"]
+  N23["dq.settings"]
+  N24["dq.tokenizer @ decider/dq.py"]
+  N25["dq.prepare @ decider/dq.py"]
+  N26["dq.meta_of"]
+  N27["dq.Decider.__init__ @ decider/dq.py"]
+  N28["dq.Decider._pass @ decider/dq.py"]
+  N29["dq.Decider.row_logits"]
+  N30["dq.Decider.probabilities @ decider/dq.py"]
+  N31["dq.Decider.answer @ decider/dq.py"]
+  N32["pack.pack4 @ decider/pack.py"]
+  N33["pack.unpack4 @ decider/pack.py"]
+  N34["pack.bf @ decider/pack.py"]
+  N35["pack.put @ decider/pack.py"]
+  N36["tricky.raw"]
+  N37["tricky.add @ decider/tricky.py"]
+  N38["tricky.noul @ decider/tricky.py"]
+  N39["tricky.choice"]
+  N40["tricky.score"]
+  N41["ablate.hit"]
+  N42["calibrate.save @ decider4b/calibrate.py"]
+  N43["dq.runtime"]
+  N44["dq.tokenizer @ decider4b/dq.py"]
+  N45["dq.prepare @ decider4b/dq.py"]
+  N46["dq.gds_answer @ decider4b/dq.py"]
+  N47["dq.Decider.__init__ @ decider4b/dq.py"]
+  N48["dq.Decider._pass @ decider4b/dq.py"]
+  N49["dq.Decider.probabilities @ decider4b/dq.py"]
+  N50["dq.Decider.answer @ decider4b/dq.py"]
+  N51["dq.answer_all @ decider4b/dq.py"]
+  N52["dq.read_rows @ decider4b/dq.py"]
+  N53["dq.Group.collect @ decider4b/dq.py"]
+  N54["dq.wrap @ decider4b/dq.py"]
+  N55["dq.wrap.on_pass"]
+  N56["dq.cache_dir"]
+  N57["dq.cache_path @ decider4b/dq.py"]
+  N58["dq.choose @ decider4b/dq.py"]
+  N59["dq.install @ decider4b/dq.py"]
+  N60["dq.split_q @ decider4b/dq.py"]
+  N61["dq.container_linears @ decider4b/dq.py"]
+  N62["dq.gptq @ decider4b/dq.py"]
+  N63["dq.gptq.rel @ decider4b/dq.py"]
+  N64["dq.best_alpha @ decider4b/dq.py"]
+  N65["dq.eq_expand"]
+  N66["dq.eq_shared"]
+  N67["dq.PerHeadGatedNorm.__init__"]
+  N68["dq.PerHeadGatedNorm.forward"]
+  N69["dq.equalize"]
+  N70["dq.equalize.norm_times"]
+  N71["dq.eq_stats"]
+  N72["eq.shared"]
+  N73["golden.fwd @ decider4b/golden.py"]
+  N74["gptq_check.expected"]
+  N75["kev_ref.hashes"]
+  N76["kev_release.runtime"]
+  N77["kev_release.meta"]
+  N78["kev_release.tokenizer"]
+  N79["kev_release.prepare"]
+  N80["kev_release.merge"]
+  N81["kev_release.load"]
+  N82["kev_release.decider"]
+  N83["pack.pack4 @ decider4b/pack.py"]
+  N84["pack.unpack4 @ decider4b/pack.py"]
+  N85["pack.bf @ decider4b/pack.py"]
+  N86["pack.put @ decider4b/pack.py"]
+  N87["sample.spaced"]
+  N88["selftest.flat"]
+  N89["selftest.md"]
+  N90["tricky.add @ decider4b/tricky.py"]
+  N91["tricky.noul @ decider4b/tricky.py"]
+  N92["tricky.nest"]
+  N93["edge_requests.noul"]
+  N94["evalq.choose"]
+  N95["fp8.table"]
+  N96["fp8.nearest"]
+  N97["fp8.decode"]
+  N98["fp8.unrotate_hessian"]
+  N99["fp8.gptq"]
+  N100["fp8.gptq.rel"]
+  N101["golden.fwd @ calib/golden.py"]
+  N102["media_ref.Reader.__init__"]
+  N103["media_ref.picture"]
+  N104["media_ref.item"]
+  N105["media_ref.slot_ids"]
+  N106["pack.choose"]
+  N107["pack.pack4 @ calib/pack.py"]
+  N108["pack.unpack4 @ calib/pack.py"]
+  N109["selftest.run"]
+  N110["selftest.f"]
+  N111["build.solved"]
+  N112["calibrate.save @ sensenova/calibrate.py"]
+  N113["dq.release"]
+  N114["dq.tokenizer @ sensenova/dq.py"]
+  N115["dq.config"]
+  N116["dq.processor"]
+  N117["dq.prepare @ sensenova/dq.py"]
+  N118["dq.gds_answer @ sensenova/dq.py"]
+  N119["dq.SenseNova.__init__"]
+  N120["dq.SenseNova.probabilities"]
+  N121["dq.SenseNova.answer"]
+  N122["dq.answer_all @ sensenova/dq.py"]
+  N123["dq.read_rows @ sensenova/dq.py"]
+  N124["dq.Group.__init__"]
+  N125["dq.Group.collect @ sensenova/dq.py"]
+  N126["dq.Group.__call__"]
+  N127["dq.QLinear.__init__"]
+  N128["dq.QLinear.forward"]
+  N129["dq.wrap @ sensenova/dq.py"]
+  N130["dq.cache_path @ sensenova/dq.py"]
+  N131["dq.choose @ sensenova/dq.py"]
+  N132["dq.install @ sensenova/dq.py"]
+  N133["dq.split_q @ sensenova/dq.py"]
+  N134["dq.container_linears @ sensenova/dq.py"]
+  N135["dq.gptq @ sensenova/dq.py"]
+  N136["dq.gptq.rel @ sensenova/dq.py"]
+  N137["dq.best_alpha @ sensenova/dq.py"]
+  N138["dq.calibration_id"]
+  N139["golden.fwd @ sensenova/golden.py"]
+  N140["pack.pack4 @ sensenova/pack.py"]
+  N141["pack.unpack4 @ sensenova/pack.py"]
+  N142["pack.bf @ sensenova/pack.py"]
+  N143["pack.put @ sensenova/pack.py"]
+  N144["spans.spans"]
+  N145["spans.entity_missing"]
+  N146["tokens_ref.Reader.__init__"]
+  N147["typed_stats.note"]
+  N148["v2score.request"]
+  N149["v2score.score"]
+  N150["v2score.score.L"]
+  N151["v2score.score.n"]
+  N152["v2score.requests"]
+  N153["vision_pack.header"]
+  N154["vision_pack.read"]
+  N155["vision_pack.main"]
+  N156["vision_ref.picture"]
+  N157["vision_ref.item"]
   N3 --> N2
   N7 --> N8
   N10 --> N9
@@ -150,88 +169,104 @@ flowchart LR
   N18 --> N2
   N19 --> N11
   N20 -->|2x| N21
-  N26 --> N24
-  N28 --> N24
-  N28 --> N25
-  N28 --> N50
+  N25 --> N23
+  N27 --> N23
+  N27 --> N24
+  N29 --> N25
+  N29 -->|3x| N28
+  N30 --> N29
   N30 --> N26
-  N30 -->|3x| N29
   N31 --> N30
-  N31 --> N27
-  N38 --> N37
-  N40 --> N39
-  N40 --> N38
-  N42 --> N41
-  N43 -->|2x| N44
-  N50 -->|3x| N51
-  N50 -->|2x| N46
-  N52 --> N46
-  N60 --> N57
-  N62 --> N57
-  N62 --> N58
-  N62 --> N61
-  N63 --> N58
-  N63 --> N57
-  N73 --> N73
-  N80 -->|3x| N77
-  N80 --> N78
-  N80 -->|2x| N81
-  N85 -->|2x| N84
-  N97 --> N94
-  N97 --> N96
-  N97 --> N95
-  N100 --> N94
-  N100 --> N95
-  N100 --> N97
-  N100 --> N96
-  N102 --> N101
-  N102 --> N99
-  N113 --> N112
-  N113 --> N111
-  N115 --> N114
-  N116 -->|2x| N117
-  N130 -->|8x| N132
-  N130 -->|13x| N131
-  N136 -->|3x| N134
-  N136 -->|3x| N135
-  N138 -->|2x| N137
+  N37 --> N36
+  N45 --> N43
+  N47 --> N43
+  N47 --> N44
+  N47 --> N69
+  N49 --> N45
+  N49 -->|3x| N48
+  N50 --> N49
+  N50 --> N46
+  N57 --> N56
+  N59 --> N58
+  N59 --> N57
+  N61 --> N60
+  N62 -->|2x| N63
+  N69 -->|3x| N70
+  N69 -->|2x| N65
+  N71 --> N65
+  N79 --> N76
+  N81 --> N76
+  N81 --> N77
+  N81 --> N80
+  N82 --> N77
+  N82 --> N76
+  N92 --> N92
+  N99 -->|3x| N96
+  N99 --> N97
+  N99 -->|2x| N100
+  N104 -->|2x| N103
+  N116 --> N113
+  N116 --> N115
+  N116 --> N114
+  N119 --> N113
+  N119 --> N114
+  N119 --> N116
+  N119 --> N115
+  N121 --> N120
+  N121 --> N118
+  N132 --> N131
+  N132 --> N130
+  N134 --> N133
+  N135 -->|2x| N136
+  N149 -->|8x| N151
+  N149 -->|13x| N150
+  N155 -->|3x| N153
+  N155 -->|3x| N154
+  N157 -->|2x| N156
   N17 -->|?| N13
-  N17 -->|?| N34
-  N17 -->|?| N106
+  N17 -->|?| N53
+  N17 -->|?| N125
   N18 -->|?| N12
-  N18 -->|?| N105
+  N18 -->|?| N124
   N18 -->|?| N16
-  N18 -->|?| N108
-  N32 -->|?| N31
-  N32 -->|?| N102
-  N34 --> N9
-  N35 -->|?| N12
-  N35 -->|?| N105
-  N45 --> N11
-  N50 -->|?| N48
-  N24 --> N57
-  N25 --> N59
-  N26 --> N60
-  N28 --> N62
-  N28 --> N63
-  N53 --> N47
-  N54 --> N9
-  N54 --> N11
-  N54 --> N42
-  N82 --> N9
-  N82 --> N11
-  N103 -->|?| N31
-  N103 -->|?| N102
-  N106 --> N9
-  N107 --> N9
-  N107 --> N11
-  N110 -->|?| N12
-  N110 -->|?| N105
-  N110 -->|?| N16
-  N110 -->|?| N108
-  N118 --> N11
-  N120 --> N9
-  N120 --> N11
-  N120 --> N115
-  N129 --> N125
-  N133 --> N125
+  N18 -->|?| N127
+  N31 -->|?| N46
+  N31 -->|?| N118
+  N25 -->|?| N45
+  N25 -->|?| N117
+  N27 -->|?| N69
+  N51 -->|?| N31
+  N51 -->|?| N50
+  N51 -->|?| N121
+  N53 --> N9
+  N54 -->|?| N12
+  N54 -->|?| N124
+  N64 --> N11
+  N69 -->|?| N67
+  N43 --> N76
+  N44 --> N78
+  N45 --> N79
+  N47 --> N81
+  N47 --> N82
+  N72 --> N66
+  N73 --> N9
+  N73 --> N11
+  N73 --> N61
+  N101 --> N9
+  N101 --> N11
+  N122 -->|?| N31
+  N122 -->|?| N50
+  N122 -->|?| N121
+  N125 --> N9
+  N126 --> N9
+  N126 --> N11
+  N129 -->|?| N12
+  N129 -->|?| N124
+  N129 -->|?| N16
+  N129 -->|?| N127
+  N137 --> N11
+  N139 --> N9
+  N139 --> N11
+  N139 --> N134
+  N148 --> N144
+  N152 --> N144

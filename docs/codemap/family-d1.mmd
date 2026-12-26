@@ -170,39 +170,41 @@ flowchart LR
   N164["glint_decision_server::family::d1::vision::tests::patch_of"]
   N165["glint_decision_server::family::d1::vision::tests::a_video_is_pairs_of_frames_with_their_times"]
   N166["glint_decision_server::family::d1::vision::tests::frame"]
-  N167["glint_decision_server::family::decider4b::DeciderText::load"]
-  N168["glint_decision_server::family::decider4b::prompt::Prompt&lt;T&gt;::new"]
-  N169["glint_decision_server::family::load::CodesPool&lt;'a&gt;::new"]
-  N170["glint_decision_server::family::load::CodesPool&lt;'a&gt;::quantize"]
-  N171["glint_decision_server::family::load::Loader&lt;'a&gt;::new"]
-  N172["glint_decision_server::family::load::Loader&lt;'a&gt;::float"]
-  N173["glint_decision_server::family::load::Loader&lt;'a&gt;::quant"]
-  N174["glint_decision_server::family::load::Loader&lt;'a&gt;::weight"]
-  N175["glint_decision_server::family::Source&lt;'_&gt;::read"]
-  N176["glint_decision_server::family::Source&lt;'_&gt;::arch"]
-  N177["glint_decision_server::family::names"]
-  N178["glint_decision_server::family::find"]
-  N179["glint_decision_server::family::sensenova::SenseNovaText::load"]
-  N180["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
-  N181["glint_decision_server::load"]
-  N182["glint_decision_server::run"]
-  N183["glint_decision_server::media::clip::Clip::frames"]
-  N184["glint_decision_server::media::parse"]
-  N185["glint_decision_server::media::present"]
-  N186["glint_decision_server::media::resample::Rgb::new"]
-  N187["glint_decision_server::media::resample::pillow_bicubic"]
-  N188["glint_decision_server::media::resample::torch_bicubic"]
-  N189["glint_decision_server::model::Level::flag"]
-  N190["glint_decision_server::pyjson::dumps_indent2"]
-  N191["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
-  N192["glint_decision_server::readout::Calibration::load"]
-  N193["glint_decision_server::readout::Calibration::temperature"]
-  N194["glint_decision_server::readout::Grid::step"]
-  N195["glint_decision_server::readout::Grid::value"]
-  N196["glint_decision_server::readout::answer_typed"]
-  N197["glint_decision_server::readout::probabilities"]
-  N198["glint_decision_server::server::capabilities"]
-  N199["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N167["glint_decision_server::family::decider::&lt;Decider as Family&gt;::text"]
+  N168["glint_decision_server::family::decider::prompt::Prompt&lt;T&gt;::new"]
+  N169["glint_decision_server::family::decider4b::DeciderText::load"]
+  N170["glint_decision_server::family::decider4b::prompt::Prompt&lt;T&gt;::new"]
+  N171["glint_decision_server::family::load::CodesPool&lt;'a&gt;::new"]
+  N172["glint_decision_server::family::load::CodesPool&lt;'a&gt;::quantize"]
+  N173["glint_decision_server::family::load::Loader&lt;'a&gt;::new"]
+  N174["glint_decision_server::family::load::Loader&lt;'a&gt;::float"]
+  N175["glint_decision_server::family::load::Loader&lt;'a&gt;::quant"]
+  N176["glint_decision_server::family::load::Loader&lt;'a&gt;::weight"]
+  N177["glint_decision_server::family::Source&lt;'_&gt;::read"]
+  N178["glint_decision_server::family::Source&lt;'_&gt;::arch"]
+  N179["glint_decision_server::family::names"]
+  N180["glint_decision_server::family::find"]
+  N181["glint_decision_server::family::sensenova::SenseNovaText::load"]
+  N182["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
+  N183["glint_decision_server::load"]
+  N184["glint_decision_server::run"]
+  N185["glint_decision_server::media::clip::Clip::frames"]
+  N186["glint_decision_server::media::parse"]
+  N187["glint_decision_server::media::present"]
+  N188["glint_decision_server::media::resample::Rgb::new"]
+  N189["glint_decision_server::media::resample::pillow_bicubic"]
+  N190["glint_decision_server::media::resample::torch_bicubic"]
+  N191["glint_decision_server::model::Level::flag"]
+  N192["glint_decision_server::pyjson::dumps_indent2"]
+  N193["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
+  N194["glint_decision_server::readout::Calibration::load"]
+  N195["glint_decision_server::readout::Calibration::temperature"]
+  N196["glint_decision_server::readout::Grid::step"]
+  N197["glint_decision_server::readout::Grid::value"]
+  N198["glint_decision_server::readout::answer_typed"]
+  N199["glint_decision_server::readout::probabilities"]
+  N200["glint_decision_server::server::capabilities"]
+  N201["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N4 --> N3
   N36 --> N34
   N37 --> N38
@@ -319,17 +321,15 @@ flowchart LR
   N163 --> N159
   N165 --> N159
   N165 --> N166
-  N176 --> N175
   N178 --> N177
-  N182 -->|3x| N181
-  N195 --> N194
+  N180 --> N179
+  N184 -->|3x| N183
+  N197 --> N196
   N32 --> N42
   N32 -->|?| N74
   N32 -->|?| N2
-  N32 -->|?| N54
-  N32 -->|?| N76
   N32 -->|?| N7
-  N32 -->|?| N170
+  N32 -->|?| N172
   N32 -->|?| N66
   N32 -->|?| N73
   N32 --> N46
@@ -340,7 +340,6 @@ flowchart LR
   N45 -->|2x| N1
   N45 --> N42
   N45 --> N43
-  N45 -->|?| N59
   N45 -->|?| N68
   N45 -->|?| N77
   N45 --> N3
@@ -348,13 +347,13 @@ flowchart LR
   N46 -->|?| N79
   N51 --> N43
   N51 --> N2
-  N51 -->|2x| N189
+  N51 -->|2x| N191
   N51 -->|3x| N1
   N51 --> N44
-  N51 --> N171
-  N51 -->|10x| N172
-  N51 -->|6x| N173
-  N51 -->|6x| N174
+  N51 --> N173
+  N51 -->|10x| N174
+  N51 -->|6x| N175
+  N51 -->|6x| N176
   N51 -->|2x| N20
   N51 --> N22
   N51 --> N5
@@ -368,14 +367,14 @@ flowchart LR
   N55 -->|?2x| N16
   N55 -->|?6x| N10
   N55 -->|?2x| N17
-  N55 --> N169
-  N55 -->|6x| N170
+  N55 --> N171
+  N55 -->|6x| N172
   N55 -->|?6x| N11
   N55 -->|?| N13
   N55 -->|?| N14
   N55 -->|?| N15
   N55 -->|?| N12
-  N60 --> N176
+  N60 --> N178
   N60 --> N47
   N60 --> N51
   N60 --> N124
@@ -383,39 +382,40 @@ flowchart LR
   N60 -->|2x| N128
   N60 --> N42
   N64 --> N47
-  N64 -->|2x| N176
-  N64 -->|2x| N175
-  N64 --> N192
-  N64 --> N191
+  N64 -->|2x| N178
+  N64 -->|2x| N177
+  N64 --> N194
+  N64 --> N193
   N64 -->|?| N88
   N64 -->|?| N168
-  N64 -->|?| N180
+  N64 -->|?| N170
+  N64 -->|?| N182
   N64 --> N97
   N64 --> N144
   N66 --> N41
   N66 --> N40
-  N66 --> N185
-  N66 --> N184
+  N66 --> N187
+  N66 --> N186
   N66 --> N158
   N66 --> N108
   N66 --> N100
-  N66 --> N193
-  N70 --> N196
+  N66 --> N195
+  N70 --> N198
   N72 -->|?| N3
   N72 -->|?| N139
   N75 --> N53
   N76 --> N54
   N78 --> N72
   N79 --> N55
-  N79 --> N197
-  N94 --> N195
+  N79 --> N199
+  N94 --> N197
   N94 --> N34
   N94 --> N35
-  N95 --> N195
+  N95 --> N197
   N98 --> N36
-  N98 -->|?2x| N194
+  N98 -->|?2x| N196
   N102 --> N36
-  N103 -->|?| N190
+  N103 -->|?| N192
   N115 -->|?5x| N98
   N115 -->|4x| N37
   N116 -->|?3x| N102
@@ -457,52 +457,58 @@ flowchart LR
   N138 -->|?2x| N19
   N138 -->|?| N25
   N139 --> N23
-  N153 --> N187
-  N153 --> N188
-  N155 --> N183
-  N156 --> N188
+  N153 --> N189
+  N153 --> N190
+  N155 --> N185
+  N156 --> N190
   N161 -->|?7x| N149
   N161 -->|?2x| N148
   N162 -->|?5x| N151
   N162 -->|?| N150
-  N163 --> N186
+  N163 --> N188
   N163 -->|?| N152
   N163 -->|?| N153
-  N166 --> N186
+  N166 --> N188
   N165 -->|?| N154
   N165 -->|?| N147
+  N167 --> N178
   N167 -->|?| N88
   N167 -->|?| N168
-  N167 -->|?| N180
-  N172 --> N6
-  N177 -->|?| N1
-  N177 -->|?| N57
-  N178 -->|?| N1
-  N178 -->|?| N57
-  N179 -->|?| N88
-  N179 -->|?| N168
-  N179 -->|?| N180
-  N181 -->|?| N2
-  N181 --> N45
-  N181 -->|?| N73
-  N182 --> N32
-  N182 -->|?2x| N2
-  N182 -->|?2x| N59
-  N182 -->|2x| N178
-  N182 -->|?2x| N69
-  N182 --> N33
-  N196 --> N36
-  N198 -->|?| N71
-  N199 -->|entry| N114
-  N199 -->|entry| N115
-  N199 -->|entry| N116
-  N199 -->|entry| N117
-  N199 -->|entry| N118
-  N199 -->|entry| N119
-  N199 -->|entry| N120
-  N199 -->|entry| N122
-  N199 -->|entry| N123
-  N199 -->|entry| N161
-  N199 -->|entry| N162
-  N199 -->|entry| N163
-  N199 -->|entry| N165
+  N167 -->|?| N170
+  N167 -->|?| N182
+  N169 -->|?| N88
+  N169 -->|?| N168
+  N169 -->|?| N170
+  N169 -->|?| N182
+  N174 --> N6
+  N179 -->|?| N1
+  N179 -->|?| N57
+  N180 -->|?| N1
+  N180 -->|?| N57
+  N181 -->|?| N88
+  N181 -->|?| N168
+  N181 -->|?| N170
+  N181 -->|?| N182
+  N183 -->|?| N2
+  N183 --> N45
+  N183 -->|?| N73
+  N184 --> N32
+  N184 -->|?2x| N2
+  N184 -->|2x| N180
+  N184 -->|?2x| N69
+  N184 --> N33
+  N198 --> N36
+  N200 -->|?| N71
+  N201 -->|entry| N114
+  N201 -->|entry| N115
+  N201 -->|entry| N116
+  N201 -->|entry| N117
+  N201 -->|entry| N118
+  N201 -->|entry| N119
+  N201 -->|entry| N120
+  N201 -->|entry| N122
+  N201 -->|entry| N123
+  N201 -->|entry| N161
+  N201 -->|entry| N162
+  N201 -->|entry| N163
+  N201 -->|entry| N165

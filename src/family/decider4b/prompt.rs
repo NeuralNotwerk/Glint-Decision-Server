@@ -27,7 +27,7 @@
 use crate::contract::{Question, Refusal};
 use crate::family::qwen35::tokenizer::Encode;
 use crate::family::Sequence;
-use crate::pyjson::{is_non_finite, py_str};
+use crate::pyjson::{holds_infinity, py_str};
 use anyhow::{anyhow, Result};
 use serde_json::Value;
 
@@ -129,19 +129,7 @@ pub fn render(v: &Value, indent: usize, rules: Rules) -> String {
             .map(|(k, x)| if x.is_object() || x.is_array() { format!("{pad}{k}:\n{}", render(x, indent + 1, rules)) } else { format!("{pad}{k}: {}", render(x, 0, rules)) })
             .collect::<Vec<_>>()
             .join("\n"),
-        // a float too large for 64 bits is Python's inf; Decider-4B's rules refuse it (`parse`)
-        Value::Number(n) if is_non_finite(n) => if n.to_string().starts_with('-') { "-inf" } else { "inf" }.into(),
         scalar => py_str(scalar),
-    }
-}
-
-/// Whether a value holds a number that Python reads as an infinity.
-fn holds_infinity(v: &Value) -> bool {
-    match v {
-        Value::Array(a) => a.iter().any(holds_infinity),
-        Value::Object(o) => o.values().any(holds_infinity),
-        Value::Number(n) => is_non_finite(n),
-        _ => false,
     }
 }
 
@@ -366,6 +354,13 @@ mod tests {
         fn token_id(&self, token: &str) -> Option<u32> {
             SPECIAL.iter().position(|s| *s == token).map(|i| i as u32 + 1)
         }
+    }
+
+    #[test]
+    fn an_infinity_is_refused_or_written_as_each_release_does() {
+        let body: Value = serde_json::from_str(r#"{"state": [1e400], "questions": {"a": {"type": "noul", "instructions": "x"}}}"#).unwrap();
+        assert!(matches!(parse(&body, &Limits::default(), Rules::Decider), Err(Refusal::Invalid(_))));
+        assert_eq!(parse(&body, &Limits::default(), Rules::Kev).unwrap().0, "- inf");
     }
 
     #[test]

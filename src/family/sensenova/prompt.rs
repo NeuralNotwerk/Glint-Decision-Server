@@ -68,16 +68,7 @@ pub fn structured_text(value: &Value) -> Result<String, Refusal> {
             other => other.clone(),
         }
     }
-    // "Structured content requires finite numbers" in the release (a float that reads as inf)
-    fn finite(value: &Value) -> bool {
-        match value {
-            Value::Number(n) => !crate::pyjson::is_non_finite(n),
-            Value::Object(m) => m.values().all(finite),
-            Value::Array(a) => a.iter().all(finite),
-            _ => true,
-        }
-    }
-    if !finite(value) {
+    if crate::pyjson::holds_infinity(value) {
         return Err(Refusal::Invalid("structured content requires finite numbers".into()));
     }
     text(&normalize(value))

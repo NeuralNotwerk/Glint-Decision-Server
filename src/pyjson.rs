@@ -49,6 +49,42 @@ fn write_compact(out: &mut String, v: &Value) {
     }
 }
 
+/// `json.dumps(value, ensure_ascii=False)` as CPython writes it, on one line
+/// with its default separators `", "` and `": "`.
+pub fn dumps(v: &Value) -> String {
+    let mut out = String::new();
+    write_spaced(&mut out, v);
+    out
+}
+
+fn write_spaced(out: &mut String, v: &Value) {
+    match v {
+        Value::Array(a) => {
+            out.push('[');
+            for (i, item) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_spaced(out, item);
+            }
+            out.push(']');
+        }
+        Value::Object(o) => {
+            out.push('{');
+            for (i, (k, item)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_string(out, k);
+                out.push_str(": ");
+                write_spaced(out, item);
+            }
+            out.push('}');
+        }
+        scalar => write_compact(out, scalar),
+    }
+}
+
 /// A JSON number as Python reads and writes it back: `json.loads` makes an
 /// `int` of digits alone, of any size (`-0` is the int 0), and a `float` of
 /// anything with a fraction or an exponent (`1E2` is 100.0, `1e400` is inf).
@@ -66,6 +102,18 @@ pub fn number(n: &serde_json::Number) -> String {
     // an integer beyond 64 bits: its own digits, without a sign on zero
     let digits = text.trim_start_matches('-');
     if digits.bytes().all(|b| b == b'0') { "0".into() } else { text }
+}
+
+/// Whether a value holds a number too large for a 64-bit float (`1e400`),
+/// which Python reads as an infinity. Some releases refuse such a request,
+/// some write the infinity into the prompt; a family does what its own does.
+pub fn holds_infinity(v: &Value) -> bool {
+    match v {
+        Value::Array(a) => a.iter().any(holds_infinity),
+        Value::Object(o) => o.values().any(holds_infinity),
+        Value::Number(n) => is_non_finite(n),
+        _ => false,
+    }
 }
 
 /// Whether a JSON number is a float Python would read as inf (`1e400`).
@@ -207,6 +255,8 @@ pub fn py_str(v: &Value) -> String {
         Value::Bool(true) => "True".into(),
         Value::Bool(false) => "False".into(),
         Value::String(s) => s.clone(),
+        // json.dumps writes `Infinity` where str() gives `inf`
+        Value::Number(n) if is_non_finite(n) => if n.to_string().starts_with('-') { "-inf" } else { "inf" }.into(),
         Value::Number(n) => number(n),
         other => other.to_string(),
     }
@@ -290,6 +340,12 @@ mod tests {
     }
 
     #[test]
+    fn default_separators_match_python() {
+        let v: Value = serde_json::from_str(r#"{"x":[1,2.50,[]],"d":{},"s":"é\"\n","n":null,"o":{"a":true,"b":-0}}"#).unwrap();
+        assert_eq!(dumps(&v), "{\"x\": [1, 2.5, []], \"d\": {}, \"s\": \"é\\\"\\n\", \"n\": null, \"o\": {\"a\": true, \"b\": 0}}");
+    }
+
+    #[test]
     fn layout_matches_json_dumps_indent_2() {
         let v: Value = serde_json::from_str(r#"{"claim":"a \"b\"\nc","n":3,"x":1.50,"ok":true,"none":null,"list":[1,[],{}],"nested":{"k":["é","日本"]}}"#).unwrap();
         let want = "{\n  \"claim\": \"a \\\"b\\\"\\nc\",\n  \"n\": 3,\n  \"x\": 1.5,\n  \"ok\": true,\n  \"none\": null,\n  \"list\": [\n    1,\n    [],\n    {}\n  ],\n  \"nested\": {\n    \"k\": [\n      \"é\",\n      \"日本\"\n    ]\n  }\n}";
@@ -315,5 +371,8 @@ mod tests {
         assert_eq!(py_str(&json!("x")), "x");
         assert_eq!(py_str(&json!(3)), "3");
         assert_eq!(py_str(&json!(0.5)), "0.5");
+        for (text, want) in [("1e400", "inf"), ("-1e400", "-inf")] {
+            assert_eq!(py_str(&serde_json::from_str(text).unwrap()), want);
+        }
     }
 }
