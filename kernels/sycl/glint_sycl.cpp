@@ -34,7 +34,7 @@ uint32_t tiles_for(uint64_t rows) { return (uint32_t) std::max<uint64_t>((rows +
 struct glint_device {
     sycl::queue q;
     std::string err;
-    bool     list_w4a4 = false;
+    int      w4a4 = 2;  // the 4x4 pair: 0 hidden, 1 listed first, 2 listed after 8x8 (default)
     struct rope_table { uint64_t T, hd, pos0; double theta; uint32_t angles; float * cs, * sn; };
     std::vector<rope_table> rope;  // RoPE cos / sin tables of the current request length
     // Memory. Both kinds are carved from a few large device allocations rather than one allocation
@@ -179,7 +179,7 @@ uint32_t     glint_abi_version(void) { return GLINT_ABI_VERSION; }
 const char * glint_backend_name(void) { return "sycl"; }
 const char * glint_last_error(glint_device * dev) { return dev ? dev->err.c_str() : g_open_error.c_str(); }
 
-// options: "device=<n>" picks the n-th Intel Level Zero GPU (default 0); "w4a4=1" lists the 4x4 pair;
+// options: "device=<n>" picks the n-th Intel Level Zero GPU (default 0); "w4a4=0" hides the 4x4 pair, "w4a4=1" lists it first;
 // "gemm_cols=<n>" sets the most outputs one product launch covers (default 7680);
 // "pool_mb=<n>" caps the idle request memory kept for reuse (default 192); "profile=1" times every stage.
 int glint_open(const char * options, glint_device ** out) {
@@ -196,7 +196,7 @@ int glint_open(const char * options, glint_device ** out) {
                 if (d.is_gpu() && d.get_info<sycl::info::device::vendor_id>() == 0x8086 &&
                     d.get_backend() == sycl::backend::ext_oneapi_level_zero && n++ == want) {
                     *out = new glint_device(d);
-                    (*out)->list_w4a4 = o.find("w4a4=1") != std::string::npos;
+                    (*out)->w4a4 = o.find("w4a4=1") != std::string::npos ? 1 : o.find("w4a4=0") != std::string::npos ? 0 : 2;
                     (*out)->profile = o.find("profile=1") != std::string::npos;
                     const size_t gc = o.find("gemm_cols=");
                     if (gc != std::string::npos) (*out)->gemm_tiles = (uint32_t) std::max(atoi(o.c_str() + gc + 10) / NW, NB);
@@ -228,12 +228,14 @@ int glint_get_caps(glint_device * dev, glint_caps * caps) {
         c.abi_version = GLINT_ABI_VERSION;
         c.flags = GLINT_CAP_ASYNC | GLINT_CAP_STAGES | GLINT_CAP_BLOCKS;
         c.float_bits = 16;
-        // measured on an Arc Pro B50, feed-forward shape, 4096 rows: 4x4 at 2.0-2.1x the 8x8 rate
-        // (the 4x4 kernel is proven too, but is listed only on request until the float stages around
-        // it have been through a whole-model check: option "w4a4=1")
+        // measured on an Arc Pro B50, feed-forward shape, 4096 rows: 4x4 at 2.0-2.1x the 8x8 rate.
+        // Both pairs are listed; 8x8 stays first and the preferred build is the 8-bit one, because no
+        // calibrated build with 4-bit layers holds the 8-bit build's answers everywhere yet. "w4a4=1"
+        // puts 4x4 first (tests run their blocks at precisions[0]); "w4a4=0" hides it.
         c.n_precisions = 0;
-        if (dev->list_w4a4) c.precisions[c.n_precisions++] = { 4, 4, 0, 2.0f };
+        if (dev->w4a4 == 1) c.precisions[c.n_precisions++] = { 4, 4, 0, 2.0f };
         c.precisions[c.n_precisions++] = { 8, 8, 0, 1.0f };
+        if (dev->w4a4 == 2) c.precisions[c.n_precisions++] = { 4, 4, 0, 2.0f };
         snprintf(c.preferred_build, sizeof(c.preferred_build), "w8a8");
         c.preferred_level = GLINT_LEVEL_BLOCKS;
         c.attention_query_rows = 0;

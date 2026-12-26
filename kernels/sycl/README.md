@@ -18,7 +18,7 @@ Build and run inside a oneAPI container (no host toolchain needed):
     GDS_PCI=<pci address> ./run.sh t1 60 build/test_stages build/libglint_sycl.so <libglint_cpu.so>
     GDS_PCI=... GDS_GDS=<gds> GDS_MODEL=<model> GDS_RELEASE=<release dir> GDS_PORT=<port> ./serve.sh poc
 
-Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `w4a4=1` (list the 4 x 4 pair),
+Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `w4a4=0` (hide the 4 x 4 pair) or `w4a4=1` (list it first; the default lists it after 8 x 8),
 `gemm_cols=<n>`, `pool_mb=<n>`, `profile=1` (per-stage times on stderr, one line per request).
 
 ## Measured on an Arc Pro B50 (shared with a production server during every run)
@@ -117,7 +117,47 @@ third of that), quantizer 53, SwiGLU 24, residual adds 12.
     GDS_NAME_PREFIX=<prefix> GDS_ENV="-e GLINT_TEST_BACKEND=/w/build/libglint_sycl.so" GDS_PCI=... \
         ./run.sh conf 120 build/backend_conformance --test-threads=1     # the cargo test binary, copied to build/
 
+## The 4-bit x 4-bit pair on a whole model (measured on an Arc Pro B70, 2026-12-26)
+
+These runs are on a different card from the tables above: an Arc Pro B70, otherwise idle. They are
+not B50 numbers. On the B70, first: `gds check --golden` on the d1 8-bit build, 142 of 142
+products bit-exact and the quantizer as on the B50 (0.560% of codes, one step); `backend_conformance`
+13 of 13 with either pair first.
+
+| d1 build | products vs a CPU sum | answers vs the build's Python simulation | check |
+|---|---|---|---|
+| mixB (layers 16-23: feed-forward and convolution products 4-bit, 32 of 142; rest 8-bit) | 142 of 142 exact | all 639 requests, 3,333 answers: mean 0.0091, 99th percentile 0.046, largest 0.119, 28 decisions changed (0.84%) | PASS |
+| mixA | 142 of 142 exact | 50 requests, 232 answers: mean 0.0225, 99th percentile 0.136, largest 0.170, 4 changed | FAIL |
+| w4a4 (every layer 4-bit) | 142 of 142 exact | 50 requests, 232 answers: mean 0.0303, 99th percentile 0.238, largest 0.286, 4 changed | FAIL |
+
+The kernel is exact in all three; mixA and w4a4 fail on the float16 path as they do on the other
+float16 backends. With mixB through, both pairs are listed by default, 8 x 8 first and `w8a8` the
+preferred build.
+
+Product rate on the B70, 7,680 outputs x K 2,048, fp16 scale on store, x10^9 multiply-accumulates
+per second: 8-bit 76.4 / 90.4 / 74.3 / 63.8 and 4-bit 211 / 148 / 120 / 106 at 128 / 1,024 / 4,096 /
+12,500 rows (4-bit 1.6 to 2.8 times the 8-bit rate).
+
+Served (`gds serve`, block level) on the B70, the same 42 requests as the B50 table, client wall
+time, best of 3 rounds, each build served twice:
+
+| input tokens | w8a8 | mixB |
+|---|---|---|
+| 109 | 18 ms | 18 ms |
+| 367 | 27 ms | 26 ms |
+| 601 | 33 ms | 33 ms |
+| 888 | 43 ms | 40 ms |
+| 1,248 | 61 ms | 61 ms |
+| 2,346 | 124 ms | 117 ms |
+| 8,021 | 611 ms | 591 ms |
+| 9,288 | 1,124 ms | 1,093 ms |
+| sum over the 42 | 3,129 ms | 3,007 ms |
+
+The mixed build is 4% faster over the set: 32 of its 142 products are 4-bit, and on this card
+the products are no longer most of a request. All 639 requests (894,837 tokens) took 76.3 s of device time on
+mixB. Card memory of the serving process: 2.4 GiB (w8a8), 2.0 GiB (mixB).
+
 Proven: the integer sums are bit-exact on all 142 products of the golden vectors (and for the
-4 x 4 and mixed builds against a CPU reference); the host's conformance tests pass. Not yet: the
-4 x 4 pair is not listed by default (no whole-model check yet), level 3 is not implemented, and
+4 x 4 and mixed builds against a CPU reference); the host's conformance tests pass. Not yet:
+level 3 is not implemented, and
 `gds check --golden` reports the single golden answer 0.012 away where it holds 0.01.
