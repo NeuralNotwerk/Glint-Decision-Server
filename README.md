@@ -178,6 +178,7 @@ These were computed on CPU from the integer codes (the Python simulation).
 |---|---|---|---|---|---|
 | d1q 8-bit, Python simulation | 0.021 | 0.091 | 0.131 | 28 | 7 |
 | d1q 8-bit, `gds` CPU backend | 0.021 | 0.083 | 0.099 | 19 | 6 |
+| d1q 8-bit with channel equalisation (`w8a8e`), Python simulation | 0.013 | 0.056 | 0.087 | 18 | 4 |
 | d1q 8-bit with channel equalisation (`w8a8e`), `gds` CPU backend | 0.014 | 0.055 | 0.086 | 25 | 7 |
 
 Calibrated on 485 other real requests (326k tokens); every integer matrix

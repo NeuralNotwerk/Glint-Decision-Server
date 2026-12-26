@@ -232,6 +232,7 @@ the largest probability difference; a decision is a yes/no answer's side of
 |---|---|---|---|---|
 | `w8a8`, Python integer simulation | 0.0211 | 0.091 | 0.131 | 28 (3.3%) |
 | `w8a8`, `gds` CPU backend | 0.0207 | 0.083 | 0.099 | 19 (2.2%) |
+| `w8a8e`, Python integer simulation | 0.0131 | 0.056 | 0.087 | 18 (2.1%) |
 | `w8a8e`, `gds` CPU backend | 0.0137 | 0.055 | 0.086 | 25 (2.9%) |
 | d1-2B `w8a8`, for scale (its own 639 requests) | 0.0049 | 0.029 | 0.059 | 0.3% |
 
@@ -248,7 +249,9 @@ request: 0.0000% of codes differ at the first GEMM input, 0.45% by layer 1,
 17% by layer 3, about half on average), each by one step, and the answers
 then differ by about as much as either run differs from the float model
 (`w8a8`: mean 0.025 between any two of the CPU backend, the Python simulation
-and the GPU backends, in float16 or float32 alike). So:
+and the GPU backends, in float16 or float32 alike; `w8a8e`: CPU backend
+against the Python simulation mean 0.0127, 99th percentile 0.056, largest
+0.094, 17 decisions). So:
 
  - the per-input code comparison of `gds check --golden` (part c) means
    nothing past the first layers for this family; the gates are the exact

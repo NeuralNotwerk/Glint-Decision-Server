@@ -668,7 +668,11 @@ typedef struct glint_gdn_shape {
  *
  * Precision: steps 3 and 4 (S, u, o and the sums over them) are computed in
  * float32 or wider, whatever the backend's working precision; S accumulates
- * over the whole chain and half precision does not hold it.
+ * over the whole chain and half precision does not hold it. Nothing else of
+ * a pre-norm model needs more than the working precision: the residual stream
+ * in float16 was measured against float32 on the decider4b family's real
+ * file (204 requests, three backends) and the answers are the same distance
+ * from the float model either way.
  *
  * What this leaves to the backend: S(t) depends on S(pred(t)), so the plain
  * form is T steps in sequence per head, each a rank-one update of a 128 x 128
