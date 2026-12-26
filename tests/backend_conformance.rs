@@ -897,14 +897,23 @@ fn branch_mask_is_each_question_alone_after_the_state() {
 
 #[test]
 fn gated_delta_net_is_the_recurrence_along_each_chain() {
+    gated_delta_net_along_each_chain(2); // two value heads per key head: Qwen3.5-4B
+}
+
+#[test]
+fn gated_delta_net_with_one_value_head_per_key_head() {
+    gated_delta_net_along_each_chain(4); // Qwen3.5-2B and -0.8B
+}
+
+fn gated_delta_net_along_each_chain(hk: usize) {
     let dev = device();
     let f = dev.features().unwrap();
     if f.ops & OP_GDN == 0 {
         return;
     }
     // more rows than the reference model's chunk of 64, so a chunked backend crosses a chunk boundary
-    let g = Gdn { hk: 2, hv: 4, dk: 16, dv: 24, k: 4 };
-    let shape = GdnShape { key_heads: 2, value_heads: 4, key_dim: 16, value_dim: 24 };
+    let g = Gdn { hk, hv: 4, dk: 16, dv: 24, k: 4 };
+    let shape = GdnShape { key_heads: hk as u32, value_heads: 4, key_dim: 16, value_dim: 24 };
     let (c, zc) = (2 * g.hk * g.dk + g.hv * g.dv, g.hv * g.dv);
     let (t, eps) = (150usize, 1e-6f32);
     let mut rng = Rng(77);
