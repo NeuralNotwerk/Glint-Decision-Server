@@ -1,0 +1,59 @@
+// Integer GEMM through VK_KHR_cooperative_matrix: acc[t][o] = sum_k a[t][k] * w[o][k], exact
+// int32 over the whole K, one scale at the store. A work group is one subgroup and owns
+// BM x BN accumulator tiles (TM x TN outputs each; the tile sizes are the driver's).
+// Codes and weights are bound as 32-bit words: the driver then fetches a tile in a few wide
+// loads instead of one load per byte (3x on Intel Xe2).
+//   default   out[t][o] = acc * step[t] * scale[o], stored as FT
+//   -DI32     the raw sums, [padded rows, padded outputs] int32
+#version 460
+#include "common.glsl"
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+layout(constant_id = 0) const uint LS = 16;
+layout(constant_id = 1) const uint TM = 8;
+layout(constant_id = 2) const uint TN = 16;
+layout(constant_id = 3) const uint TK = 32;
+#define BM 4
+#define BN 2
+layout(local_size_x_id = 0) in;
+// T, O: real rows and outputs; KW: words per row (both operands); O0: first output of this launch;
+// OP: outputs per row of the int32 result (padded)
+layout(push_constant) uniform P { uint T, O, KW, O0, OP; } p;
+layout(binding = 0) readonly buffer A { uint a[]; };
+layout(binding = 1) readonly buffer W { uint w[]; };
+#ifdef I32
+layout(binding = 2) writeonly buffer C { int c[]; };
+#else
+layout(binding = 2) readonly buffer S { float step_[]; };
+layout(binding = 3) readonly buffer Q { float scale[]; };
+layout(binding = 4) writeonly buffer C { FT c[]; };
+shared int sacc[TM * BM * TN * BN];
+#endif
+void main() {
+    const uint t0 = gl_WorkGroupID.y * TM * BM, o0 = p.O0 + gl_WorkGroupID.x * TN * BN;
+    coopmat<int32_t, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator> acc[BM * BN];
+    [[unroll]] for (uint i = 0; i < BM * BN; i++) acc[i] = coopmat<int32_t, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator>(0);
+    for (uint k = 0; k < p.KW; k += TK / 4) {
+        coopmat<int8_t, gl_ScopeSubgroup, TM, TK, gl_MatrixUseA> ma[BM];
+        coopmat<int8_t, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> mb[BN];
+        [[unroll]] for (uint i = 0; i < BM; i++) coopMatLoad(ma[i], a, (t0 + i * TM) * p.KW + k, p.KW, gl_CooperativeMatrixLayoutRowMajor);
+        [[unroll]] for (uint j = 0; j < BN; j++) coopMatLoad(mb[j], w, (o0 + j * TN) * p.KW + k, p.KW, gl_CooperativeMatrixLayoutColumnMajor);
+        [[unroll]] for (uint i = 0; i < BM; i++)
+            [[unroll]] for (uint j = 0; j < BN; j++) acc[i * BN + j] = coopMatMulAdd(ma[i], mb[j], acc[i * BN + j]);
+    }
+#ifdef I32
+    [[unroll]] for (uint i = 0; i < BM; i++)
+        [[unroll]] for (uint j = 0; j < BN; j++)
+            coopMatStore(acc[i * BN + j], c, (t0 + i * TM) * p.OP + o0 + j * TN, p.OP, gl_CooperativeMatrixLayoutRowMajor);
+#else
+    const uint RO = TN * BN, RT = TM * BM;
+    [[unroll]] for (uint i = 0; i < BM; i++)
+        [[unroll]] for (uint j = 0; j < BN; j++)
+            coopMatStore(acc[i * BN + j], sacc, (i * TM) * RO + j * TN, RO, gl_CooperativeMatrixLayoutRowMajor);
+    barrier();
+    for (uint e = gl_LocalInvocationIndex; e < RT * RO; e += LS) {
+        const uint t = t0 + e / RO, o = o0 + e % RO;
+        if (t < p.T && o < p.O) c[t * p.O + o] = FT(float(sacc[e]) * (step_[t] * scale[o]));
+    }
+#endif
+}

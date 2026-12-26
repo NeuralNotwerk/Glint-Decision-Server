@@ -1,0 +1,48 @@
+// Attention output as a cooperative-matrix product: probabilities [queries, keys] times
+// values [keys, head_dim], float16 operands, float32 sums, the head gate applied at the store.
+#version 460
+#include "common.glsl"
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+layout(constant_id = 0) const uint LS = 16;
+layout(constant_id = 1) const uint TM = 8;
+layout(constant_id = 2) const uint TN = 16;
+layout(constant_id = 3) const uint TK = 16;
+#define BM 4
+#define BN 2
+layout(local_size_x_id = 0) in;
+layout(push_constant) uniform P { uint cols, D, H, rep, q0, j0, nq, span, nqp, spanp, has_gate, Hk; } p;
+layout(binding = 0) readonly buffer X { uint qkv[]; };
+layout(binding = 1) readonly buffer S { uint prob[]; };
+layout(binding = 2) readonly buffer G { FT gate[]; };
+layout(binding = 3) writeonly buffer O { FT dst[]; };
+shared float sacc[TM * BM * TN * BN];
+void main() {
+    const uint h = gl_WorkGroupID.z, qb = gl_WorkGroupID.y * TM * BM, cb = gl_WorkGroupID.x * TN * BN;
+    const uint cw = p.cols / 2, sw = p.spanp / 2;
+    const uint vb = (p.H + p.Hk + h / p.rep) * p.D + cb;
+    coopmat<float, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator> acc[BM * BN];
+    [[unroll]] for (uint i = 0; i < BM * BN; i++) acc[i] = coopmat<float, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator>(0.0);
+    for (uint k = 0; k < p.spanp; k += TK) {
+        coopmat<float16_t, gl_ScopeSubgroup, TM, TK, gl_MatrixUseA> ma[BM];
+        coopmat<float16_t, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> mb[BN];
+        [[unroll]] for (uint i = 0; i < BM; i++)
+            coopMatLoad(ma[i], prob, (h * p.nqp + qb + i * TM) * sw + k / 2, sw, gl_CooperativeMatrixLayoutRowMajor);
+        [[unroll]] for (uint j = 0; j < BN; j++)
+            coopMatLoad(mb[j], qkv, (p.j0 + k) * cw + (vb + j * TN) / 2, cw, gl_CooperativeMatrixLayoutRowMajor);
+        [[unroll]] for (uint i = 0; i < BM; i++)
+            [[unroll]] for (uint j = 0; j < BN; j++) acc[i * BN + j] = coopMatMulAdd(ma[i], mb[j], acc[i * BN + j]);
+    }
+    const uint RC = TN * BN, RQ = TM * BM;
+    [[unroll]] for (uint i = 0; i < BM; i++)
+        [[unroll]] for (uint j = 0; j < BN; j++)
+            coopMatStore(acc[i * BN + j], sacc, (i * TM) * RC + j * TN, RC, gl_CooperativeMatrixLayoutRowMajor);
+    barrier();
+    for (uint e = gl_LocalInvocationIndex; e < RQ * RC; e += LS) {
+        const uint q = qb + e / RC, c = cb + e % RC;
+        if (q >= p.nq || c >= p.D) continue;
+        const uint i = p.q0 + q;
+        const float g = p.has_gate != 0 ? 1.0 / (1.0 + exp(-float(gate[i * p.H + h]))) : 1.0;
+        dst[i * p.H * p.D + h * p.D + c] = FT(sacc[e] * g);
+    }
+}

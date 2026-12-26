@@ -1,0 +1,13 @@
+// out[r] = src[idx[r]]: the token embedding and the row gather.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols, n; } p;
+layout(binding = 0) readonly buffer S { FT src[]; };
+layout(binding = 1) readonly buffer I { int idx[]; };
+layout(binding = 2) writeonly buffer O { FT dst[]; };
+void main() {
+    const uint c = gl_GlobalInvocationID.x, r = gl_GlobalInvocationID.y;
+    if (c >= p.cols) return;
+    dst[r * p.cols + c] = src[uint(idx[r]) * p.cols + c];
+}

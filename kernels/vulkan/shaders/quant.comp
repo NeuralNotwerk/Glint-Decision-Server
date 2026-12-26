@@ -1,0 +1,40 @@
+// Rotate and quantize: x' = H128 (signs * x) per block of 128, a = clamp(roundEven(x' / step)).
+// One invocation produces 16 codes (four packed words): it transforms the eight 16-value
+// groups of its block in registers and combines them with the signs of the outer 8x8
+// Hadamard matrix, so nothing is shared between invocations.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols, kw; float lo, hi; } p; // kw: words per code row
+layout(binding = 0) readonly buffer X { FV4 x4[]; };
+layout(binding = 1) readonly buffer B { uint sbits[]; };   // 16 sign bits per group of 16 columns
+layout(binding = 2) readonly buffer S { float step_[]; };
+layout(binding = 3) writeonly buffer C { uint codes[]; };
+void main() {
+    const uint g = gl_GlobalInvocationID.x, row = gl_GlobalInvocationID.y;
+    if (g >= p.cols / 16) return;
+    const uint blk = g >> 3, gi = g & 7u;
+    vec4 acc[4] = vec4[4](vec4(0), vec4(0), vec4(0), vec4(0));
+    [[unroll]] for (uint gj = 0; gj < 8; gj++) {
+        const uint base = (row * p.cols + blk * 128 + gj * 16) / 4;
+        const uint sb = sbits[blk * 8 + gj];
+        vec4 v[4];
+        [[unroll]] for (uint q = 0; q < 4; q++) {
+            const uvec4 flip = ((uvec4(sb) >> (uvec4(0, 1, 2, 3) + 4 * q)) & 1u) << 31;
+            vec4 t = uintBitsToFloat(floatBitsToUint(vec4(x4[base + q])) ^ flip);
+            t = vec4(t.x + t.y, t.x - t.y, t.z + t.w, t.z - t.w);
+            v[q] = vec4(t.x + t.z, t.y + t.w, t.x - t.z, t.y - t.w);
+        }
+        vec4 a0 = v[0] + v[1], a1 = v[0] - v[1], a2 = v[2] + v[3], a3 = v[2] - v[3];
+        v[0] = a0 + a2; v[1] = a1 + a3; v[2] = a0 - a2; v[3] = a1 - a3;
+        const float sg = (bitCount(gi & gj) & 1) != 0 ? -1.0 : 1.0;
+        [[unroll]] for (uint q = 0; q < 4; q++) acc[q] += sg * v[q];
+    }
+    const float st = step_[row];
+    const float norm = 0.08838834764831845; // 1 / sqrt(128)
+    [[unroll]] for (uint q = 0; q < 4; q++) {
+        const ivec4 c = ivec4(clamp(roundEven((acc[q] * norm) / st), p.lo, p.hi));
+        const uvec4 b = uvec4(c) & 255u;
+        codes[row * p.kw + g * 4 + q] = b.x | (b.y << 8) | (b.z << 16) | (b.w << 24);
+    }
+}

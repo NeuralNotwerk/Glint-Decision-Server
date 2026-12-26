@@ -1,0 +1,108 @@
+// Glint Vulkan probe: one output per (token row, weight row) block, whole-K sum, by each
+// scalar route Vulkan offers. Variant chosen at compile time:
+//   V_PLAIN   int8 storage, widen and multiply (no extension beyond 8-bit storage)
+//   V_VEC     dotEXT(i8vec4, i8vec4)             SPIR-V OpSDot, 8-bit vector form
+//   V_PACKED  dotPacked4x8EXT(int, int)          OpSDot, 4x8 packed form
+//   V_ACCSAT  dotPacked4x8AccSatEXT(int,int,acc) OpSDotAccSat, 4x8 packed form
+//   V_F16     float16 storage, float32 accumulate
+//   V_F8      weights as E4M3 bytes decoded through a 256-entry float16 table, float16 rows;
+//             products in float32, or in float16 with F8_HALF
+// BT x BO outputs per invocation share their loads.
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_8bit_storage : require
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_integer_dot_product : require
+#extension GL_EXT_control_flow_attributes : require
+
+layout(local_size_x_id = 0, local_size_y_id = 1) in;
+layout(push_constant) uniform P { uint T, O, K; } p;
+
+#if defined(V_PLAIN) || defined(V_VEC)
+layout(binding = 0) readonly buffer A { int8_t a[]; };
+layout(binding = 1) readonly buffer W { int8_t w[]; };
+#define ACC int
+#elif defined(V_F16)
+layout(binding = 0) readonly buffer A { float16_t a[]; };
+layout(binding = 1) readonly buffer W { float16_t w[]; };
+#define ACC float
+#elif defined(V_F8)
+layout(binding = 0) readonly buffer A { float16_t a[]; };
+layout(binding = 1) readonly buffer W { uint w[]; };
+layout(binding = 3) readonly buffer L { float16_t lut[256]; };
+#define ACC float
+#ifdef F8_HALF
+#define FV f16vec4 /* multiply in float16 */
+#else
+#define FV vec4    /* multiply in float32 */
+#endif
+#else
+layout(binding = 0) readonly buffer A { int a[]; };
+layout(binding = 1) readonly buffer W { int w[]; };
+#define ACC int
+#endif
+#if defined(V_F16) || defined(V_F8)
+layout(binding = 2) writeonly buffer C { float c[]; };
+#else
+layout(binding = 2) writeonly buffer C { int c[]; };
+#endif
+
+void main() {
+    const uint o0 = gl_GlobalInvocationID.x * BO, t0 = gl_GlobalInvocationID.y * BT;
+    if (o0 >= p.O || t0 >= p.T) return;
+    ACC acc[BT * BO];
+    [[unroll]] for (uint i = 0; i < BT * BO; i++) acc[i] = ACC(0);
+#if defined(V_PLAIN)
+    for (uint k = 0; k < p.K; k++) {
+        int av[BT], wv[BO];
+        [[unroll]] for (uint i = 0; i < BT; i++) av[i] = int(a[(t0 + i) * p.K + k]);
+        [[unroll]] for (uint j = 0; j < BO; j++) wv[j] = int(w[(o0 + j) * p.K + k]);
+        [[unroll]] for (uint i = 0; i < BT; i++)
+            [[unroll]] for (uint j = 0; j < BO; j++) acc[i * BO + j] += av[i] * wv[j];
+    }
+#elif defined(V_VEC)
+    for (uint k = 0; k < p.K; k += 4) {
+        i8vec4 av[BT], wv[BO];
+        [[unroll]] for (uint i = 0; i < BT; i++) { uint b = (t0 + i) * p.K + k; av[i] = i8vec4(a[b], a[b + 1], a[b + 2], a[b + 3]); }
+        [[unroll]] for (uint j = 0; j < BO; j++) { uint b = (o0 + j) * p.K + k; wv[j] = i8vec4(w[b], w[b + 1], w[b + 2], w[b + 3]); }
+        [[unroll]] for (uint i = 0; i < BT; i++)
+            [[unroll]] for (uint j = 0; j < BO; j++) acc[i * BO + j] += dotEXT(av[i], wv[j]);
+    }
+#elif defined(V_F16)
+    for (uint k = 0; k < p.K; k++) {
+        float av[BT], wv[BO];
+        [[unroll]] for (uint i = 0; i < BT; i++) av[i] = float(a[(t0 + i) * p.K + k]);
+        [[unroll]] for (uint j = 0; j < BO; j++) wv[j] = float(w[(o0 + j) * p.K + k]);
+        [[unroll]] for (uint i = 0; i < BT; i++)
+            [[unroll]] for (uint j = 0; j < BO; j++) acc[i * BO + j] += av[i] * wv[j];
+    }
+#elif defined(V_F8)
+    const uint kw = p.K / 4;
+    for (uint k = 0; k < kw; k++) {
+        FV av[BT], wv[BO];
+        [[unroll]] for (uint i = 0; i < BT; i++) { uint b = (t0 + i) * p.K + k * 4; av[i] = FV(a[b], a[b + 1], a[b + 2], a[b + 3]); }
+        [[unroll]] for (uint j = 0; j < BO; j++) {
+            uint u = w[(o0 + j) * kw + k];
+            wv[j] = FV(lut[u & 255u], lut[(u >> 8) & 255u], lut[(u >> 16) & 255u], lut[u >> 24]);
+        }
+        [[unroll]] for (uint i = 0; i < BT; i++)
+            [[unroll]] for (uint j = 0; j < BO; j++) acc[i * BO + j] += float(dot(av[i], wv[j]));
+    }
+#else
+    const uint kw = p.K / 4;
+    for (uint k = 0; k < kw; k++) {
+        int av[BT], wv[BO];
+        [[unroll]] for (uint i = 0; i < BT; i++) av[i] = a[(t0 + i) * kw + k];
+        [[unroll]] for (uint j = 0; j < BO; j++) wv[j] = w[(o0 + j) * kw + k];
+        [[unroll]] for (uint i = 0; i < BT; i++)
+            [[unroll]] for (uint j = 0; j < BO; j++)
+#if defined(V_ACCSAT)
+                acc[i * BO + j] = dotPacked4x8AccSatEXT(av[i], wv[j], acc[i * BO + j]);
+#else
+                acc[i * BO + j] += dotPacked4x8EXT(av[i], wv[j]);
+#endif
+    }
+#endif
+    [[unroll]] for (uint i = 0; i < BT; i++)
+        [[unroll]] for (uint j = 0; j < BO; j++) c[(t0 + i) * p.O + o0 + j] = acc[i * BO + j];
+}

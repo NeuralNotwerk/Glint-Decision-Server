@@ -1,0 +1,15 @@
+// Attention scores, plain form: s[h][q][j] = dot(Q[q0 + q][h], K[j0 + j][h / rep]) (unscaled, unmasked).
+#version 460
+#include "common.glsl"
+layout(local_size_x = 16, local_size_y = 4) in;
+layout(push_constant) uniform P { uint cols, D, H, rep, q0, j0, nq, span, nqp, spanp; } p;
+layout(binding = 0) readonly buffer X { FT qkv[]; };
+layout(binding = 1) writeonly buffer S { float s[]; };
+void main() {
+    const uint j = gl_GlobalInvocationID.x, q = gl_GlobalInvocationID.y, h = gl_GlobalInvocationID.z;
+    if (j >= p.span || q >= p.nq) return;
+    const uint qb = (p.q0 + q) * p.cols + h * p.D, kb = (p.j0 + j) * p.cols + (p.H + h / p.rep) * p.D;
+    float acc = 0.0;
+    for (uint k = 0; k < p.D; k++) acc += float(qkv[qb + k]) * float(qkv[kb + k]);
+    s[(h * p.nqp + q) * p.spanp + j] = acc;
+}

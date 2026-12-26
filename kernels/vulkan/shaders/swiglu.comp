@@ -1,0 +1,13 @@
+// out[t][k] = silu(ab[t][k]) * ab[t][n + k]
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint n; } p;
+layout(binding = 0) readonly buffer X { FT ab[]; };
+layout(binding = 1) writeonly buffer O { FT dst[]; };
+void main() {
+    const uint k = gl_GlobalInvocationID.x, t = gl_GlobalInvocationID.y;
+    if (k >= p.n) return;
+    const float a = float(ab[t * 2 * p.n + k]), b = float(ab[t * 2 * p.n + p.n + k]);
+    dst[t * p.n + k] = FT((a * (1.0 / (1.0 + exp(-a)))) * b);
+}

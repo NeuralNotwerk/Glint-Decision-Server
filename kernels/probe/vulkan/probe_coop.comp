@@ -1,0 +1,52 @@
+// Glint Vulkan probe: the same whole-K product through VK_KHR_cooperative_matrix.
+// One work group is one subgroup and owns BM x BN result tiles of TM x TN outputs; the
+// accumulator tiles live for the whole K and are stored once.
+//   AT / CT   component types of the operands and of the accumulator
+//   TM, TN, TK  tile sizes (specialisation constants: taken from the driver's list)
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_8bit_storage : require
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_EXT_control_flow_attributes : require
+
+layout(constant_id = 0) const uint LS = 16;
+layout(constant_id = 1) const uint TM = 8;
+layout(constant_id = 2) const uint TN = 8;
+layout(constant_id = 3) const uint TK = 16;
+layout(local_size_x_id = 0) in;
+layout(push_constant) uniform P { uint T, O, K; } p;
+
+#ifdef WORDS
+// The same bytes declared as 32-bit words (WORDS=4; glslang has no 64-bit overload of coopMatLoad): element offsets and strides are then
+// in words, and the driver can fetch a tile in a few wide loads instead of one per byte.
+#define WT uint
+layout(binding = 0) readonly buffer A { WT a[]; };
+layout(binding = 1) readonly buffer W { WT w[]; };
+#define KU (p.K / WORDS)
+#define KSTEP (TK / WORDS)
+#else
+layout(binding = 0) readonly buffer A { AT a[]; };  // [T, K]
+layout(binding = 1) readonly buffer W { AT w[]; };  // [O, K]
+#define KU p.K
+#define KSTEP TK
+#endif
+layout(binding = 2) writeonly buffer C { CT c[]; }; // [T, O]
+
+void main() {
+    const uint t0 = gl_WorkGroupID.y * TM * BM, o0 = gl_WorkGroupID.x * TN * BN;
+    coopmat<CT, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator> acc[BM * BN];
+    [[unroll]] for (uint i = 0; i < BM * BN; i++) acc[i] = coopmat<CT, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator>(CT(0));
+    for (uint k = 0; k < KU; k += KSTEP) {
+        coopmat<AT, gl_ScopeSubgroup, TM, TK, gl_MatrixUseA> ma[BM];
+        coopmat<AT, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> mb[BN];
+        [[unroll]] for (uint i = 0; i < BM; i++) coopMatLoad(ma[i], a, (t0 + i * TM) * KU + k, KU, gl_CooperativeMatrixLayoutRowMajor);
+        [[unroll]] for (uint j = 0; j < BN; j++) coopMatLoad(mb[j], w, (o0 + j * TN) * KU + k, KU, gl_CooperativeMatrixLayoutColumnMajor);
+        [[unroll]] for (uint i = 0; i < BM; i++)
+            [[unroll]] for (uint j = 0; j < BN; j++) acc[i * BN + j] = coopMatMulAdd(ma[i], mb[j], acc[i * BN + j]);
+    }
+    [[unroll]] for (uint i = 0; i < BM; i++)
+        [[unroll]] for (uint j = 0; j < BN; j++)
+            coopMatStore(acc[i * BN + j], c, (t0 + i * TM) * p.O + o0 + j * TN, p.O, gl_CooperativeMatrixLayoutRowMajor);
+}

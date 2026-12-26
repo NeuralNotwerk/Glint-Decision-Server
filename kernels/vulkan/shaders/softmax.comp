@@ -1,0 +1,54 @@
+// Mask and softmax of one score row per work group: p[h][q][j] = softmax_j(s * scale) over the
+// keys the mask allows, 0 elsewhere and in the padding. s is overwritten.
+//   kind 1 (set):    query i sees key j iff i < state_len or j < state_len or group[i] == group[j]
+//   kind 2 (window): iff i - window < j <= i
+#version 460
+#include "common.glsl"
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint q0, j0, span, nqp, spanp, kind, window, state_len; float scale; } p;
+layout(binding = 0) buffer S { float s[]; };
+layout(binding = 1) readonly buffer G { int group[]; };
+layout(binding = 2) writeonly buffer O { FT prob[]; };
+shared float part[64];
+bool allowed(uint i, uint j) {
+    if (p.kind == 2) return j <= i && j + p.window > i;
+    if (i < p.state_len || j < p.state_len) return true;
+    return group[i] == group[j];
+}
+float total() {
+    float t = 0.0;
+    for (uint g = 0; g < gl_NumSubgroups; g++) t += part[g];
+    return t;
+}
+void main() {
+    const uint q = gl_WorkGroupID.x, h = gl_WorkGroupID.y, l = gl_LocalInvocationIndex;
+    const uint row = (h * p.nqp + q) * p.spanp, i = p.q0 + q;
+    const float ninf = -1.0 / 0.0;
+    float m = ninf;
+    for (uint j = l; j < p.span; j += 64) {
+        float v = allowed(i, p.j0 + j) ? s[row + j] * p.scale : ninf;
+        s[row + j] = v;
+        m = max(m, v);
+    }
+    m = subgroupMax(m);
+    if (subgroupElect()) part[gl_SubgroupID] = m;
+    barrier();
+    m = ninf;
+    for (uint g = 0; g < gl_NumSubgroups; g++) m = max(m, part[g]);
+    barrier();
+    float sum = 0.0;
+    for (uint j = l; j < p.span; j += 64) {
+        const float v = s[row + j];
+        const float e = v == ninf ? 0.0 : exp(v - m);
+        s[row + j] = e;
+        sum += e;
+    }
+    sum = subgroupAdd(sum);
+    if (subgroupElect()) part[gl_SubgroupID] = sum;
+    barrier();
+    sum = total();
+    const float inv = sum > 0.0 ? 1.0 / sum : 0.0;
+    for (uint j = l; j < p.spanp; j += 64) prob[row + j] = j < p.span ? FT(s[row + j] * inv) : FT(0.0);
+}

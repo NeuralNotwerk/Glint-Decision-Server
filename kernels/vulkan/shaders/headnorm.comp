@@ -1,0 +1,18 @@
+// Attention prepare, part 1: r[t][h] = 1 / sqrt(mean(v^2) + eps) for every Q and K head vector.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 16, local_size_y = 4) in;
+layout(push_constant) uniform P { uint cols, D, NH, T; float eps; } p; // NH = heads + kv_heads
+layout(binding = 0) readonly buffer X { FT qkv[]; };
+layout(binding = 1) writeonly buffer R { float r[]; };
+void main() {
+    const uint h = gl_GlobalInvocationID.x, t = gl_GlobalInvocationID.y;
+    if (h >= p.NH || t >= p.T) return;
+    const uint b = t * p.cols + h * p.D;
+    float s = 0.0;
+    for (uint k = 0; k < p.D; k++) {
+        const float v = float(qkv[b + k]);
+        s += v * v;
+    }
+    r[t * p.NH + h] = 1.0 / sqrt(s / float(p.D) + p.eps);
+}

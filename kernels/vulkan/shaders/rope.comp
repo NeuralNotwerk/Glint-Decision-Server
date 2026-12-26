@@ -1,0 +1,25 @@
+// Attention prepare, part 2, in place: normalise each Q / K head vector and rotate pair
+// (i, i + D/2) by the angle of its position. cs holds cos then sin, [position][D/2] each,
+// computed on the host in float32 exactly as the reference does.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols, D, H, NH, pos0; } p;
+layout(binding = 0) buffer X { FT qkv[]; };
+layout(binding = 1) readonly buffer R { float r[]; };
+layout(binding = 2) readonly buffer QN { FT qn[]; };
+layout(binding = 3) readonly buffer KN { FT kn[]; };
+layout(binding = 4) readonly buffer CS { float cs[]; };
+void main() {
+    const uint half_ = p.D / 2;
+    const uint i = gl_GlobalInvocationID.x, h = gl_GlobalInvocationID.y, t = gl_GlobalInvocationID.z;
+    if (i >= half_) return;
+    const uint b = t * p.cols + h * p.D;
+    const float rr = r[t * p.NH + h];
+    const float wa = h < p.H ? float(qn[i]) : float(kn[i]), wb = h < p.H ? float(qn[i + half_]) : float(kn[i + half_]);
+    const float a = wa * (float(qkv[b + i]) * rr), bb = wb * (float(qkv[b + i + half_]) * rr);
+    const uint cb = (p.pos0 + t) * 2 * half_ + i;
+    const float c = cs[cb], s = cs[cb + half_];
+    qkv[b + i] = FT(a * c - bb * s);
+    qkv[b + i + half_] = FT(bb * c + a * s);
+}
