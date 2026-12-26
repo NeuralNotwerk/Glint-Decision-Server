@@ -258,6 +258,7 @@ reads (`text`, `number`, `date`, `box`, `boxes`) and media.
 | `kernels/hip/`, `kernels/cuda/`, `kernels/vulkan/` | The AMD, NVIDIA and Vulkan backends, each with its own README (build, options, measurements). |
 | `kernels/probe/` | SYCL ESIMD program that checks `dpas` at every precision against a CPU reference and measures its rate. |
 | `calib/` | The `d1q` integer format and its calibration: GPTQ-solved codes, one scale per weight row, no zero point, Hadamard-rotated activations. No weight is ever rounded. Also `tokens_ref.py` (the release's own token ids, for `gds tokens --expect`) and `edge_requests.py` (synthetic prompt corner cases). `calib/decider4b/` is the same for Decider-4B, with its channel equalisation. |
+| `skills/` | `glint-add-model`: an agent skill (a `SKILL.md`) with the whole procedure for adding a model or a new family, from reading the release to proving it on every backend. |
 | `tests/` | `backend_conformance.rs`: every ABI operation against plain arithmetic on small synthetic tensors, for any backend library. `decider4b_graph.rs`: the decider4b graph on a synthetic container, every level against the stages. `model_file.rs`: the golden check at every level (ignored unless given a model). |
 | `docs/` | `decider4b.md`: the second family (model, integer and float parts, ABI needs, calibration, results). Working notes: the calibration ledger, the launch-setting benchmarks and the llama.cpp SYCL review. Not yet tidied for readers outside the original machine. |
 

@@ -1,0 +1,221 @@
+---
+name: glint-add-model
+description: >
+  Add support for a new decision model to the Glint Decision Server (gds): a Hugging Face release
+  that answers typed questions (noul / choice / score) over a state instead of generating text.
+  Covers the whole job in order: read the release and its licence, decide whether it fits an
+  existing model family or needs a new one, port the prompt token for token, build the layer graph
+  on the backend ABI (extending the ABI append-only when the model needs an operation no backend
+  has), calibrate the 8-bit integer build (never rounded), prove it bit for bit on the CPU backend
+  and then on every device backend, set the family's answer holds, document and commit. Use when
+  asked to "add a model to glint", "support <model> in gds", "port <decision model> to glint", "add
+  a model family", or to make a new build (bit widths, equalisation) of a family gds already has.
+---
+
+# Adding a model to Glint
+
+Glint serves decision models through one contract (`POST /v1/systemone`). The server core knows
+nothing about any one model. Everything a model decides for itself sits behind the `Family` trait
+in `src/family/mod.rs`: how a request becomes tokens, what graph runs on the device, how answers
+are read. Device backends are shared libraries behind one C ABI, `kernels/glint_backend.h`.
+
+Two families exist and are the worked examples. Read the one closer to the new model before
+writing anything:
+
+| Family | Model | Shape | Read |
+|---|---|---|---|
+| `d1` | LiquidAI d1 / LFM3 | non-causal convolution + set-attention trunk, answers from vocabulary logits | `src/family/d1/`, `calib/*.py` |
+| `decider4b` | roudone/Decider-4B | causal Qwen3.5 trunk (gated delta net + gated attention), pointer-head read-out | `src/family/decider4b/`, `calib/decider4b/`, `docs/decider4b.md` |
+
+`docs/decider4b.md` is the record of the second family being added and is the template for the
+document this job ends with.
+
+## Rules that hold throughout
+
+- **Never round a weight.** Every integer code comes out of the GPTQ solve against measured
+  activation statistics. No rounded file for any purpose, including a quick test.
+- **The CPU backend is the oracle.** A new operation is written there first, in plain arithmetic.
+  Device backends are judged against it. Nothing is tested on a device before it passes on CPU.
+- **The ABI only grows.** New symbols, new bits, a higher feature level. Never change an existing
+  symbol or the meaning of an existing bit. A library without the new pieces must still load and
+  serve the families it already served; `gds` refuses a family on a backend that lacks what it
+  needs, naming the missing piece.
+- **Each backend is optimised for its own hardware.** Do not port one backend's kernel to another
+  line for line.
+- **Model files, calibration data, evaluation requests and answers stay out of the repository.**
+  They are derived from real traffic and from model weights. The repository holds code, formats
+  and results only. No host names, addresses, ports or machine paths in committed files.
+- **Record every measurement** with its configuration where it will be found again (the backend's
+  README for results, a ledger outside the repository for raw runs).
+
+## Step 0: is it a new family or a new build?
+
+A new **build** of an existing family (other bit widths, equalisation, a fine-tune with the same
+architecture) needs no Rust: go to step 5 with the family's `calib/` scripts, then steps 6 to 9.
+
+A new **family** is needed when any of these differ from every existing family: the prompt layout,
+a layer type, or how answers are read. A fine-tune that changes only weights, temperature or
+limits is not a new family; those travel in the model file's manifest (`arch`).
+
+## Step 1: read the release
+
+Work from the release's own code, not its model card.
+
+1. **Licence.** Confirm it allows quantizing and redistributing, and note every notice that must
+   be kept (base models included). Stop and report if it does not.
+2. **Request to tokens.** Find the code that turns a request into token ids: chat template or
+   delimiter tokens, how state, instructions and options are rendered (JSON flattening, number
+   formatting), how several questions share a state, what is escaped so caller text cannot forge
+   a delimiter, every limit and every refusal.
+3. **The trunk.** Layer by layer from the model's config and the reference implementation: norm
+   placement (pre or post, any offset on the stored weight), every mixer type, positions (rotary:
+   which dimensions), masks (causal or not), activation, final norm.
+4. **The read-out.** Where an answer is read (which positions) and how (vocabulary logits of
+   chosen tokens, a pointer head, something else), the temperature, how a `score` or `noul`
+   becomes a number.
+5. **Question types.** Which of `noul`, `choice`, `score` it serves, and what else it offers
+   that gds does not serve yet (say so in the document; do not half-implement).
+
+Write the findings into `docs/<family>.md` as you go, using `docs/decider4b.md`'s headings.
+
+## Step 2: the float32 reference and the private data
+
+All on CPU, outside the repository:
+
+- The release under its reference implementation in float32 is the truth. Write `ref.py`
+  (answers for a request file) and `tokens_ref.py` (the release's own token ids for a request
+  file, refusals included) under `calib/<family>/`.
+- Gather real requests in the `/v1/systemone` shape: a calibration set (several hundred, covering
+  every purpose and the long inputs) and a separate evaluation set that calibration never sees.
+  Both are private.
+- Write `tiny.py`: a small random model in the release's exact layout. It lets every later step,
+  and `gds` itself, run in a minute, and it is what makes model-free tests possible.
+
+## Step 3: the prompt
+
+`src/family/<family>/prompt.rs`, implementing `Text` (`prepare`, `max_tokens`, `limit_tokens`).
+
+- Token for token the release's. The gate is
+  `gds tokens --family <family> --release <folder> --requests <file> --expect <tokens_ref dump>`
+  on real requests plus synthetic corner cases (`calib/edge_requests.py`): empty state, unicode,
+  nested JSON, numbers, delimiter look-alikes, every limit at and one past its edge.
+- Decide how a request maps to forward passes (`Prepared::sequences`). A non-causal model packs
+  questions after the state in sets; a causal one can run the state once and branch every
+  question from its end. Keep a way to force the release's own layout, for comparison.
+- Refusals are HTTP 400 with an `error` object, as for every family, whatever the release's own
+  server does. List deliberate differences from the release in the document.
+
+## Step 4: the graph, and the ABI if it must grow
+
+`src/family/<family>/graph.rs`, implementing `Loaded`, and `mod.rs` implementing `Family`
+(`name`, `architectures`, `text`, `load`, `answer_holds`). Register it in `FAMILIES` in
+`src/family/mod.rs` and add the manifest cases to the test there.
+
+1. **Split integer from float.** Integer GEMMs carry the weight of the multiply work: the big
+   projections. Keep float what is small or sensitive: embeddings, norms, anything inside an
+   exponential, recurrences, the read-out. List each GEMM input and its matrices in the document.
+2. **Map every operation to the ABI.** For each one, name the existing stage and block that does
+   it. Whatever has no match is an ABI addition.
+3. **Extending the ABI** (only if needed), in this order:
+   - Specify the operation in `kernels/glint_backend.h` under a new feature level: exact
+     arithmetic, shapes, what is integer, what is float, masks. Add an op bit, a block kind or a
+     feature flag so a backend can say whether it has it.
+   - Implement it in `kernels/cpu/glint_cpu.cpp`.
+   - Add a case to `tests/backend_conformance.rs` holding it to plain arithmetic on small
+     synthetic tensors. This is what every device backend will be held to.
+   - Then each device backend, each written for its own hardware. Until a backend has it, `gds`
+     must refuse the family there with the missing piece named.
+4. **Three levels.** Drive the backend at stages first. Blocks and the whole graph are faster and
+   optional per backend; each must give the stages' answers. Add `tests/<family>_graph.rs` on the
+   tiny fixture, every level against the stages level, as `tests/decider4b_graph.rs` does.
+
+## Step 5: calibrate the 8-bit build
+
+`calib/<family>/`, following `calib/decider4b/` (`calibrate.py`, `build.py`, `pack.py`,
+`golden.py`, `evalq.py`). On CPU. Check free memory first and bound the thread count: Hessians
+for wide inputs are large.
+
+1. `calibrate.py`: one pass of the calibration requests; per GEMM input the Hessian of the
+   rotated activations and sample rows.
+2. `build.py`: per input the activation step (MSE search), per matrix GPTQ against the Hessian
+   plus the input's quantization noise.
+3. `pack.py`: the `d1q` container, with `family` and `arch` in the manifest (architecture,
+   temperature, limits), read back and compared with the solved codes.
+4. `golden.py`: one request through the integer build, saving inputs, codes and exact int32 sums.
+5. `evalq.py`: the integer build's answers over the evaluation set by exact simulation. This is
+   the expected-answers file for every backend.
+
+Judge the build against float32 on the evaluation set: mean, 99th percentile and largest
+difference, decisions changed, and decisions changed among the answers production acts on.
+
+If the drift is too large, find out where it comes from before changing anything: leave chosen
+inputs' activations or weights float and measure (`ablate.py`). Weights are rarely the cause at
+8 bits; accumulated activation noise over a deep trunk usually is. Channel equalisation folded
+into the existing tensors and re-solved (`eq.py`, the `w8a8e` build) cuts it without an ABI
+change. Also measure how often the float32 model itself sits near the decision threshold: a model
+that is undecided on many prompts will change decisions under any 8-bit build, and no arithmetic
+fixes that.
+
+Narrower builds (mixed 4-bit, full 4-bit) come after the 8-bit build is accepted, each calibrated
+the same way and each judged on the whole evaluation set. A build that fails accuracy is recorded
+as failed, not shipped.
+
+## Step 6: prove it on the CPU backend
+
+    cargo build --release && make -C kernels/cpu && cargo test --release
+    gds check --backend cpu --model <file> --release <folder> --golden <golden>
+    gds check --backend cpu --model <file> --release <folder> \
+              --requests <evaluation set> --expect <evalq answers> --out <answers>
+
+- `--golden` is the hard gate: every integer sum bit for bit, and the quantizer. Run it at each
+  level (`--level stages|blocks|graph`).
+- If the family has a second request layout (branched and one row per question), the two must
+  give identical answers on CPU.
+- Serve it and send one request of each question type.
+
+## Step 7: the answer holds
+
+Two correct runs of the same file differ (float order, float16 against float32). Measure that
+distance for this family: CPU against the Python simulation. Set `Family::answer_holds` to about
+twice it. Do not inherit another family's holds, and do not loosen holds to make a backend pass.
+
+## Step 8: every device backend
+
+Per backend, per card, one job on a card at a time:
+
+1. `backend_conformance` and the family's graph test (no model needed).
+2. `gds check --golden` with the tiny fixture, then with the real file.
+3. `gds check --requests --expect` over the whole evaluation set, against the Python answers and
+   against float32.
+4. Timings as a served build over a fixed request set spanning short to the longest inputs.
+   Say what else was running on the card.
+
+Each backend's `run.sh` runs one program on one card in that backend's container; its README
+shows the invocations. A model file's manifest names its family; a file packed before that needs
+`--family`.
+
+On a machine whose cards serve production: prepare everything first, hold a card for minutes, not
+hours, restart what was stopped and confirm it serves again, and never reset, unbind or
+hot-remove a device. Take a production service down only with the owner's agreement.
+
+## Step 9: document and commit
+
+- `docs/<family>.md`: the model, request to tokens, the trunk, the read-out, integer and float
+  parts, ABI needs per level, calibration, results, and what is not served.
+- `README.md`: the family in "Model families", its rows in the state and results tables.
+- Each backend's README: its results for this family on each card.
+- The module comment in `src/family/mod.rs`.
+- Commit by explicit path. Never add model files, calibration or evaluation data, or anything
+  derived from real requests.
+
+## Done means
+
+- [ ] Licence read; notices recorded.
+- [ ] `gds tokens --expect` passes on real and corner-case requests.
+- [ ] `cargo test --release` passes, including the new conformance cases and the graph test.
+- [ ] Every code solved by GPTQ; pack read-back matches.
+- [ ] `gds check --golden` passes on CPU at every level, and on every backend and card claimed.
+- [ ] Whole evaluation set judged against float32 and against the Python simulation on each.
+- [ ] Family holds set from this family's own measured distance.
+- [ ] Served one request of each question type.
+- [ ] Results, including failed builds and what is not served, written down.
