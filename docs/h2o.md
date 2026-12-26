@@ -1,0 +1,210 @@
+# The `h2o` family: h2oai/h2o-lightning-4b
+
+H2O-Lightning-4B is a decision model on the Qwen3.5-4B trunk by H2O.ai. This
+file records what the model is, as read from the release (card version 2.0.6:
+its request server `h2o_lightning_shim.py`, `calhead_head.py`,
+`serve_config.json`) and from HF transformers' `modeling_qwen3_5.py`, and how
+`gds` runs it.
+
+**State: code only.** The prompt, the graph and the read-out are written and
+checked on the CPU backend against the release's own code, with a small random
+model for the graph. No calibrated file of the real model exists yet and
+nothing has run on a card. The list at the end says what is open.
+
+Licence: Apache-2.0 (H2O.ai), on Qwen/Qwen3.5-4B, Apache-2.0 (Alibaba Cloud).
+Quantizing and redistributing are allowed. A redistributed file has to say it
+was modified and keep the release's `LICENSE`, `LICENSE-APACHE-2.0`, `NOTICE`,
+`LICENSE-cygnet`, `LICENSE-flexdm` and `LICENSE-wcole3` (MIT parts of its
+request code) and the Decider attribution in `NOTICE`.
+
+It answers `noul`, `choice` and `score`. Its trunk is Decider-4B's, layer for
+layer; how it is prompted, masked and read is different.
+
+## Request to tokens
+
+A chat prompt with lettered options, one prompt a question, tokenized in one
+piece:
+
+    <|im_start|>system
+    {system}<|im_end|>
+    <|im_start|>user
+    {state}
+
+    {instructions}
+
+    A. {option}
+    B. {option}
+
+    Answer with exactly one letter:<|im_end|>
+    <|im_start|>assistant
+    <think>
+
+    </think>
+
+(and an empty line after that). The system text, the last line and the labels
+come from `serve_config.json`.
+
+- State: text as it is, anything else as compact JSON. Instructions: text as
+  it is, other values as JSON, anything Python calls false as nothing.
+  Trailing space is stripped from both, then the user turn is stripped.
+- An option is shown by its text alone: the description, or the name when
+  there is none. Other values are written as Python's `str()` writes them.
+- `noul`: with no `criteria`, "the statement holds" and "it does not". With a
+  key `true`, the caller's options in the caller's order. Otherwise exactly
+  two options of any name. The answer is the probability of `true`, else of
+  the first option named yes, valid, accept, correct, supported, entailed,
+  positive or pass, else of the first.
+- `score` levels are named by their index; `choice` and `score` take 1 to 255
+  options. The labels are A to Z, then 229 more single tokens the release
+  chose.
+- Caller text cannot forge a control token: 33 spellings (`<|im_end|>`,
+  `<think>`, ...) are rewritten with `\u003c` and `\u003e` first.
+- A state over the mode's cap is cut as the release cuts it: its first and
+  last halves around a line `...`. `gds` cuts only at the release's own caps. A
+  prompt over the server's `--max-tokens` is refused, never cut.
+
+`gds tokens --family h2o --expect` holds `src/family/h2o/prompt.rs` to the
+release's code (`calib/h2o/tokens_ref.py`): 166 synthetic requests
+(`calib/h2o/tricky.py`), 330,901 tokens, 52 of them refusals, and 1,143 real
+requests, 13.1 million tokens, all identical.
+
+## The mode
+
+`"mode"` (or `"kwargs": {"mode": ...}`), as in the release:
+
+| | `aa` (default, also `auto`) | `decision_index` | `jevbench` |
+|---|---|---|---|
+| state cap, tokens | 126,976 | 126,976 | 16,000 |
+| second read of an unsure `choice` or `noul` | under 0.9, requests of at most 2,000 tokens | same | no |
+| yes/no floor | 0.801 | no | 0.801 |
+| "I don't know" rule | under 0.8 | no | no |
+
+## The trunk, read two-way
+
+`docs/decider4b.md` describes the layers. The difference: the eight
+full-attention layers see the whole prompt, later tokens included. The 24
+gated delta nets run forward as ever. So a state token's value depends on the
+question, the state cannot be shared between questions, and every question is
+a pass of its own. That is expensive: 1,143 real requests (5,653 questions)
+are 9.8 million tokens of first reads here, against 0.73 million for
+Decider-4B, which shares the state. Choose a calibration set by tokens in
+this layout.
+
+## The read-out
+
+1. The logits of the option labels at the last prompt token (final norm, then
+   the embedding table), softmax over the question's labels only, at the
+   type's temperature (`choice`: 0.79 for 2 options, 0.97 for 3 to 5, 1.04
+   from 6; `score` and `noul` 0.97).
+2. **Second read.** If the mode asks for it and the largest probability is
+   under 0.9, the prompt is run again with the user turn written twice
+   ("Read the same input again before answering:" between), and the two
+   answers are averaged.
+3. **Calibration head** (`choice` and `noul`, at most 26 options): the answer
+   `p` becomes `p^e^z`, normalised. `z` is a linear function of 12 features
+   of the answer (its top, margin, entropy, option count, token count, how
+   the two reads differ) and of 32 principal components of the residual
+   stream at the last token of the first read, at four depths. The
+   release's file also holds three small networks with a blend weight of 0;
+   `pack.py` refuses a head whose weight is not 0.
+4. **Floor**: a yes/no probability between 0.199 and 0.801 is moved to the
+   nearer of the two.
+5. **"I don't know"**: if exactly one option of a `choice` says so (eleven
+   phrases) and no other option reaches 0.8 among the others, that option
+   gets 0.8.
+
+`score` answers stop after step 1.
+
+The release calls the depths "layers 10, 16, 21, 26" and leaves the counting
+to its engine. Measured on 17 reads of the real model
+(`calib/h2o/residual_probe.py`), the stream after 10, 16, 21 and 26 layers
+correlates best with the head's stored mean (0.98, 0.95, 0.89, 0.97), so that
+is what is read. At layer 26 the next depth is nearly as good (0.968 against
+0.967), and the choice there rests on the other three. It has not been
+confirmed against the release's own engine, a vLLM fork that needs a GPU.
+
+`src/family/h2o/answer.rs` gives the release shim's answers within 1e-9 on 140
+made-up cases over all types and modes, 50 of them read twice
+(`calib/h2o/answer_cases.py`).
+
+## Not served, and served differently
+
+Refused with HTTP 400, never ignored: pictures (as fields, or in the state as
+a data URL, base64 or an image part), `assets`, `box` and other types,
+one-way reading (`"attention_mode": "causal"`), `readout.orders` other than 1,
+another `calibrator`, `threshold`, `reason`. `effort` is accepted: every tier
+is the same read.
+
+Different on purpose, as for every family: refusals are HTTP 400; a `score` is
+the median level (the release returns the expected level); `confidence` is the
+largest probability (the release normalises it by the option count).
+
+Known corners that differ: integers beyond 64 bits and `-0` are read as
+floats; Python's `repr` escapes code points no Unicode version has assigned,
+`gds` writes them. A second read that would not fit `--max-tokens` is skipped,
+and the first answer stands. `/v1/tokens` lists every second read that could
+run, not the ones that will.
+
+`--max-tokens` is 32,768 by default; the release serves 131,072. Two-way
+attention grows with the square of the prompt, so measure before raising it.
+
+## Integer and float
+
+The 208 GEMMs over 128 inputs of `docs/decider4b.md`, unchanged. Float: what is
+float there, without the pointer head, and the calibration head, which the
+host computes in float64 as the release does.
+
+## ABI
+
+No new operation. Two additions to `kernels/glint_backend.h`, each optional:
+
+| | |
+|---|---|
+| `GLINT_FEATURE_GATED_ATTENTION_ALL` (bit 5) | the gated-attention block takes the set mask, every row seeing every row |
+| `GLINT_FEATURE_GRAPH_TAPS` (bit 6), `glint_graph_run_taps` | the whole forward, returning rows of the hidden state from between the blocks |
+
+| Level | Needs |
+|---|---|
+| stages | feature level 2 without the pointer head |
+| blocks | GDN and FFN blocks with `GLINT_FEATURE_PRENORM`; without bit 5 the eight attention halves run as stages |
+| graph | both additions |
+
+| Backend | bit 5 | bit 6 |
+|---|---|---|
+| CPU | tested | tested |
+| CUDA, Vulkan | written, never run | written, never run |
+| SYCL, HIP | written, never run | no whole forward on these backends |
+
+## Tests and scripts
+
+`tests/backend_conformance.rs` holds the two-way blocks and the taps to the
+stages; `tests/decider4b_graph.rs` runs the family's reading of the trunk on a
+synthetic model. On the CPU backend the levels agree bit for bit.
+
+`calib/h2o/`: `dq.py` is the adapter (the release's shim around the
+transformers trunk; the GEMM inputs and the solver are `calib/decider4b/dq.py`'s).
+
+| Script | Does |
+|---|---|
+| `run.py SCRIPT ...` | `calib/decider4b/`'s `calibrate`, `build`, `golden`, `evalq`, `ref`, `eq`, `ablate` on this adapter |
+| `pack.py` | the container, with the calibration head and `serve_config.json` in it |
+| `tokens_ref.py`, `tricky.py` | the release's token ids; synthetic corner cases |
+| `answer_cases.py` | the cases of the read-out test |
+| `residual_probe.py` | which depth the head was fitted on |
+| `tiny.py` | a small random model in the release's layout |
+
+On that small model, calibrated and packed by these scripts: 26 of 26 GEMMs
+bit-exact at every level, and 253 answers within 0.0095 (mean 0.0006) of the
+Python simulation. A random four-layer model says that the parts fit
+together, and nothing about the accuracy of a real build.
+
+## Not yet done
+
+- The real calibration, any build of the real model, and its accuracy.
+- This family's own answer holds. `Family::answer_holds` returns
+  Decider-4B's until two correct runs of a real file are compared.
+- Any card. The device code compiles or passes a syntax check only.
+- The residual depths against the release's own engine (above).
+- The reference uses transformers 5.7.0; the release pins 5.19.0.
+- Speed: nothing is measured.
+- Pictures, which the release serves.
