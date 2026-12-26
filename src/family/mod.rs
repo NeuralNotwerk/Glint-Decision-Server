@@ -21,6 +21,10 @@
 //!    ABI feature level 2 (`glint_backend.h`); `docs/decider4b.md` has the
 //!    model, what is integer and what is float, and what a backend
 //!    implements.
+//!  - `lfm2` (LiquidAI d1-3B / LFM2.5: pre-norm causal convolutions and
+//!    ungated causal attention, d1's question text and vocabulary read, a
+//!    request as one branched sequence). `docs/lfm2.md` has the model, how it
+//!    differs from `d1` layer by layer, and what a backend implements.
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
@@ -28,6 +32,7 @@
 
 pub mod d1;
 pub mod decider4b;
+pub mod lfm2;
 pub mod load;
 
 use crate::backend::{Device, Quant, Weight};
@@ -181,7 +186,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 2] = [&d1::D1, &decider4b::Decider4b];
+static FAMILIES: [&dyn Family; 3] = [&d1::D1, &decider4b::Decider4b, &lfm2::Lfm2];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -231,5 +236,9 @@ mod tests {
         assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider4b", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider4b");
         assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "lfm2", "arch": {"model_type": "lfm2_vl"}"#), None).unwrap().name(), "lfm2");
+        // the two LiquidAI trunks are not interchangeable
+        assert!(e(&manifest(r#", "family": "lfm2", "arch": {"model_type": "lfm3_vl"}"#), None).contains("no graph for architecture"));
+        assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "lfm2_vl"}"#), None).contains("no graph for architecture"));
     }
 }

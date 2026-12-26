@@ -78,6 +78,18 @@ impl Family for D1 {
 /// The release's tokenizer (`tokenizer.json`), as the `tokenizers` crate loads it.
 pub struct HfTokenizer(tokenizers::Tokenizer);
 
+impl HfTokenizer {
+    /// `tokenizer.json` of a release folder, set to encode text as it is given.
+    pub fn open(release: &std::path::Path) -> Result<HfTokenizer> {
+        let path = release.join("tokenizer.json");
+        let mut tok = tokenizers::Tokenizer::from_file(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
+        // transformers encodes with neither; a tokenizer.json may carry settings from elsewhere
+        tok.with_padding(None);
+        tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
+        Ok(HfTokenizer(tok))
+    }
+}
+
 impl Encode for HfTokenizer {
     fn encode(&self, text: &str) -> Result<Vec<u32>> {
         let enc = self.0.encode(text, false).map_err(|e| anyhow!("tokenizer: {e}"))?;
@@ -109,11 +121,7 @@ impl D1Text {
     pub fn load(src: &Source, max_tokens: usize) -> Result<D1Text> {
         let release = src.release;
         let spec = Spec::from_config(&src.arch()?)?;
-        let tok_path = release.join("tokenizer.json");
-        let mut tok = tokenizers::Tokenizer::from_file(&tok_path).map_err(|e| anyhow!("{}: {e}", tok_path.display()))?;
-        // transformers encodes with neither; a tokenizer.json may carry settings from elsewhere
-        tok.with_padding(None);
-        tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
+        let HfTokenizer(tok) = HfTokenizer::open(release)?;
         let mut specials: Vec<String> =
             tok.get_added_tokens_decoder().values().filter(|t| t.special).map(|t| t.content.clone()).collect();
         let mut bos = String::new();
