@@ -55,37 +55,41 @@ flowchart LR
   N49["glint_decision_server::tests::backend_conformance::norm @ backend_conformance.rs:994"]
   N50["glint_decision_server::tests::backend_conformance::blocks"]
   N51["glint_decision_server::tests::backend_conformance::stages"]
-  N52["glint_decision_server::tests::backend_conformance::quantize @ backend_conformance.rs:1059"]
-  N53["glint_decision_server::tests::backend_conformance::run @ backend_conformance.rs:1106"]
+  N52["glint_decision_server::tests::backend_conformance::quantize @ backend_conformance.rs:1060"]
+  N53["glint_decision_server::tests::backend_conformance::run @ backend_conformance.rs:1109"]
   N54["glint_decision_server::tests::backend_conformance::grid_row"]
   N55["glint_decision_server::tests::backend_conformance::level3_reports_are_coherent"]
   N56["glint_decision_server::tests::backend_conformance::level3_vision_stages_match_plain_arithmetic"]
   N57["glint_decision_server::tests::backend_conformance::level3_float32_buffers_compute_in_float32"]
-  N58["glint_decision_server::tests::backend_conformance::dot @ backend_conformance.rs:1212"]
+  N58["glint_decision_server::tests::backend_conformance::dot @ backend_conformance.rs:1253"]
   N59["glint_decision_server::tests::backend_conformance::level3_stages"]
   N60["glint_decision_server::tests::backend_conformance::mk"]
   N61["glint_decision_server::tests::backend_conformance::at"]
   N62["glint_decision_server::tests::backend_conformance::errors_are_reported_not_fatal"]
   N63["glint_decision_server::tests::decider4b_graph::library"]
-  N64["glint_decision_server::tests::decider4b_graph::options"]
-  N65["glint_decision_server::tests::decider4b_graph::Rng::next"]
-  N66["glint_decision_server::tests::decider4b_graph::Rng::unit"]
-  N67["glint_decision_server::tests::decider4b_graph::File::put"]
-  N68["glint_decision_server::tests::decider4b_graph::File::floats"]
-  N69["glint_decision_server::tests::decider4b_graph::File::write"]
-  N70["glint_decision_server::tests::decider4b_graph::arch"]
-  N71["glint_decision_server::tests::decider4b_graph::write_model"]
-  N72["glint_decision_server::tests::decider4b_graph::group"]
-  N73["glint_decision_server::tests::decider4b_graph::linear"]
-  N74["glint_decision_server::tests::decider4b_graph::l"]
-  N75["glint_decision_server::tests::decider4b_graph::p"]
-  N76["glint_decision_server::tests::decider4b_graph::close"]
-  N77["glint_decision_server::tests::decider4b_graph::every_level_and_both_ways_of_running_a_request_agree"]
-  N78["glint_decision_server::tests::decider4b_graph::spec"]
-  N79["glint_decision_server::tests::decider4b_graph::by_rows"]
-  N80["glint_decision_server::tests::model_file::env"]
-  N81["glint_decision_server::tests::model_file::golden_file_passes_at_every_level"]
-  N82["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N64["glint_decision_server::tests::decider4b_graph::build"]
+  N65["glint_decision_server::tests::decider4b_graph::options"]
+  N66["glint_decision_server::tests::decider4b_graph::Rng::next"]
+  N67["glint_decision_server::tests::decider4b_graph::Rng::unit"]
+  N68["glint_decision_server::tests::decider4b_graph::File::put"]
+  N69["glint_decision_server::tests::decider4b_graph::File::floats"]
+  N70["glint_decision_server::tests::decider4b_graph::File::write"]
+  N71["glint_decision_server::tests::decider4b_graph::arch"]
+  N72["glint_decision_server::tests::decider4b_graph::write_model"]
+  N73["glint_decision_server::tests::decider4b_graph::group"]
+  N74["glint_decision_server::tests::decider4b_graph::linear"]
+  N75["glint_decision_server::tests::decider4b_graph::l"]
+  N76["glint_decision_server::tests::decider4b_graph::p"]
+  N77["glint_decision_server::tests::decider4b_graph::close"]
+  N78["glint_decision_server::tests::decider4b_graph::every_level_and_both_ways_of_running_a_request_agree"]
+  N79["glint_decision_server::tests::decider4b_graph::spec"]
+  N80["glint_decision_server::tests::decider4b_graph::by_rows"]
+  N81["glint_decision_server::tests::decider4b_graph::the_trunk_read_two_way_agrees_at_every_level"]
+  N82["glint_decision_server::tests::decider4b_graph::load"]
+  N83["glint_decision_server::tests::decider4b_graph::check"]
+  N84["glint_decision_server::tests::model_file::env"]
+  N85["glint_decision_server::tests::model_file::golden_file_passes_at_every_level"]
+  N86["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N3 --> N2
   N4 --> N3
@@ -182,7 +186,9 @@ flowchart LR
   N53 -->|2x| N8
   N46 --> N36
   N46 -->|2x| N53
-  N46 --> N8
+  N46 -->|5x| N8
+  N46 -->|2x| N51
+  N46 --> N50
   N55 --> N1
   N55 --> N54
   N56 --> N1
@@ -206,26 +212,34 @@ flowchart LR
   N59 --> N15
   N62 --> N1
   N62 --> N0
-  N66 --> N65
-  N68 --> N66
-  N68 --> N67
-  N72 -->|?| N65
-  N73 -->|?| N65
-  N71 -->|12x| N68
-  N71 -->|9x| N75
-  N71 -->|6x| N72
-  N71 -->|28x| N74
-  N71 -->|11x| N73
-  N71 --> N69
-  N71 --> N70
-  N77 --> N71
-  N78 --> N70
-  N77 -->|3x| N63
-  N77 -->|3x| N64
-  N77 -->|3x| N78
-  N77 -->|2x| N79
-  N77 -->|3x| N76
-  N81 -->|3x| N80
+  N67 --> N66
+  N69 --> N67
+  N69 --> N68
+  N73 -->|?| N66
+  N74 -->|?| N66
+  N72 -->|12x| N69
+  N72 -->|9x| N76
+  N72 -->|6x| N73
+  N72 -->|28x| N75
+  N72 -->|11x| N74
+  N72 --> N70
+  N72 --> N71
+  N78 --> N72
+  N79 --> N71
+  N78 -->|3x| N63
+  N78 -->|3x| N65
+  N78 -->|3x| N79
+  N78 -->|2x| N80
+  N78 -->|3x| N77
+  N81 --> N72
+  N82 --> N71
+  N81 -->|2x| N63
+  N81 -->|2x| N65
+  N83 -->|2x| N77
+  N81 -->|4x| N82
+  N81 -->|2x| N83
+  N81 --> N71
+  N85 -->|3x| N84
   N17 -->|?2x| N27
   N17 -->|?2x| N47
   N18 -->|?| N27
@@ -243,23 +257,25 @@ flowchart LR
   N48 -->|?| N28
   N52 -->|?| N5
   N52 -->|?| N30
-  N72 -->|?| N67
-  N73 -->|?2x| N67
-  N82 -->|entry| N16
-  N82 -->|entry| N17
-  N82 -->|entry| N18
-  N82 -->|entry| N19
-  N82 -->|entry| N20
-  N82 -->|entry| N22
-  N82 -->|entry| N26
-  N82 -->|entry| N38
-  N82 -->|entry| N39
-  N82 -->|entry| N41
-  N82 -->|entry| N43
-  N82 -->|entry| N46
-  N82 -->|entry| N55
-  N82 -->|entry| N56
-  N82 -->|entry| N57
-  N82 -->|entry| N62
-  N82 -->|entry| N77
-  N82 -->|entry| N81
+  N73 -->|?| N68
+  N74 -->|?2x| N68
+  N78 -->|?| N82
+  N86 -->|entry| N16
+  N86 -->|entry| N17
+  N86 -->|entry| N18
+  N86 -->|entry| N19
+  N86 -->|entry| N20
+  N86 -->|entry| N22
+  N86 -->|entry| N26
+  N86 -->|entry| N38
+  N86 -->|entry| N39
+  N86 -->|entry| N41
+  N86 -->|entry| N43
+  N86 -->|entry| N46
+  N86 -->|entry| N55
+  N86 -->|entry| N56
+  N86 -->|entry| N57
+  N86 -->|entry| N62
+  N86 -->|entry| N78
+  N86 -->|entry| N81
+  N86 -->|entry| N85

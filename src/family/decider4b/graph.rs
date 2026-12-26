@@ -9,16 +9,22 @@
 //!   h += down(silu(gate(n)) * up(n)),  n = rmsnorm(h, post_attention_layernorm)
 //! ```
 //!
-//! and the final norm is applied only to the rows the pointer head reads.
+//! and the final norm is applied only to the rows that are read.
 //! The integer GEMMs are the ten weight matrices of a layer (the container's
 //! linears); everything else is float on the device: the embedding, the
 //! norms (stored as 1 + w, which is what the trunk multiplies by), the gated
 //! delta net's convolution, gates, recurrence and output norm, the attention
-//! products, and the pointer head.
+//! products, and the read-out.
+//!
+//! Other releases on this trunk differ in how it is read, not in its layers:
+//! [`Reading`] says which. Decider-4B is causal and read by a pointer head; an
+//! H2O-Lightning (`family::h2o`) lets its attention layers see the whole
+//! prompt, is read from the vocabulary logits of a few tokens, and hands out
+//! the residual stream at some depths besides.
 
 use crate::backend::{
     AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
-    BLOCK_GDN, FEATURE_BRANCH, FEATURE_GRAPH_POINTER, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE, OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_MASK_BRANCH,
+    BLOCK_GDN, FEATURE_BRANCH, FEATURE_GATED_ATTENTION_ALL, FEATURE_GRAPH_POINTER, FEATURE_GRAPH_TAPS, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE, OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_MASK_BRANCH,
     OP_POINTER_HEAD,
 };
 use crate::d1q::{Manifest, SafeTensors};
@@ -151,6 +157,19 @@ struct Layer {
     w_down: usize,
 }
 
+/// How a release reads the trunk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// Causal; a pointer head over the rows of each question. `branch` = run
+    /// a request as one branched sequence when the backend can.
+    Pointer { branch: bool },
+    /// Two-way: the full-attention layers see every row, the gated delta nets
+    /// run forward as ever. Read from the vocabulary logits (the embedding
+    /// table) of chosen tokens at the last row, with that row's residual
+    /// stream after each of `taps` layers (ascending, from 1).
+    Vocabulary { taps: Vec<usize> },
+}
+
 struct Head {
     wq: Tensor,
     bq: Tensor,
@@ -172,7 +191,11 @@ pub struct Model {
     pub manifest: Manifest,
     embed: Tensor,
     final_norm: Tensor,
-    head: Head,
+    /// The pointer head; `None` when the vocabulary is read.
+    head: Option<Head>,
+    /// `Reading::Vocabulary`: every attention row sees every row.
+    two_way: bool,
+    taps: Vec<usize>,
     layers: Vec<Layer>,
     weights: Vec<Weight>,
     quants: Vec<(String, Quant)>,
@@ -183,7 +206,9 @@ pub struct Model {
     /// A request runs as one branched sequence; else as one causal row per question.
     pub branched: bool,
     // Dropped explicitly before the handles they are made from (`Drop for Model`).
-    blocks: Vec<Block>,
+    // Two a layer, in order. An attention half is `None` when the backend's
+    // block does not take the two-way mask: that half then runs as stages.
+    blocks: Vec<Option<Block>>,
     graph: Option<Graph>,
 }
 
@@ -195,14 +220,41 @@ impl Drop for Model {
 }
 
 /// What a level needs of a backend beyond feature level 1.
-fn needs(level: Level) -> Features {
-    let blocks = (1 << BLOCK_GDN) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
+fn needs(level: Level, reading: &Reading, have: &Features) -> Features {
+    let half = OP_ADD | OP_ATTENTION_ROPE | OP_GATE;
+    let blocks = (1 << BLOCK_GDN) | (1 << BLOCK_FFN);
+    let gated = 1 << BLOCK_GATED_ATTENTION;
+    let two_way = matches!(reading, Reading::Vocabulary { .. });
+    let pointer = if two_way { 0 } else { OP_POINTER_HEAD };
     match level {
-        Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | OP_POINTER_HEAD, block_kinds: 0, flags: 0 },
-        Level::Blocks => Features { level: 2, ops: OP_POINTER_HEAD, block_kinds: blocks, flags: FEATURE_PRENORM },
-        Level::Graph => Features { level: 2, ops: 0, block_kinds: blocks, flags: FEATURE_PRENORM | FEATURE_GRAPH_POINTER },
+        Level::Stages => Features { level: 2, ops: half | OP_GDN | pointer, block_kinds: 0, flags: 0 },
+        // two-way attention without a block for it runs as stages
+        Level::Blocks if two_way && !attention_block(have) => Features { level: 2, ops: half, block_kinds: blocks, flags: FEATURE_PRENORM },
+        Level::Blocks => Features { level: 2, ops: pointer, block_kinds: blocks | gated, flags: FEATURE_PRENORM },
+        Level::Graph if two_way => Features { level: 2, ops: 0, block_kinds: blocks | gated, flags: FEATURE_PRENORM | FEATURE_GATED_ATTENTION_ALL | FEATURE_GRAPH_TAPS },
+        Level::Graph => Features { level: 2, ops: 0, block_kinds: blocks | gated, flags: FEATURE_PRENORM | FEATURE_GRAPH_POINTER },
     }
 }
+
+/// Whether the backend's gated-attention block takes the two-way mask.
+fn attention_block(have: &Features) -> bool {
+    have.block_kinds & (1 << BLOCK_GATED_ATTENTION) != 0 && have.flags & FEATURE_GATED_ATTENTION_ALL != 0
+}
+
+/// A request's working buffers at the stages level, made when first used.
+struct Scratch<'a> {
+    n: Buffer,
+    y: Buffer,
+    /// gated delta net: convolved projection, output gate input, decay and write gates, output
+    gdn: Option<[Buffer; 4]>,
+    /// attention: projections, output gate, output
+    attn: Option<[Buffer; 3]>,
+    ffn: Option<[Buffer; 2]>,
+    pool: CodesPool<'a>,
+}
+
+/// Called with the depth (layers run so far, from 1) and the residual stream.
+type Tap<'a> = &'a mut dyn FnMut(usize, &Buffer) -> Result<()>;
 
 impl Model {
     /// Upload a d1q container to the device. Refuses a backend that lacks an
@@ -210,6 +262,11 @@ impl Model {
     /// device does not multiply natively. `branch` = run a request as one
     /// branched sequence when the backend can.
     pub fn load(dev: &Device, st: &SafeTensors, spec: Spec, level: Option<Level>, branch: bool) -> Result<Model> {
+        Self::load_reading(dev, st, spec, level, Reading::Pointer { branch }, "the decider4b family (Qwen3.5 trunk with a pointer head)")
+    }
+
+    /// `load` for a release that reads the trunk its own way; `who` names it in a refusal.
+    pub fn load_reading(dev: &Device, st: &SafeTensors, spec: Spec, level: Option<Level>, reading: Reading, who: &str) -> Result<Model> {
         let manifest = Manifest::from_file(st)?;
         let caps = dev.caps()?;
         let have = dev.features()?;
@@ -224,14 +281,21 @@ impl Model {
                 };
                 let offered: Vec<Level> = [preferred, Level::Graph, Level::Blocks, Level::Stages].into_iter().filter(|l| caps.flags & l.flag() != 0).collect();
                 // the most the backend can run this model at; if none, the refusal below names what the first lacks
-                match offered.iter().find(|l| have.missing(&needs(**l)).is_none()).or(offered.first()) {
+                match offered.iter().find(|l| have.missing(&needs(**l, &reading, &have)).is_none()).or(offered.first()) {
                     Some(l) => *l,
                     None => bail!("backend `{}` reports no usable level", dev.name()),
                 }
             }
         };
-        dev.require(&needs(level), "the decider4b family (Qwen3.5 trunk with a pointer head)")?;
-        let branched = branch
+        dev.require(&needs(level, &reading, &have), who)?;
+        let (two_way, taps) = match &reading {
+            Reading::Pointer { .. } => (false, Vec::new()),
+            Reading::Vocabulary { taps } => (true, taps.clone()),
+        };
+        if !taps.windows(2).all(|w| w[0] < w[1]) || taps.first() == Some(&0) || taps.last().is_some_and(|l| *l > spec.layer_types.len()) {
+            bail!("the residual stream after layers {taps:?} of {}", spec.layer_types.len());
+        }
+        let branched = reading == (Reading::Pointer { branch: true })
             && match level {
                 Level::Stages => have.ops & (OP_MASK_BRANCH | OP_GDN_BRANCH) == (OP_MASK_BRANCH | OP_GDN_BRANCH),
                 _ => have.flags & FEATURE_BRANCH != 0,
@@ -244,16 +308,20 @@ impl Model {
         let g = spec.gdn;
         let embed = ld.float("embed_tokens.weight", spec.vocab, d)?;
         let final_norm = ld.float("norm.weight", 1, d)?;
-        let dp = st.entry("float.pointer.q.weight")?.shape.first().copied().unwrap_or(0);
-        if dp == 0 {
-            bail!("float.pointer.q.weight: no rows");
-        }
-        let head = Head {
-            wq: ld.float("pointer.q.weight", dp, d)?,
-            bq: ld.float("pointer.q.bias", 1, dp)?,
-            wk: ld.float("pointer.k.weight", dp, d)?,
-            bk: ld.float("pointer.k.bias", 1, dp)?,
-            scale: 1.0 / (dp as f32).sqrt(),
+        let head = if two_way {
+            None
+        } else {
+            let dp = st.entry("float.pointer.q.weight")?.shape.first().copied().unwrap_or(0);
+            if dp == 0 {
+                bail!("float.pointer.q.weight: no rows");
+            }
+            Some(Head {
+                wq: ld.float("pointer.q.weight", dp, d)?,
+                bq: ld.float("pointer.q.bias", 1, dp)?,
+                wk: ld.float("pointer.k.weight", dp, d)?,
+                bk: ld.float("pointer.k.bias", 1, dp)?,
+                scale: 1.0 / (dp as f32).sqrt(),
+            })
         };
         let mut layers = Vec::new();
         for (i, kind) in spec.layer_types.iter().enumerate() {
@@ -350,10 +418,12 @@ impl Model {
                         rope_theta: spec.rope_theta,
                         rope_dim: spec.rope_dim,
                         branch: branched,
+                        two_way,
                     },
                 };
-                blocks.push(dev.block(&desc)?);
-                blocks.push(dev.block(&BlockDesc::Ffn {
+                let by_stages = two_way && matches!(l.mixer, Mixer::Attention { .. }) && !attention_block(&have);
+                blocks.push(if by_stages { None } else { Some(dev.block(&desc)?) });
+                blocks.push(Some(dev.block(&BlockDesc::Ffn {
                     norm_in: &l.ffn_norm,
                     q_in: &quants[l.q_ffn_in].1,
                     w_ab: &weights[l.w_gate_up],
@@ -361,15 +431,19 @@ impl Model {
                     w_out: &weights[l.w_down],
                     norm_out: None,
                     eps,
-                })?);
+                })?));
             }
             if level == Level::Graph {
-                graph = Some(dev.graph_pointer(&blocks, &embed, &final_norm, eps, &head.pointer())?);
+                let all: Vec<&Block> = blocks.iter().flatten().collect();
+                graph = Some(match &head {
+                    Some(h) => dev.graph_pointer(&all, &embed, &final_norm, eps, &h.pointer())?,
+                    None => dev.graph(&all, &embed, &final_norm, eps)?,
+                });
             }
         }
         dev.sync().context("uploading the model")?;
         let attention_rows = if caps.attention_query_rows > 0 { caps.attention_query_rows as usize } else { usize::MAX };
-        Ok(Model { dev: dev.clone(), caps, spec, manifest, embed, final_norm, head, layers, weights, quants, linears, attention_rows, level, branched, blocks, graph })
+        Ok(Model { dev: dev.clone(), caps, spec, manifest, embed, final_norm, head, two_way, taps, layers, weights, quants, linears, attention_rows, level, branched, blocks, graph })
     }
 
     /// A linear of the file: its weight on the device, its rows within it, and its input's quantizer.
@@ -396,9 +470,12 @@ impl Model {
         read: &[i32],
         counts: &[u32],
         cancel: Option<&AtomicBool>,
-        mut trace: Option<Trace>,
+        trace: Option<Trace>,
     ) -> Result<Vec<f32>> {
         let t = ids.len();
+        let Some(head) = &self.head else {
+            bail!("this model is read from the vocabulary, not by a pointer head");
+        };
         let rows = match branches {
             Some((state_len, group)) => {
                 if group.len() != t || state_len > t {
@@ -411,110 +488,172 @@ impl Model {
         if t == 0 || read.iter().any(|r| *r < 0 || *r as usize >= t) {
             bail!("forward: {t} ids, rows read {read:?}");
         }
-        let (dev, s) = (&self.dev, &self.spec);
+        self.traceable(&trace)?;
+        if let Some(graph) = &self.graph {
+            return self.dev.graph_run_pointer(graph, ids, rows, read, counts);
+        }
+        let h = self.trunk(ids, rows, cancel, trace, &mut |_, _| Ok(()))?;
+        let picked = self.read_rows(&h, read)?;
+        self.dev.pointer_head(&picked, &head.pointer(), counts)
+    }
+
+    /// One two-way pass over `ids`, read at its last row: the logits of
+    /// `tokens` (vocabulary rows), and that row's residual stream at every
+    /// depth of `Reading::Vocabulary::taps`, one after another.
+    pub fn forward_vocabulary(&self, ids: &[i32], tokens: &[i32], cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<(Vec<f32>, Vec<f32>)> {
+        if !self.two_way {
+            bail!("this model is read by its pointer head, not from the vocabulary");
+        }
+        let Some(last) = ids.len().checked_sub(1) else { bail!("forward: no tokens") };
+        self.traceable(&trace)?;
+        if let Some(graph) = &self.graph {
+            let after: Vec<u32> = self.taps.iter().map(|l| 2 * *l as u32).collect();
+            return self.dev.graph_run_taps(graph, ids, &[last as i32], tokens, &after, &[last as i32]);
+        }
+        let mut kept: Vec<Buffer> = Vec::with_capacity(self.taps.len());
+        let h = self.trunk(ids, Rows::Chain, cancel, trace, &mut |depth, h| {
+            if self.taps.contains(&depth) {
+                let row = self.dev.buffer(1, self.spec.hidden)?;
+                self.dev.gather(h, &[last as i32], &row)?;
+                kept.push(row);
+            }
+            Ok(())
+        })?;
+        let logits = self.dev.head(&self.read_rows(&h, &[last as i32])?, &self.embed, tokens)?;
+        let mut residual = Vec::with_capacity(self.taps.len() * self.spec.hidden);
+        for row in &kept {
+            residual.extend(row.read(0, 1)?);
+        }
+        Ok((logits, residual))
+    }
+
+    fn traceable(&self, trace: &Option<Trace>) -> Result<()> {
         if self.level != Level::Stages && trace.is_some() {
             bail!("intermediate values can only be traced at the stages level");
         }
-        if let Some(graph) = &self.graph {
-            return dev.graph_run_pointer(graph, ids, rows, read, counts);
-        }
+        Ok(())
+    }
+
+    /// The rows an answer is read from, through the final norm.
+    fn read_rows(&self, h: &Buffer, rows: &[i32]) -> Result<Buffer> {
+        let picked = self.dev.buffer(rows.len(), self.spec.hidden)?;
+        self.dev.gather(h, rows, &picked)?;
+        self.dev.rmsnorm(&picked, &self.final_norm, self.spec.norm_eps, None, &picked)?;
+        Ok(picked)
+    }
+
+    /// The hidden state after every layer, at the blocks or the stages level.
+    fn trunk(&self, ids: &[i32], rows: Rows, cancel: Option<&AtomicBool>, mut trace: Option<Trace>, tap: Tap) -> Result<Buffer> {
+        let (dev, t) = (&self.dev, ids.len());
         let check = || -> Result<()> {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
                 return Err(Cancelled.into());
             }
             Ok(())
         };
-        let (d, eps) = (s.hidden, s.norm_eps);
-        let h = dev.buffer(t, d)?;
+        let h = dev.buffer(t, self.spec.hidden)?;
         dev.embed(&self.embed, ids, &h)?;
-        let finish = |h: &Buffer| -> Result<Vec<f32>> {
-            let picked = dev.buffer(read.len(), d)?;
-            dev.gather(h, read, &picked)?;
-            dev.rmsnorm(&picked, &self.final_norm, eps, None, &picked)?;
-            dev.pointer_head(&picked, &self.head.pointer(), counts)
-        };
-        if self.level == Level::Blocks {
-            for block in &self.blocks {
+        let mut scratch: Option<Scratch> = None;
+        for (i, layer) in self.layers.iter().enumerate() {
+            for ffn in [false, true] {
                 check()?;
-                dev.block_run_rows(block, rows, &h)?;
-            }
-            return finish(&h);
-        }
-
-        let shape = s.attn_shape();
-        let (n, y) = (dev.buffer(t, d)?, dev.buffer(t, d)?);
-        let (ffn_ab, ffn_mid) = (dev.buffer(t, 2 * s.intermediate)?, dev.buffer(t, s.intermediate)?);
-        // gated delta net: convolved projection, output gate input, decay and write gates, output
-        let mut gdn: Option<[Buffer; 4]> = None;
-        // attention: projections, output gate, output
-        let mut attn: Option<[Buffer; 3]> = None;
-        // every row's position along its own chain
-        let positions: Option<Vec<i32>> = match rows {
-            Rows::Chain => None,
-            Rows::Branched { state_len, group } => {
-                let mut pos = vec![0i32; t];
-                for i in 0..t {
-                    let first = i >= state_len && (i == state_len || group[i] != group[i - 1]);
-                    pos[i] = if i == 0 { 0 } else if first { state_len as i32 } else { pos[i - 1] + 1 };
+                if let Some(Some(block)) = self.blocks.get(2 * i + ffn as usize) {
+                    dev.block_run_rows(block, rows, &h)?;
+                    continue;
                 }
-                Some(pos)
-            }
-        };
-        let mask = match rows {
-            Rows::Chain => Mask::Window(u32::MAX),
-            Rows::Branched { state_len, group } => Mask::Branch { state_len, group },
-        };
-        let mut pool = CodesPool::new(dev, t);
-        for layer in &self.layers {
-            check()?;
-            dev.rmsnorm(&h, &layer.mixer_norm, eps, None, &n)?;
-            match &layer.mixer {
-                Mixer::DeltaNet { q_in, w_qkv, w_z, ab, kernel, a_log, dt_bias, norm, q_out, w_out } => {
-                    if gdn.is_none() {
-                        gdn = Some([dev.buffer(t, s.gdn_qkv())?, dev.buffer(t, s.gdn_out())?, dev.buffer(t, 2 * s.gdn.value_heads as usize)?, dev.buffer(t, s.gdn_out())?]);
-                    }
-                    let [qkv, z, gates, out] = gdn.as_ref().unwrap();
-                    let c = pool.quantize(&n, &self.quants[*q_in], &mut trace)?;
-                    dev.gemm(c, &self.weights[*w_qkv], qkv)?;
-                    dev.gemm(c, &self.weights[*w_z], z)?;
-                    dev.linear(&n, ab, gates)?;
-                    dev.gdn(qkv, z, gates, &s.gdn, kernel, a_log, dt_bias, norm, eps, rows, out)?;
-                    let c = pool.quantize(out, &self.quants[*q_out], &mut trace)?;
-                    dev.gemm(c, &self.weights[*w_out], &y)?;
+                if scratch.is_none() {
+                    scratch = Some(Scratch { n: dev.buffer(t, self.spec.hidden)?, y: dev.buffer(t, self.spec.hidden)?, gdn: None, attn: None, ffn: None, pool: CodesPool::new(dev, t) });
                 }
-                Mixer::Attention { q_in, w_qkv, w_gate, q_norm, k_norm, q_out, w_o } => {
-                    if attn.is_none() {
-                        let wide = s.heads * s.head_dim;
-                        attn = Some([dev.buffer(t, (s.heads + 2 * s.kv_heads) * s.head_dim)?, dev.buffer(t, wide)?, dev.buffer(t, wide)?]);
-                    }
-                    let [qkv, gate, out] = attn.as_ref().unwrap();
-                    let c = pool.quantize(&n, &self.quants[*q_in], &mut trace)?;
-                    dev.gemm(c, &self.weights[*w_qkv], qkv)?;
-                    dev.gemm(c, &self.weights[*w_gate], gate)?;
-                    dev.attention_prepare_rope(qkv, &shape, q_norm, k_norm, eps, s.rope_theta, s.rope_dim, positions.as_deref())?;
-                    let mut q0 = 0;
-                    while q0 < t {
-                        check()?;
-                        let nq = self.attention_rows.min(t - q0);
-                        dev.attention(qkv, None, &shape, &mask, q0, nq, out)?;
-                        q0 += nq;
-                    }
-                    dev.gate(out, gate, out)?;
-                    let c = pool.quantize(out, &self.quants[*q_out], &mut trace)?;
-                    dev.gemm(c, &self.weights[*w_o], &y)?;
+                let s = scratch.as_mut().unwrap();
+                if ffn {
+                    self.ffn_stages(layer, &h, s, &mut trace)?;
+                } else {
+                    self.mixer_stages(layer, &h, rows, s, &mut trace, &check)?;
                 }
             }
-            dev.add(&h, &y, &h)?;
-            check()?;
-            dev.rmsnorm(&h, &layer.ffn_norm, eps, None, &n)?;
-            let c = pool.quantize(&n, &self.quants[layer.q_ffn_in], &mut trace)?;
-            dev.gemm(c, &self.weights[layer.w_gate_up], &ffn_ab)?;
-            dev.swiglu(&ffn_ab, &ffn_mid)?;
-            let c = pool.quantize(&ffn_mid, &self.quants[layer.q_ffn_mid], &mut trace)?;
-            dev.gemm(c, &self.weights[layer.w_down], &y)?;
-            dev.add(&h, &y, &h)?;
+            tap(i + 1, &h)?;
         }
         check()?;
-        finish(&h)
+        Ok(h)
+    }
+
+    /// `h += mixer(rmsnorm(h))` in single operations.
+    fn mixer_stages(&self, layer: &Layer, h: &Buffer, rows: Rows, scratch: &mut Scratch, trace: &mut Option<Trace>, check: &dyn Fn() -> Result<()>) -> Result<()> {
+        let (dev, s, eps, t) = (&self.dev, &self.spec, self.spec.norm_eps, h.rows);
+        let Scratch { n, y, gdn, attn, pool, .. } = scratch;
+        dev.rmsnorm(h, &layer.mixer_norm, eps, None, n)?;
+        match &layer.mixer {
+            Mixer::DeltaNet { q_in, w_qkv, w_z, ab, kernel, a_log, dt_bias, norm, q_out, w_out } => {
+                if gdn.is_none() {
+                    *gdn = Some([dev.buffer(t, s.gdn_qkv())?, dev.buffer(t, s.gdn_out())?, dev.buffer(t, 2 * s.gdn.value_heads as usize)?, dev.buffer(t, s.gdn_out())?]);
+                }
+                let [qkv, z, gates, out] = gdn.as_ref().unwrap();
+                let c = pool.quantize(n, &self.quants[*q_in], trace)?;
+                dev.gemm(c, &self.weights[*w_qkv], qkv)?;
+                dev.gemm(c, &self.weights[*w_z], z)?;
+                dev.linear(n, ab, gates)?;
+                dev.gdn(qkv, z, gates, &s.gdn, kernel, a_log, dt_bias, norm, eps, rows, out)?;
+                let c = pool.quantize(out, &self.quants[*q_out], trace)?;
+                dev.gemm(c, &self.weights[*w_out], y)?;
+            }
+            Mixer::Attention { q_in, w_qkv, w_gate, q_norm, k_norm, q_out, w_o } => {
+                if attn.is_none() {
+                    let wide = s.heads * s.head_dim;
+                    *attn = Some([dev.buffer(t, (s.heads + 2 * s.kv_heads) * s.head_dim)?, dev.buffer(t, wide)?, dev.buffer(t, wide)?]);
+                }
+                let [qkv, gate, out] = attn.as_ref().unwrap();
+                let shape = s.attn_shape();
+                // every row's position along its own chain
+                let positions: Option<Vec<i32>> = match rows {
+                    Rows::Chain => None,
+                    Rows::Branched { state_len, group } => {
+                        let mut pos = vec![0i32; t];
+                        for i in 0..t {
+                            let first = i >= state_len && (i == state_len || group[i] != group[i - 1]);
+                            pos[i] = if i == 0 { 0 } else if first { state_len as i32 } else { pos[i - 1] + 1 };
+                        }
+                        Some(pos)
+                    }
+                };
+                let one = vec![-1i32; if self.two_way { t } else { 0 }];
+                let mask = match rows {
+                    _ if self.two_way => Mask::Set { state_len: t, group: &one },
+                    Rows::Chain => Mask::Window(u32::MAX),
+                    Rows::Branched { state_len, group } => Mask::Branch { state_len, group },
+                };
+                let c = pool.quantize(n, &self.quants[*q_in], trace)?;
+                dev.gemm(c, &self.weights[*w_qkv], qkv)?;
+                dev.gemm(c, &self.weights[*w_gate], gate)?;
+                dev.attention_prepare_rope(qkv, &shape, q_norm, k_norm, eps, s.rope_theta, s.rope_dim, positions.as_deref())?;
+                let mut q0 = 0;
+                while q0 < t {
+                    check()?;
+                    let nq = self.attention_rows.min(t - q0);
+                    dev.attention(qkv, None, &shape, &mask, q0, nq, out)?;
+                    q0 += nq;
+                }
+                dev.gate(out, gate, out)?;
+                let c = pool.quantize(out, &self.quants[*q_out], trace)?;
+                dev.gemm(c, &self.weights[*w_o], y)?;
+            }
+        }
+        dev.add(h, y, h)
+    }
+
+    /// `h += down(silu(gate(n)) * up(n))`, `n = rmsnorm(h)`, in single operations.
+    fn ffn_stages(&self, layer: &Layer, h: &Buffer, scratch: &mut Scratch, trace: &mut Option<Trace>) -> Result<()> {
+        let (dev, s) = (&self.dev, &self.spec);
+        let Scratch { n, y, ffn, pool, .. } = scratch;
+        if ffn.is_none() {
+            *ffn = Some([dev.buffer(h.rows, 2 * s.intermediate)?, dev.buffer(h.rows, s.intermediate)?]);
+        }
+        let [ab, mid] = ffn.as_ref().unwrap();
+        dev.rmsnorm(h, &layer.ffn_norm, s.norm_eps, None, n)?;
+        let c = pool.quantize(n, &self.quants[layer.q_ffn_in], trace)?;
+        dev.gemm(c, &self.weights[layer.w_gate_up], ab)?;
+        dev.swiglu(ab, mid)?;
+        let c = pool.quantize(mid, &self.quants[layer.q_ffn_mid], trace)?;
+        dev.gemm(c, &self.weights[layer.w_down], y)?;
+        dev.add(h, y, h)
     }
 }

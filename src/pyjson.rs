@@ -72,6 +72,42 @@ fn write_value(out: &mut String, v: &Value, level: usize) {
     }
 }
 
+/// `json.dumps(value, ensure_ascii=False, separators=(item, key))` on one
+/// line; Python's defaults are `", "` and `": "`.
+pub fn dumps_line(v: &Value, item: &str, key: &str) -> String {
+    let mut out = String::new();
+    write_line(&mut out, v, item, key);
+    out
+}
+
+fn write_line(out: &mut String, v: &Value, item: &str, key: &str) {
+    match v {
+        Value::Array(a) => {
+            out.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(item);
+                }
+                write_line(out, x, item, key);
+            }
+            out.push(']');
+        }
+        Value::Object(o) => {
+            out.push('{');
+            for (i, (k, x)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(item);
+                }
+                write_string(out, k);
+                out.push_str(key);
+                write_line(out, x, item, key);
+            }
+            out.push('}');
+        }
+        scalar => write_value(out, scalar, 0),
+    }
+}
+
 /// Python's `ESCAPE` table with ensure_ascii off: quote, backslash and the
 /// control characters below 0x20; everything else as it is.
 fn write_string(out: &mut String, s: &str) {
@@ -166,6 +202,109 @@ pub fn py_str(v: &Value) -> String {
     }
 }
 
+/// `f"{value}"` of any JSON value as Python holds it: `str()` of a scalar,
+/// and `repr()` of a list or a dict, whose inner strings are quoted.
+pub fn py_format(v: &Value) -> String {
+    match v {
+        Value::Array(_) | Value::Object(_) => {
+            let mut out = String::new();
+            write_repr(&mut out, v);
+            out
+        }
+        scalar => py_str(scalar),
+    }
+}
+
+fn write_repr(out: &mut String, v: &Value) {
+    match v {
+        Value::String(s) => write_str_repr(out, s),
+        Value::Array(a) => {
+            out.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_repr(out, x);
+            }
+            out.push(']');
+        }
+        Value::Object(o) => {
+            out.push('{');
+            for (i, (k, x)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_str_repr(out, k);
+                out.push_str(": ");
+                write_repr(out, x);
+            }
+            out.push('}');
+        }
+        scalar => out.push_str(&py_str(scalar)),
+    }
+}
+
+/// Assigned characters `str.isprintable` refuses (control, format, private
+/// use and separators but the space). `repr` also escapes characters no
+/// Unicode version has assigned yet; those are written as they are here.
+const UNPRINTABLE: [(u32, u32); 28] = [
+    (0x0, 0x1f),
+    (0x7f, 0xa0),
+    (0xad, 0xad),
+    (0x600, 0x605),
+    (0x61c, 0x61c),
+    (0x6dd, 0x6dd),
+    (0x70f, 0x70f),
+    (0x890, 0x891),
+    (0x8e2, 0x8e2),
+    (0x1680, 0x1680),
+    (0x180e, 0x180e),
+    (0x2000, 0x200f),
+    (0x2028, 0x202f),
+    (0x205f, 0x2064),
+    (0x2066, 0x206f),
+    (0x3000, 0x3000),
+    (0xe000, 0xf8ff),
+    (0xfeff, 0xfeff),
+    (0xfff9, 0xfffb),
+    (0x110bd, 0x110bd),
+    (0x110cd, 0x110cd),
+    (0x13430, 0x1343f),
+    (0x1bca0, 0x1bca3),
+    (0x1d173, 0x1d17a),
+    (0xe0001, 0xe0001),
+    (0xe0020, 0xe007f),
+    (0xf0000, 0xffffd),
+    (0x100000, 0x10fffd),
+];
+
+/// `repr(str)`: single quotes unless the text has them and no double ones.
+fn write_str_repr(out: &mut String, s: &str) {
+    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    out.push(quote);
+    for c in s.chars() {
+        let n = c as u32;
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c == quote || c == '\\' => {
+                out.push('\\');
+                out.push(c);
+            }
+            c if !UNPRINTABLE.iter().any(|(a, b)| (*a..=*b).contains(&n)) => out.push(c),
+            _ => {
+                let _ = match n {
+                    0..=0xff => write!(out, "\\x{n:02x}"),
+                    0x100..=0xffff => write!(out, "\\u{n:04x}"),
+                    _ => write!(out, "\\U{n:08x}"),
+                };
+            }
+        }
+    }
+    out.push(quote);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,5 +366,16 @@ mod tests {
         assert_eq!(py_str(&json!("x")), "x");
         assert_eq!(py_str(&json!(3)), "3");
         assert_eq!(py_str(&json!(0.5)), "0.5");
+    }
+    #[test]
+    fn one_line_and_repr_as_python_writes_them() {
+        let v: Value = serde_json::from_str(r#"{"a":[1,2.0,null,true,"x\n\"é"],"b":{}}"#).unwrap();
+        assert_eq!(dumps_line(&v, ",", ":"), r#"{"a":[1,2.0,null,true,"x\n\"é"],"b":{}}"#);
+        assert_eq!(dumps_line(&v, ", ", ": "), r#"{"a": [1, 2.0, null, true, "x\n\"é"], "b": {}}"#);
+        // each expectation is CPython's f"{value}"
+        assert_eq!(py_format(&v), r#"{'a': [1, 2.0, None, True, 'x\n"é'], 'b': {}}"#);
+        assert_eq!(py_format(&json!(["it's", "say \"x\"", "it's \"x\"", "\u{ad}\u{1f600}\u{2028}\u{e0001}\\"])), r#"["it's", 'say "x"', 'it\'s "x"', '\xad😀\u2028\U000e0001\\']"#);
+        assert_eq!(py_format(&json!("plain")), "plain");
+        assert_eq!(py_format(&json!(false)), "False");
     }
 }

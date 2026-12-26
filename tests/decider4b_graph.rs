@@ -5,19 +5,27 @@
 //! - every level the backend offers gives the stages level's logits;
 //! - one branched pass gives what one causal row per question gives;
 //! - a backend that lists no branches is driven row by row, and one that
-//!   lists nothing beyond feature level 1 is refused by name.
+//!   lists nothing beyond feature level 1 is refused by name;
+//! - the same trunk read two-way from the vocabulary (the h2o family): every
+//!   level, and a backend whose blocks do not take the two-way mask, give the
+//!   same logits and the same residual stream.
 //!
 //! By default the CPU reference backend is built and used. For another:
 //!   GLINT_TEST_BACKEND=/path/to/libglint_x.so [GLINT_TEST_BACKEND_OPT="k=v"] cargo test --release --test decider4b_graph
 
 use glint::backend::{Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
-use glint::family::decider4b::graph::{Model, Spec};
+use glint::family::decider4b::graph::{Model, Reading, Spec};
 use glint::model::Level;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 fn library() -> PathBuf {
+    static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    BUILT.get_or_init(build).clone()
+}
+
+fn build() -> PathBuf {
     if let Some(p) = std::env::var_os("GLINT_TEST_BACKEND") {
         return PathBuf::from(p);
     }
@@ -225,5 +233,70 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
             let why = format!("{:#}", Model::load(&old, &st, spec(), level, true).err().expect("a level 1 backend cannot run this model"));
             assert!(why.contains("feature level 1") && why.contains("does not implement") && why.contains(what) && why.contains("decider4b"), "{why}");
         }
+    }
+}
+
+#[test]
+fn the_trunk_read_two_way_agrees_at_every_level() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tiny-two-way.d1q.safetensors");
+    write_model(&path);
+    let st = SafeTensors::open(&path).unwrap();
+    let load = |dev: &Device, level: Option<Level>, taps: &[usize]| {
+        Model::load_reading(dev, &st, Spec::from_config(&arch()).unwrap(), level, Reading::Vocabulary { taps: taps.to_vec() }, "the two-way test")
+    };
+    let ids: Vec<i32> = (0..94).map(|i| (i * 7 + 3) % 64).collect();
+    let (labels, taps) = ([5i32, 9, 2], [1usize, 3, 4]);
+    let dev = Device::open(&library(), &options("")).unwrap();
+    let caps = dev.caps().unwrap();
+    let reference_backend = caps.flags & CAP_REFERENCE != 0;
+    let mut want: Option<(Vec<f32>, Vec<f32>)> = None;
+    let mut check = |m: &Model, what: &str| {
+        let got = m.forward_vocabulary(&ids, &labels, None, None).unwrap();
+        assert_eq!((got.0.len(), got.1.len()), (3, 3 * 256));
+        assert!(got.0.iter().chain(&got.1).all(|v| v.is_finite()) && got.0.iter().any(|v| v.abs() > 1e-3));
+        let want = want.get_or_insert_with(|| got.clone());
+        if reference_backend {
+            assert_eq!(&got, want, "{what}: the reference backend's levels agree bit for bit");
+        } else {
+            close(&got.0, &want.0, 0.1, what);
+            close(&got.1, &want.1, 0.1, what);
+        }
+    };
+    let mut ran = Vec::new();
+    for (level, flag) in [(Level::Stages, CAP_STAGES), (Level::Blocks, CAP_BLOCKS), (Level::Graph, CAP_WHOLE_FORWARD)] {
+        if caps.flags & flag == 0 {
+            continue;
+        }
+        match load(&dev, Some(level), &taps) {
+            Ok(m) => {
+                check(&m, &format!("{level:?}"));
+                ran.push(level);
+            }
+            Err(e) => {
+                let why = format!("{e:#}");
+                assert!(why.contains("does not implement"), "{why}");
+                println!("{level:?}: {why}");
+            }
+        }
+    }
+    println!("levels run: {ran:?}");
+    if std::env::var_os("GLINT_TEST_BACKEND").is_some() {
+        return;
+    }
+    assert_eq!(ran, [Level::Stages, Level::Blocks, Level::Graph]);
+    // a backend of before the two-way blocks: its attention halves run as stages, the rest as blocks
+    let older = Device::open(&library(), &options("report=level2")).unwrap();
+    let m = load(&older, Some(Level::Blocks), &taps).unwrap();
+    check(&m, "blocks with attention as stages");
+    let why = format!("{:#}", load(&older, Some(Level::Graph), &taps).err().expect("no two-way blocks"));
+    assert!(why.contains("does not implement") && why.contains("GLINT_FEATURE_GATED_ATTENTION_ALL") && why.contains("the two-way test"), "{why}");
+    // the two ways of reading are not mixed up
+    assert!(m.forward(&ids, None, &[1, 0], &[2], None, None).is_err());
+    let causal = Model::load(&dev, &st, Spec::from_config(&arch()).unwrap(), None, true).unwrap();
+    assert!(causal.forward_vocabulary(&ids, &labels, None, None).is_err());
+    for bad in [&[0usize, 1][..], &[2, 2], &[5]] {
+        assert!(load(&dev, None, bad).is_err(), "{bad:?}");
     }
 }

@@ -986,6 +986,43 @@ int glint_graph_run_features(glint_device* dev, const glint_graph* graph, const 
 /* glint_buffer_alloc, the buffer held in float32. Contents undefined. */
 int glint_buffer_alloc_f32(glint_device* dev, uint64_t rows, uint64_t cols, glint_buffer** out);
 
+/* ------------------------------------------------------------------------ */
+/* Two-way reading of a pre-norm trunk (both optional, each on its own)      */
+/* ------------------------------------------------------------------------ */
+/* For a model whose full-attention layers see the whole prompt while its
+ * gated delta nets run forward, and which is read from vocabulary logits
+ * (glint_graph_create over pre-norm blocks). The host runs such a model on a
+ * backend with neither flag as well: attention through the stage operations
+ * (glint_attention with GLINT_MASK_SET and state_len == T), everything else
+ * through the blocks. */
+
+/* GLINT_BLOCK_GATED_ATTENTION accepts mask_kind GLINT_MASK_SET. The run
+ * context has state_len == T (or more): every row sees every row, `group` is
+ * not read, positions are pos0 + t. A context with rows after the state is
+ * refused with -1. */
+#define GLINT_FEATURE_GATED_ATTENTION_ALL (1ull << 5)
+
+/* glint_graph_run_taps, looked up on its own. */
+#define GLINT_FEATURE_GRAPH_TAPS (1ull << 6)
+
+typedef struct glint_taps {
+    const uint32_t* after; /* [n_after], ascending: tap i is h once the first after[i] blocks of the graph
+                              have run (0: the embedded input; at most the number of blocks) */
+    uint64_t n_after;
+    const int32_t* rows;   /* [n_rows] the rows of h read at every tap */
+    uint64_t n_rows;
+    float* out;            /* [n_after, n_rows, d] float32 */
+} glint_taps;
+
+/* SYNC. glint_graph_run on one single chain (req->state_len == n_tokens),
+ * which also writes rows of the hidden state from between the blocks, as they
+ * are: before the final norm, in the backend's working precision widened to
+ * float32. `taps` may be NULL or empty: then it is glint_graph_run. Blocks of
+ * any listed kind, pre-norm ones included. For a vocabulary graph
+ * (glint_graph_create). */
+int glint_graph_run_taps(glint_device* dev, const glint_graph* graph, const glint_forward_request* req,
+                         const glint_taps* taps, float* out);
+
 #ifdef __cplusplus
 }
 #endif

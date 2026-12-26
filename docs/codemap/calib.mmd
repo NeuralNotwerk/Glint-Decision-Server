@@ -24,16 +24,16 @@ flowchart LR
   N22["ablate.hit"]
   N23["calibrate.save @ decider4b/calibrate.py"]
   N24["dq.runtime"]
-  N25["dq.tokenizer"]
+  N25["dq.tokenizer @ decider4b/dq.py"]
   N26["dq.prepare"]
-  N27["dq.gds_answer"]
-  N28["dq.Decider.__init__"]
+  N27["dq.gds_answer @ decider4b/dq.py"]
+  N28["dq.Decider.__init__ @ decider4b/dq.py"]
   N29["dq.Decider._pass"]
-  N30["dq.Decider.probabilities"]
-  N31["dq.Decider.answer"]
-  N32["dq.answer_all"]
+  N30["dq.Decider.probabilities @ decider4b/dq.py"]
+  N31["dq.Decider.answer @ decider4b/dq.py"]
+  N32["dq.answer_all @ decider4b/dq.py"]
   N33["dq.read_rows"]
-  N34["dq.Group.collect"]
+  N34["dq.Group.collect @ decider4b/dq.py"]
   N35["dq.wrap"]
   N36["dq.wrap.on_pass"]
   N37["dq.cache_dir"]
@@ -62,8 +62,8 @@ flowchart LR
   N60["sample.spaced"]
   N61["selftest.flat"]
   N62["selftest.md"]
-  N63["tricky.add"]
-  N64["tricky.noul"]
+  N63["tricky.add @ decider4b/tricky.py"]
+  N64["tricky.noul @ decider4b/tricky.py"]
   N65["edge_requests.noul"]
   N66["evalq.choose"]
   N67["fp8.table"]
@@ -73,29 +73,54 @@ flowchart LR
   N71["fp8.gptq"]
   N72["fp8.gptq.rel"]
   N73["golden.fwd @ calib/golden.py"]
-  N74["media_ref.Reader.__init__"]
-  N75["media_ref.picture"]
-  N76["media_ref.item"]
-  N77["media_ref.slot_ids"]
-  N78["pack.choose"]
-  N79["pack.pack4 @ calib/pack.py"]
-  N80["pack.unpack4 @ calib/pack.py"]
-  N81["selftest.run"]
-  N82["selftest.f"]
-  N83["spans.spans"]
-  N84["spans.entity_missing"]
-  N85["tokens_ref.Reader.__init__"]
-  N86["typed_stats.note"]
-  N87["v2score.request"]
-  N88["v2score.score"]
-  N89["v2score.score.L"]
-  N90["v2score.score.n"]
-  N91["v2score.requests"]
-  N92["vision_pack.header"]
-  N93["vision_pack.read"]
-  N94["vision_pack.main"]
-  N95["vision_ref.picture"]
-  N96["vision_ref.item"]
+  N74["dq.shim_module"]
+  N75["dq.tokenizer @ h2o/dq.py"]
+  N76["dq.Inline.submit"]
+  N77["dq.refused_by_gds"]
+  N78["dq.Engine.__init__"]
+  N79["dq.Engine.tokenize"]
+  N80["dq.Engine.detokenize"]
+  N81["dq.Engine._run"]
+  N82["dq.Engine.read"]
+  N83["dq.Engine.read_wide"]
+  N84["dq.gds_answer @ h2o/dq.py"]
+  N85["dq.Server.__init__"]
+  N86["dq.Server.__init__.no_images"]
+  N87["dq.Server.decide"]
+  N88["dq.Group.collect @ h2o/dq.py"]
+  N89["dq.load_trunk"]
+  N90["dq.Decider.__init__ @ h2o/dq.py"]
+  N91["dq.Decider.read"]
+  N92["dq.Decider.decide"]
+  N93["dq.Decider.probabilities @ h2o/dq.py"]
+  N94["dq.Decider.answer @ h2o/dq.py"]
+  N95["dq.answer_all @ h2o/dq.py"]
+  N96["tricky.add @ h2o/tricky.py"]
+  N97["tricky.noul @ h2o/tricky.py"]
+  N98["tricky.choice"]
+  N99["media_ref.Reader.__init__"]
+  N100["media_ref.picture"]
+  N101["media_ref.item"]
+  N102["media_ref.slot_ids"]
+  N103["pack.choose"]
+  N104["pack.pack4 @ calib/pack.py"]
+  N105["pack.unpack4 @ calib/pack.py"]
+  N106["selftest.run"]
+  N107["selftest.f"]
+  N108["spans.spans"]
+  N109["spans.entity_missing"]
+  N110["tokens_ref.Reader.__init__"]
+  N111["typed_stats.note"]
+  N112["v2score.request"]
+  N113["v2score.score"]
+  N114["v2score.score.L"]
+  N115["v2score.score.n"]
+  N116["v2score.requests"]
+  N117["vision_pack.header"]
+  N118["vision_pack.read"]
+  N119["vision_pack.main"]
+  N120["vision_ref.picture"]
+  N121["vision_ref.item"]
   N3 --> N2
   N7 --> N8
   N10 --> N9
@@ -127,17 +152,35 @@ flowchart LR
   N71 -->|3x| N68
   N71 --> N69
   N71 -->|2x| N72
-  N76 -->|2x| N75
-  N88 -->|8x| N90
-  N88 -->|13x| N89
-  N94 -->|3x| N92
-  N94 -->|3x| N93
-  N96 -->|2x| N95
+  N81 --> N74
+  N81 --> N79
+  N82 --> N74
+  N82 --> N79
+  N82 --> N81
+  N83 --> N74
+  N83 --> N81
+  N85 --> N74
+  N85 --> N75
+  N87 --> N74
+  N87 --> N77
+  N90 --> N89
+  N92 --> N87
+  N93 --> N92
+  N94 --> N92
+  N94 --> N84
+  N101 -->|2x| N100
+  N113 -->|8x| N115
+  N113 -->|13x| N114
+  N119 -->|3x| N117
+  N119 -->|3x| N118
+  N121 -->|2x| N120
   N17 -->|?| N13
   N17 -->|?| N34
+  N17 -->|?| N88
   N18 -->|?| N12
   N18 -->|?| N16
   N32 -->|?| N31
+  N32 -->|?| N94
   N34 --> N9
   N35 -->|?| N12
   N45 --> N11
@@ -148,5 +191,11 @@ flowchart LR
   N54 --> N42
   N73 --> N9
   N73 --> N11
-  N87 --> N83
-  N91 --> N83
+  N85 -->|?| N78
+  N88 -->|?| N9
+  N90 -->|?| N50
+  N90 -->|?| N85
+  N95 -->|?| N31
+  N95 -->|?| N94
+  N112 --> N108
+  N116 --> N108

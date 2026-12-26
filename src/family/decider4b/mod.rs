@@ -121,6 +121,19 @@ impl Encode for HfTokenizer {
     }
 }
 
+/// The release's tokenizer: `tokenizer/tokenizer.json`, else `tokenizer.json`.
+pub fn load_tokenizer(release: &std::path::Path) -> Result<tokenizers::Tokenizer> {
+    let path = [release.join("tokenizer/tokenizer.json"), release.join("tokenizer.json")]
+        .into_iter()
+        .find(|p| p.is_file())
+        .ok_or_else(|| anyhow!("no tokenizer/tokenizer.json or tokenizer.json in {}", release.display()))?;
+    let mut tok = tokenizers::Tokenizer::from_file(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
+    // transformers encodes with neither; a tokenizer.json may carry settings from elsewhere
+    tok.with_padding(None);
+    tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
+    Ok(tok)
+}
+
 pub struct DeciderText {
     pub prompt: Prompt<HfTokenizer>,
     pub temperature: f64,
@@ -132,14 +145,7 @@ impl DeciderText {
         let arch = arch(src)?;
         Spec::from_config(&arch)?;
         let (temperature, limits) = settings(src, &arch)?;
-        let path = [src.release.join("tokenizer/tokenizer.json"), src.release.join("tokenizer.json")]
-            .into_iter()
-            .find(|p| p.is_file())
-            .ok_or_else(|| anyhow!("no tokenizer/tokenizer.json or tokenizer.json in {}", src.release.display()))?;
-        let mut tok = tokenizers::Tokenizer::from_file(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
-        // transformers encodes with neither; a tokenizer.json may carry settings from elsewhere
-        tok.with_padding(None);
-        tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
+        let tok = load_tokenizer(src.release)?;
         Ok(DeciderText { prompt: Prompt::new(HfTokenizer(tok), limits)?, temperature, max_tokens })
     }
 }

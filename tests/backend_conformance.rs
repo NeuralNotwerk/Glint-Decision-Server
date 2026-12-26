@@ -1011,7 +1011,7 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
     let (rows, counts) = ([81, 75, 79, 89, 84, 86, 88], [3u32, 4]);
     let branched = f.ops & (OP_MASK_BRANCH | OP_GDN_BRANCH) == (OP_MASK_BRANCH | OP_GDN_BRANCH) && f.flags & FEATURE_BRANCH != 0;
 
-    let blocks = |branch: bool| {
+    let blocks = |branch: bool, two_way: bool| {
         vec![
             dev.block(&BlockDesc::Gdn {
                 norm_in: &norms[0],
@@ -1043,6 +1043,7 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
                 rope_theta: 10_000_000.0,
                 rope_dim: 16,
                 branch,
+                two_way,
             })
             .unwrap(),
             dev.block(&BlockDesc::Ffn { norm_in: &norms[2], q_in: &q_fin, w_ab: &w_ab, q_mid: &q_mid, w_out: &w_2, norm_out: None, eps }).unwrap(),
@@ -1051,7 +1052,7 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
     let fused_tol = if caps.flags & CAP_REFERENCE != 0 { tol(&dev) } else { 0.1 };
 
     // the stages in the order the header documents, over `ids` as a chain or a branched sequence
-    let stages = |ids: &[i32], seq: Rows, rows: &[i32], counts: &[u32]| -> (Vec<f32>, Vec<f32>) {
+    let stages = |ids: &[i32], seq: Rows, two_way: bool, rows: &[i32], counts: &[u32]| -> (Vec<f32>, Vec<f32>) {
         let t = ids.len();
         let h = dev.buffer(t, d).unwrap();
         dev.embed(&table, ids, &h).unwrap();
@@ -1080,7 +1081,9 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
         match seq {
             Rows::Chain => {
                 dev.attention_prepare_rope(&qkv, &shape, &qn, &kn, eps, 10_000_000.0, 16, None).unwrap();
-                dev.attention(&qkv, None, &shape, &Mask::Window(u32::MAX), 0, t, &a).unwrap();
+                let one = vec![-1i32; t];
+                let mask = if two_way { Mask::Set { state_len: t, group: &one } } else { Mask::Window(u32::MAX) };
+                dev.attention(&qkv, None, &shape, &mask, 0, t, &a).unwrap();
             }
             Rows::Branched { state_len, group } => {
                 let (_, pos) = ref_chain(state_len, group);
@@ -1104,9 +1107,9 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
         (h.read(0, t).unwrap(), dev.pointer_head(&picked, &head, counts).unwrap())
     };
     let run = |ids: &[i32], seq: Rows, rows: &[i32], counts: &[u32]| {
-        let (want_h, want_logits) = stages(ids, seq, rows, counts);
+        let (want_h, want_logits) = stages(ids, seq, false, rows, counts);
         assert!(want_h.iter().all(|v| v.is_finite()) && want_logits.iter().any(|v| *v != 0.0));
-        let bl = blocks(matches!(seq, Rows::Branched { .. }));
+        let bl = blocks(matches!(seq, Rows::Branched { .. }), false);
         let hb = dev.buffer(ids.len(), d).unwrap();
         dev.embed(&table, ids, &hb).unwrap();
         for b in &bl {
@@ -1135,6 +1138,44 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
         let together = run(&ids, Rows::Branched { state_len, group: &group }, &rows, &counts);
         assert_close(&together, &by_chain, 0.1, "one branched pass against one chain per question");
     }
+
+    // read two-way: every attention row sees every row, the gated delta net still runs forward
+    if f.flags & FEATURE_GATED_ATTENTION_ALL == 0 {
+        return;
+    }
+    let (want_h, _) = stages(&ids, Rows::Chain, true, &rows, &counts);
+    let (one_way, _) = stages(&ids, Rows::Chain, false, &rows, &counts);
+    assert!(want_h.iter().zip(&one_way).any(|(a, b)| (a - b).abs() > 0.01), "the mask makes a difference");
+    let bl = blocks(false, true);
+    let hb = dev.buffer(t, d).unwrap();
+    dev.embed(&table, &ids, &hb).unwrap();
+    let mut after = vec![hb.read(0, t).unwrap()];
+    for b in &bl {
+        dev.block_run_rows(b, Rows::Chain, &hb).unwrap();
+        after.push(hb.read(0, t).unwrap());
+    }
+    assert_close(&after[3], &want_h, fused_tol, "hidden state after the two-way blocks");
+    let branches = Rows::Branched { state_len, group: &group };
+    assert!(dev.block_run_rows(&bl[1], branches, &hb).is_err(), "a two-way block takes no rows after the state");
+
+    // the whole forward, with hidden states read between the blocks
+    if caps.flags & CAP_WHOLE_FORWARD == 0 || f.flags & FEATURE_GRAPH_TAPS == 0 {
+        return;
+    }
+    let graph = dev.graph(&bl, &table, &norms[3], eps).unwrap();
+    let (slots, tokens, tapped) = ([t as i32 - 1, 7], [3i32, 0, 11], [t as i32 - 1, 0, 40]);
+    let (logits, taps) = dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[0, 2, 3], &tapped).unwrap();
+    let want: Vec<f32> = [0, 2, 3].iter().flat_map(|k| tapped.iter().flat_map(|r| after[*k][*r as usize * d..][..d].to_vec()).collect::<Vec<_>>()).collect();
+    assert_close(&taps, &want, fused_tol, "hidden states read between the blocks");
+    let picked = dev.buffer(2, d).unwrap();
+    dev.gather(&hb, &slots, &picked).unwrap(); // hb is as after the third block: the refused run changed nothing
+    dev.rmsnorm(&picked, &norms[3], eps, None, &picked).unwrap();
+    assert_close(&logits, &dev.head(&picked, &table, &tokens).unwrap(), fused_tol, "logits beside the taps");
+    let (plain, none) = dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[], &[]).unwrap();
+    assert!(none.is_empty());
+    assert_close(&plain, &logits, fused_tol, "logits without taps");
+    assert!(dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[4], &tapped).is_err(), "a tap past the last block");
+    assert!(dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[2, 1], &tapped).is_err(), "taps out of order");
 }
 
 // ------------------------------------------------- feature level 3 (vision)

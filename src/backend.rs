@@ -59,6 +59,10 @@ pub const FEATURE_GRAPH_POINTER: u64 = 1 << 2;
 pub const FEATURE_GRAPH_FEATURES: u64 = 1 << 3;
 /// Level 3, optional: float32 buffers on a backend whose working precision is narrower (`glint_buffer_alloc_f32`).
 pub const FEATURE_BUFFER_F32: u64 = 1 << 4;
+/// Optional: gated-attention blocks under the set mask with every row in the state (every row sees every row).
+pub const FEATURE_GATED_ATTENTION_ALL: u64 = 1 << 5;
+/// Level 3, optional: `glint_graph_run_taps`.
+pub const FEATURE_GRAPH_TAPS: u64 = 1 << 6;
 
 /// `glint_grid`: one frame's patch grid, rows in merge-block order.
 #[repr(C)]
@@ -138,10 +142,12 @@ impl Features {
             (BLOCK_GDN, "the gated-delta-net block (GLINT_BLOCK_GDN)"),
             (BLOCK_GATED_ATTENTION, "the gated attention block (GLINT_BLOCK_GATED_ATTENTION)"),
         ];
-        const FLAGS: [(u64, &str); 5] = [
+        const FLAGS: [(u64, &str); 7] = [
             (FEATURE_BUFFER_F32, "float32 buffers (GLINT_FEATURE_BUFFER_F32)"),
             (FEATURE_GRAPH_FEATURES, "the whole forward with vision features (GLINT_FEATURE_GRAPH_FEATURES)"),
             (FEATURE_PRENORM, "pre-norm blocks (GLINT_FEATURE_PRENORM)"),
+            (FEATURE_GATED_ATTENTION_ALL, "gated-attention blocks where every row sees every row (GLINT_FEATURE_GATED_ATTENTION_ALL)"),
+            (FEATURE_GRAPH_TAPS, "the whole forward with hidden states read between blocks (GLINT_FEATURE_GRAPH_TAPS)"),
             (FEATURE_BRANCH, "branched sequences in blocks (GLINT_FEATURE_BRANCH)"),
             (FEATURE_GRAPH_POINTER, "the whole forward with a pointer head (GLINT_FEATURE_GRAPH_POINTER)"),
         ];
@@ -214,6 +220,16 @@ struct RawGatedAttn {
     mask_kind: u32,
     window: u32,
     reserved: u32,
+}
+
+/// `glint_taps`
+#[repr(C)]
+struct RawTaps {
+    after: *const u32,
+    n_after: u64,
+    rows: *const i32,
+    n_rows: u64,
+    out: *mut f32,
 }
 
 /// `glint_pointer_request`
@@ -449,6 +465,8 @@ pub enum BlockDesc<'a> {
         rope_dim: u32,
         /// Branch mask (the run context says where the branches are), else plain causal.
         branch: bool,
+        /// Every row sees every row (`FEATURE_GATED_ATTENTION_ALL`); not with `branch`.
+        two_way: bool,
     },
 }
 
@@ -527,6 +545,8 @@ struct Fns2 {
     graph_run_pointer: unsafe extern "C" fn(Dev, H, *const RawPointerRequest, *mut f32) -> i32,
 }
 
+type RunTaps = unsafe extern "C" fn(Dev, H, *const RawRequest, *const RawTaps, *mut f32) -> i32;
+
 /// The functions feature level 3 adds (the vision path); present together or not at all.
 struct Fns3 {
     scatter: unsafe extern "C" fn(Dev, H, *const i32, u64, H) -> i32,
@@ -544,6 +564,8 @@ struct Inner {
     fns: Fns,
     fns2: Option<Fns2>,
     fns3: Option<Fns3>,
+    /// Optional on its own, whatever the feature level.
+    graph_run_taps: Option<RunTaps>,
     dev: Dev,
     name: String,
     // Never unloaded: device runtimes (OpenMP here, SYCL / CUDA / HIP elsewhere)
@@ -687,6 +709,7 @@ impl Device {
             } else {
                 None
             };
+            let graph_run_taps = lib.get::<RunTaps>(b"glint_graph_run_taps\0").ok().map(|f| *f);
             let abi = (fns.abi_version)();
             if abi != ABI_VERSION {
                 bail!("backend {} speaks ABI {abi}, this gds speaks {ABI_VERSION}", library.display());
@@ -698,7 +721,7 @@ impl Device {
                 let why = CStr::from_ptr((fns.last_error)(std::ptr::null_mut())).to_string_lossy().into_owned();
                 bail!("backend `{name}` could not open a device: {why}");
             }
-            Ok(Device(Arc::new(Inner { fns, fns2, fns3, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
+            Ok(Device(Arc::new(Inner { fns, fns2, fns3, graph_run_taps, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
         }
     }
 
@@ -748,6 +771,9 @@ impl Device {
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.buffer_alloc_f32.is_some()) {
             raw.flags &= !FEATURE_BUFFER_F32;
+        }
+        if self.0.graph_run_taps.is_none() {
+            raw.flags &= !FEATURE_GRAPH_TAPS;
         }
         Ok(Features { level: raw.feature_level, ops: raw.ops, block_kinds: raw.block_kinds, flags: raw.flags })
     }
@@ -1091,7 +1117,7 @@ impl Device {
                     };
                     (self.0.fns.block_create)(self.0.dev, BLOCK_GDN, (&raw as *const RawGdn).cast(), &mut h)
                 }
-                BlockDesc::GatedAttention { norm_in, q_in, w_qkv, w_gate, q_norm, k_norm, q_out, w_o, eps, shape, rope_theta, rope_dim, branch } => {
+                BlockDesc::GatedAttention { norm_in, q_in, w_qkv, w_gate, q_norm, k_norm, q_out, w_o, eps, shape, rope_theta, rope_dim, branch, two_way } => {
                     let raw = RawGatedAttn {
                         norm_in: norm_in.h,
                         q_in: q_in.h,
@@ -1106,7 +1132,7 @@ impl Device {
                         shape,
                         rope_theta,
                         rope_dim,
-                        mask_kind: if branch { MASK_BRANCH } else { MASK_WINDOW },
+                        mask_kind: if two_way { MASK_SET } else if branch { MASK_BRANCH } else { MASK_WINDOW },
                         window: u32::MAX,
                         reserved: 0,
                     };
@@ -1134,15 +1160,15 @@ impl Device {
     }
 
     /// Level 3 with a pointer head. Blocks and tensors must outlive it.
-    pub fn graph_pointer(&self, blocks: &[Block], embed: &Tensor, final_norm: &Tensor, eps: f32, head: &Pointer) -> Result<Graph> {
+    pub fn graph_pointer(&self, blocks: &[impl std::borrow::Borrow<Block>], embed: &Tensor, final_norm: &Tensor, eps: f32, head: &Pointer) -> Result<Graph> {
         let f = self.fns2()?;
-        let raw: Vec<H> = blocks.iter().map(|b| b.h).collect();
+        let raw: Vec<H> = blocks.iter().map(|b| b.borrow().h).collect();
         let mut h: H = std::ptr::null_mut();
         let head = head.raw();
         self.check("graph_create_pointer", unsafe {
             (f.graph_create_pointer)(self.0.dev, raw.as_ptr(), raw.len() as u64, embed.h, final_norm.h, eps, &head, &mut h)
         })?;
-        Ok(Graph { dev: self.clone(), h })
+        Ok(Graph { dev: self.clone(), h, width: embed.cols })
     }
 
     /// One request through a pointer graph: per question, logits of its
@@ -1169,13 +1195,13 @@ impl Device {
     }
 
     /// Level 3: the whole model. Blocks and tensors must outlive it.
-    pub fn graph(&self, blocks: &[Block], embed: &Tensor, final_norm: &Tensor, eps: f32) -> Result<Graph> {
-        let raw: Vec<H> = blocks.iter().map(|b| b.h).collect();
+    pub fn graph(&self, blocks: &[impl std::borrow::Borrow<Block>], embed: &Tensor, final_norm: &Tensor, eps: f32) -> Result<Graph> {
+        let raw: Vec<H> = blocks.iter().map(|b| b.borrow().h).collect();
         let mut h: H = std::ptr::null_mut();
         self.check("graph_create", unsafe {
             (self.0.fns.graph_create)(self.0.dev, raw.as_ptr(), raw.len() as u64, embed.h, final_norm.h, eps, &mut h)
         })?;
-        Ok(Graph { dev: self.clone(), h })
+        Ok(Graph { dev: self.clone(), h, width: embed.cols })
     }
 
     // ------------------------------------------- feature level 3: vision
@@ -1270,6 +1296,29 @@ impl Device {
         Ok(out)
     }
 
+    /// One chain through the whole graph, and hidden states from between its
+    /// blocks: (logits [slots.len() * tokens.len()], the rows `rows` of h
+    /// after each of the first `after[i]` blocks, [after.len(), rows.len(), d]).
+    pub fn graph_run_taps(&self, graph: &Graph, ids: &[i32], slots: &[i32], tokens: &[i32], after: &[u32], rows: &[i32]) -> Result<(Vec<f32>, Vec<f32>)> {
+        let run = self.0.graph_run_taps.ok_or_else(|| anyhow!("backend `{}` has no glint_graph_run_taps", self.0.name))?;
+        let group = vec![-1i32; ids.len()];
+        let req = RawRequest {
+            ids: ids.as_ptr(),
+            n_tokens: ids.len() as u64,
+            state_len: ids.len() as u64,
+            group: group.as_ptr(),
+            slot_rows: slots.as_ptr(),
+            n_slots: slots.len() as u64,
+            token_ids: tokens.as_ptr(),
+            n_head_tokens: tokens.len() as u64,
+        };
+        let mut out = vec![0f32; slots.len() * tokens.len()];
+        let mut tapped = vec![0f32; after.len() * rows.len() * graph.width];
+        let taps = RawTaps { after: after.as_ptr(), n_after: after.len() as u64, rows: rows.as_ptr(), n_rows: rows.len() as u64, out: tapped.as_mut_ptr() };
+        self.check("graph_run_taps", unsafe { run(self.0.dev, graph.h, &req, &taps, out.as_mut_ptr()) })?;
+        Ok((out, tapped))
+    }
+
     /// One request through the whole graph: logits [slots.len() * tokens.len()].
     pub fn graph_run(&self, graph: &Graph, ids: &[i32], state_len: usize, group: &[i32], slots: &[i32], tokens: &[i32]) -> Result<Vec<f32>> {
         if group.len() != ids.len() {
@@ -1337,7 +1386,7 @@ handle!(
 );
 handle!(
     /// The whole model (level 3).
-    Graph, graph_free, {}
+    Graph, graph_free, { width: usize }
 );
 
 impl Buffer {

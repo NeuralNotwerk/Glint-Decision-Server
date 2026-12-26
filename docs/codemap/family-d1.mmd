@@ -15,546 +15,489 @@ flowchart LR
   N9["glint_decision_server::backend::Device::embed"]
   N10["glint_decision_server::backend::Device::rmsnorm"]
   N11["glint_decision_server::backend::Device::gemm"]
-  N12["glint_decision_server::backend::Device::linear"]
-  N13["glint_decision_server::backend::Device::swiglu"]
-  N14["glint_decision_server::backend::Device::conv_gate"]
-  N15["glint_decision_server::backend::Device::attention_prepare"]
-  N16["glint_decision_server::backend::Device::attention"]
-  N17["glint_decision_server::backend::Device::gather"]
-  N18["glint_decision_server::backend::Device::head"]
-  N19["glint_decision_server::backend::Device::add"]
-  N20["glint_decision_server::backend::Device::linear_bias"]
-  N21["glint_decision_server::backend::Device::block"]
-  N22["glint_decision_server::backend::Device::block_run"]
-  N23["glint_decision_server::backend::Device::graph"]
-  N24["glint_decision_server::backend::Device::scatter"]
-  N25["glint_decision_server::backend::Device::layernorm"]
-  N26["glint_decision_server::backend::Device::gelu"]
-  N27["glint_decision_server::backend::Device::merge_rows"]
-  N28["glint_decision_server::backend::Device::conv2d_gate"]
-  N29["glint_decision_server::backend::Device::attention_prepare_axial"]
-  N30["glint_decision_server::backend::Device::graph_run_features"]
-  N31["glint_decision_server::backend::Device::graph_run"]
-  N32["glint_decision_server::backend::Buffer::write"]
-  N33["glint_decision_server::check::golden"]
-  N34["glint_decision_server::check::vision"]
-  N35["glint_decision_server::contract::round_half_even"]
-  N36["glint_decision_server::contract::is_close"]
-  N37["glint_decision_server::contract::Question::grid"]
-  N38["glint_decision_server::contract::parse_question"]
-  N39["glint_decision_server::contract::parse_question_of"]
-  N40["glint_decision_server::contract::parse_questions"]
-  N41["glint_decision_server::contract::parse_questions_of"]
-  N42["glint_decision_server::contract::body_object"]
-  N43["glint_decision_server::d1q::SafeTensors::open"]
-  N44["glint_decision_server::d1q::Manifest::from_file"]
-  N45["glint_decision_server::d1q::Manifest::cost"]
-  N46["glint_decision_server::engine::Engine::load"]
-  N47["glint_decision_server::engine::Engine::run"]
-  N48["glint_decision_server::family::d1::graph::Spec::from_config"]
-  N49["glint_decision_server::family::d1::graph::Spec::num"]
-  N50["glint_decision_server::family::d1::graph::Spec::rope"]
-  N51["glint_decision_server::family::d1::graph::&lt;Model as Drop&gt;::drop"]
-  N52["glint_decision_server::family::d1::graph::Model::load"]
-  N53["glint_decision_server::family::d1::graph::Model::l"]
-  N54["glint_decision_server::family::d1::graph::Model::linear"]
-  N55["glint_decision_server::family::d1::graph::Model::linear_names"]
-  N56["glint_decision_server::family::d1::graph::Model::forward"]
-  N57["glint_decision_server::family::d1::graph::Model::check"]
-  N58["glint_decision_server::family::d1::&lt;D1 as Family&gt;::name"]
-  N59["glint_decision_server::family::d1::&lt;D1 as Family&gt;::architectures"]
-  N60["glint_decision_server::family::d1::&lt;D1 as Family&gt;::text"]
-  N61["glint_decision_server::family::d1::&lt;D1 as Family&gt;::load"]
-  N62["glint_decision_server::family::d1::&lt;D1 as Family&gt;::id"]
-  N63["glint_decision_server::family::d1::&lt;HfTokenizer as Encode&gt;::encode"]
-  N64["glint_decision_server::family::d1::&lt;HfTokenizer as Encode&gt;::spans"]
-  N65["glint_decision_server::family::d1::D1Text::load"]
-  N66["glint_decision_server::family::d1::D1Text::text_of"]
-  N67["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::prepare"]
-  N68["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::max_tokens"]
-  N69["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::limit_tokens"]
-  N70["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::media"]
-  N71["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::answer"]
-  N72["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::capabilities"]
-  N73["glint_decision_server::family::d1::D1Model::vision_features"]
-  N74["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::level"]
-  N75["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::device"]
-  N76["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::linear"]
-  N77["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::linear_names"]
-  N78["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::takes_media"]
-  N79["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::vision_features"]
-  N80["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::probabilities"]
-  N81["glint_decision_server::family::d1::prompt::Encode::encode"]
-  N82["glint_decision_server::family::d1::prompt::Encode::spans"]
-  N83["glint_decision_server::family::d1::prompt::py_g"]
-  N84["glint_decision_server::family::d1::prompt::strip"]
-  N85["glint_decision_server::family::d1::prompt::option_codes"]
-  N86["glint_decision_server::family::d1::prompt::letter"]
-  N87["glint_decision_server::family::d1::prompt::fallback_pool"]
-  N88["glint_decision_server::family::d1::prompt::option_line"]
-  N89["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::new"]
-  N90["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::plain"]
-  N91["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::single"]
-  N92["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::single_ids"]
-  N93["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::aliases"]
-  N94["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::take"]
-  N95["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::number_ids"]
-  N96["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::grid_slot"]
-  N97["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::edge_groups"]
-  N98["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::reads_boxes"]
-  N99["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::question_block"]
-  N100["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::side"]
-  N101["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::slot_groups"]
-  N102["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::yes_no"]
-  N103["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::readout_groups"]
-  N104["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::state_block"]
-  N105["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::header"]
-  N106["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::prefix_text"]
-  N107["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::suffix_text"]
-  N108["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::suffix_layout"]
-  N109["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::sequences"]
-  N110["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::positions"]
-  N111["glint_decision_server::family::d1::prompt::tests::&lt;Toy as Encode&gt;::encode"]
-  N112["glint_decision_server::family::d1::prompt::tests::&lt;Toy as Encode&gt;::spans"]
-  N113["glint_decision_server::family::d1::prompt::tests::toy"]
-  N114["glint_decision_server::family::d1::prompt::tests::noul"]
-  N115["glint_decision_server::family::d1::prompt::tests::option_codes_follow_the_release"]
-  N116["glint_decision_server::family::d1::prompt::tests::question_blocks"]
-  N117["glint_decision_server::family::d1::prompt::tests::readout_groups_score_each_form"]
-  N118["glint_decision_server::family::d1::prompt::tests::special_tokens_in_caller_text_are_broken"]
-  N119["glint_decision_server::family::d1::prompt::tests::prefix_and_suffix_text"]
-  N120["glint_decision_server::family::d1::prompt::tests::a_set_packs_questions_after_the_state"]
-  N121["glint_decision_server::family::d1::prompt::tests::requests_are_refused_with_what_to_change"]
-  N122["glint_decision_server::family::d1::prompt::tests::bad"]
-  N123["glint_decision_server::family::d1::prompt::tests::numbers_print_as_python_g"]
-  N124["glint_decision_server::family::d1::prompt::tests::typed_questions_mark_their_answer_positions"]
-  N125["glint_decision_server::family::d1::tower::TowerSpec::from_config"]
-  N126["glint_decision_server::family::d1::tower::TowerSpec::n"]
-  N127["glint_decision_server::family::d1::tower::TowerSpec::needs"]
-  N128["glint_decision_server::family::d1::tower::has_section"]
-  N129["glint_decision_server::family::d1::tower::Tower::load"]
-  N130["glint_decision_server::family::d1::tower::Tower::find"]
-  N131["glint_decision_server::family::d1::tower::Tower::float"]
-  N132["glint_decision_server::family::d1::tower::Tower::t"]
-  N133["glint_decision_server::family::d1::tower::Tower::p"]
-  N134["glint_decision_server::family::d1::tower::Tower::l"]
-  N135["glint_decision_server::family::d1::tower::Tower::float_bits"]
-  N136["glint_decision_server::family::d1::tower::Tower::buffer"]
-  N137["glint_decision_server::family::d1::tower::Tower::encode"]
-  N138["glint_decision_server::family::d1::tower::Tower::check"]
-  N139["glint_decision_server::family::d1::tower::Tower::project"]
-  N140["glint_decision_server::family::d1::tower::Tower::features"]
-  N141["glint_decision_server::family::d1::vision::uint"]
-  N142["glint_decision_server::family::d1::vision::levels"]
-  N143["glint_decision_server::family::d1::vision::three"]
-  N144["glint_decision_server::family::d1::vision::py_round"]
-  N145["glint_decision_server::family::d1::vision::Processor::from_config"]
-  N146["glint_decision_server::family::d1::vision::Processor::id"]
-  N147["glint_decision_server::family::d1::vision::Processor::factor"]
-  N148["glint_decision_server::family::d1::vision::Processor::patch_dim"]
-  N149["glint_decision_server::family::d1::vision::Processor::capped"]
-  N150["glint_decision_server::family::d1::vision::Processor::image_size"]
-  N151["glint_decision_server::family::d1::vision::Processor::video_size"]
-  N152["glint_decision_server::family::d1::vision::Processor::sampled"]
-  N153["glint_decision_server::family::d1::vision::Processor::patches"]
-  N154["glint_decision_server::family::d1::vision::Processor::image"]
-  N155["glint_decision_server::family::d1::vision::Processor::video"]
-  N156["glint_decision_server::family::d1::vision::Processor::clip"]
-  N157["glint_decision_server::family::d1::vision::Processor::sampled_video"]
-  N158["glint_decision_server::family::d1::vision::Processor::at"]
-  N159["glint_decision_server::family::d1::vision::Processor::process"]
-  N160["glint_decision_server::family::d1::vision::tests::processor"]
-  N161["glint_decision_server::family::d1::vision::tests::side"]
-  N162["glint_decision_server::family::d1::vision::tests::sizes_follow_the_release"]
-  N163["glint_decision_server::family::d1::vision::tests::frames_are_sampled_at_two_a_second"]
-  N164["glint_decision_server::family::d1::vision::tests::a_picture_becomes_merge_ordered_patches"]
-  N165["glint_decision_server::family::d1::vision::tests::patch_of"]
-  N166["glint_decision_server::family::d1::vision::tests::a_video_is_pairs_of_frames_with_their_times"]
-  N167["glint_decision_server::family::d1::vision::tests::frame"]
-  N168["glint_decision_server::family::decider4b::graph::Model::linear"]
-  N169["glint_decision_server::family::decider4b::graph::Model::forward"]
-  N170["glint_decision_server::family::decider4b::&lt;HfTokenizer as Encode&gt;::encode"]
-  N171["glint_decision_server::family::decider4b::DeciderText::load"]
-  N172["glint_decision_server::family::decider4b::&lt;DeciderModel as Loaded&gt;::linear"]
-  N173["glint_decision_server::family::decider4b::prompt::Prompt&lt;T&gt;::new"]
-  N174["glint_decision_server::family::decider4b::prompt::tests::&lt;Chars as Encode&gt;::encode"]
-  N175["glint_decision_server::family::load::CodesPool&lt;'a&gt;::new"]
-  N176["glint_decision_server::family::load::CodesPool&lt;'a&gt;::quantize"]
-  N177["glint_decision_server::family::load::Loader&lt;'a&gt;::new"]
-  N178["glint_decision_server::family::load::Loader&lt;'a&gt;::float"]
-  N179["glint_decision_server::family::load::Loader&lt;'a&gt;::quant"]
-  N180["glint_decision_server::family::load::Loader&lt;'a&gt;::weight"]
-  N181["glint_decision_server::family::Source&lt;'_&gt;::read"]
-  N182["glint_decision_server::family::Source&lt;'_&gt;::arch"]
-  N183["glint_decision_server::family::names"]
-  N184["glint_decision_server::family::find"]
-  N185["glint_decision_server::load"]
-  N186["glint_decision_server::run"]
-  N187["glint_decision_server::media::clip::Clip::frames"]
-  N188["glint_decision_server::media::parse"]
-  N189["glint_decision_server::media::present"]
-  N190["glint_decision_server::media::resample::Rgb::new"]
-  N191["glint_decision_server::media::resample::pillow_bicubic"]
-  N192["glint_decision_server::media::resample::torch_bicubic"]
-  N193["glint_decision_server::model::Level::flag"]
-  N194["glint_decision_server::pyjson::dumps_indent2"]
-  N195["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
-  N196["glint_decision_server::readout::Calibration::load"]
-  N197["glint_decision_server::readout::Calibration::temperature"]
-  N198["glint_decision_server::readout::Grid::step"]
-  N199["glint_decision_server::readout::Grid::value"]
-  N200["glint_decision_server::readout::answer_typed"]
-  N201["glint_decision_server::readout::probabilities"]
-  N202["glint_decision_server::server::capabilities"]
-  N203["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N12["glint_decision_server::backend::Device::swiglu"]
+  N13["glint_decision_server::backend::Device::conv_gate"]
+  N14["glint_decision_server::backend::Device::attention_prepare"]
+  N15["glint_decision_server::backend::Device::attention"]
+  N16["glint_decision_server::backend::Device::gather"]
+  N17["glint_decision_server::backend::Device::head"]
+  N18["glint_decision_server::backend::Device::add"]
+  N19["glint_decision_server::backend::Device::linear_bias"]
+  N20["glint_decision_server::backend::Device::block"]
+  N21["glint_decision_server::backend::Device::block_run"]
+  N22["glint_decision_server::backend::Device::graph"]
+  N23["glint_decision_server::backend::Device::scatter"]
+  N24["glint_decision_server::backend::Device::layernorm"]
+  N25["glint_decision_server::backend::Device::gelu"]
+  N26["glint_decision_server::backend::Device::merge_rows"]
+  N27["glint_decision_server::backend::Device::conv2d_gate"]
+  N28["glint_decision_server::backend::Device::attention_prepare_axial"]
+  N29["glint_decision_server::backend::Device::graph_run_features"]
+  N30["glint_decision_server::backend::Device::graph_run"]
+  N31["glint_decision_server::backend::Buffer::write"]
+  N32["glint_decision_server::check::golden"]
+  N33["glint_decision_server::check::vision"]
+  N34["glint_decision_server::contract::round_half_even"]
+  N35["glint_decision_server::contract::is_close"]
+  N36["glint_decision_server::contract::Question::grid"]
+  N37["glint_decision_server::contract::parse_question"]
+  N38["glint_decision_server::contract::parse_question_of"]
+  N39["glint_decision_server::contract::parse_questions"]
+  N40["glint_decision_server::contract::parse_questions_of"]
+  N41["glint_decision_server::contract::body_object"]
+  N42["glint_decision_server::d1q::SafeTensors::open"]
+  N43["glint_decision_server::d1q::Manifest::from_file"]
+  N44["glint_decision_server::d1q::Manifest::cost"]
+  N45["glint_decision_server::engine::Engine::load"]
+  N46["glint_decision_server::engine::Engine::run"]
+  N47["glint_decision_server::family::d1::graph::Spec::from_config"]
+  N48["glint_decision_server::family::d1::graph::Spec::num"]
+  N49["glint_decision_server::family::d1::graph::Spec::rope"]
+  N50["glint_decision_server::family::d1::graph::&lt;Model as Drop&gt;::drop"]
+  N51["glint_decision_server::family::d1::graph::Model::load"]
+  N52["glint_decision_server::family::d1::graph::Model::l"]
+  N53["glint_decision_server::family::d1::graph::Model::linear"]
+  N54["glint_decision_server::family::d1::graph::Model::linear_names"]
+  N55["glint_decision_server::family::d1::graph::Model::forward"]
+  N56["glint_decision_server::family::d1::graph::Model::check"]
+  N57["glint_decision_server::family::d1::&lt;D1 as Family&gt;::name"]
+  N58["glint_decision_server::family::d1::&lt;D1 as Family&gt;::architectures"]
+  N59["glint_decision_server::family::d1::&lt;D1 as Family&gt;::text"]
+  N60["glint_decision_server::family::d1::&lt;D1 as Family&gt;::load"]
+  N61["glint_decision_server::family::d1::&lt;D1 as Family&gt;::id"]
+  N62["glint_decision_server::family::d1::&lt;HfTokenizer as Encode&gt;::encode"]
+  N63["glint_decision_server::family::d1::&lt;HfTokenizer as Encode&gt;::spans"]
+  N64["glint_decision_server::family::d1::D1Text::load"]
+  N65["glint_decision_server::family::d1::D1Text::text_of"]
+  N66["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::prepare"]
+  N67["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::max_tokens"]
+  N68["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::limit_tokens"]
+  N69["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::media"]
+  N70["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::answer"]
+  N71["glint_decision_server::family::d1::&lt;D1Text as Text&gt;::capabilities"]
+  N72["glint_decision_server::family::d1::D1Model::vision_features"]
+  N73["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::level"]
+  N74["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::device"]
+  N75["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::linear"]
+  N76["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::linear_names"]
+  N77["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::takes_media"]
+  N78["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::vision_features"]
+  N79["glint_decision_server::family::d1::&lt;D1Model as Loaded&gt;::probabilities"]
+  N80["glint_decision_server::family::d1::prompt::Encode::encode"]
+  N81["glint_decision_server::family::d1::prompt::Encode::spans"]
+  N82["glint_decision_server::family::d1::prompt::py_g"]
+  N83["glint_decision_server::family::d1::prompt::strip"]
+  N84["glint_decision_server::family::d1::prompt::option_codes"]
+  N85["glint_decision_server::family::d1::prompt::letter"]
+  N86["glint_decision_server::family::d1::prompt::fallback_pool"]
+  N87["glint_decision_server::family::d1::prompt::option_line"]
+  N88["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::new"]
+  N89["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::plain"]
+  N90["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::single"]
+  N91["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::single_ids"]
+  N92["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::aliases"]
+  N93["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::take"]
+  N94["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::number_ids"]
+  N95["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::grid_slot"]
+  N96["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::edge_groups"]
+  N97["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::reads_boxes"]
+  N98["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::question_block"]
+  N99["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::side"]
+  N100["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::slot_groups"]
+  N101["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::yes_no"]
+  N102["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::readout_groups"]
+  N103["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::state_block"]
+  N104["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::header"]
+  N105["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::prefix_text"]
+  N106["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::suffix_text"]
+  N107["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::suffix_layout"]
+  N108["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::sequences"]
+  N109["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::positions"]
+  N110["glint_decision_server::family::d1::prompt::tests::&lt;Toy as Encode&gt;::encode"]
+  N111["glint_decision_server::family::d1::prompt::tests::&lt;Toy as Encode&gt;::spans"]
+  N112["glint_decision_server::family::d1::prompt::tests::toy"]
+  N113["glint_decision_server::family::d1::prompt::tests::noul"]
+  N114["glint_decision_server::family::d1::prompt::tests::option_codes_follow_the_release"]
+  N115["glint_decision_server::family::d1::prompt::tests::question_blocks"]
+  N116["glint_decision_server::family::d1::prompt::tests::readout_groups_score_each_form"]
+  N117["glint_decision_server::family::d1::prompt::tests::special_tokens_in_caller_text_are_broken"]
+  N118["glint_decision_server::family::d1::prompt::tests::prefix_and_suffix_text"]
+  N119["glint_decision_server::family::d1::prompt::tests::a_set_packs_questions_after_the_state"]
+  N120["glint_decision_server::family::d1::prompt::tests::requests_are_refused_with_what_to_change"]
+  N121["glint_decision_server::family::d1::prompt::tests::bad"]
+  N122["glint_decision_server::family::d1::prompt::tests::numbers_print_as_python_g"]
+  N123["glint_decision_server::family::d1::prompt::tests::typed_questions_mark_their_answer_positions"]
+  N124["glint_decision_server::family::d1::tower::TowerSpec::from_config"]
+  N125["glint_decision_server::family::d1::tower::TowerSpec::n"]
+  N126["glint_decision_server::family::d1::tower::TowerSpec::needs"]
+  N127["glint_decision_server::family::d1::tower::has_section"]
+  N128["glint_decision_server::family::d1::tower::Tower::load"]
+  N129["glint_decision_server::family::d1::tower::Tower::find"]
+  N130["glint_decision_server::family::d1::tower::Tower::float"]
+  N131["glint_decision_server::family::d1::tower::Tower::t"]
+  N132["glint_decision_server::family::d1::tower::Tower::p"]
+  N133["glint_decision_server::family::d1::tower::Tower::l"]
+  N134["glint_decision_server::family::d1::tower::Tower::float_bits"]
+  N135["glint_decision_server::family::d1::tower::Tower::buffer"]
+  N136["glint_decision_server::family::d1::tower::Tower::encode"]
+  N137["glint_decision_server::family::d1::tower::Tower::check"]
+  N138["glint_decision_server::family::d1::tower::Tower::project"]
+  N139["glint_decision_server::family::d1::tower::Tower::features"]
+  N140["glint_decision_server::family::d1::vision::uint"]
+  N141["glint_decision_server::family::d1::vision::levels"]
+  N142["glint_decision_server::family::d1::vision::three"]
+  N143["glint_decision_server::family::d1::vision::py_round"]
+  N144["glint_decision_server::family::d1::vision::Processor::from_config"]
+  N145["glint_decision_server::family::d1::vision::Processor::id"]
+  N146["glint_decision_server::family::d1::vision::Processor::factor"]
+  N147["glint_decision_server::family::d1::vision::Processor::patch_dim"]
+  N148["glint_decision_server::family::d1::vision::Processor::capped"]
+  N149["glint_decision_server::family::d1::vision::Processor::image_size"]
+  N150["glint_decision_server::family::d1::vision::Processor::video_size"]
+  N151["glint_decision_server::family::d1::vision::Processor::sampled"]
+  N152["glint_decision_server::family::d1::vision::Processor::patches"]
+  N153["glint_decision_server::family::d1::vision::Processor::image"]
+  N154["glint_decision_server::family::d1::vision::Processor::video"]
+  N155["glint_decision_server::family::d1::vision::Processor::clip"]
+  N156["glint_decision_server::family::d1::vision::Processor::sampled_video"]
+  N157["glint_decision_server::family::d1::vision::Processor::at"]
+  N158["glint_decision_server::family::d1::vision::Processor::process"]
+  N159["glint_decision_server::family::d1::vision::tests::processor"]
+  N160["glint_decision_server::family::d1::vision::tests::side"]
+  N161["glint_decision_server::family::d1::vision::tests::sizes_follow_the_release"]
+  N162["glint_decision_server::family::d1::vision::tests::frames_are_sampled_at_two_a_second"]
+  N163["glint_decision_server::family::d1::vision::tests::a_picture_becomes_merge_ordered_patches"]
+  N164["glint_decision_server::family::d1::vision::tests::patch_of"]
+  N165["glint_decision_server::family::d1::vision::tests::a_video_is_pairs_of_frames_with_their_times"]
+  N166["glint_decision_server::family::d1::vision::tests::frame"]
+  N167["glint_decision_server::family::decider4b::DeciderText::load"]
+  N168["glint_decision_server::family::decider4b::prompt::Prompt&lt;T&gt;::new"]
+  N169["glint_decision_server::family::h2o::prompt::options_of_request"]
+  N170["glint_decision_server::family::load::CodesPool&lt;'a&gt;::new"]
+  N171["glint_decision_server::family::load::CodesPool&lt;'a&gt;::quantize"]
+  N172["glint_decision_server::family::load::Loader&lt;'a&gt;::new"]
+  N173["glint_decision_server::family::load::Loader&lt;'a&gt;::float"]
+  N174["glint_decision_server::family::load::Loader&lt;'a&gt;::quant"]
+  N175["glint_decision_server::family::load::Loader&lt;'a&gt;::weight"]
+  N176["glint_decision_server::family::Source&lt;'_&gt;::read"]
+  N177["glint_decision_server::family::Source&lt;'_&gt;::arch"]
+  N178["glint_decision_server::family::names"]
+  N179["glint_decision_server::family::find"]
+  N180["glint_decision_server::load"]
+  N181["glint_decision_server::run"]
+  N182["glint_decision_server::media::clip::Clip::frames"]
+  N183["glint_decision_server::media::parse"]
+  N184["glint_decision_server::media::present"]
+  N185["glint_decision_server::media::resample::Rgb::new"]
+  N186["glint_decision_server::media::resample::pillow_bicubic"]
+  N187["glint_decision_server::media::resample::torch_bicubic"]
+  N188["glint_decision_server::model::Level::flag"]
+  N189["glint_decision_server::pyjson::dumps_indent2"]
+  N190["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
+  N191["glint_decision_server::readout::Calibration::load"]
+  N192["glint_decision_server::readout::Calibration::temperature"]
+  N193["glint_decision_server::readout::Grid::step"]
+  N194["glint_decision_server::readout::Grid::value"]
+  N195["glint_decision_server::readout::answer_typed"]
+  N196["glint_decision_server::readout::probabilities"]
+  N197["glint_decision_server::server::capabilities"]
+  N198["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N4 --> N3
-  N37 --> N35
-  N38 --> N39
-  N40 --> N41
-  N41 --> N39
-  N48 -->|5x| N49
-  N48 -->|2x| N50
-  N52 -->|15x| N53
-  N56 -->|4x| N57
-  N60 --> N65
-  N61 -->|2x| N62
-  N65 -->|2x| N66
-  N80 --> N79
-  N83 -->|2x| N84
-  N85 --> N86
-  N91 --> N81
-  N92 --> N91
-  N93 --> N85
-  N93 --> N87
+  N36 --> N34
+  N37 --> N38
+  N39 --> N40
+  N40 --> N38
+  N47 -->|5x| N48
+  N47 -->|2x| N49
+  N51 -->|15x| N52
+  N55 -->|4x| N56
+  N59 --> N64
+  N60 -->|2x| N61
+  N64 -->|2x| N65
+  N79 --> N78
+  N82 -->|2x| N83
+  N84 --> N85
+  N90 --> N80
+  N91 --> N90
+  N92 --> N84
+  N92 --> N86
+  N93 --> N90
+  N92 -->|2x| N93
   N94 --> N91
-  N93 -->|2x| N94
-  N95 --> N92
-  N95 --> N91
-  N96 --> N95
-  N96 --> N83
-  N97 --> N95
-  N98 --> N97
-  N99 --> N96
-  N99 -->|8x| N83
-  N99 -->|2x| N93
-  N99 -->|2x| N100
-  N99 --> N88
-  N102 --> N103
-  N101 -->|2x| N102
-  N101 --> N97
-  N101 --> N103
-  N103 --> N96
-  N103 --> N103
-  N103 -->|3x| N92
-  N103 --> N93
-  N103 --> N91
-  N106 --> N90
-  N106 --> N105
-  N106 --> N104
-  N107 --> N108
-  N108 -->|2x| N90
-  N108 --> N99
-  N108 -->|2x| N82
-  N109 --> N106
-  N109 --> N105
-  N109 --> N108
-  N109 -->|3x| N81
-  N109 -->|2x| N110
-  N113 --> N89
-  N115 -->|6x| N85
+  N94 --> N90
+  N95 --> N94
+  N95 --> N82
+  N96 --> N94
+  N97 --> N96
+  N98 --> N95
+  N98 -->|8x| N82
+  N98 -->|2x| N92
+  N98 -->|2x| N99
+  N98 --> N87
+  N101 --> N102
+  N100 -->|2x| N101
+  N100 --> N96
+  N100 --> N102
+  N102 --> N95
+  N102 --> N102
+  N102 -->|3x| N91
+  N102 --> N92
+  N102 --> N90
+  N105 --> N89
+  N105 --> N104
+  N105 --> N103
+  N106 --> N107
+  N107 -->|2x| N89
+  N107 --> N98
+  N107 -->|2x| N81
+  N108 --> N105
+  N108 --> N104
+  N108 --> N107
+  N108 -->|3x| N80
+  N108 -->|2x| N109
+  N112 --> N88
+  N114 -->|6x| N84
+  N115 --> N112
+  N115 --> N113
+  N116 --> N112
   N116 --> N113
-  N116 --> N114
-  N117 --> N113
-  N117 --> N114
+  N117 --> N112
+  N118 --> N112
   N118 --> N113
-  N119 --> N113
-  N119 --> N114
-  N120 --> N113
-  N120 -->|3x| N114
-  N121 -->|9x| N122
-  N123 --> N83
-  N124 --> N113
-  N124 -->|2x| N114
-  N125 -->|12x| N126
-  N129 --> N127
-  N129 -->|2x| N130
-  N132 --> N131
-  N133 --> N131
-  N129 -->|11x| N131
-  N129 -->|14x| N134
-  N129 -->|2x| N132
-  N129 -->|6x| N133
-  N137 -->|9x| N136
-  N137 -->|3x| N138
-  N139 -->|3x| N136
-  N140 --> N136
-  N140 --> N139
-  N140 --> N137
-  N142 -->|2x| N143
-  N145 -->|13x| N141
-  N145 -->|2x| N142
-  N146 --> N141
-  N145 -->|2x| N146
-  N150 --> N147
-  N150 -->|2x| N144
-  N151 --> N147
-  N151 -->|3x| N144
-  N152 --> N144
+  N119 --> N112
+  N119 -->|3x| N113
+  N120 -->|9x| N121
+  N122 --> N82
+  N123 --> N112
+  N123 -->|2x| N113
+  N124 -->|12x| N125
+  N128 --> N126
+  N128 -->|2x| N129
+  N131 --> N130
+  N132 --> N130
+  N128 -->|11x| N130
+  N128 -->|14x| N133
+  N128 -->|2x| N131
+  N128 -->|6x| N132
+  N136 -->|9x| N135
+  N136 -->|3x| N137
+  N138 -->|3x| N135
+  N139 --> N135
+  N139 --> N138
+  N139 --> N136
+  N141 -->|2x| N142
+  N144 -->|13x| N140
+  N144 -->|2x| N141
+  N145 --> N140
+  N144 -->|2x| N145
+  N149 --> N146
+  N149 -->|2x| N143
+  N150 --> N146
+  N150 -->|3x| N143
+  N151 --> N143
+  N152 --> N147
   N153 --> N148
-  N154 --> N149
-  N154 --> N150
-  N154 --> N153
-  N155 --> N152
-  N155 --> N157
+  N153 --> N149
+  N153 --> N152
+  N154 --> N151
+  N154 --> N156
+  N155 --> N151
+  N155 --> N150
+  N155 --> N156
+  N156 --> N150
   N156 --> N152
-  N156 --> N151
-  N156 --> N157
-  N157 --> N151
-  N157 --> N153
-  N157 -->|2x| N158
-  N159 --> N154
-  N159 --> N155
-  N159 --> N156
-  N160 -->|2x| N161
-  N160 --> N145
-  N162 --> N160
-  N162 -->|2x| N144
-  N163 --> N160
-  N164 --> N160
-  N166 --> N160
-  N166 --> N167
-  N182 --> N181
-  N184 --> N183
-  N186 -->|3x| N185
-  N199 --> N198
-  N33 --> N43
-  N33 -->|?| N75
-  N33 -->|?| N2
-  N33 -->|?| N55
-  N33 -->|?| N77
-  N33 -->|?| N12
-  N33 -->|?| N54
-  N33 -->|?| N76
-  N33 -->|?| N168
-  N33 -->|?| N172
-  N33 -->|?| N7
-  N33 -->|?| N176
-  N33 -->|?| N67
-  N33 -->|?| N74
-  N33 --> N47
-  N34 --> N43
-  N34 -->|?| N67
-  N34 -->|?| N79
-  N46 --> N2
-  N46 -->|2x| N1
-  N46 --> N43
-  N46 --> N44
-  N46 -->|?| N60
-  N46 -->|?| N69
-  N46 -->|?| N78
-  N46 --> N3
-  N46 -->|?| N70
-  N47 -->|?| N80
-  N52 --> N44
-  N52 --> N2
-  N52 -->|2x| N193
-  N52 -->|3x| N1
-  N52 --> N45
-  N52 --> N177
-  N52 -->|10x| N178
-  N52 -->|6x| N179
-  N52 -->|6x| N180
-  N52 -->|2x| N21
-  N52 --> N23
-  N52 --> N5
-  N52 --> N3
-  N56 -->|?| N31
-  N56 -->|?| N30
-  N56 -->|?12x| N7
-  N56 -->|?2x| N9
-  N56 -->|?2x| N24
-  N56 -->|?| N22
-  N56 -->|?2x| N17
-  N56 -->|?6x| N10
-  N56 -->|?2x| N18
-  N56 --> N175
-  N56 -->|6x| N176
-  N56 -->|?6x| N11
-  N56 -->|?| N14
-  N56 -->|?| N12
-  N56 -->|?| N54
-  N56 -->|?| N76
-  N56 -->|?| N168
-  N56 -->|?| N172
-  N56 -->|?| N15
-  N56 -->|?| N16
-  N56 -->|?| N13
-  N61 --> N182
-  N61 --> N48
-  N61 --> N52
-  N61 --> N125
-  N61 -->|2x| N128
-  N61 -->|2x| N129
-  N61 --> N43
-  N63 -->|?| N111
-  N63 -->|?| N137
-  N63 -->|?| N170
-  N63 -->|?| N174
-  N64 -->|?| N63
-  N64 -->|?| N111
-  N64 -->|?| N137
-  N64 -->|?| N170
-  N64 -->|?| N174
-  N65 --> N48
-  N65 -->|2x| N182
-  N65 -->|2x| N181
-  N65 --> N196
-  N65 --> N195
-  N65 -->|?| N89
-  N65 -->|?| N173
-  N65 --> N98
-  N65 --> N145
-  N65 -->|?| N63
-  N65 -->|?| N111
-  N65 -->|?| N137
-  N65 -->|?| N170
-  N65 -->|?| N174
-  N67 --> N42
-  N67 --> N41
-  N67 --> N189
-  N67 --> N188
-  N67 --> N159
-  N67 --> N109
-  N67 --> N101
-  N67 --> N197
-  N71 --> N200
-  N73 -->|?| N3
-  N73 -->|?| N140
+  N156 -->|2x| N157
+  N158 --> N153
+  N158 --> N154
+  N158 --> N155
+  N159 -->|2x| N160
+  N159 --> N144
+  N161 --> N159
+  N161 -->|2x| N143
+  N162 --> N159
+  N163 --> N159
+  N165 --> N159
+  N165 --> N166
+  N177 --> N176
+  N179 --> N178
+  N181 -->|3x| N180
+  N194 --> N193
+  N32 --> N42
+  N32 -->|?| N74
+  N32 -->|?| N2
+  N32 -->|?| N54
+  N32 -->|?| N76
+  N32 -->|?| N7
+  N32 -->|?| N171
+  N32 -->|?| N66
+  N32 -->|?| N73
+  N32 --> N46
+  N33 --> N42
+  N33 -->|?| N66
+  N33 -->|?| N78
+  N45 --> N2
+  N45 -->|2x| N1
+  N45 --> N42
+  N45 --> N43
+  N45 -->|?| N68
+  N45 -->|?| N77
+  N45 --> N3
+  N45 -->|?| N69
+  N46 -->|?| N79
+  N51 --> N43
+  N51 --> N2
+  N51 -->|2x| N188
+  N51 -->|3x| N1
+  N51 --> N44
+  N51 --> N172
+  N51 -->|10x| N173
+  N51 -->|6x| N174
+  N51 -->|6x| N175
+  N51 -->|2x| N20
+  N51 --> N22
+  N51 --> N5
+  N51 --> N3
+  N55 -->|?| N30
+  N55 -->|?| N29
+  N55 -->|?12x| N7
+  N55 -->|?2x| N9
+  N55 -->|?2x| N23
+  N55 -->|?| N21
+  N55 -->|?2x| N16
+  N55 -->|?6x| N10
+  N55 -->|?2x| N17
+  N55 --> N170
+  N55 -->|6x| N171
+  N55 -->|?6x| N11
+  N55 -->|?| N13
+  N55 -->|?| N14
+  N55 -->|?| N15
+  N55 -->|?| N12
+  N60 --> N177
+  N60 --> N47
+  N60 --> N51
+  N60 --> N124
+  N60 -->|2x| N127
+  N60 -->|2x| N128
+  N60 --> N42
+  N64 --> N47
+  N64 -->|2x| N177
+  N64 -->|2x| N176
+  N64 --> N191
+  N64 --> N190
+  N64 -->|?| N88
+  N64 -->|?| N168
+  N64 --> N97
+  N64 --> N144
+  N66 --> N41
+  N66 --> N40
+  N66 --> N184
+  N66 --> N183
+  N66 --> N158
+  N66 --> N108
+  N66 --> N100
+  N66 --> N192
+  N70 --> N195
+  N72 -->|?| N3
+  N72 -->|?| N139
+  N75 --> N53
   N76 --> N54
-  N77 --> N55
-  N79 --> N73
-  N80 --> N56
-  N80 --> N201
-  N95 --> N199
-  N95 --> N35
-  N95 --> N36
-  N96 --> N199
-  N99 --> N37
-  N99 -->|?2x| N198
-  N103 --> N37
-  N104 -->|?| N194
-  N116 -->|?5x| N99
-  N116 -->|4x| N38
-  N117 -->|?3x| N103
-  N117 -->|2x| N38
-  N118 -->|?5x| N90
-  N119 -->|?5x| N106
-  N119 -->|?| N107
-  N120 -->|?| N109
-  N120 -->|?3x| N63
-  N120 -->|?3x| N111
-  N120 -->|?3x| N137
-  N120 -->|?3x| N170
-  N120 -->|?3x| N174
-  N120 -->|?| N106
-  N120 -->|?2x| N107
-  N122 --> N40
-  N121 -->|2x| N40
-  N124 -->|2x| N39
-  N124 -->|?| N108
-  N124 -->|?| N109
-  N124 -->|?| N101
-  N124 -->|?| N98
-  N124 -->|?| N99
-  N124 -->|?| N103
-  N129 --> N4
-  N129 --> N2
-  N129 -->|?| N1
-  N131 -->|?| N6
-  N129 --> N3
-  N129 --> N5
-  N135 --> N2
-  N136 --> N8
-  N136 --> N7
-  N137 --> N0
-  N137 --> N32
-  N137 -->|?7x| N12
-  N137 -->|?7x| N54
-  N137 -->|?7x| N76
-  N137 -->|?7x| N168
-  N137 -->|?7x| N172
-  N137 -->|?3x| N10
-  N137 -->|?| N28
-  N137 -->|?| N29
-  N137 -->|?| N16
-  N137 -->|?2x| N19
-  N137 -->|?| N13
-  N139 -->|?| N25
-  N139 -->|?| N27
-  N139 -->|?2x| N20
-  N139 -->|?| N26
-  N140 --> N24
-  N154 --> N191
-  N154 --> N192
+  N78 --> N72
+  N79 --> N55
+  N79 --> N196
+  N94 --> N194
+  N94 --> N34
+  N94 --> N35
+  N95 --> N194
+  N98 --> N36
+  N98 -->|?2x| N193
+  N102 --> N36
+  N103 -->|?| N189
+  N115 -->|?5x| N98
+  N115 -->|4x| N37
+  N116 -->|?3x| N102
+  N116 -->|2x| N37
+  N117 -->|?5x| N89
+  N118 -->|?5x| N105
+  N118 -->|?| N106
+  N119 -->|?| N108
+  N119 -->|?| N105
+  N119 -->|?2x| N106
+  N121 --> N39
+  N120 -->|2x| N39
+  N123 -->|2x| N38
+  N123 -->|?| N107
+  N123 -->|?| N108
+  N123 -->|?| N100
+  N123 -->|?| N97
+  N123 -->|?| N98
+  N123 -->|?| N102
+  N128 --> N4
+  N128 --> N2
+  N128 -->|?| N1
+  N130 -->|?| N6
+  N128 --> N3
+  N128 --> N5
+  N134 --> N2
+  N135 --> N8
+  N135 --> N7
+  N136 --> N0
+  N136 --> N31
+  N136 -->|?3x| N10
+  N136 -->|?| N27
+  N136 -->|?| N28
+  N136 -->|?| N15
+  N136 -->|?2x| N18
+  N136 -->|?| N12
+  N138 -->|?| N24
+  N138 -->|?| N26
+  N138 -->|?2x| N19
+  N138 -->|?| N25
+  N139 --> N23
+  N153 --> N186
+  N153 --> N187
+  N155 --> N182
   N156 --> N187
-  N157 --> N192
-  N162 -->|?7x| N150
-  N162 -->|?2x| N149
-  N163 -->|?5x| N152
-  N163 -->|?| N151
-  N164 --> N190
-  N164 -->|?| N153
-  N164 -->|?| N154
-  N167 --> N190
-  N166 -->|?| N155
-  N166 -->|?| N148
-  N169 -->|?12x| N7
-  N169 -->|?| N9
-  N169 --> N175
-  N169 -->|?2x| N10
-  N169 -->|6x| N176
-  N169 -->|?8x| N11
-  N169 -->|?| N12
-  N169 -->|?| N54
-  N169 -->|?| N76
-  N169 -->|?| N168
-  N169 -->|?| N172
-  N169 -->|?| N16
-  N169 -->|?2x| N19
-  N169 -->|?| N13
-  N170 -->|?| N63
-  N170 -->|?| N111
-  N170 -->|?| N137
-  N170 -->|?| N174
-  N171 -->|?| N89
-  N171 -->|?| N173
-  N172 --> N168
-  N178 --> N6
-  N183 -->|?| N1
-  N183 -->|?| N58
-  N184 -->|?| N1
-  N184 -->|?| N58
-  N185 -->|?| N2
-  N185 --> N46
-  N185 -->|?| N74
-  N186 --> N33
-  N186 -->|?2x| N2
-  N186 -->|?2x| N60
-  N186 -->|2x| N184
-  N186 -->|?2x| N70
-  N186 --> N34
-  N200 --> N37
-  N202 -->|?| N72
-  N203 -->|entry| N115
-  N203 -->|entry| N116
-  N203 -->|entry| N117
-  N203 -->|entry| N118
-  N203 -->|entry| N119
-  N203 -->|entry| N120
-  N203 -->|entry| N121
-  N203 -->|entry| N123
-  N203 -->|entry| N124
-  N203 -->|entry| N162
-  N203 -->|entry| N163
-  N203 -->|entry| N164
-  N203 -->|entry| N166
+  N161 -->|?7x| N149
+  N161 -->|?2x| N148
+  N162 -->|?5x| N151
+  N162 -->|?| N150
+  N163 --> N185
+  N163 -->|?| N152
+  N163 -->|?| N153
+  N166 --> N185
+  N165 -->|?| N154
+  N165 -->|?| N147
+  N167 -->|?| N88
+  N167 -->|?| N168
+  N169 --> N184
+  N169 -->|?2x| N1
+  N169 -->|?2x| N57
+  N173 --> N6
+  N178 -->|?| N1
+  N178 -->|?| N57
+  N179 -->|?| N1
+  N179 -->|?| N57
+  N180 -->|?| N2
+  N180 --> N45
+  N180 -->|?| N73
+  N181 --> N32
+  N181 -->|?2x| N2
+  N181 -->|2x| N179
+  N181 -->|?2x| N69
+  N181 --> N33
+  N195 --> N36
+  N197 -->|?| N71
+  N198 -->|entry| N114
+  N198 -->|entry| N115
+  N198 -->|entry| N116
+  N198 -->|entry| N117
+  N198 -->|entry| N118
+  N198 -->|entry| N119
+  N198 -->|entry| N120
+  N198 -->|entry| N122
+  N198 -->|entry| N123
+  N198 -->|entry| N161
+  N198 -->|entry| N162
+  N198 -->|entry| N163
+  N198 -->|entry| N165

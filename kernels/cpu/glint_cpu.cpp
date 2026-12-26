@@ -745,11 +745,12 @@ int glint_get_features(glint_device* dev, glint_features* f) {
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) |
                        (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION);
     mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_GRAPH_FEATURES |
-                 GLINT_FEATURE_BUFFER_F32;
+                 GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_GATED_ATTENTION_ALL | GLINT_FEATURE_GRAPH_TAPS;
     if (dev->report == 3) { // "report=level2"
         mine.feature_level = GLINT_ABI_FEATURE_LEVEL_2;
         mine.ops &= (1ull << 8) - 1;
-        mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_GRAPH_FEATURES | GLINT_FEATURE_BUFFER_F32);
+        mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_GRAPH_FEATURES | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_GATED_ATTENTION_ALL |
+                                             GLINT_FEATURE_GRAPH_TAPS);
     } else if (dev->report == 1) { // "report=chains"
         mine.ops &= ~static_cast<uint64_t>(GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH);
         mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_BRANCH);
@@ -1060,7 +1061,7 @@ int glint_block_create(glint_device* dev, uint32_t kind, const void* desc, glint
         b->gattn = *static_cast<const glint_gated_attention_block*>(desc);
         const auto& c = b->gattn;
         ok = c.norm_in && c.q_in && c.w_qkv && c.w_gate && c.q_norm && c.k_norm && c.q_out && c.w_o &&
-             (c.mask_kind == GLINT_MASK_BRANCH || c.mask_kind == GLINT_MASK_WINDOW);
+             (c.mask_kind == GLINT_MASK_BRANCH || c.mask_kind == GLINT_MASK_WINDOW || c.mask_kind == GLINT_MASK_SET);
     } else if (kind == GLINT_BLOCK_ATTENTION) {
         b->attn = *static_cast<const glint_attention_block*>(desc);
         const auto& c = b->attn;
@@ -1108,6 +1109,8 @@ int glint_block_run(glint_device* dev, const glint_block* block, const glint_run
         residual(c.norm_out, c.eps);
     } else if (block->kind == GLINT_BLOCK_GATED_ATTENTION) {
         const auto& c = block->gattn;
+        const bool all = c.mask_kind == GLINT_MASK_SET;
+        if (all && ctx->state_len < T) return fail(dev, "glint_block_run: a two-way gated-attention block takes no rows after the state");
         must(dev, glint_rmsnorm(dev, h, c.norm_in, c.eps, nullptr, n));
         glint_codes* codes = s.quantize(n, c.q_in);
         glint_buffer* qkv = s.buf(T, c.w_qkv->rows);
@@ -1118,7 +1121,9 @@ int glint_block_run(glint_device* dev, const glint_block* block, const glint_run
         glint_run_context chain{ctx->pos0, T, nullptr};
         const std::vector<int32_t> pos = branch_positions(branch ? ctx : &chain, T);
         must(dev, glint_attention_prepare_rope(dev, qkv, &c.shape, c.q_norm, c.k_norm, c.eps, c.rope_theta, c.rope_dim, pos.data()));
-        glint_mask mask{c.mask_kind, c.window, branch ? ctx->state_len : 0, branch ? ctx->group : nullptr};
+        // every row in the state: every row sees every row, whatever its group
+        const std::vector<int32_t> one(all ? T : 0, -1);
+        glint_mask mask{c.mask_kind, c.window, branch ? ctx->state_len : all ? T : 0, branch ? ctx->group : all ? one.data() : nullptr};
         glint_buffer* y = s.buf(T, static_cast<uint64_t>(c.shape.heads) * c.shape.head_dim);
         must(dev, glint_attention(dev, qkv, nullptr, &c.shape, &mask, 0, T, y));
         must(dev, glint_gate(dev, y, gate, y));
@@ -1187,22 +1192,41 @@ int glint_graph_load(glint_device* dev, const char*, glint_graph** out) {
 }
 void glint_graph_free(glint_device*, glint_graph* g) { delete g; }
 
-int glint_graph_run(glint_device* dev, const glint_graph* g, const glint_forward_request* r, float* out) {
+int glint_graph_run_taps(glint_device* dev, const glint_graph* g, const glint_forward_request* r, const glint_taps* taps, float* out) {
     if (!dev || !g || !r || !out || !r->ids || !r->group || !r->slot_rows || !r->token_ids)
-        return fail(dev, "glint_graph_run: NULL argument");
+        return fail(dev, "glint_graph_run_taps: NULL argument");
+    const uint64_t n_after = taps ? taps->n_after : 0;
+    if (n_after && (!taps->after || !taps->rows || !taps->out)) return fail(dev, "glint_graph_run_taps: NULL argument in the taps");
+    if (n_after && r->state_len < r->n_tokens) return fail(dev, "glint_graph_run_taps: taps are read from a single chain");
     if (g->pointer) return fail(dev, "glint_graph_run: this graph is read by a pointer head (glint_graph_run_pointer)");
+    for (uint64_t i = 0; i < n_after; i++)
+        if (taps->after[i] > g->blocks.size() || (i && taps->after[i] <= taps->after[i - 1]))
+            return fail(dev, "glint_graph_run_taps: taps must ascend and lie within the graph");
     GUARD_BEGIN
     Scratch s{dev, {}, {}};
-    glint_buffer* h = s.buf(r->n_tokens, g->embed->cols);
+    const uint64_t d = g->embed->cols;
+    glint_buffer* h = s.buf(r->n_tokens, d);
     must(dev, glint_embed(dev, g->embed, r->ids, r->n_tokens, h));
     glint_run_context ctx{0, r->state_len, r->group};
-    for (const glint_block* b : g->blocks) must(dev, glint_block_run(dev, b, &ctx, h));
-    glint_buffer* x = s.buf(r->n_slots, g->embed->cols);
+    glint_buffer* t = n_after ? s.buf(taps->n_rows, d) : nullptr;
+    uint64_t next = 0;
+    for (uint64_t b = 0; b <= g->blocks.size(); b++) { // b blocks have run
+        if (next < n_after && taps->after[next] == b) {
+            must(dev, glint_gather(dev, h, taps->rows, taps->n_rows, t));
+            std::memcpy(taps->out + next++ * taps->n_rows * d, t->v.data(), taps->n_rows * d * sizeof(float));
+        }
+        if (b < g->blocks.size()) must(dev, glint_block_run(dev, g->blocks[b], &ctx, h));
+    }
+    glint_buffer* x = s.buf(r->n_slots, d);
     must(dev, glint_gather(dev, h, r->slot_rows, r->n_slots, x));
     must(dev, glint_rmsnorm(dev, x, g->final_norm, g->eps, nullptr, x));
     must(dev, glint_head(dev, x, g->embed, r->token_ids, r->n_head_tokens, out));
     return 0;
     GUARD_END(dev)
+}
+
+int glint_graph_run(glint_device* dev, const glint_graph* g, const glint_forward_request* r, float* out) {
+    return glint_graph_run_taps(dev, g, r, nullptr, out);
 }
 
 int glint_graph_run_pointer(glint_device* dev, const glint_graph* g, const glint_pointer_request* r, float* out) {
