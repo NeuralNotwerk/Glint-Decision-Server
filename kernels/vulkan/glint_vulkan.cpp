@@ -507,8 +507,8 @@ void op_gdn(Dev* d, const glint_buffer* qkv, const glint_buffer* z, const glint_
         const uint64_t n = std::min(rows, T - t0);
         const uint32_t p1[6] = {C, static_cast<uint32_t>(kernel->cols), Hk, Dk, Dv, static_cast<uint32_t>(t0)};
         d->run(d->p_gdn_conv, {whole(qkv->b), whole(kernel->b), whole(c)}, p1, sizeof(p1), 2 * Hk + Hv, n);
-        const uint32_t p2[7] = {C, Hk, Hv, Dk, Dv, static_cast<uint32_t>(t0), static_cast<uint32_t>(n)};
-        d->run(d->p_gdn_step, {whole(c), whole(ab->b), whole(a_log->b), whole(dt_bias->b), whole(S), whole(o)}, p2, sizeof(p2), (Dv + 63) / 64, Hv);
+        const uint32_t p2[8] = {C, Hk, Hv, Dk, Dv, static_cast<uint32_t>(t0), static_cast<uint32_t>(n), (Dk % 4 == 0 && C % 4 == 0) ? 1u : 0u};
+        d->run(d->p_gdn_step, {whole(c), whole(ab->b), whole(a_log->b), whole(dt_bias->b), whole(S), whole(o), whole(c), whole(S)}, p2, sizeof(p2), (Dv + 63) / 64, Hv);
         struct {
             uint32_t Hv, Dv, t0;
             float eps;
@@ -753,7 +753,7 @@ int glint_open(const char* options, glint_device** out) {
         make(d->p_linear_bias, PICK(linear_bias), 4);
         make(d->p_rope2, PICK(rope2), 6);
         make(d->p_gdn_conv, PICK(gdn_conv), 3);
-        make(d->p_gdn_step, PICK(gdn_step), 6);
+        make(d->p_gdn_step, PICK(gdn_step), 8);
         make(d->p_gdn_norm, PICK(gdn_norm), 4);
         make(d->p_gemm_f8, PICK(gemm_f8_plain), 4);
         d->f8_coop = cm_flt && (!kv.count("fp8") || kv["fp8"] != "plain");

@@ -2,26 +2,37 @@
 // Column j of a value head's state S [Dk, Dv] is only ever combined with itself:
 //     S[.][j] <- decay * S[.][j];  u = beta * (V[j] - S[.][j] . k);  S[.][j] += k * u;  o[j] = S[.][j] . q
 // so one invocation owns one column (value head h, output j) and walks the rows in order.
+// The state is touched once a row: the write of row t (decay and rank-one update) is done
+// while the sums of row t + 1 are taken, using
+//     o[j] = decay * (S . q) + (k . q) * u            (S the state before row t)
+// and one more pass after the last row leaves S as the state after row t0 + n - 1.
 // The state lives in a buffer, [Hv][Dv][Dk] (a column's Dk values together), and carries
 // over from one launch (a range of rows) to the next; it is zeroed before row 0.
 //   c    [n][C] float32 from gdn_conv.comp: q, k (unit length) and V of the rows
 //   ab   [T][2 Hv]: decay logits a, then write-strength logits b
 //   o    [n][Hv Dv] float32: the read of every row (before the gated norm)
+// wide != 0: Dk and C are multiples of 4, and the state and c are read four values at a time
+// through the vec4 views of the same buffers (bindings 6 and 7).
 #version 460
 #include "common.glsl"
 layout(local_size_x = 64) in;
-layout(push_constant) uniform P { uint C, Hk, Hv, Dk, Dv, t0, n; } p;
+layout(push_constant) uniform P { uint C, Hk, Hv, Dk, Dv, t0, n, wide; } p;
 layout(binding = 0) readonly buffer CC { float c[]; };
 layout(binding = 1) readonly buffer AB { FT ab[]; };
 layout(binding = 2) readonly buffer AL { FT a_log[]; };
 layout(binding = 3) readonly buffer DT { FT dt_bias[]; };
 layout(binding = 4) buffer SS { float S[]; };
 layout(binding = 5) writeonly buffer O { float o[]; };
+layout(binding = 6) readonly buffer C4 { vec4 c4[]; };
+layout(binding = 7) buffer S4 { vec4 s4[]; };
 void main() {
     const uint j = gl_GlobalInvocationID.x, h = gl_GlobalInvocationID.y;
     if (j >= p.Dv) return;
     const uint g = h / (p.Hv / p.Hk), sb = (h * p.Dv + j) * p.Dk;
     const float rate = exp(float(a_log[h])), bias = float(dt_bias[h]);
+    // the pending write: S <- pd * S + (k of row pk) * pu
+    float pd = 1.0, pu = 0.0;
+    uint pk = (p.Hk + g) * p.Dk; // any valid row of c: pu is 0
     for (uint tl = 0; tl < p.n; tl++) {
         const uint t = p.t0 + tl, row = tl * p.C;
         const uint qb = row + g * p.Dk, kb = row + (p.Hk + g) * p.Dk;
@@ -29,19 +40,38 @@ void main() {
         const float softplus = a > 20.0 ? a : log(1.0 + exp(a));
         const float decay = exp(-rate * softplus);
         const float beta = 1.0 / (1.0 + exp(-float(ab[t * 2 * p.Hv + p.Hv + h])));
-        float dotk = 0.0;
-        for (uint i = 0; i < p.Dk; i++) {
-            const float s = S[sb + i] * decay;
-            S[sb + i] = s;
-            dotk += s * c[kb + i];
+        float dk = 0.0, dq = 0.0, kq = 0.0;
+        if (p.wide != 0) {
+            vec4 vk = vec4(0.0), vq = vec4(0.0), vkq = vec4(0.0);
+            for (uint i = 0; i < p.Dk / 4; i++) {
+                const vec4 s = s4[sb / 4 + i] * pd + c4[pk / 4 + i] * pu;
+                s4[sb / 4 + i] = s;
+                const vec4 k = c4[kb / 4 + i], q = c4[qb / 4 + i];
+                vk += s * k;
+                vq += s * q;
+                vkq += k * q;
+            }
+            dk = (vk.x + vk.y) + (vk.z + vk.w);
+            dq = (vq.x + vq.y) + (vq.z + vq.w);
+            kq = (vkq.x + vkq.y) + (vkq.z + vkq.w);
+        } else {
+            for (uint i = 0; i < p.Dk; i++) {
+                const float s = S[sb + i] * pd + c[pk + i] * pu;
+                S[sb + i] = s;
+                dk += s * c[kb + i];
+                dq += s * c[qb + i];
+                kq += c[kb + i] * c[qb + i];
+            }
         }
-        const float u = beta * (c[row + 2 * p.Hk * p.Dk + h * p.Dv + j] - dotk);
-        float out_ = 0.0;
-        for (uint i = 0; i < p.Dk; i++) {
-            const float s = S[sb + i] + c[kb + i] * u;
-            S[sb + i] = s;
-            out_ += s * c[qb + i];
-        }
-        o[tl * p.Hv * p.Dv + h * p.Dv + j] = out_;
+        const float u = beta * (c[row + 2 * p.Hk * p.Dk + h * p.Dv + j] - decay * dk);
+        o[tl * p.Hv * p.Dv + h * p.Dv + j] = decay * dq + kq * u;
+        pd = decay;
+        pu = u;
+        pk = kb;
+    }
+    if (p.wide != 0) {
+        for (uint i = 0; i < p.Dk / 4; i++) s4[sb / 4 + i] = s4[sb / 4 + i] * pd + c4[pk / 4 + i] * pu;
+    } else {
+        for (uint i = 0; i < p.Dk; i++) S[sb + i] = S[sb + i] * pd + c[pk + i] * pu;
     }
 }

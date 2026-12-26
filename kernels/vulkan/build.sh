@@ -55,4 +55,5 @@ one attn_qk_cm44_f16 attn_qk_cm.comp -DF16 -DBM=4 -DBN=4
 one attn_pv_cm44_f16 attn_pv_cm.comp -DF16 -DBM=4 -DBN=4
 g++ -O2 -std=c++17 -fopenmp -fPIC -shared -Wall -Wno-unknown-pragmas -fvisibility=default -Ibuild/spv glint_vulkan.cpp -o build/libglint_vulkan.so -lvulkan
 g++ -O2 -std=c++17 -fopenmp -Wall -I.. -fopenmp test/fp8_test.cpp -o build/fp8_test -ldl
+g++ -O2 -std=c++17 -fopenmp -Wall -I.. test/gdn_time.cpp -o build/gdn_time -ldl
 echo built libglint_vulkan.so'
