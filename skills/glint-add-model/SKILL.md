@@ -166,7 +166,14 @@ Judge the build against float32 on the evaluation set: mean, 99th percentile and
 difference, decisions changed, and decisions changed among the answers production acts on.
 
 If the drift is too large, find out where it comes from before changing anything: leave chosen
-inputs' activations or weights float and measure (`ablate.py`). Weights are rarely the cause at
+inputs' activations or weights float and measure (`ablate.py`). Rank causes by what they do to
+the **answers**, never by a per-matrix noise figure: on the second family the input with the
+worst signal-to-noise was fixed (3 dB better) and the answers did not move, because the drift
+came from all the activation quantizers together. The ablation to run first is the cheapest and
+most telling one: integer weights with every activation left float. If that alone is close to
+float32, the weights are fine and no change to one group of inputs will help; only wider
+activations or training with the quantizers in the loop will. Run the ablation before any
+rebuild, and before proposing an ABI change to improve accuracy. Weights are rarely the cause at
 8 bits; accumulated activation noise over a deep trunk usually is. Channel equalisation folded
 into the existing tensors and re-solved (`eq.py`, the `w8a8e` build) cuts it without an ABI
 change. Also measure how often the float32 model itself sits near the decision threshold: a model
