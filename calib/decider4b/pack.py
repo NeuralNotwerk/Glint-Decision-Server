@@ -1,7 +1,8 @@
 """Write one configuration as a d1q container: packed integer codes, scales, rotation signs, activation step
 factors, and the trunk's remaining float tensors. Text only.
 
-  pack.py CONFIGS.json NAME     ->  $DQ_WORK/builds/decider-4b-<NAME>.d1q.safetensors (+ .json manifest)
+  pack.py CONFIGS.json NAME     ->  $DQ_WORK/builds/<model>-<NAME>.d1q.safetensors (+ .json manifest)
+                                    <model> is $DQ_NAME, "decider-4b" by default
 
 4-bit codes: two's-complement nibbles, element 2i in the low nibble of byte i, rows padded to a whole byte.
 8-bit codes: int8. Reads the file back and checks every code against the calibrated cache.
@@ -13,7 +14,7 @@ import sys, os, json, hashlib, torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dq
 from safetensors.torch import save_file, load_file
-configs = json.load(open(sys.argv[1])); name = sys.argv[2]; cfg = configs[name]
+configs = json.load(open(sys.argv[1])); name = sys.argv[2]; cfg = configs[name]; stem = os.environ.get("DQ_NAME", "decider-4b")
 dec = dq.Decider(8); arch = dec.model.config.to_dict(); sd = dict(dec.model.state_dict()); q, groups = dq.wrap(dec)
 def pack4(codes):
     c = (codes.to(torch.int16) & 0xF).to(torch.uint8)
@@ -53,7 +54,7 @@ bundle = json.load(open(os.path.join(dq.BUNDLE, "model_manifest.json")))
 arch["decider"] = {"head_dim": bundle["head_dim"], "temperature": dec.temperature, "option_isolation": bundle["option_isolation"],
                    "max_state_tokens": dq.MAX_STATE, "max_row_tokens": dq.MAX_ROW, "max_expanded_tokens": dq.MAX_EXPANDED, "max_questions": dq.MAX_QUESTIONS}
 stats = json.load(open(os.path.join(dq.WORK, "stats", "meta.json")))
-man.update({"family": "decider4b", "arch": arch, "model": f"decider-4b-{name}", "build": name, "format": "d1q-1", "source": f"{dq.REPO}@{dq.REV}",
+man.update({"family": "decider4b", "arch": arch, "model": f"{stem}-{name}", "build": name, "format": "d1q-1", "source": f"{dq.REPO}@{dq.REV}",
             "license": "Apache-2.0 (the release's; base model Qwen3.5-4B, Apache-2.0)", "config": cfg,
             "rotation": "x' = H128 (signs * x) per block of 128, H orthonormal Sylvester-Hadamard",
             "activation": "codes = clamp(round_half_even(x' / (alpha * rms(x))), -2^(b-1), 2^(b-1)-1), per token row",
@@ -62,7 +63,7 @@ man.update({"family": "decider4b", "arch": arch, "model": f"decider-4b-{name}", 
             "q_proj": "self_attn.q_proj holds every head's query rows, self_attn.q_gate every head's gate rows (the release's q_proj interleaves them per head)",
             "float_params": nf,
             "calibration": f"{stats['requests_used']} real requests, {stats['tokens']} tokens ({stats['requests_refused']} more refused by the release's own limits); GPTQ, no rounded tensor"})
-out = os.path.join(dq.WORK, "builds", f"decider-4b-{name}.d1q.safetensors"); save_file(T, out, metadata={"manifest": json.dumps(man)})
+out = os.path.join(dq.WORK, "builds", f"{stem}-{name}.d1q.safetensors"); save_file(T, out, metadata={"manifest": json.dumps(man)})
 back = load_file(out)
 for cname, (w, codes) in expect.items():
     got = unpack4(back[f"{cname}.codes"], codes.shape[1]) if w == 4 else back[f"{cname}.codes"]
