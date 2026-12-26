@@ -410,3 +410,53 @@ return exact integer sums, and at what rate against half.
 4. **"Why" list.** "No existing library emits the int4 x int4 form" is true for Intel. On AMD,
    `vllm_r9700_mod` (this box's own plugin) already emits `v_wmma_i32_16x16x32_iu4`. Scope the
    sentence to Intel.
+
+## 10. SYCL on Intel Xe2: what the Glint backend took, tried and found
+
+Added 2026-12-25 (10:50 PM EST) by the SYCL backend's author, from building and measuring
+`kernels/sycl/` on an Arc Pro B50 (BMG-G21, 128 EUs x 8 threads) that a production llama.cpp
+server was using at the same time. Rates are x10^9 MAC/s on the feed-forward shape (7,680 outputs,
+K = 2,048) and noisy by several percent for that reason.
+
+### 10.1 Taken from the engines above
+
+| Idea | Source | In Glint |
+|---|---|---|
+| int32 accumulation across the whole K, one scale at the store | Basalt `i8_gemm.cu`; Radiance does it per 2,048 | `gsk_gemm.hpp`: 8 accumulator tiles stay in registers for all of K; `step[t] x scale[o]` and the fp16 conversion happen on the store at no measurable cost (29.4 against 29.1 at 4,096 rows). |
+| 2 weight tiles x 4 activation tiles a thread | Radiance `r4d_gemm_8a8_prefill.h` | The same block won here: 4 activation x 2 weight, activation operands live, 6 loads for 8 dpas a K-step. |
+| Operands laid out at load in the order the instruction reads them | Radiance (fragment order), llama.cpp `fused-gemm-esimd.cpp` | Weights are repacked once into 512-byte dpas operands; the quantizer writes activations straight into 256-byte operands, so no pass re-lays them out. |
+| "Unroll the epilogue" | llama.cpp `fused-gemm-esimd.cpp` comment (spills 1.6x slower) | Worse here: any run-time-indexed loop over the accumulators put them on the stack and cost 4.7x (6.4 against 31). Every loop over accumulator tiles is `#pragma unroll`. |
+| Attention as matrix products | all GPU engines | `gsk_stage.hpp`: scores and the value product are fp16 dpas (8 queries x 16 keys), softmax streamed in registers; 6x faster than a thread per (query, head) at 2,346 tokens. |
+
+### 10.2 Tried on this card and dropped
+
+| Idea | Source | Result |
+|---|---|---|
+| Prefetch one K tile ahead | Radiance (+1% on RDNA4) | 25.8 against 31 (two ahead 24.2, four 23.5). An LSC prefetch past the end of a buffer also page-faults and the xe driver resets the context's engine. |
+| Banded dispatch of activation blocks | Radiance | 25.7-28.5 against 29-31 for bands of 4 to 32. |
+| 256 registers a thread and larger blocks (4x4, 6x3, 6x4, 8x3) | llama.cpp `fused-gemm-esimd.cpp` (32 x 32, 256 GRF) | 29-30.5: no gain over 4x2 at 128 registers. `IGC_TotalGRFNum` is ignored; the kernel property `grf_size<256>` works. |
+| Explicit work-group shapes | llama.cpp | 25-29: the runtime's own choice is best. A work group cannot exceed 64 items for these kernels. |
+| K split through shared local memory, a float fold per 32 | llama.cpp XMX int8 path (forced by per-32 scales) | Not needed: d1q has one scale per row, so the sum stays integer for the whole K. |
+
+### 10.3 Found here
+
+1. **oneDNN is a serious comparator on this card.** Its fp16 matmul runs at 26-27.6 (above the
+   23.4 "register-only" fp16 figure of the earlier probe, which under-measured), and its
+   s8 x s8 -> s32 matmul at 35.6-37.3, about 20% above this backend's 8-bit kernel at 1,024 rows
+   and more. So 8-bit integer is worth 1.05-1.3x over fp16 at the kernel, not 2x; s4 x s4
+   (57-85) is the 2.2-2.3x step. oneDNN's kernels are generated with 256 registers and prefetch
+   and take plain row-major inputs.
+2. **One launch must not span too many outputs.** A single launch over 15,360 outputs (two stacked
+   7,680-output layers) ran at 9.7-10.2 against 31-38 for the same work as two launches. The
+   backend splits a product into ranges of 7,680 outputs.
+3. **Allocation count and lifetime matter more than kernels for short requests.** Allocating and
+   freeing device memory per buffer put a 100 ms floor under a 109-token request; recycling
+   request memory by size brought it to 37 ms, and the floor is now about 28 ms.
+4. **Never hand the runtime a pointer into a file mapping.** `queue::memcpy` from an mmap'd
+   safetensors file faulted the copy engine (device lost for that context). Copy to heap first.
+5. **fp16 buffers leave the answers as close to the references as an fp32 pass is.** Mean absolute
+   probability difference against the Python w8a8 answers on 42 requests: 0.0044 with fp16 buffers
+   on the card, 0.0043 from the fp32 CPU backend, 0.0044 from llama.cpp Q8_0 on the same card. The
+   d1q pass is sensitive to rounding at code boundaries (half the codes differ by a step between
+   any two implementations by the last layers), so single-request answer tolerances of 0.01 are
+   at the noise level.

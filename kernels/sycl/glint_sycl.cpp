@@ -84,7 +84,7 @@ struct glint_device {
     }
     std::unordered_map<size_t, std::vector<void *>> pool;       // idle request memory by size
     std::unordered_map<void *, size_t>              pool_size;  // size of every request block handed out or idle
-    size_t pooled = 0, pool_cap = (size_t) 512 << 20;
+    size_t pooled = 0, pool_cap = (size_t) 192 << 20;
     std::vector<int32_t> group_host; int32_t * group_dev = nullptr;  // the last set mask's group ids
     uint32_t * blocks_dev = nullptr; uint32_t group_state = 0;      // and the key-block range of each query tile
     // option "profile=1": every stage waits for the device and its time is summed, printed per request
@@ -173,7 +173,7 @@ const char * glint_last_error(glint_device * dev) { return dev ? dev->err.c_str(
 
 // options: "device=<n>" picks the n-th Intel Level Zero GPU (default 0); "w4a4=1" lists the 4x4 pair;
 // "gemm_cols=<n>" sets the most outputs one product launch covers (default 7680);
-// "pool_mb=<n>" caps the idle request memory kept for reuse (default 512); "profile=1" times every stage.
+// "pool_mb=<n>" caps the idle request memory kept for reuse (default 192); "profile=1" times every stage.
 int glint_open(const char * options, glint_device ** out) {
     if (!out) return fail(nullptr, "glint_open: NULL out");
     *out = nullptr;
