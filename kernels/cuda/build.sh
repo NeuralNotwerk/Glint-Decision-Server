@@ -1,0 +1,27 @@
+#!/bin/bash
+# Build the CUDA backend and its test programs with nvcc from a container (no host toolchain; no
+# GPU is attached for the build).
+#   ./build.sh [target...]     targets: "lib" (build/libglint_cuda.so) or a file stem under tests/
+#                              (default: lib and every test)
+#   GDS_IMAGE     container image with the CUDA toolkit (default: nvidia/cuda:13.2.0-devel-ubuntu24.04)
+#   GDS_ARCH      -arch value (default sm_89; the integer 4-bit forms exist on sm_75 .. sm_89 only)
+#   GDS_NVCCFLAGS extra compiler flags
+set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+IMAGE=${GDS_IMAGE:-nvidia/cuda:13.2.0-devel-ubuntu24.04}
+ARCH=${GDS_ARCH:-sm_89}
+mkdir -p "$HERE/build"
+if [ $# -eq 0 ]; then set -- lib $(cd "$HERE/tests" && ls *.cu | sed 's/\.cu$//'); fi
+FLAGS="-arch=$ARCH -O3 -std=c++17 -Xcompiler -fopenmp,-mavx2,-mf16c,-fPIC,-ffp-contract=off ${GDS_NVCCFLAGS:-}"
+CMDS=""
+for t in "$@"; do
+  if [ "$t" = lib ]; then
+    CMDS="$CMDS nvcc $FLAGS -shared glint_cuda.cu -o build/libglint_cuda.so -lcublas && echo built libglint_cuda.so &&"
+  else
+    EXTRA="-lcublas"
+    grep -q "dlopen" "$HERE/tests/$t.cu" && EXTRA="$EXTRA -ldl"
+    CMDS="$CMDS nvcc $FLAGS tests/$t.cu -o build/$t $EXTRA && echo built $t &&"
+  fi
+done
+docker run --rm --name gds-cuda-build-$$ --network bridge -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$HERE/..":/k -w /k/"$(basename "$HERE")" \
+  --entrypoint bash "$IMAGE" -c "$CMDS true"
