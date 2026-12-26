@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -1053,27 +1054,9 @@ struct Scratch {
 void must(glint_device* dev, int rc) {
     if (rc) throw std::runtime_error(dev->err);
 }
-
-// layernorm whose bias may be NULL (zero)
-void layernorm(glint_device* dev, const glint_buffer* x, const glint_tensor* weight, const glint_tensor* bias, float eps, glint_buffer* out) {
-    glint_tensor zero;
-    if (!bias) {
-        zero.rows = 1;
-        zero.cols = x->cols;
-        zero.v.assign(x->cols, 0.0f);
-        bias = &zero;
-    }
-    must(dev, glint_layernorm(dev, x, weight, bias, eps, out));
-}
-
-// The two forms of a run context the encoder section takes: one sequence, or
-// packed sequences told apart by group[]. Returns the group ids (NULL: one).
-const int32_t* encoder_groups(const glint_run_context* ctx, uint64_t T) {
-    if (ctx->state_len == T) return nullptr;
-    if (ctx->state_len != 0 || !ctx->group) throw std::runtime_error("an encoder takes one sequence (state_len == T) or packed ones (state_len == 0 and group ids), no shared state");
-    return ctx->group;
-}
 } // namespace
+
+#include "../glint_encoder.h"
 
 struct glint_block {
     uint32_t kind;
@@ -1082,8 +1065,7 @@ struct glint_block {
     glint_ffn_block ffn;
     glint_gdn_block gdn;
     glint_gated_attention_block gattn;
-    glint_encoder_attention_block eattn;
-    glint_encoder_ffn_block effn;
+    glenc::Block enc;
 };
 struct glint_graph {
     std::vector<const glint_block*> blocks;
@@ -1093,12 +1075,19 @@ struct glint_graph {
     bool pointer = false;
     glint_pointer head{};
     bool scorer = false;
-    glint_scorer score{};
+    glenc::Scorer score;
 };
 
 int glint_block_create(glint_device* dev, uint32_t kind, const void* desc, glint_block** out) {
     if (!dev || !desc || !out) return fail(dev, "glint_block_create: NULL argument");
     GUARD_BEGIN
+    if (glenc::is_block(kind)) {
+        std::unique_ptr<glint_block> e(new glint_block());
+        e->kind = kind;
+        glenc::block_init(dev, kind, desc, &e->enc);
+        *out = e.release();
+        return 0;
+    }
     auto* b = new glint_block();
     b->kind = kind;
     bool ok = true;
@@ -1124,15 +1113,6 @@ int glint_block_create(glint_device* dev, uint32_t kind, const void* desc, glint
         b->ffn = *static_cast<const glint_ffn_block*>(desc);
         const auto& c = b->ffn;
         ok = c.norm_in && c.q_in && c.w_ab && c.q_mid && c.w_out;
-    } else if (kind == GLINT_BLOCK_ENCODER_ATTENTION) {
-        b->eattn = *static_cast<const glint_encoder_attention_block*>(desc);
-        const auto& c = b->eattn;
-        ok = c.q_in && c.w_qkv && c.q_out && c.w_o && (c.norm || !c.norm_bias);
-    } else if (kind == GLINT_BLOCK_ENCODER_FFN) {
-        b->effn = *static_cast<const glint_encoder_ffn_block*>(desc);
-        const auto& c = b->effn;
-        ok = c.q_in && c.w_in && c.q_mid && c.w_out && (c.norm || !c.norm_bias) && c.activation <= GLINT_ACT_GEGLU &&
-             c.w_in->rows == c.w_out->cols * (c.activation == GLINT_ACT_GEGLU ? 2 : 1);
     } else ok = false;
     if (!ok) {
         delete b;
@@ -1142,11 +1122,18 @@ int glint_block_create(glint_device* dev, uint32_t kind, const void* desc, glint
     return 0;
     GUARD_END(dev)
 }
-void glint_block_free(glint_device*, glint_block* b) { delete b; }
+void glint_block_free(glint_device* dev, glint_block* b) {
+    if (b) glenc::block_free(dev, &b->enc);
+    delete b;
+}
 
 int glint_block_run(glint_device* dev, const glint_block* block, const glint_run_context* ctx, glint_buffer* h) {
     if (!dev || !block || !ctx || !h) return fail(dev, "glint_block_run: NULL argument");
     GUARD_BEGIN
+    if (glenc::is_block(block->kind)) {
+        glenc::block_run(dev, block->kind, block->enc, ctx, h);
+        return 0;
+    }
     Scratch s{dev, {}, {}};
     const uint64_t T = h->rows, d = h->cols;
     glint_buffer* n = s.buf(T, d);
@@ -1209,34 +1196,6 @@ int glint_block_run(glint_device* dev, const glint_block* block, const glint_run
         must(dev, glint_attention(dev, qkv, gate, &c.shape, &mask, 0, T, y));
         must(dev, glint_gemm(dev, s.quantize(y, c.q_out), c.w_o, n));
         residual(c.norm_out, c.eps);
-    } else if (block->kind == GLINT_BLOCK_ENCODER_ATTENTION) {
-        const auto& c = block->eattn;
-        const int32_t* group = encoder_groups(ctx, T);
-        if (c.norm) layernorm(dev, h, c.norm, c.norm_bias, c.eps, n);
-        glint_buffer* qkv = s.buf(T, c.w_qkv->rows);
-        must(dev, glint_gemm(dev, s.quantize(c.norm ? n : h, c.q_in), c.w_qkv, qkv));
-        if (c.b_qkv) must(dev, glint_activate(dev, qkv, GLINT_ACT_NONE, c.b_qkv, qkv));
-        if (c.rope_dim) {
-            const std::vector<int32_t> pos = branch_positions(ctx, T);
-            must(dev, glint_attention_prepare_rope(dev, qkv, &c.shape, nullptr, nullptr, 0.0f, c.rope_theta, c.rope_dim, pos.data()));
-        }
-        glint_mask mask{GLINT_MASK_NEAR, c.window, 0, group};
-        glint_buffer* y = s.buf(T, static_cast<uint64_t>(c.shape.heads) * c.shape.head_dim);
-        must(dev, glint_attention(dev, qkv, nullptr, &c.shape, &mask, 0, T, y));
-        must(dev, glint_gemm(dev, s.quantize(y, c.q_out), c.w_o, n));
-        if (c.b_o) must(dev, glint_activate(dev, n, GLINT_ACT_NONE, c.b_o, n));
-        residual(nullptr, c.eps);
-    } else if (block->kind == GLINT_BLOCK_ENCODER_FFN) {
-        const auto& c = block->effn;
-        encoder_groups(ctx, T);
-        if (c.norm) layernorm(dev, h, c.norm, c.norm_bias, c.eps, n);
-        glint_buffer* v = s.buf(T, c.w_in->rows);
-        must(dev, glint_gemm(dev, s.quantize(c.norm ? n : h, c.q_in), c.w_in, v));
-        glint_buffer* mid = c.activation == GLINT_ACT_GEGLU ? s.buf(T, c.w_out->cols) : v;
-        must(dev, glint_activate(dev, v, c.activation, c.b_in, mid));
-        must(dev, glint_gemm(dev, s.quantize(mid, c.q_mid), c.w_out, n));
-        if (c.b_out) must(dev, glint_activate(dev, n, GLINT_ACT_NONE, c.b_out, n));
-        residual(nullptr, c.eps);
     } else {
         const auto& c = block->ffn;
         must(dev, glint_rmsnorm(dev, h, c.norm_in, c.eps, nullptr, n));
@@ -1276,7 +1235,10 @@ int glint_graph_load(glint_device* dev, const char*, glint_graph** out) {
     if (out) *out = nullptr;
     return fail(dev, "cpu backend: no compiled-graph loader (it takes the model as blocks)");
 }
-void glint_graph_free(glint_device*, glint_graph* g) { delete g; }
+void glint_graph_free(glint_device* dev, glint_graph* g) {
+    if (g) glenc::scorer_free(dev, &g->score);
+    delete g;
+}
 
 int glint_graph_run(glint_device* dev, const glint_graph* g, const glint_forward_request* r, float* out) {
     if (!dev || !g || !r || !out || !r->ids || !r->group || !r->slot_rows || !r->token_ids)
@@ -1515,51 +1477,22 @@ int glint_activate(glint_device* dev, const glint_buffer* x, uint32_t activation
     return 0;
 }
 
-int glint_graph_create_scorer(glint_device* dev, const glint_block* const* blocks, uint64_t n_blocks, const glint_scorer* c, glint_graph** out) {
-    if (!dev || !blocks || !c || !out || !c->embed || !c->embed_norm || !c->final_norm || !c->types || !c->score_norm || !c->w1 || !c->b1 || !c->w2)
-        return fail(dev, "glint_graph_create_scorer: NULL argument");
-    const uint64_t d = c->embed->cols, p = c->w1->rows;
-    const auto width = [](const glint_tensor* t, uint64_t n) { return !t || t->rows * t->cols == n; };
-    if (c->trunk_blocks > n_blocks) return fail(dev, "glint_graph_create_scorer: more trunk blocks than blocks");
-    if (!width(c->embed_norm, d) || !width(c->embed_bias, d) || !width(c->final_norm, d) || !width(c->final_bias, d) || !width(c->score_norm, d) ||
-        !width(c->score_bias, d) || c->types->cols != d || c->w1->cols != d || !width(c->b1, p) || !width(c->w2, p))
-        return fail(dev, "glint_graph_create_scorer: shape mismatch");
-    if (glint_graph_create(dev, blocks, n_blocks, c->embed, c->final_norm, c->eps, out)) return -1;
-    (*out)->scorer = true;
-    (*out)->score = *c;
+int glint_graph_create_scorer(glint_device* dev, const glint_block* const* blocks, uint64_t n_blocks, const glint_scorer* head, glint_graph** out) {
+    if (!dev || !blocks || !head || !out) return fail(dev, "glint_graph_create_scorer: NULL argument");
+    GUARD_BEGIN
+    std::unique_ptr<glint_graph> g(new glint_graph());
+    g->scorer = true;
+    glenc::scorer_init(dev, blocks, n_blocks, head, &g->score);
+    *out = g.release();
     return 0;
+    GUARD_END(dev)
 }
 
 int glint_graph_run_scorer(glint_device* dev, const glint_graph* g, const glint_scorer_request* r, float* out) {
     if (!dev || !g || !r || !out || !r->ids || !r->types || !r->rows) return fail(dev, "glint_graph_run_scorer: NULL argument");
     if (!g->scorer) return fail(dev, "glint_graph_run_scorer: this graph has no scorer");
     GUARD_BEGIN
-    Scratch s{dev, {}, {}};
-    const glint_scorer& c = g->score;
-    const uint64_t T = r->n_tokens, d = c.embed->cols;
-    const glint_run_context ctx{0, r->state_len, r->group};
-    encoder_groups(&ctx, T);
-    glint_buffer* h = s.buf(T, d);
-    must(dev, glint_embed(dev, c.embed, r->ids, T, h));
-    layernorm(dev, h, c.embed_norm, c.embed_bias, c.eps, h);
-    for (uint64_t i = 0; i <= g->blocks.size(); i++) {
-        if (i == c.trunk_blocks) {
-            layernorm(dev, h, c.final_norm, c.final_bias, c.eps, h);
-            glint_buffer* type = s.buf(T, d);
-            must(dev, glint_embed(dev, c.types, r->types, T, type));
-            must(dev, glint_add(dev, h, type, h));
-        }
-        if (i < g->blocks.size()) must(dev, glint_block_run(dev, g->blocks[i], &ctx, h));
-    }
-    glint_buffer* x = s.buf(r->n_rows, d);
-    must(dev, glint_gather(dev, h, r->rows, r->n_rows, x));
-    layernorm(dev, x, c.score_norm, c.score_bias, c.eps, x);
-    glint_buffer* y = s.buf(r->n_rows, c.w1->rows);
-    must(dev, glint_linear_bias(dev, x, c.w1, c.b1, y));
-    must(dev, glint_gelu(dev, y, y));
-    const int32_t only = 0;
-    must(dev, glint_head(dev, y, c.w2, &only, 1, out));
-    for (uint64_t i = 0; i < r->n_rows; i++) out[i] += c.b2;
+    glenc::scorer_run(dev, g->score, r, out);
     return 0;
     GUARD_END(dev)
 }
