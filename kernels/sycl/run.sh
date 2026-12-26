@@ -3,6 +3,7 @@
 #   GDS_PCI=0000:bb:dd.f ./run.sh <tag> <timeout_s> <program> [args...]
 #   GDS_PCI    PCI address of the card (its DRM nodes are looked up by path on every run)
 #   GDS_DATA   optional directory mounted read-only at /data (model files, golden vectors)
+#   GDS_NAME_PREFIX  container name prefix (default gds-sycl); the container is <prefix>-<tag>
 #   GDS_ENV    optional extra "-e NAME=VALUE ..." for the container
 # Output: build/out_<tag>.txt, build/sensors_<tag>.log (time, clock MHz, card energy uJ, throttle flags).
 set -u
@@ -19,7 +20,7 @@ F=$D/tile0/gt0/freq0
 SP=$!
 sleep 0.5
 DATA=""; [ -n "${GDS_DATA:-}" ] && DATA="-v $GDS_DATA:/data:ro"
-docker run --rm --name gds-sycl-$TAG --device $R --device $C -e UR_LOADER_USE_LEVEL_ZERO_V2=0 ${GDS_ENV:-} \
+docker run --rm --name ${GDS_NAME_PREFIX:-gds-sycl}-$TAG --network bridge --device $R --device $C -e UR_LOADER_USE_LEVEL_ZERO_V2=0 ${GDS_ENV:-} \
   -u "$(id -u):$(id -g)" --group-add "$(stat -c %g $R)" -e HOME=/tmp $DATA -v "$HERE":/w -w /w \
   --entrypoint bash "$IMAGE" -c "source /opt/intel/oneapi/setvars.sh >/dev/null 2>&1; exec timeout $TMO \"\$@\"" -- "$@" > "$HERE/build/out_$TAG.txt" 2>&1
 RC=$?

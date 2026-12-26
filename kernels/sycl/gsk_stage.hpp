@@ -82,10 +82,11 @@ inline sycl::event attn_pack(sycl::queue & q, const sycl::half * qkv, size_t col
 
 struct attn_args {
     const sycl::half * qkv; size_t cols; uint32_t T, H, Hk;
-    uint32_t mask_set;        // 1: set mask (state_len, group); 0: window
+    uint32_t mode;            // 0: window; 1: set mask (state_len, group); 2: branch mask (state_len, group)
     uint32_t window; uint32_t state_len;
-    const int32_t * group;    // set mask: group ids, padded to whole key blocks
-    const uint32_t * blocks;  // set mask: per query tile, the first and one-past-last key block any of its rows sees
+    const int32_t * group;    // set and branch masks: group ids, padded to whole key blocks
+    const uint32_t * blocks;  // set and branch masks: per query tile, two ranges of key blocks [b0, b1) and [b2, b3)
+                              // that together hold every key any of its rows sees (the second may be empty)
     const sycl::half * gate;  // [T, H] logits or null
     sycl::half * out;         // [T, H * D]
     uint32_t q0, nq;
@@ -115,10 +116,10 @@ template <int NS> sycl::event attention_x(sycl::queue & q, attn_args a) {
         for (int s = 0; s < NS; ++s) acc[s] = 0.0f;
         es::simd<float, 8> m(-1e30f), l(0.0f);
         const es::simd<int, 16> iota(0, 1);
-        uint32_t b0 = 0, b1 = nb;
+        uint32_t b0 = 0, b1 = nb, b2 = 0, b3 = 0;
         int gi[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
-        if (a.mask_set) {
-            b0 = a.blocks[2 * tile]; b1 = a.blocks[2 * tile + 1];
+        if (a.mode) {
+            b0 = a.blocks[4 * tile]; b1 = a.blocks[4 * tile + 1]; b2 = a.blocks[4 * tile + 2]; b3 = a.blocks[4 * tile + 3];
             #pragma unroll
             for (int r = 0; r < 8; ++r) gi[r] = a.group[i0 + r < a.T ? i0 + r : a.T - 1];
         } else {
@@ -126,7 +127,9 @@ template <int NS> sycl::event attention_x(sycl::queue & q, attn_args a) {
             b1 = (i0 + 7 < a.T ? i0 + 7 : a.T - 1) / 16 + 1;
         }
         const float scale = 1.0f / std::sqrt((float) D);
-        for (uint32_t b = b0; b < b1; ++b) {
+        const uint32_t n1 = b1 - b0, nall = n1 + (b3 - b2);
+        for (uint32_t bi = 0; bi < nall; ++bi) {
+            const uint32_t b = bi < n1 ? b0 + bi : b2 + (bi - n1);
             es::simd<float, 128> S(0.0f);
             #pragma unroll
             for (int s = 0; s < NS; ++s) {
@@ -137,13 +140,14 @@ template <int NS> sycl::event attention_x(sycl::queue & q, attn_args a) {
             // F: 1 where the query row may see the key, else 0
             const es::simd<int, 16> jv = iota + (int) (b * 16);
             es::simd<int, 16> gj(0);
-            if (a.mask_set) gj.copy_from(a.group + (size_t) b * 16);
+            if (a.mode) gj.copy_from(a.group + (size_t) b * 16);
             es::simd<float, 128> F;
             #pragma unroll
             for (int r = 0; r < 8; ++r) {
                 const int i = (int) (i0 + r);
                 es::simd_mask<16> ok = jv < (int) a.T;
-                if (a.mask_set) { if (i >= (int) a.state_len) ok &= (jv < (int) a.state_len) | (gj == gi[r]); }
+                if (a.mode == 1) { if (i >= (int) a.state_len) ok &= (jv < (int) a.state_len) | (gj == gi[r]); }
+                else if (a.mode == 2) ok &= (jv <= i) & ((jv < (int) a.state_len) | (gj == gi[r]));
                 else ok &= (jv <= i) & (jv > i - (int) a.window);
                 es::simd<float, 16> f(0.0f);
                 f.merge(1.0f, ok);
