@@ -401,7 +401,8 @@ impl Model {
             }
         }
         dev.sync().context("uploading the model")?;
-        let attention_rows = if caps.attention_query_rows > 0 { caps.attention_query_rows as usize } else { 1024 };
+        // the largest range the backend takes: it may redo per-call work for every range
+        let attention_rows = if caps.attention_query_rows > 0 { caps.attention_query_rows as usize } else { usize::MAX };
         Ok(Model {
             dev: dev.clone(),
             caps,

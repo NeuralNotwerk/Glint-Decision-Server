@@ -193,7 +193,7 @@ typedef struct glint_caps {
     uint32_t n_precisions;
     glint_precision precisions[GLINT_MAX_PRECISIONS]; /* fastest first: precisions[0] is the pair this device prefers */
     uint32_t preferred_level;  /* GLINT_LEVEL_*: how much of the graph the backend wants per call */
-    uint32_t attention_query_rows; /* level 1 only: preferred query rows per glint_attention call; 0 = no preference */
+    uint32_t attention_query_rows; /* level 1 only: most query rows to give one glint_attention call (callers use ranges this large, not smaller); 0 = all rows in one call */
     uint32_t max_rows;         /* most token rows in one request (one call, at any level); 0 = unknown */
     uint32_t reserved;
     char preferred_build[32];  /* the model build (bit-width mix) fastest on this hardware, as a d1q file names
@@ -344,7 +344,16 @@ typedef struct glint_mask {
  * logits) is not NULL.
  * Writes rows [q0, q0 + nq) of out [T, heads * head_dim]; other rows are
  * untouched. qkv must have been through glint_attention_prepare. A backend
- * must not allocate memory proportional to T * T. */
+ * must not allocate memory proportional to T * T.
+ *
+ * For callers: a backend may do work per call that does not depend on nq
+ * (the SYCL and CPU backends lay K and V out afresh on every call), so many
+ * small query ranges per layer are costly. Use the largest range the caps
+ * allow: attention_query_rows when it is not 0, else all rows at once.
+ * For model files: backends have fast paths for the usual shapes (the SYCL
+ * backend's: quantized widths that are multiples of 128, which the format
+ * requires anyway, and head_dim a multiple of 16). Other shapes must still
+ * be computed correctly; they may be slower. */
 int glint_attention(glint_device* dev, const glint_buffer* qkv, const glint_buffer* gate,
                     const glint_attn_shape* shape, const glint_mask* mask,
                     uint64_t q0, uint64_t nq, glint_buffer* out);

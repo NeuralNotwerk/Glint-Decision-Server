@@ -55,3 +55,22 @@ Separate agent: tiny SYCL ESIMD DPAS test programs on the same B50 (containers `
 | 2026-12-25 12:58 PM ET | `-b 4096 -ub 4096 -np 1 --no-mmproj; env KMP_BLOCKTIME=0` | 159.5 / 193.5 ms | 702 ms (10000 ch, 3338 tok) | [587, 471, 305, 163, 149] (median 305) ms | 4.89 | 6.27 / 3.53 | 2544 MiB idle, 2633 peak (card min free 1456) | COMBINED: -np 1 + KMP_BLOCKTIME=0 + --no-mmproj, -kvu dropped, default -c; load 161.5s; CPU 0.0 cores idle, 0.7 cores avg during run; card 49 W avg, clock avg 1116 MHz, throttled 57% of samples, pkg max 59 C; cancel test: client gave up at 300 ms; shorts sent right after: [545, 148, 193, 154] ms; prod busy 0.32 of run; short min/p10 121.0/133.5 ms (least-contended); size minima 500 ch 98 ms, 2000 ch 147 ms, 8000 ch 502 ms; size curve 500 ch 98 ms, 2000 ch 150 ms, 8000 ch 509 ms; ~47-token request 18.6 ms median (min 18.0); same state, 8 questions: nkb's 2 requests [311, 308, 310, 382, 317] ms, 1 merged request [213, 205, 210, 208, 211] ms, 1 request per question [982, 928, 1136, 988, 999] ms; max |diff| vs baseline 0.0000 (180 values); c4 p50/p90/p99/max 629/676/700/875 ms; c8 p50/p90/p99/max 2263/2365/2424/2429 ms |
 | 2026-12-25 01:04 PM ET | `-b 4096 -ub 4096 -np 1 -lv 5; env GGML_SCHED_DEBUG=2` | - | - | - | - | - / - | 3108 MiB idle, 3108 peak (card min free 980) | backend assignment check with -lv 5; load 158.1s; CPU 0.0 cores idle, 0.9 cores avg during run; prod busy 0.86 of run; ~47-token request 57.1 ms median (min 36.0) |
 | 2026-12-25 01:08 PM ET | SUMMARY | | | | | | | Scheduler debug (-lv 5): one GPU split per request; only the 4 input-embedding nodes (GET_ROWS x2, DUP, SET_ROWS on token_embd) run on CPU. Memory by `-ub` (with mmproj, build 13559): 2048 = 2,654 MiB, 4096 = 3,108, 8192 = 3,724, 16384 = 5,632 (production); `--no-mmproj` saves 564 MiB; `-c` changes nothing; build 13709 uses ~200 MiB less. Best config found: `-np 1` + env `KMP_BLOCKTIME=0` + `--no-mmproj` (row 12:58 PM). Not recommended: any `GGML_SYCL_XMX_MAX_COLS` above 80 (slower, answers move up to 0.017), `GGML_SYCL_FA_ONEDNN=0` (slower), `-np 2` (still starves), `-ub` below the largest prompt (requests rejected). All d1-bench containers removed; card back to 12,214 MiB used (12,210 at start; the 4 MiB is production itself); production answered HTTP 200. Raw per-run JSON in bench_results/. |
+
+
+## gds CPU backend, d1-2B w8a8 (2026-12-25 10:50 PM EST)
+
+EPYC 7532, `--backend cpu --backend-opt threads=16`, AVX2 int8 kernel, stage level, one request at a time. The host was
+shared throughout (load average 30-45 on 60 logical CPUs from other jobs), so these are floor figures, not a quiet-box rate.
+
+| Requests | Tokens | Device time | Tokens/s | Requests/s |
+|---|---|---|---|---|
+| dev set, 36 requests (mean 822 tokens) | 29,607 | 116.9 s | 253 | 0.31 |
+| eval sample, 119 requests spread over every purpose | 164,502 | 965.0 s | 170 | 0.12 |
+| of those: 40 requests up to 512 tokens | | | 247 | median 1.5 s each |
+| of those: 65 requests of 513-2,000 tokens | | | 237 | median 3.0 s each |
+| of those: 9 requests over 6,000 tokens | | | 132 | median 60 s each |
+
+Earlier, 28 threads with the first build (before the attention rewrite), host less loaded at the start: all 639 eval
+requests, 894,837 tokens in 3,523 s = 254 tokens/s; short requests ran at about 400 tokens/s.
+For comparison, on record: llama.cpp on this CPU answered about 1 request/s (rejected as too slow for production);
+the Python simulation takes a median 7.6 s per request.

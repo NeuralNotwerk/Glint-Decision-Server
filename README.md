@@ -4,12 +4,14 @@ Glint (`gds`) is an inference server for **decision models**: models that
 answer typed questions about a piece of text with calibrated probabilities,
 and generate no text.
 
-**Status (2026-12-26).** `gds` serves `POST /v1/systemone` on the CPU
-reference backend, and `gds check` passes the golden integer sums bit for bit.
-No GPU backend is wired in yet: the Intel SYCL kernels are being written and
-do not yet implement the backend ABI. The CPU backend is both the oracle and
-a supported way to serve. See [State of each part](#state-of-each-part).
-
+**Status (2026-12-26).** `gds` serves `POST /v1/systemone` from the 8-bit
+d1-2B build on two backends. On an Intel Arc Pro B50 (SYCL) it answers real
+requests in about 0.6 of the time llama.cpp Q8_0 takes on the same card. On
+CPU it is exact and correct but slow (about 250 tokens a second on 16
+threads of a loaded EPYC 7532). Both reproduce the golden integer sums bit
+for bit, and the CPU backend's answers on 639 real requests sit as close to
+the float model as the Python simulation's. No AMD, NVIDIA, Apple or Vulkan
+backend exists yet. See [State of each part](#state-of-each-part).
 
 ## What a decision model is
 
@@ -122,7 +124,8 @@ Not goals: text generation, training, or being a general tensor runtime.
 
 | Backend | Hardware | Integer matrix path | State |
 |---|---|---|---|
-| SYCL | Intel Arc (Xe2) | XMX `dpas`: 8-bit, and 4-bit x 4-bit at twice the rate. Measured. | In progress (first backend) |
+| SYCL | Intel Arc (Xe2) | XMX `dpas`: 8-bit, and 4-bit x 4-bit at twice the rate. Measured. | Serving the 8-bit build at the stage and block levels: 33 ms at 109 tokens, 266 ms at 2,346, 1.8 s at 9,288 on an Arc Pro B50 (llama.cpp Q8_0 on the same card: 53 ms, 466 ms, 2.8 s). Integer sums bit-exact. 4-bit x 4-bit kernel written, not enabled by default; whole-forward level not implemented. |
+| CPU | x86-64, ARM64 | Exact int8 kernels chosen at run time: AVX2 (tested); AVX-512, AVX-VNNI, AVX512-VNNI, NEON, NEON dot product (written, never run on such hardware, self-checked when the device opens). | Serving; the correctness oracle for the others. About 250 tokens a second on 16 threads of an EPYC 7532. |
 | ROCm / HIP | AMD Radeon (RDNA 4; RDNA 3 unprobed) | WMMA: 8-bit (`16x16x16`), and 4-bit x 4-bit (`16x16x32`) at twice the rate. Instruction rate measured on an R9700; no kernel yet. | Planned |
 | CUDA | NVIDIA | Tensor cores (`mma.sync`): 8-bit on sm_75 and later; 4-bit x 4-bit at twice the rate on sm_75 to sm_89 (measured on an RTX 4090), documented as removed from sm_90. No kernel yet. | Planned |
 | Vulkan | Any card with a Vulkan 1.3 driver (portable fallback) | 8-bit: integer dot product, and cooperative-matrix int8 where the driver offers it. No 8-bit float type exists in Vulkan; an FP8 build would be stored as bytes and multiplied in float16. To be probed. | Next after SYCL |
@@ -139,12 +142,14 @@ CPU reference and measures its rate on the real device (`kernels/probe/`).
 | Part | State |
 |---|---|
 | Prompt and tokens | Token for token the release's on 1,179 real requests (1.45 M tokens) and 14 synthetic corner cases: ids, state length, question groups, answer positions, answer tokens. |
-| Integer sums | 142 of 142 GEMMs of the golden request bit-exact on the CPU backend. |
-| Answers, CPU backend, 8-bit build | Golden request: answer within 0.003 of the Python run. The 639-request comparison is being run. |
-| HTTP server | Serves on the CPU backend; a request whose caller has gone is dropped before or between device calls. |
-| SYCL / HIP / CUDA / Metal backends | Not started behind the ABI. Each is to be tuned on its own; only the oracle is shared. |
-| Block and whole-forward levels of the ABI | Implemented in the host and in the CPU backend (as the stage operations in order), so a fused backend has a reference at each level. |
-
+| Integer sums | 142 of 142 GEMMs of the golden request bit-exact on the CPU backend and on the SYCL backend. |
+| Answers, CPU backend, 8-bit build | All 639 evaluation requests (3,333 answers). Against the float model: mean shift 0.0049, 2 of 449 production decisions changed (the Python simulation of the same file: 0.0049 and 1). Against the Python simulation itself: mean 0.0052, 99th percentile 0.029, largest 0.069. Two exact runs differ by that much because float rounding around the exact sums moves values across quantization boundaries; `gds check` therefore judges answers by sample statistics, not one answer. |
+| Answers, SYCL backend, 8-bit build | 42 evaluation requests: mean 0.0044, largest 0.032 from the Python simulation. Not yet run on the full set. |
+| HTTP server | Serves on both backends; a request whose caller has gone is dropped before or between device calls. One request runs at a time; no scheduling of short against long requests yet. |
+| Model families | One: `d1`. The core holds nothing d1-specific; a file names its family in its manifest and is refused if this build lacks it. A second family (Decider-4B was read for fit) needs a gated-delta-net layer added to the ABI. |
+| CPU backend speed | About 250 tokens a second at 16 threads on an EPYC 7532 (AVX2) while other jobs loaded the host: 0.3 requests a second on 800-token requests, and about 130 tokens a second on 10,000-token requests, where attention dominates. llama.cpp on the same CPU was measured earlier at about 1 request a second, so this backend is correct but not yet fast. Only the AVX2 kernel has run on real hardware. |
+| HIP / CUDA / Metal / Vulkan backends | None behind the ABI yet. Each is to be tuned on its own; only the oracle is shared. |
+| Block and whole-forward levels of the ABI | Blocks: host, CPU and SYCL. Whole forward: host and CPU only (as the stage operations in order), so a fused backend has a reference at each level. |
 
 ## Results so far (639 real requests, against the 32-bit float model)
 
@@ -158,7 +163,7 @@ CPU reference and measures its rate on the real device (`kernels/probe/`).
 | d1q 4-bit weights, 4-bit activations | 0.077 | 50 |
 
 These were computed on CPU from the integer codes (the Python simulation).
-Nothing has run on the card yet.
+`gds` on its CPU backend gives 0.005 and 2 for the 8-bit build.
 
 
 The fully 4-bit build is the only one that doubles the multiply rate
@@ -184,8 +189,15 @@ The mixed builds trade speed for drift roughly in proportion.
 `tokenizer_config.json`, `calibration.json`). `--backend` is a name
 (`libglint_<name>.so` in `--backend-dir`, `$GLINT_BACKEND_DIR`, or beside the
 executable) or a path. `--backend-opt "key=value;..."` goes to the backend
-unread (the CPU backend takes `threads=N`). `--model` may be given several
-times: builds differ by hardware, and the one that suits the device is served.
+unread (the CPU backend takes `threads=N` and `kernel=...`). `--model` may be
+given several times: builds differ by hardware, and the one that suits the
+device is served. A model file names its family in its manifest; for a file
+packed before that, add `--family d1` (or stamp it with `calib/stamp.py`).
+
+`gds check --golden` is the hard gate: integer sums bit for bit, and the
+quantizer. `gds check --requests --expect` judges answers over a sample
+(mean, 99th percentile, largest difference, decisions changed), with holds
+that depend on the backend's float precision; `--tolerance` overrides them.
 
 The API is the one the llama.cpp server gives for this model: the same request
 and response JSON with `usage`, HTTP 400 with an `error` object for a bad
@@ -201,7 +213,7 @@ reads (`text`, `number`, `date`, `box`, `boxes`) and media.
 | `src/` | The host (Rust). A generic core: the HTTP server, the `/v1/systemone` contract, backend loading, `gds check`. Model families under `src/family/` supply the prompt, the layer graph and the answer read; `d1` (LiquidAI d1 / LFM3) is the first. No device or vendor code. |
 | `kernels/glint_backend.h` | The one C ABI between the host and a device backend, with the reasoning for its shape. |
 | `kernels/cpu/` | CPU backend (`libglint_cpu.so`): plain C++, exact integer sums, float32 around them. The device-free oracle, and a supported way to serve: the integer GEMM picks an exact SIMD kernel at run time (AVX2 tested; AVX-512, VNNI and NEON kernels written but never run on such hardware, so each is checked against the scalar kernel when the device opens). |
-| `kernels/sycl/` | Intel SYCL kernels. In progress; not yet behind the ABI. |
+| `kernels/sycl/` | Intel SYCL backend (`libglint_sycl.so`): stage and block levels. See its README for build, options and measurements. |
 | `kernels/probe/` | SYCL ESIMD program that checks `dpas` at every precision against a CPU reference and measures its rate. |
 | `calib/` | The `d1q` integer format and its calibration: GPTQ-solved codes, one scale per weight row, no zero point, Hadamard-rotated activations. No weight is ever rounded. Also `tokens_ref.py` (the release's own token ids, for `gds tokens --expect`) and `edge_requests.py` (synthetic prompt corner cases). |
 | `tests/` | `backend_conformance.rs`: every ABI operation against plain arithmetic on small synthetic tensors, for any backend library. `model_file.rs`: the golden check at every level (ignored unless given a model). |

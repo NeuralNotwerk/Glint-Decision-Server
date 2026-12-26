@@ -87,9 +87,9 @@ enum Command {
         /// Answer about this many requests, spread over every purpose (0 = all)
         #[arg(long, default_value_t = 0)]
         sample: usize,
-        /// Fail when an answer differs from the expected one by more than this
-        #[arg(long)]
-        max_diff: Option<f64>,
+        /// Holds for the answer statistics, replacing the defaults for the backend's float precision: "mean=0.01,p99=0.06,max=0.15,flips=0.015"
+        #[arg(long, default_value = "")]
+        tolerance: String,
     },
     /// Print each request's token ids, or compare them with the release's own
     Tokens {
@@ -156,7 +156,7 @@ fn run() -> Result<bool> {
             tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(glint::server::serve(engine, &listen))?;
             Ok(true)
         }
-        Command::Check { load: l, golden, requests, expect, out, sample, max_diff } => {
+        Command::Check { load: l, golden, requests, expect, out, sample, tolerance } => {
             if golden.is_none() && requests.is_none() {
                 bail!("nothing to check: give --golden and/or --requests");
             }
@@ -164,11 +164,12 @@ fn run() -> Result<bool> {
             let mut ok = true;
             if let Some(g) = golden {
                 let report = glint::check::golden(&engine, &g)?;
-                println!("golden: {}", if report.passed { "PASS" } else { "FAIL" });
+                println!("golden: {}  (judged on (a) exact integer sums, (b) the quantizer and the prompt length)", if report.passed { "PASS" } else { "FAIL" });
                 ok &= report.passed;
             }
             if let Some(r) = requests {
-                ok &= glint::check::requests(&engine, &r, expect.as_deref(), out.as_deref(), sample, max_diff)?;
+                let hold = glint::check::Tolerance::for_float_bits(engine.device.caps()?.float_bits).with(&tolerance)?;
+                ok &= glint::check::requests(&engine, &r, expect.as_deref(), out.as_deref(), sample, hold)?;
             }
             Ok(ok)
         }

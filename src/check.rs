@@ -28,9 +28,58 @@ use std::time::Instant;
 pub const QUANT_MAX_CODE_DIFF: i32 = 1;
 pub const QUANT_MAX_MISMATCH: f64 = 0.02;
 pub const QUANT_STEP_REL: f64 = 2e-3;
-/// End to end on the golden request, float32 working precision: the same
-/// exact integer sums, different float rounding around them.
-pub const GOLDEN_ANSWER_TOL: f64 = 0.01;
+/// How far a backend's answers may sit from a reference run of the same
+/// model file over a sample of requests.
+///
+/// Two correct runs do not agree answer for answer: the integer sums are
+/// exact, but the float steps around them round differently (float16 or
+/// float32, fused or not), a value in ten thousand lands on the other side
+/// of a rounding boundary, and each crossing is a whole quantization step
+/// that the following layers amplify. Measured for the 8-bit d1-2B build on
+/// 639 real requests, CPU backend (float32) against the Python simulation:
+/// mean 0.005, 99th percentile 0.029, largest 0.069, 14 of 3,333 decisions
+/// changed (0.4%), which is the size of that build's own distance from the
+/// float model. So one answer cannot be held to a small absolute difference;
+/// a sample is held to statistics, about twice what a correct run shows. A
+/// wrong backend misses these by an order of magnitude.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tolerance {
+    pub mean: f64,
+    pub p99: f64,
+    pub max: f64,
+    /// Share of decisions (noul across 0.5, choice / score pick) that may change.
+    pub flips: f64,
+}
+
+/// Fewer compared answers than this are reported but not judged.
+pub const MIN_JUDGED_ANSWERS: usize = 100;
+
+impl Tolerance {
+    /// By the backend's working float precision (`glint_caps.float_bits`).
+    pub fn for_float_bits(bits: u32) -> Tolerance {
+        if bits >= 32 {
+            Tolerance { mean: 0.010, p99: 0.06, max: 0.15, flips: 0.015 }
+        } else {
+            Tolerance { mean: 0.012, p99: 0.07, max: 0.20, flips: 0.02 }
+        }
+    }
+
+    /// Overrides as "mean=0.01,p99=0.05,max=0.1,flips=0.01" (any subset).
+    pub fn with(mut self, spec: &str) -> Result<Tolerance> {
+        for part in spec.split(',').filter(|p| !p.trim().is_empty()) {
+            let (k, v) = part.split_once('=').with_context(|| format!("tolerance `{part}`: key=value"))?;
+            let v: f64 = v.trim().parse().with_context(|| format!("tolerance `{part}`"))?;
+            match k.trim() {
+                "mean" => self.mean = v,
+                "p99" => self.p99 = v,
+                "max" => self.max = v,
+                "flips" => self.flips = v,
+                other => bail!("tolerance `{other}`: one of mean, p99, max, flips"),
+            }
+        }
+        Ok(self)
+    }
+}
 
 pub struct GoldenReport {
     pub gemms: usize,
@@ -253,16 +302,18 @@ pub fn golden(engine: &Engine, path: &Path) -> Result<GoldenReport> {
         worst = worst.max(d);
     }
     report.answer_diff = Some(worst);
-    println!("golden (c) answer: largest probability difference {worst:.6} (held to {GOLDEN_ANSWER_TOL})  got {}", out["answers"]);
-    if worst > GOLDEN_ANSWER_TOL {
-        report.passed = false;
-    }
+    // One answer is one sample of rounding noise (see `Tolerance`): shown, not
+    // judged. Answers are judged over a request sample (`--requests --expect`).
+    println!(
+        "golden (c) the golden request end to end, for information only: answer differs from the golden run by {worst:.6}; got {}",
+        out["answers"]
+    );
     Ok(report)
 }
 
-/// Run a request file and report drift from expected answers. Returns false
-/// when a tolerance was given and exceeded.
-pub fn requests(engine: &Engine, path: &Path, expect: Option<&Path>, out: Option<&Path>, take: usize, max_diff: Option<f64>) -> Result<bool> {
+/// Run a request file and judge the answers against expected ones by
+/// `tolerance`. Returns false when a statistic is over its hold.
+pub fn requests(engine: &Engine, path: &Path, expect: Option<&Path>, out: Option<&Path>, take: usize, tolerance: Tolerance) -> Result<bool> {
     let rows = read_jsonl(path)?;
     let reqs = requests_of(&rows);
     let picked = sample(&reqs, take);
@@ -342,19 +393,43 @@ pub fn requests(engine: &Engine, path: &Path, expect: Option<&Path>, out: Option
     let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
     let mut sorted = diffs.clone();
     sorted.sort_by(f64::total_cmp);
+    let stats = (mean(&diffs), sorted[(sorted.len() * 99 / 100).min(sorted.len() - 1)], worst.0);
+    let flips = (noul_flips + choice_flips) as f64 / (noul + choice).max(1) as f64;
     println!(
-        "answers compared: {}  mean |dp| {:.5}  p99 {:.5}  max {:.5} ({})",
-        diffs.len(),
-        mean(&diffs),
-        sorted[(sorted.len() * 99 / 100).min(sorted.len() - 1)],
-        worst.0,
-        worst.1
+        "answers: this backend ({}, float{}) against the expected answers{}, per question the largest probability difference",
+        engine.device.name(),
+        engine.device.caps()?.float_bits,
+        expect.map(|p| format!(" in {}", p.file_name().unwrap_or_default().to_string_lossy())).unwrap_or_default()
     );
+    println!("  compared {} answers of {} requests: mean {:.5}  p99 {:.5}  max {:.5} ({})", diffs.len(), picked.len() - refused, stats.0, stats.1, stats.2, worst.1);
     for (p, v) in &by_purpose {
-        println!("  {:<28} {:>5} answers  mean {:.5}  max {:.5}", if p.is_empty() { "(no purpose)" } else { p }, v.len(), mean(v), v.iter().copied().fold(0.0, f64::max));
+        println!("    {:<28} {:>5} answers  mean {:.5}  max {:.5}", if p.is_empty() { "(no purpose)" } else { p }, v.len(), mean(v), v.iter().copied().fold(0.0, f64::max));
     }
-    println!("decision changes: noul crossing 0.5: {noul_flips} of {noul}; choice / score pick: {choice_flips} of {choice}");
-    Ok(max_diff.is_none_or(|tol| worst.0 <= tol))
+    println!(
+        "  decisions changed: {} of {} ({:.2}%): noul across 0.5: {noul_flips} of {noul}; choice / score pick: {choice_flips} of {choice}",
+        noul_flips + choice_flips,
+        noul + choice,
+        flips * 100.0
+    );
+    if diffs.len() < MIN_JUDGED_ANSWERS {
+        println!("answers: NOT JUDGED ({} answers; at least {MIN_JUDGED_ANSWERS} are needed for the statistics to mean anything)", diffs.len());
+        return Ok(true);
+    }
+    let ok = judge(stats, flips, &tolerance);
+    println!(
+        "answers: {}  (held to mean {} / p99 {} / max {} / decisions changed {:.1}%)",
+        if ok { "PASS" } else { "FAIL" },
+        tolerance.mean,
+        tolerance.p99,
+        tolerance.max,
+        tolerance.flips * 100.0
+    );
+    Ok(ok)
+}
+
+/// (mean, p99, max) and the share of decisions changed, against the holds.
+pub fn judge(stats: (f64, f64, f64), flips: f64, t: &Tolerance) -> bool {
+    stats.0 <= t.mean && stats.1 <= t.p99 && stats.2 <= t.max && flips <= t.flips
 }
 
 /// The token-level view of a request: what `gds tokens` prints and compares
@@ -411,6 +486,21 @@ pub fn tokens(text: &dyn Text, path: &Path, expect: Option<&Path>, out: Option<&
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answers_are_judged_by_sample_statistics() {
+        let (f32t, f16t) = (Tolerance::for_float_bits(32), Tolerance::for_float_bits(16));
+        assert!(f16t.mean > f32t.mean && f16t.max > f32t.max, "half-precision glue is given more room");
+        // what a correct float32 run measured, and a correct float16 one
+        assert!(judge((0.0052, 0.029, 0.069), 0.0042, &f32t));
+        assert!(judge((0.0044, 0.030, 0.032), 0.0, &f16t));
+        // a wrong backend: far off on average, or many decisions changed
+        assert!(!judge((0.08, 0.4, 0.9), 0.1, &f16t));
+        assert!(!judge((0.005, 0.03, 0.07), 0.05, &f32t));
+        let t = f32t.with("mean=0.02, flips=0.5").unwrap();
+        assert_eq!((t.mean, t.p99, t.flips), (0.02, f32t.p99, 0.5));
+        assert!(f32t.with("median=1").is_err());
+    }
 
     #[test]
     fn answers_compare_by_type() {
