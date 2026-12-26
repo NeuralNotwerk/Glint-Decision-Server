@@ -4,6 +4,8 @@
 //!
 //! - every level the backend offers gives the stages level's logits;
 //! - one branched pass gives what one causal row per question gives;
+//! - the same trunk read from the vocabulary (the decider family) does all of
+//!   that too, and on the CPU backend bit for bit;
 //! - a backend that lists no branches is driven row by row, and one that
 //!   lists nothing beyond feature level 1 is refused by name.
 //!
@@ -12,7 +14,7 @@
 
 use glint::backend::{Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
-use glint::family::decider4b::graph::{Model, Spec};
+use glint::family::decider4b::graph::{Model, ReadOut, Spec};
 use glint::model::Level;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -225,5 +227,74 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
             let why = format!("{:#}", Model::load(&old, &st, spec(), level, true).err().expect("a level 1 backend cannot run this model"));
             assert!(why.contains("feature level 1") && why.contains("does not implement") && why.contains(what) && why.contains("decider4b"), "{why}");
         }
+    }
+}
+
+/// The decider family's use of this trunk: the logits of chosen vocabulary rows at each question's last row.
+#[test]
+fn the_trunk_read_from_the_vocabulary_agrees_at_every_level() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tiny-decider-vocabulary.d1q.safetensors");
+    write_model(&path);
+    let st = SafeTensors::open(&path).unwrap();
+    let load = |dev: &Device, level: Level| Model::load_read_by(dev, &st, Spec::from_config(&arch()).unwrap(), Some(level), true, ReadOut::Vocabulary, "the decider family");
+
+    let (state_len, t) = (70usize, 94usize);
+    let ids: Vec<i32> = (0..t as i32).map(|i| (i * 11 + 5) % 64).collect();
+    let group: Vec<i32> = (0..t).map(|i| if i < 70 { -1 } else if i < 82 { 1 } else if i < 85 { 2 } else { 3 }).collect();
+    let (bounds, rows) = ([(70usize, 82usize), (82, 85), (85, 94)], [81, 84, 93]);
+    let tokens = [33, 34, 7, 0, 63];
+    let by_rows = |m: &Model| -> Vec<f32> {
+        let one = |(b0, b1): &(usize, usize)| {
+            let row: Vec<i32> = ids[..state_len].iter().chain(&ids[*b0..*b1]).copied().collect();
+            m.forward_vocabulary(&row, None, &[row.len() as i32 - 1], &tokens, None, None).unwrap()
+        };
+        bounds.iter().flat_map(one).collect()
+    };
+
+    let dev = Device::open(&library(), &options("")).unwrap();
+    let caps = dev.caps().unwrap();
+    let exact = caps.flags & CAP_REFERENCE != 0;
+    let same = |got: &[f32], want: &[f32], what: &str| if exact { assert_eq!(got, want, "{what}") } else { close(got, want, 0.1, what) };
+    let mut reference: Option<Vec<f32>> = None;
+    let mut ran = Vec::new();
+    for (level, flag) in [(Level::Stages, CAP_STAGES), (Level::Blocks, CAP_BLOCKS), (Level::Graph, CAP_WHOLE_FORWARD)] {
+        if caps.flags & flag == 0 {
+            continue;
+        }
+        let m = match load(&dev, level) {
+            Ok(m) => m,
+            Err(e) => {
+                let why = format!("{e:#}");
+                assert!(why.contains("does not implement"), "{why}");
+                println!("{level:?}: {why}");
+                continue;
+            }
+        };
+        let chains = by_rows(&m);
+        assert_eq!(chains.len(), 15);
+        assert!(chains.iter().all(|v| v.is_finite()) && chains.iter().any(|v| v.abs() > 1e-3), "{chains:?}");
+        same(&chains, reference.get_or_insert_with(|| chains.clone()), &format!("{level:?}, one row per question"));
+        if m.branched {
+            let one = m.forward_vocabulary(&ids, Some((state_len, &group)), &rows, &tokens, None, None).unwrap();
+            same(&one, &chains, &format!("{level:?}: one branched pass against one row per question"));
+        }
+        assert!(m.forward_vocabulary(&ids, None, &[0], &[64], None, None).is_err(), "a token outside the vocabulary");
+        assert!(m.forward(&ids, None, &[0, 1], &[2], None, None).is_err(), "it has no pointer head");
+        ran.push((level, m.branched));
+    }
+    println!("levels run (level, branched): {ran:?}");
+    if std::env::var_os("GLINT_TEST_BACKEND").is_none() {
+        assert_eq!(ran, [(Level::Stages, true), (Level::Blocks, true), (Level::Graph, true)]);
+        let chains = Device::open(&library(), &options("report=chains")).unwrap();
+        for level in [Level::Stages, Level::Blocks, Level::Graph] {
+            let m = load(&chains, level).unwrap();
+            assert!(!m.branched);
+            assert_eq!(&by_rows(&m), reference.as_ref().unwrap(), "a backend without branches");
+        }
+        let old = Device::open(&library(), &options("report=level1")).unwrap();
+        let why = format!("{:#}", load(&old, Level::Graph).err().expect("a level 1 backend cannot run this trunk"));
+        assert!(why.contains("GLINT_BLOCK_GDN") && why.contains("the decider family") && !why.contains("pointer"), "{why}");
     }
 }
