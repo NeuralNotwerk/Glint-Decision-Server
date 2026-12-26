@@ -100,42 +100,70 @@ inline sycl::event pointer_head_f(sycl::queue & q, const sycl::half * x, const s
 // The recurrence as the header writes it, no chunked form: in S [Dk, Dv] every column j is its own
 // recurrence over a vector of Dk floats,
 //     s_j = decay * s_j;  u = beta * (v[j] - s_j . k);  s_j += u * k;  o[j] = s_j . q
-// and Dk floats (128 for the model this was added for) are 8 registers. So one hardware thread owns
-// one (value head, column) pair for the whole sequence and keeps its s_j in registers from the
-// first row to the last: no state in memory, T dependent steps per thread, Hv * Dv threads' worth
-// of work side by side. A branch restarts from a second register copy taken at the end of the
-// state, so a branched sequence is one launch too. Per row a thread loads k and q of its key head;
-// v, decay and beta come 16 rows per load and o goes back 16 rows per store.
+// and the columns of one head share k, q, decay and beta. One hardware thread owns G = 16 columns
+// of one value head for the whole sequence and keeps that 16 x Dk piece of S in registers (128 of
+// the 256 at Dk = 128), one register per key element with the columns across its lanes. A row is
+// then, per key element, four register operations with a broadcast scalar of k or q, and no sum
+// across lanes anywhere: the 16 dot products with k and the 16 with q build up lane by lane. Per
+// row a thread loads k and q of its key head (two loads), v (one), decay and beta, and stores o
+// (one): the state never touches memory on a single chain. A branched sequence is the same launch:
+// the thread writes its piece of S to memory once, after the last row of the state, and reloads it
+// at the first row of every branch.
 //
-// Three launches:
-//   gdn_pre   convolution along the chain, SiLU, unit q and k, decay and beta, into float32 scratch
-//             laid out for the recurrence (below)
+// Why not the chunked form (64 rows solved against each other, S touched once per chunk): it
+// exists to make a memory-resident S affordable. Here S is in registers, T dependent steps per
+// thread cost T * 4 Dk register operations, and the Hv * Dv / 16 threads' worth of work (256 for
+// the model this was added for) fit the card's hardware threads side by side.
+//
+// Launches:
+//   gdn_aux   decay and beta per row and head; the convolution kernel transposed for gdn_pre_x
+//   gdn_pre   convolution along the chain, SiLU, unit q and k, into float32 scratch
+//             (gdn_pre_x: the same, 128 channels per register operation, when every head is whole
+//             128-channel blocks)
 //   gdn_scan  the recurrence; overwrites v with o
-//   gdn_post  the gated RMS norm over each head's read-out, to the fp16 output
+//   gdn_post  the gated RMS norm over each head's read-out, to the fp16 output (gdn_post_x likewise)
 //
-// Scratch layouts, Tp = T rounded up to 16 rows, N = Dk rounded up to a register width the scan is
-// built for (16, 32, 64, 128, 256), the rows past T and the elements past Dk zero:
-//   kq  float [Hk][Tp][2 N]     k then q of one key head at one row
-//   vo  float [Hv * Dv][Tp]     v, then o, of one column along the sequence
-//   db  float [Hv][2][Tp]       decay (1 past T), beta (0 past T)
-//   pred  int32 [T]             the row before each row on its chain, -1 for none
-//   flags int32 [Tp]            1: this row is the first of a branch (start from the state's s)
-//                               2: this row is the last of the state (keep s for the branches)
+// Scratch, float32. N = Dk rounded up to a width the scan is built for (16, 32, 64, 128 with 16
+// columns per thread; 256 with 8), Dvp = Dv rounded up to whole column groups; the elements past
+// Dk and Dv are zero:
+//   kq    [Hk][T][2 N]        k then q of one key head at one row
+//   vo    [T][Hv][Dvp]        v, then o
+//   db    [T][Hv][2]          decay, beta
+//   kt    [K][C]              the convolution kernel, tap major (gdn_pre_x only)
+//   kept  [Hv][Dvp / G][N][G] S at the end of the state (branched sequences only)
+//   pred  int32 [T]           the row before each row on its chain, -1 for none
+//   flags int32 [T]           1: first row of a branch, start from the kept S
+//                             2: last row of the state, keep S
+//                             4: first row of a chain with nothing before it, start from zero
 struct gdn_args {
     const sycl::half * qkv, * z, * ab;  // [T, C], [T, Hv Dv], [T, 2 Hv]
     const sycl::half * kernel;          // [C, K]
     const float * a_log, * dt_bias, * norm;
     const int32_t * pred, * flags;
-    float * kq, * vo, * db;
+    float * kq, * vo, * db, * kt, * kept;
     sycl::half * out;                   // [T, Hv Dv]
-    uint32_t T, Tp, Hk, Hv, Dk, Dv, K, N;
+    uint32_t T, Hk, Hv, Dk, Dv, K, N, Dvp;
     float eps;
 };
 
+inline sycl::event gdn_aux(sycl::queue & q, gdn_args a, bool transpose) {
+    const size_t C = 2 * (size_t) a.Hk * a.Dk + (size_t) a.Hv * a.Dv, n_db = (size_t) a.T * a.Hv, n_kt = transpose ? C * a.K : 0;
+    return q.parallel_for(sycl::range<1>(std::max(n_db, n_kt)), [=](sycl::id<1> idx) {
+        const size_t i = idx[0];
+        if (i < n_kt) a.kt[(i % a.K) * C + i / a.K] = (float) a.kernel[i];
+        if (i < n_db) {
+            const size_t t = i / a.Hv, h = i % a.Hv;
+            const float  x  = (float) a.ab[t * 2 * a.Hv + h] + a.dt_bias[h];
+            const float  sp = x > 20.0f ? x : sycl::log1p(sycl::exp(x));
+            a.db[i * 2]     = sycl::exp(-sycl::exp(a.a_log[h]) * sp);
+            a.db[i * 2 + 1] = 1.0f / (1.0f + sycl::exp(-(float) a.ab[t * 2 * a.Hv + a.Hv + h]));
+        }
+    });
+}
+
 inline sycl::event gdn_pre(sycl::queue & q, gdn_args a) {
-    return q.parallel_for(sycl::range<2>(a.Tp, 2 * a.Hk + a.Hv + 1), [=](sycl::id<2> idx) {
+    return q.parallel_for(sycl::range<2>(a.T, 2 * a.Hk + a.Hv), [=](sycl::id<2> idx) {
         const size_t t = idx[0], unit = idx[1], C = 2 * (size_t) a.Hk * a.Dk + (size_t) a.Hv * a.Dv;
-        const bool   live = t < a.T;
         // the convolution walks back along the chain from row t, newest tap first
         auto conv = [&](size_t ch) {
             float   s = 0.0f;
@@ -146,67 +174,122 @@ inline sycl::event gdn_pre(sycl::queue & q, gdn_args a) {
             }
             return s / (1.0f + sycl::exp(-s));
         };
-        if (unit < 2 * (size_t) a.Hk) {  // one query or key head vector
+        if (unit < 2 * (size_t) a.Hk) {  // one key or query head vector
             const bool   isq = unit < a.Hk;
             const size_t g = isq ? unit : unit - a.Hk;
-            float *      dst = a.kq + ((g * a.Tp + t) * 2 + (isq ? 1 : 0)) * a.N;
+            float *      dst = a.kq + ((g * a.T + t) * 2 + (isq ? 1 : 0)) * a.N;
             float ss = 0.0f;
             for (uint32_t k = 0; k < a.N; ++k) {
-                const float v = live && k < a.Dk ? conv(unit * a.Dk + k) : 0.0f;
+                const float v = k < a.Dk ? conv(unit * a.Dk + k) : 0.0f;
                 dst[k] = v;
                 ss += v * v;
             }
             float r = 1.0f / sycl::sqrt(ss + 1e-6f);
             if (isq) r = r / sycl::sqrt((float) a.Dk);
             for (uint32_t k = 0; k < a.Dk; ++k) dst[k] = dst[k] * r;
-        } else if (unit < 2 * (size_t) a.Hk + a.Hv) {  // one value head
+        } else {  // one value head
             const size_t h = unit - 2 * a.Hk;
-            for (uint32_t j = 0; j < a.Dv; ++j)
-                a.vo[(h * a.Dv + j) * a.Tp + t] = live ? conv(2 * (size_t) a.Hk * a.Dk + h * a.Dv + j) : 0.0f;
-        } else {
-            for (uint32_t h = 0; h < a.Hv; ++h) {
-                float decay = 1.0f, beta = 0.0f;
-                if (live) {
-                    const float x  = (float) a.ab[t * 2 * a.Hv + h] + a.dt_bias[h];
-                    const float sp = x > 20.0f ? x : sycl::log1p(sycl::exp(x));
-                    decay = sycl::exp(-sycl::exp(a.a_log[h]) * sp);
-                    beta  = 1.0f / (1.0f + sycl::exp(-(float) a.ab[t * 2 * a.Hv + a.Hv + h]));
-                }
-                a.db[((size_t) h * 2) * a.Tp + t]     = decay;
-                a.db[((size_t) h * 2 + 1) * a.Tp + t] = beta;
+            for (uint32_t j = 0; j < a.Dvp; ++j)
+                a.vo[(t * a.Hv + h) * a.Dvp + j] = j < a.Dv ? conv(2 * (size_t) a.Hk * a.Dk + h * a.Dv + j) : 0.0f;
+        }
+    });
+}
+
+// The same with Dk and Dv multiples of 128 (N == Dk, Dvp == Dv) and the kernel tap major in a.kt.
+inline sycl::event gdn_pre_x(sycl::queue & q, gdn_args a) {
+    return q.parallel_for(sycl::range<2>(a.T, 2 * a.Hk + a.Hv), [=](sycl::id<2> idx) SYCL_ESIMD_KERNEL {
+        const size_t t = idx[0], unit = idx[1], C = 2 * (size_t) a.Hk * a.Dk + (size_t) a.Hv * a.Dv;
+        const bool   isv = unit >= 2 * (size_t) a.Hk, isq = unit < a.Hk;
+        const size_t h = unit - 2 * a.Hk, g = isq ? unit : unit - a.Hk;
+        const size_t ch0 = isv ? 2 * (size_t) a.Hk * a.Dk + h * a.Dv : unit * a.Dk;
+        const uint32_t nblk = (isv ? a.Dv : a.Dk) / 128;
+        float * dst = isv ? a.vo + (t * a.Hv + h) * a.Dv : a.kq + ((g * a.T + t) * 2 + (isq ? 1 : 0)) * a.N;
+        float ss = 0.0f;
+        for (uint32_t b = 0; b < nblk; ++b) {
+            es::simd<float, 128> acc(0.0f);
+            int32_t at = (int32_t) t;
+            for (uint32_t n = 0; n < a.K && at >= 0; ++n) {
+                es::simd<sycl::half, 128> x;
+                es::simd<float, 128>      w;
+                x.copy_from(a.qkv + (size_t) at * C + ch0 + b * 128);
+                w.copy_from(a.kt + (size_t) (a.K - 1 - n) * C + ch0 + b * 128);
+                acc = acc + es::convert<float>(x) * w;
+                at = a.pred[at];
+            }
+            es::simd<float, 128> c = acc / (es::exp(es::simd<float, 128>(0.0f) - acc) + 1.0f);
+            c.copy_to(dst + b * 128);
+            if (!isv) ss += hsum<128>(c * c);
+        }
+        if (!isv) {
+            es::simd<float, 1> r = es::div_ieee<float, 1>(es::simd<float, 1>(1.0f), es::sqrt_ieee<float, 1>(es::simd<float, 1>(ss + 1e-6f)));
+            if (isq) r = es::div_ieee<float, 1>(r, es::sqrt_ieee<float, 1>(es::simd<float, 1>((float) a.Dk)));
+            const float rr = r[0];
+            for (uint32_t b = 0; b < nblk; ++b) {
+                es::simd<float, 128> c;
+                c.copy_from(dst + b * 128);
+                c = c * rr;
+                c.copy_to(dst + b * 128);
             }
         }
     });
 }
 
-template <int N> sycl::event gdn_scan(sycl::queue & q, gdn_args a) {
-    return q.parallel_for(sycl::range<2>(a.Hv, a.Dv), [=](sycl::id<2> idx) SYCL_ESIMD_KERNEL {
-        const size_t  h = idx[0], j = idx[1], g = h / (a.Hv / a.Hk);
-        const float * kq = a.kq + g * a.Tp * 2 * N;
-        float *       vo = a.vo + (h * a.Dv + j) * a.Tp;
-        const float * db = a.db + h * 2 * a.Tp;
-        es::simd<float, N> s(0.0f), kept(0.0f);
-        for (uint32_t t0 = 0; t0 < a.Tp; t0 += 16) {
-            es::simd<float, 16> v, decay, beta, o;
-            es::simd<int, 16>   fl;
-            v.copy_from(vo + t0);
-            decay.copy_from(db + t0);
-            beta.copy_from(db + a.Tp + t0);
-            fl.copy_from(a.flags + t0);
-            #pragma unroll
-            for (int r = 0; r < 16; ++r) {
-                const int f = fl[r];
-                if (f & 1) s = kept;
-                es::simd<float, N> k, qv;
-                k.copy_from(kq + (size_t) (t0 + r) * 2 * N);
-                qv.copy_from(kq + (size_t) (t0 + r) * 2 * N + N);
-                s = s * (float) decay[r];
-                const float u = ((float) v[r] - hsum<N>(s * k)) * (float) beta[r];
-                s = s + k * u;
-                o[r] = hsum<N>(s * qv);
-                if (f & 2) kept = s;
+// N key elements (registers), G columns per thread (lanes). N * G is a multiple of 128.
+template <int N, int G> sycl::event gdn_scan(sycl::queue & q, gdn_args a) {
+    const sycl::ext::oneapi::experimental::properties props{ sycl::ext::intel::experimental::grf_size<256> };
+    const uint32_t ng = a.Dvp / G;
+    return q.parallel_for(sycl::range<2>(a.Hv, ng), props, [=](sycl::id<2> idx) SYCL_ESIMD_KERNEL {
+        const size_t  h = idx[0], jb = idx[1], g = h / (a.Hv / a.Hk), stride = (size_t) a.Hv * a.Dvp;
+        const float * kq = a.kq + g * a.T * 2 * N;
+        float *       vo = a.vo + h * a.Dvp + jb * G;
+        const float * db = a.db + h * 2;
+        float *       kept = a.kept + (h * ng + jb) * (size_t) (N * G);
+        es::simd<float, G> S[N];
+        #pragma unroll
+        for (int i = 0; i < N; ++i) S[i] = 0.0f;
+        for (uint32_t t = 0; t < a.T; ++t) {
+            const int f = a.flags[t];
+            if (f & 1) {
+                #pragma unroll
+                for (int c = 0; c < N * G / 128; ++c) {
+                    es::simd<float, 128> blk;
+                    blk.copy_from(kept + c * 128);
+                    #pragma unroll
+                    for (int e = 0; e < 128 / G; ++e) S[c * (128 / G) + e] = blk.template select<G, 1>(e * G);
+                }
             }
-            o.copy_to(vo + t0);
+            if (f & 4) {
+                #pragma unroll
+                for (int i = 0; i < N; ++i) S[i] = 0.0f;
+            }
+            es::simd<float, N> k, qv;
+            k.copy_from(kq + (size_t) t * 2 * N);
+            qv.copy_from(kq + (size_t) t * 2 * N + N);
+            const float decay = db[(size_t) t * a.Hv * 2], beta = db[(size_t) t * a.Hv * 2 + 1];
+            es::simd<float, G> u;
+            u.copy_from(vo + t * stride);
+            #pragma unroll
+            for (int i = 0; i < N; ++i) {
+                S[i] = S[i] * decay;
+                u    = u - S[i] * (float) k[i];
+            }
+            u = u * beta;
+            es::simd<float, G> o(0.0f);
+            #pragma unroll
+            for (int i = 0; i < N; ++i) {
+                S[i] = S[i] + u * (float) k[i];
+                o    = o + S[i] * (float) qv[i];
+            }
+            o.copy_to(vo + t * stride);
+            if (f & 2) {
+                #pragma unroll
+                for (int c = 0; c < N * G / 128; ++c) {
+                    es::simd<float, 128> blk;
+                    #pragma unroll
+                    for (int e = 0; e < 128 / G; ++e) blk.template select<G, 1>(e * G) = S[c * (128 / G) + e];
+                    blk.copy_to(kept + c * 128);
+                }
+            }
         }
     });
 }
@@ -214,13 +297,40 @@ template <int N> sycl::event gdn_scan(sycl::queue & q, gdn_args a) {
 inline sycl::event gdn_post(sycl::queue & q, gdn_args a) {
     return q.parallel_for(sycl::range<2>(a.T, a.Hv), [=](sycl::id<2> idx) {
         const size_t  t = idx[0], h = idx[1], W = (size_t) a.Hv * a.Dv;
-        const float * o = a.vo + (h * a.Dv) * a.Tp + t;  // element j at o[j * Tp]
+        const float * o = a.vo + (t * a.Hv + h) * a.Dvp;
         float ss = 0.0f;
-        for (uint32_t j = 0; j < a.Dv; ++j) ss += o[(size_t) j * a.Tp] * o[(size_t) j * a.Tp];
+        for (uint32_t j = 0; j < a.Dv; ++j) ss += o[j] * o[j];
         const float r = 1.0f / sycl::sqrt(ss / (float) a.Dv + a.eps);
         for (uint32_t j = 0; j < a.Dv; ++j) {
             const float zz = (float) a.z[t * W + h * a.Dv + j];
-            a.out[t * W + h * a.Dv + j] = (sycl::half) (a.norm[j] * (o[(size_t) j * a.Tp] * r) * (zz / (1.0f + sycl::exp(-zz))));
+            a.out[t * W + h * a.Dv + j] = (sycl::half) (a.norm[j] * (o[j] * r) * (zz / (1.0f + sycl::exp(-zz))));
+        }
+    });
+}
+
+// The same with Dv a multiple of 128.
+inline sycl::event gdn_post_x(sycl::queue & q, gdn_args a) {
+    return q.parallel_for(sycl::range<2>(a.T, a.Hv), [=](sycl::id<2> idx) SYCL_ESIMD_KERNEL {
+        const size_t  t = idx[0], h = idx[1], W = (size_t) a.Hv * a.Dv;
+        const float * o = a.vo + (t * a.Hv + h) * a.Dv;
+        float ss = 0.0f;
+        for (uint32_t b = 0; b < a.Dv / 128; ++b) {
+            es::simd<float, 128> v;
+            v.copy_from(o + b * 128);
+            ss += hsum<128>(v * v);
+        }
+        const es::simd<float, 1> m = es::div_ieee<float, 1>(es::simd<float, 1>(ss), es::simd<float, 1>((float) a.Dv)) + a.eps;
+        const float r = es::div_ieee<float, 1>(es::simd<float, 1>(1.0f), es::sqrt_ieee<float, 1>(m))[0];
+        for (uint32_t b = 0; b < a.Dv / 128; ++b) {
+            es::simd<float, 128>      v, w;
+            es::simd<sycl::half, 128> hz;
+            v.copy_from(o + b * 128);
+            w.copy_from(a.norm + b * 128);
+            hz.copy_from(a.z + t * W + h * a.Dv + b * 128);
+            es::simd<float, 128> zz = es::convert<float>(hz);
+            es::simd<float, 128> y  = (w * (v * r)) * (zz / (es::exp(es::simd<float, 128>(0.0f) - zz) + 1.0f));
+            es::simd<sycl::half, 128> hy = es::convert<sycl::half>(y);
+            hy.copy_to(a.out + t * W + h * a.Dv + b * 128);
         }
     });
 }

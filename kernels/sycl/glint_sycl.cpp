@@ -853,42 +853,46 @@ int glint_gdn(glint_device * dev, const glint_buffer * qkv, const glint_buffer *
     if (!T) return 0;
     GUARD(dev, {
         prof PF(dev, "gdn");
-        const uint32_t Tp = (uint32_t) ((T + 15) / 16 * 16);
         uint32_t N = 16;
         while (N < Dk) N *= 2;
+        const uint32_t G = N > 128 ? 8 : 16, Dvp = (uint32_t) ((Dv + G - 1) / G * G);
+        const bool     whole = Dk % 128 == 0 && Dv % 128 == 0;  // every head is whole 128-channel blocks
         // the chain, uploaded once per request: every recurrence layer walks the same one
         const uint64_t state = (ctx && ctx->state_len < T) ? ctx->state_len : T;
-        std::vector<int32_t> pred, flags(Tp, 0);
+        std::vector<int32_t> pred, flags(T, 0);
         chain_of(ctx, T, pred, nullptr);
         for (uint64_t t = state; t < T; ++t)
-            if (pred[t] == (int32_t) state - 1) flags[t] |= 1;
-        if (state) flags[state - 1] |= 2;
+            if (pred[t] == (int32_t) state - 1) flags[t] |= state ? 1 : 4;
+        if (state && state < T) flags[state - 1] |= 2;
         if (pred != dev->seq_pred || flags != dev->seq_flags) {
             dev->disown(dev->pred_dev); dev->pred_dev = nullptr;
             dev->disown(dev->flags_dev); dev->flags_dev = nullptr;
             dev->seq_pred.clear(); dev->seq_flags.clear();
             dev->pred_dev = dev->own<int32_t>(T);
-            dev->flags_dev = dev->own<int32_t>(Tp);
+            dev->flags_dev = dev->own<int32_t>(T);
             dev->q.memcpy(dev->pred_dev, pred.data(), T * 4);
-            dev->q.memcpy(dev->flags_dev, flags.data(), (size_t) Tp * 4).wait_and_throw();
+            dev->q.memcpy(dev->flags_dev, flags.data(), T * 4).wait_and_throw();
             dev->seq_pred = pred; dev->seq_flags = flags;
         }
         gdn_args a{ qkv->p, z->p, ab->p, kernel->h, a_log->f, dt_bias->f, norm->f, dev->pred_dev, dev->flags_dev,
-                    dev->take<float>(Hk * Tp * 2 * N), dev->take<float>(Hv * Dv * Tp), dev->take<float>(Hv * 2 * Tp), out->p,
-                    (uint32_t) T, Tp, (uint32_t) Hk, (uint32_t) Hv, (uint32_t) Dk, (uint32_t) Dv, (uint32_t) K, N, eps };
-        dev->give(a.kq); dev->give(a.vo); dev->give(a.db);  // in-order queue: still ours until the kernels below have run
-        { prof P1(dev, "gdn_pre"); gdn_pre(dev->q, a); }
+                    dev->take<float>(Hk * T * 2 * N), dev->take<float>(T * Hv * Dvp), dev->take<float>(T * Hv * 2),
+                    whole ? dev->take<float>(K * C) : nullptr, state && state < T ? dev->take<float>(Hv * Dvp * N) : nullptr, out->p,
+                    (uint32_t) T, (uint32_t) Hk, (uint32_t) Hv, (uint32_t) Dk, (uint32_t) Dv, (uint32_t) K, N, Dvp, eps };
+        // in-order queue: the scratch is still ours until the kernels below have run
+        dev->give(a.kq); dev->give(a.vo); dev->give(a.db); dev->give(a.kt); dev->give(a.kept);
+        { prof P0(dev, "gdn_aux"); gdn_aux(dev->q, a, whole); }
+        { prof P1(dev, "gdn_pre"); if (whole) gdn_pre_x(dev->q, a); else gdn_pre(dev->q, a); }
         {
             prof P2(dev, "gdn_scan");
             switch (N) {
-                case 16: gdn_scan<16>(dev->q, a); break;
-                case 32: gdn_scan<32>(dev->q, a); break;
-                case 64: gdn_scan<64>(dev->q, a); break;
-                case 128: gdn_scan<128>(dev->q, a); break;
-                default: gdn_scan<256>(dev->q, a); break;
+                case 16: gdn_scan<16, 16>(dev->q, a); break;
+                case 32: gdn_scan<32, 16>(dev->q, a); break;
+                case 64: gdn_scan<64, 16>(dev->q, a); break;
+                case 128: gdn_scan<128, 16>(dev->q, a); break;
+                default: gdn_scan<256, 8>(dev->q, a); break;
             }
         }
-        { prof P3(dev, "gdn_post"); gdn_post(dev->q, a); }
+        { prof P3(dev, "gdn_post"); if (whole) gdn_post_x(dev->q, a); else gdn_post(dev->q, a); }
         return 0;
     })
 }
