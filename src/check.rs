@@ -118,8 +118,19 @@ pub fn compare_answer(got: &Value, want: &Value) -> Result<(f64, bool)> {
                 let a = pa.get(k).and_then(Value::as_f64).with_context(|| format!("option {k} missing"))?;
                 worst = worst.max((a - v.as_f64().unwrap_or(0.0)).abs());
             }
-            let key = if kind == "choice" { "choice" } else { "score" };
-            Ok((worst, got[key] != want[key]))
+            if kind == "choice" {
+                return Ok((worst, got["choice"] != want["choice"]));
+            }
+            // a family may answer with the expected level (a mean, never twice the same): then the decision is the likeliest level
+            let mean = |v: &Value| v["score"].as_f64().is_some_and(|s| s.fract() != 0.0);
+            if mean(got) || mean(want) {
+                let likeliest = |p: &serde_json::Map<String, Value>| p.iter().fold((None, f64::NEG_INFINITY), |best, (k, v)| match v.as_f64() {
+                    Some(v) if v > best.1 => (Some(k.clone()), v),
+                    _ => best,
+                }).0;
+                return Ok((worst, likeliest(pa) != likeliest(pb)));
+            }
+            Ok((worst, got["score"] != want["score"]))
         }
         // a number estimated on a range: the median's distance in the unit asked; a flip when the median differs
         "number" => {
@@ -564,6 +575,11 @@ mod tests {
         let (d, flip) = compare_answer(&a, &b).unwrap();
         assert!((d - 0.1).abs() < 1e-12 && !flip);
         assert!(compare_answer(&a, &json!({"type": "noul", "noul": 0.5})).is_err());
+        // an expected level is never twice the same: what is decided is the likeliest level
+        let mean = |score: f64, p: [f64; 2]| json!({"type": "score", "score": score, "probabilities": {"0": p[0], "1": p[1]}});
+        assert!(!compare_answer(&mean(0.4, [0.6, 0.4]), &mean(0.45, [0.55, 0.45])).unwrap().1);
+        assert!(compare_answer(&mean(0.4, [0.6, 0.4]), &mean(0.55, [0.45, 0.55])).unwrap().1);
+        assert!(compare_answer(&mean(0.0, [0.6, 0.4]), &mean(1.0, [0.6, 0.4])).unwrap().1, "a level as the answer is compared as given");
     }
 
     #[test]
