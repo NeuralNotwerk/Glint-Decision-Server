@@ -1,0 +1,83 @@
+//! The HTTP side: `POST /v1/systemone` and the health routes, as the server
+//! this replaces answers them.
+
+use crate::engine::{Engine, Refusal};
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::Router;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+fn reply(status: u16, body: &Value) -> Response {
+    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    (status, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], body.to_string()).into_response()
+}
+
+/// Set when the handler's future is dropped: the caller hung up or timed out.
+struct Abandoned(Arc<AtomicBool>);
+impl Drop for Abandoned {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+async fn systemone(State(engine): State<Arc<Engine>>, body: Bytes) -> Response {
+    let parsed: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(e) => return reply(400, &Refusal::Invalid(format!("the request body is not JSON: {e}")).body()),
+    };
+    // A request that nobody is waiting for is dropped: before it reaches the
+    // device if it is still queued, between device calls if it is running.
+    let cancel = Arc::new(AtomicBool::new(false));
+    let _guard = Abandoned(cancel.clone());
+    let work = tokio::task::spawn_blocking(move || engine.decide(&parsed, Some(&cancel)));
+    let result = work.await;
+    match result {
+        Ok(Ok(v)) => reply(200, &v),
+        Ok(Err(e)) => {
+            if let Refusal::Failed(err) = &e {
+                eprintln!("gds: request failed: {err:#}");
+            }
+            reply(e.status(), &e.body())
+        }
+        Err(e) => reply(500, &Refusal::Failed(anyhow::anyhow!("worker: {e}")).body()),
+    }
+}
+
+async fn health() -> Response {
+    reply(200, &json!({"status": "ok"}))
+}
+
+async fn models(State(engine): State<Arc<Engine>>) -> Response {
+    reply(200, &json!({"object": "list", "data": [{"id": engine.model_name, "object": "model"}]}))
+}
+
+async fn not_found() -> Response {
+    reply(404, &json!({"error": {"code": 404, "message": "File Not Found", "type": "not_found_error"}}))
+}
+
+pub fn router(engine: Arc<Engine>) -> Router {
+    Router::new()
+        .route("/v1/systemone", post(systemone))
+        .route("/health", get(health))
+        .route("/healthz", get(health))
+        .route("/v1/models", get(models))
+        .fallback(not_found)
+        .layer(axum::extract::DefaultBodyLimit::max(64 << 20))
+        .with_state(engine)
+}
+
+pub async fn serve(engine: Arc<Engine>, listen: &str) -> anyhow::Result<()> {
+    let listener = tokio::net::TcpListener::bind(listen).await?;
+    eprintln!("gds: listening on {}", listener.local_addr()?);
+    axum::serve(listener, router(engine))
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
+    Ok(())
+}

@@ -1,0 +1,31 @@
+[package]
+name = "glint-decision-server"
+version = "0.0.1"
+edition = "2021"
+license = "Apache-2.0"
+description = "Glint Decision Server: serves decision (typed-question) models on integer matrix hardware"
+repository = "https://github.com/NeuralNotwerk/Glint-Decision-Server"
+
+[lib]
+name = "glint"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gds"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+aho-corasick = "1"
+axum = { version = "0.7", default-features = false, features = ["http1", "json", "tokio"] }
+clap = { version = "4", features = ["derive"] }
+libloading = "0.8"
+memmap2 = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
+
+[profile.release]
+opt-level = 3
+debug = 1
