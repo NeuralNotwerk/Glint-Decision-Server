@@ -759,12 +759,16 @@ the text sample (158 requests, 804 answers) passes its holds.
 | SYCL, Arc Pro B70 | 16 of 16 | mean 5.0e-6, worst 1.8e-5 | mean 0.0045, largest 0.027, 2 changed | mean 0.0029, largest 0.028, 1 changed | 9.9 s (37x) | 10.9 s (51x) | 3.23 GiB (1.93 GiB) |
 | HIP, Radeon AI PRO R9700 | 16 of 16 | mean 8.3e-6, worst 1.9e-5 | mean 0.0040, largest 0.035, 1 changed | mean 0.0029, largest 0.027, 2 changed | 10.2 s (36x) | 12.0 s (46x) | 3.47 GiB (4.88 GiB on long text: the text peak is the higher one) |
 | CUDA, RTX 4090 (150 W cap) | 16 of 16 | mean 8.6e-6, worst 1.8e-5 | mean 0.0045, largest 0.054, 1 changed | mean 0.0028, largest 0.020, 2 changed | 5.2 s (71x) | 7.0 s (80x) | 3.64 GiB (2.83 GiB on the text sample) |
+| Vulkan, Arc Pro B70 | 16 of 16, also with `float=32` | mean 8.7e-6, worst 1.8e-5 | mean 0.0045, largest 0.043, 2 changed | mean 0.0032, largest 0.031, 2 changed | 10.9 s (34x) | 14.4 s (39x) | 2.99 GiB (2.26 GiB) |
+| Vulkan, R9700 | 16 of 16, also with `float=32` | mean 8.6e-6, worst 1.8e-5 | mean 0.0047, largest 0.035, 3 changed | mean 0.0031, largest 0.035, 1 changed | 11.8 s (31x) | 14.8 s (38x) | 2.95 GiB (2.99 GiB) |
+| Vulkan, RTX 4090 | 16 of 16, also with `float=32` | mean 9.2e-6, worst 1.7e-5 | mean 0.0046, largest 0.045, 1 changed | mean 0.0029, largest 0.032, 3 changed | 6.3 s (58x) | 9.6 s (58x) | 3.01 GiB (3.05 GiB) |
 
 | Backend | How it does it |
 |---|---|
 | SYCL (Intel Arc) | `gsk_vision.hpp`. Float32 `glint_linear` as an explicit-register kernel (4 rows by 4 outputs a thread, float16 weights widened in registers), 16 times the rate of one work item a value (option `vision=plain` keeps that form as a reference). All-to-all attention streams its softmax, 4 query rows a thread: nothing of T x T is stored, so `attention_query_rows` stays 0. No whole forward with features: media is driven at the block level |
 | HIP (Radeon) | `../glint_vision_gpu.h`, shared with CUDA. The float32 product is a tiled kernel (a block of 256 threads owns 64 rows by 64 outputs, K through shared memory 32 at a time, float16 weights widened as they are loaded). Attention is that product twice a head with a softmax kernel between: scores of a range of query rows against every key in request memory (at most 256 MiB, so it chunks itself and `attention_query_rows` stays 0), then the weighted sum of the values. A first version that kept a query row and its output in a thread's registers was 11 times slower on this card |
 | CUDA | The same kernels as HIP. The products could go through cuBLAS with the weights widened; the tiled kernel reads them as float16 and keeps the tower's weights at one copy |
+| Vulkan | Eight shaders: `gemm32.comp` (the tiled float32 product, for the linears with the device's float16 weights and for both products of attention), `softmax32.comp`, `scatter.comp`, `layernorm.comp`, `gelu.comp` (GLSL has no erf: a Chebyshev fit of erfc good to 1.2e-7 of the value), `conv2d.comp`, `axial.comp` (angles from a table the host computes, as for the text rotary embedding); a merge of rows is a buffer copy. On a float16 device the stages over float32 buffers are the float32 builds of the shaders, and tensors of up to 131,072 values (norm weights, biases, kernels) are kept in float32 as well. With `float=32` every buffer is float32 already |
 
 ## 10. Should the vision tower become integer?
 

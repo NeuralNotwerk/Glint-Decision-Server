@@ -1,0 +1,19 @@
+// dst[idx[r]] = src[r]: the vision features into the language model's rows.
+// -DSW: src is float32 whatever FT is (float32 features into float16 rows).
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols, n; } p;
+#ifdef SW
+#define ST float
+#else
+#define ST FT
+#endif
+layout(binding = 0) readonly buffer S { ST src[]; };
+layout(binding = 1) readonly buffer I { int idx[]; };
+layout(binding = 2) writeonly buffer O { FT dst[]; };
+void main() {
+    const uint c = gl_GlobalInvocationID.x, r = gl_GlobalInvocationID.y;
+    if (c >= p.cols || r >= p.n) return;
+    dst[uint(idx[r]) * p.cols + c] = FT(src[r * p.cols + c]);
+}

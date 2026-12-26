@@ -1,6 +1,6 @@
 # Glint Vulkan backend
 
-`libglint_vulkan.so`: the Glint backend ABI (`../glint_backend.h`, ABI 1, feature level 2) on
+`libglint_vulkan.so`: the Glint backend ABI (`../glint_backend.h`, ABI 1, feature level 3) on
 Vulkan compute shaders. One library runs on Intel, AMD and NVIDIA cards; which kernels it uses
 is decided from what the driver reports, never from the vendor's name.
 
@@ -83,6 +83,36 @@ runs the state's rows, keeps its state matrix, and starts every branch from a co
 `branch=0` reports single chains only). The delta-net recurrence takes 6.6 microseconds a row
 on the B50 at 16 / 32 heads of 128 x 128 (7.6 on the R9700, 5.1 on the RTX 4090;
 `test/gdn_time.cpp`, checked against the plain recurrence on the CPU).
+
+## Pictures and video (ABI feature level 3)
+
+The six vision operations and float32 buffers (`glint_buffer_alloc_f32`), in which the host runs
+d1's vision tower; float16 buffers do not hold it to the float model (`docs/multimodal.md`
+section 9.1).
+
+| stage | kernel |
+|---|---|
+| linear, linear with bias over float32 buffers | `gemm32.comp -DWH`: a work group of 256 owns 64 rows by 64 outputs, K through shared memory 32 at a time; the weights stay float16 and are widened as they are loaded |
+| attention over float32 buffers (set mask, no gate) | a head at a time: `gemm32.comp` (scores of a range of query rows against every key, at most `attn_mb` of them), `softmax32.comp` in place, `gemm32.comp` again (the weighted sum of the values) |
+| RMSNorm, add, SwiGLU over float32 buffers | the float32 builds of `rmsnorm.comp`, `ew.comp`, `swiglu.comp` |
+| the six level-3 stages | `scatter.comp` (also float32 rows into float16 ones), `layernorm.comp`, `gelu.comp`, `conv2d.comp`, `axial.comp`; a merge of rows is a buffer copy |
+
+On a float16 device a tensor of up to 131,072 values (norm weights, biases, kernels) is also kept
+in float32: the stages over float32 buffers read that copy. Every other function refuses a float32
+buffer. No whole forward with features: requests with media are driven at the block level.
+
+`d1-2b-w8a8`, 44 requests with media (14,587 feature rows, 27,433 tokens), against the float
+model's features and answers; the CPU backend takes 369 s in the tower and 558 s for the set:
+
+| | Arc Pro B70 | R9700 | RTX 4090 |
+|---|---|---|---|
+| `backend_conformance` (16 tests, level 3 and float32 buffers included) | pass, also with `float=32` | pass, also with `float=32` | pass, also with `float=32` |
+| features (held to 1e-3 relative) | mean 8.7e-6, worst 1.8e-5 | mean 8.6e-6, worst 1.8e-5 | mean 9.2e-6, worst 1.7e-5 |
+| answers, 352 | mean 0.0045, p99 0.022, max 0.043; 2 changed | mean 0.0047, p99 0.023, max 0.035; 3 changed | mean 0.0046, p99 0.021, max 0.045; 1 changed |
+| time in the tower | 10.9 s | 11.8 s | 6.3 s |
+| the whole set, device time | 14.4 s | 14.8 s | 9.6 s |
+| card memory of the process, peak | 2.99 GiB (text sample: 2.26 GiB) | 2.95 GiB (2.99 GiB) | 3.01 GiB (3.05 GiB) |
+| golden (a) with the vision weights loaded | 142 of 142 bit-exact | 142 of 142 bit-exact | 142 of 142 bit-exact |
 
 ## Proofs
 

@@ -1,0 +1,30 @@
+// Gated depthwise 2-D convolution over one frame whose rows are in merge-block order
+// (row = ((y / m) * (W / m) + x / m) * m * m + (y % m) * m + x % m).
+// bcx [T][3C] = B, C, X; kernel [C][KW * KW]; out[r][c] = C[r][c] * sum over the KW x KW window of
+// kernel[c][a][b] * (B * X)[row(y + a - KW / 2, x + b - KW / 2)][c], zero outside the frame.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint H, W, m, C, KW; } p;
+layout(binding = 0) readonly buffer X { FT bcx[]; };
+layout(binding = 1) readonly buffer K { FT kern[]; };
+layout(binding = 2) writeonly buffer O { FT dst[]; };
+void main() {
+    const uint c = gl_GlobalInvocationID.x, r = gl_GlobalInvocationID.y;
+    if (c >= p.C || r >= p.H * p.W) return;
+    const uint wb = p.W / p.m, mm = p.m * p.m, blk = r / mm, in_ = r % mm;
+    const int y = int((blk / wb) * p.m + in_ / p.m), x = int((blk % wb) * p.m + in_ % p.m), half_ = int(p.KW / 2);
+    float s = 0.0;
+    for (uint a = 0; a < p.KW; a++) {
+        const int yy = y + int(a) - half_;
+        if (yy < 0 || yy >= int(p.H)) continue;
+        for (uint b = 0; b < p.KW; b++) {
+            const int xx = x + int(b) - half_;
+            if (xx < 0 || xx >= int(p.W)) continue;
+            const uint uy = uint(yy), ux = uint(xx);
+            const uint rr = ((uy / p.m) * wb + ux / p.m) * mm + (uy % p.m) * p.m + ux % p.m;
+            s += float(kern[(c * p.KW + a) * p.KW + b]) * (float(bcx[rr * 3 * p.C + c]) * float(bcx[rr * 3 * p.C + 2 * p.C + c]));
+        }
+    }
+    dst[r * p.C + c] = FT(float(bcx[r * 3 * p.C + p.C + c]) * s);
+}

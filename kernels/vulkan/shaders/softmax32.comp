@@ -1,0 +1,41 @@
+// Attention over float32 buffers, between its two products: s [n][T], row r the scores of query
+// q0 + r against every key. In place, each row becomes softmax(scale * s) over the keys the query
+// sees under the set mask (query i sees key j iff i < state_len or j < state_len or
+// group[i] == group[j]); the others get 0. One work group a row.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint T, q0, state_len; float scale; } p;
+layout(binding = 0) buffer S { float s[]; };
+layout(binding = 1) readonly buffer G { int group[]; };
+shared float red[64];
+void main() {
+    const uint l = gl_LocalInvocationIndex, row = gl_WorkGroupID.x, i = p.q0 + row, base = row * p.T;
+    const int gi = group[i];
+    const bool all_ = i < p.state_len;
+    float m = -1e30;
+    for (uint j = l; j < p.T; j += 64)
+        if (all_ || j < p.state_len || group[j] == gi) m = max(m, s[base + j] * p.scale);
+    red[l] = m;
+    barrier();
+    for (uint w = 32; w > 0; w >>= 1) {
+        if (l < w) red[l] = max(red[l], red[l + w]);
+        barrier();
+    }
+    m = red[0];
+    barrier();
+    float sum = 0.0;
+    for (uint j = l; j < p.T; j += 64) {
+        const float e = (all_ || j < p.state_len || group[j] == gi) ? exp(s[base + j] * p.scale - m) : 0.0;
+        s[base + j] = e;
+        sum += e;
+    }
+    red[l] = sum;
+    barrier();
+    for (uint w = 32; w > 0; w >>= 1) {
+        if (l < w) red[l] += red[l + w];
+        barrier();
+    }
+    const float f = red[0] > 0.0 ? 1.0 / red[0] : 0.0;
+    for (uint j = l; j < p.T; j += 64) s[base + j] *= f;
+}

@@ -1,0 +1,62 @@
+// c[coff + i * ldc + j] = sum_k a[aoff + i * lda + k] * B(j, k) (+ bias[j]), i < M, j < N, k < K, over
+// float32 buffers. B(j, k) is b[boff + j * ldb + k] with flag 1 (rows with rows: the linear, and
+// attention's scores) and b[boff + k * ldb + j] without (the plain product: attention's values).
+// With -DWH, b is a weight tensor (FT) and bias the float32 copy of one (flag 2); otherwise b is a
+// float32 buffer.
+// A work group of 256 owns 64 rows x 64 outputs, each invocation a 4 x 4 piece of it; K is walked
+// 32 at a time through shared memory. Any shape; dispatch (ceil(N / 64), ceil(M / 64)).
+#version 460
+#include "common.glsl"
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(push_constant) uniform P { uint M, N, K, lda, ldb, ldc, aoff, boff, coff, flags; } p;
+#ifdef WH
+#define WT FT
+#else
+#define WT float
+#endif
+layout(binding = 0) readonly buffer A { float a[]; };
+layout(binding = 1) readonly buffer B { WT b[]; };
+layout(binding = 2) writeonly buffer C { float c[]; };
+#ifdef WH
+layout(binding = 3) readonly buffer Bi { float bias[]; };
+#endif
+shared float xs[64 * 32];
+shared float ws[64 * 32];
+void main() {
+    const uint tx = gl_LocalInvocationID.x, ty = gl_LocalInvocationID.y, tid = ty * 16 + tx;
+    const uint o0 = gl_WorkGroupID.x * 64, r0 = gl_WorkGroupID.y * 64;
+    const bool bt = (p.flags & 1u) != 0;
+    vec4 acc[4] = vec4[4](vec4(0), vec4(0), vec4(0), vec4(0));
+    for (uint k0 = 0; k0 < p.K; k0 += 32) {
+        for (uint e = 0; e < 8; e++) {
+            const uint idx = tid + e * 256, rr = idx >> 5, kk = idx & 31u, k = k0 + kk;
+            const bool in_k = k < p.K;
+            xs[idx] = (in_k && r0 + rr < p.M) ? a[p.aoff + (r0 + rr) * p.lda + k] : 0.0;
+            float wv = 0.0;
+            if (in_k && o0 + rr < p.N) wv = float(bt ? b[p.boff + (o0 + rr) * p.ldb + k] : b[p.boff + k * p.ldb + o0 + rr]);
+            ws[idx] = wv;
+        }
+        barrier();
+        for (uint kk = 0; kk < 32; kk++) {
+            const vec4 wb = vec4(ws[(tx * 4 + 0) * 32 + kk], ws[(tx * 4 + 1) * 32 + kk], ws[(tx * 4 + 2) * 32 + kk], ws[(tx * 4 + 3) * 32 + kk]);
+            acc[0] += xs[(ty * 4 + 0) * 32 + kk] * wb;
+            acc[1] += xs[(ty * 4 + 1) * 32 + kk] * wb;
+            acc[2] += xs[(ty * 4 + 2) * 32 + kk] * wb;
+            acc[3] += xs[(ty * 4 + 3) * 32 + kk] * wb;
+        }
+        barrier();
+    }
+    for (uint i = 0; i < 4; i++) {
+        const uint r = r0 + ty * 4 + i;
+        if (r >= p.M) continue;
+        for (uint j = 0; j < 4; j++) {
+            const uint o = o0 + tx * 4 + j;
+            if (o >= p.N) continue;
+            float v = acc[i][j];
+#ifdef WH
+            if ((p.flags & 2u) != 0) v += bias[o];
+#endif
+            c[p.coff + r * p.ldc + o] = v;
+        }
+    }
+}
