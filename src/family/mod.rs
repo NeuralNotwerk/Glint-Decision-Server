@@ -21,6 +21,11 @@
 //!    ABI feature level 2 (`glint_backend.h`); `docs/decider4b.md` has the
 //!    model, what is integer and what is float, and what a backend
 //!    implements.
+//!  - `nemotron` (nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16: a Ministral-3
+//!    trunk where every token sees every token, one sequence per question,
+//!    answers read from the vocabulary logits of the options' codes). It
+//!    needs `glint_attention_prepare_table` or the plain attention block;
+//!    `docs/nemotron.md`.
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
@@ -29,6 +34,7 @@
 pub mod d1;
 pub mod decider4b;
 pub mod load;
+pub mod nemotron;
 
 use crate::backend::{Device, Quant, Weight};
 use crate::check::Tolerance;
@@ -181,7 +187,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 2] = [&d1::D1, &decider4b::Decider4b];
+static FAMILIES: [&dyn Family; 3] = [&d1::D1, &decider4b::Decider4b, &nemotron::Nemotron];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -231,5 +237,6 @@ mod tests {
         assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider4b", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider4b");
         assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "nemotron", "arch": {"model_type": "ministral3"}"#), None).unwrap().name(), "nemotron");
     }
 }

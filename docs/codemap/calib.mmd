@@ -24,21 +24,21 @@ flowchart LR
   N22["ablate.hit"]
   N23["calibrate.save @ decider4b/calibrate.py"]
   N24["dq.runtime"]
-  N25["dq.tokenizer"]
-  N26["dq.prepare"]
-  N27["dq.gds_answer"]
-  N28["dq.Decider.__init__"]
+  N25["dq.tokenizer @ decider4b/dq.py"]
+  N26["dq.prepare @ decider4b/dq.py"]
+  N27["dq.gds_answer @ decider4b/dq.py"]
+  N28["dq.Decider.__init__ @ decider4b/dq.py"]
   N29["dq.Decider._pass"]
   N30["dq.Decider.probabilities"]
   N31["dq.Decider.answer"]
-  N32["dq.answer_all"]
-  N33["dq.read_rows"]
+  N32["dq.answer_all @ decider4b/dq.py"]
+  N33["dq.read_rows @ decider4b/dq.py"]
   N34["dq.Group.collect"]
   N35["dq.wrap"]
   N36["dq.wrap.on_pass"]
   N37["dq.cache_dir"]
-  N38["dq.cache_path"]
-  N39["dq.choose"]
+  N38["dq.cache_path @ decider4b/dq.py"]
+  N39["dq.choose @ decider4b/dq.py"]
   N40["dq.install"]
   N41["dq.split_q"]
   N42["dq.container_linears"]
@@ -62,8 +62,8 @@ flowchart LR
   N60["sample.spaced"]
   N61["selftest.flat"]
   N62["selftest.md"]
-  N63["tricky.add"]
-  N64["tricky.noul"]
+  N63["tricky.add @ decider4b/tricky.py"]
+  N64["tricky.noul @ decider4b/tricky.py"]
   N65["edge_requests.noul"]
   N66["evalq.choose"]
   N67["fp8.table"]
@@ -77,25 +77,51 @@ flowchart LR
   N75["media_ref.picture"]
   N76["media_ref.item"]
   N77["media_ref.slot_ids"]
-  N78["pack.choose"]
-  N79["pack.pack4 @ calib/pack.py"]
-  N80["pack.unpack4 @ calib/pack.py"]
-  N81["selftest.run"]
-  N82["selftest.f"]
-  N83["spans.spans"]
-  N84["spans.entity_missing"]
-  N85["tokens_ref.Reader.__init__"]
-  N86["typed_stats.note"]
-  N87["v2score.request"]
-  N88["v2score.score"]
-  N89["v2score.score.L"]
-  N90["v2score.score.n"]
-  N91["v2score.requests"]
-  N92["vision_pack.header"]
-  N93["vision_pack.read"]
-  N94["vision_pack.main"]
-  N95["vision_ref.picture"]
-  N96["vision_ref.item"]
+  N78["dq.release"]
+  N79["dq.tokenizer @ nemotron/dq.py"]
+  N80["dq.settings"]
+  N81["dq.prepare @ nemotron/dq.py"]
+  N82["dq.gds_answer @ nemotron/dq.py"]
+  N83["dq.Weights.__init__"]
+  N84["dq.Weights.__call__"]
+  N85["dq.Weights.rows"]
+  N86["dq.Decider.__init__ @ nemotron/dq.py"]
+  N87["dq.Decider.layer"]
+  N88["dq.Decider.run"]
+  N89["dq.Decider.answers"]
+  N90["dq.batches_of"]
+  N91["dq.tokens_of"]
+  N92["dq.tokens_of.f"]
+  N93["dq.answer_all @ nemotron/dq.py"]
+  N94["dq.read_rows @ nemotron/dq.py"]
+  N95["dq.wrap_layer"]
+  N96["dq.fresh"]
+  N97["dq.cache_path @ nemotron/dq.py"]
+  N98["dq.choose @ nemotron/dq.py"]
+  N99["dq.integer"]
+  N100["dq.integer.wrap"]
+  N101["tricky.add @ nemotron/tricky.py"]
+  N102["tricky.raw"]
+  N103["tricky.noul @ nemotron/tricky.py"]
+  N104["pack.choose"]
+  N105["pack.pack4 @ calib/pack.py"]
+  N106["pack.unpack4 @ calib/pack.py"]
+  N107["selftest.run"]
+  N108["selftest.f"]
+  N109["spans.spans"]
+  N110["spans.entity_missing"]
+  N111["tokens_ref.Reader.__init__"]
+  N112["typed_stats.note"]
+  N113["v2score.request"]
+  N114["v2score.score"]
+  N115["v2score.score.L"]
+  N116["v2score.score.n"]
+  N117["v2score.requests"]
+  N118["vision_pack.header"]
+  N119["vision_pack.read"]
+  N120["vision_pack.main"]
+  N121["vision_ref.picture"]
+  N122["vision_ref.item"]
   N3 --> N2
   N7 --> N8
   N10 --> N9
@@ -128,11 +154,26 @@ flowchart LR
   N71 --> N69
   N71 -->|2x| N72
   N76 -->|2x| N75
-  N88 -->|8x| N90
-  N88 -->|13x| N89
-  N94 -->|3x| N92
-  N94 -->|3x| N93
-  N96 -->|2x| N95
+  N80 --> N78
+  N81 --> N78
+  N86 --> N79
+  N86 --> N80
+  N88 --> N87
+  N89 --> N81
+  N89 --> N88
+  N89 --> N82
+  N92 --> N81
+  N93 --> N90
+  N93 --> N91
+  N100 --> N95
+  N100 --> N98
+  N100 --> N97
+  N100 --> N96
+  N114 -->|8x| N116
+  N114 -->|13x| N115
+  N120 -->|3x| N118
+  N120 -->|3x| N119
+  N122 -->|2x| N121
   N17 -->|?| N13
   N17 -->|?| N34
   N18 -->|?| N12
@@ -148,5 +189,8 @@ flowchart LR
   N54 --> N42
   N73 --> N9
   N73 --> N11
-  N87 --> N83
-  N91 --> N83
+  N93 -->|?| N89
+  N86 -->|?| N83
+  N86 -->|?| N85
+  N113 --> N109
+  N117 --> N109

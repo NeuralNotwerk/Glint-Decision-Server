@@ -85,7 +85,23 @@ flowchart LR
   N79["glint_decision_server::tests::decider4b_graph::by_rows"]
   N80["glint_decision_server::tests::model_file::env"]
   N81["glint_decision_server::tests::model_file::golden_file_passes_at_every_level"]
-  N82["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N82["glint_decision_server::tests::plain_attention::library"]
+  N83["glint_decision_server::tests::plain_attention::device"]
+  N84["glint_decision_server::tests::plain_attention::Rng::next"]
+  N85["glint_decision_server::tests::plain_attention::Rng::floats"]
+  N86["glint_decision_server::tests::plain_attention::Rng::weight"]
+  N87["glint_decision_server::tests::plain_attention::Rng::quant"]
+  N88["glint_decision_server::tests::plain_attention::tol"]
+  N89["glint_decision_server::tests::plain_attention::assert_close"]
+  N90["glint_decision_server::tests::plain_attention::table"]
+  N91["glint_decision_server::tests::plain_attention::ref_prepare"]
+  N92["glint_decision_server::tests::plain_attention::rotation_by_table_and_the_query_scale"]
+  N93["glint_decision_server::tests::plain_attention::plain_attention_block_and_graph_equal_their_stages"]
+  N94["glint_decision_server::tests::plain_attention::quantize"]
+  N95["glint_decision_server::tests::plain_attention::a_backend_without_them_is_refused_by_name"]
+  N96["glint_decision_server::tests::plain_attention::e"]
+  N97["glint_decision_server::tests::plain_attention::device_with"]
+  N98["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N3 --> N2
   N4 --> N3
@@ -226,6 +242,28 @@ flowchart LR
   N77 -->|2x| N79
   N77 -->|3x| N76
   N81 -->|3x| N80
+  N83 --> N82
+  N85 --> N84
+  N86 --> N84
+  N87 --> N84
+  N92 --> N83
+  N92 -->|?| N85
+  N92 -->|8x| N90
+  N92 --> N91
+  N92 -->|3x| N89
+  N92 -->|2x| N88
+  N93 --> N83
+  N93 -->|?2x| N85
+  N93 -->|?4x| N87
+  N93 -->|?4x| N86
+  N93 --> N90
+  N93 -->|4x| N94
+  N93 --> N88
+  N93 -->|3x| N89
+  N95 -->|2x| N96
+  N95 --> N97
+  N97 --> N83
+  N97 --> N82
   N17 -->|?2x| N27
   N17 -->|?2x| N47
   N18 -->|?| N27
@@ -245,21 +283,24 @@ flowchart LR
   N52 -->|?| N30
   N72 -->|?| N67
   N73 -->|?2x| N67
-  N82 -->|entry| N16
-  N82 -->|entry| N17
-  N82 -->|entry| N18
-  N82 -->|entry| N19
-  N82 -->|entry| N20
-  N82 -->|entry| N22
-  N82 -->|entry| N26
-  N82 -->|entry| N38
-  N82 -->|entry| N39
-  N82 -->|entry| N41
-  N82 -->|entry| N43
-  N82 -->|entry| N46
-  N82 -->|entry| N55
-  N82 -->|entry| N56
-  N82 -->|entry| N57
-  N82 -->|entry| N62
-  N82 -->|entry| N77
-  N82 -->|entry| N81
+  N98 -->|entry| N16
+  N98 -->|entry| N17
+  N98 -->|entry| N18
+  N98 -->|entry| N19
+  N98 -->|entry| N20
+  N98 -->|entry| N22
+  N98 -->|entry| N26
+  N98 -->|entry| N38
+  N98 -->|entry| N39
+  N98 -->|entry| N41
+  N98 -->|entry| N43
+  N98 -->|entry| N46
+  N98 -->|entry| N55
+  N98 -->|entry| N56
+  N98 -->|entry| N57
+  N98 -->|entry| N62
+  N98 -->|entry| N77
+  N98 -->|entry| N81
+  N98 -->|entry| N92
+  N98 -->|entry| N93
+  N98 -->|entry| N95

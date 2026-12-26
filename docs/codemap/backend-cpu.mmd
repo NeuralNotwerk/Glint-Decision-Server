@@ -45,51 +45,53 @@ flowchart LR
   N43["glint_add"]
   N44["glint_linear_bias"]
   N45["glint_attention_prepare_rope"]
-  N46["glint_gate"]
-  N47["(anonymous)::silu"]
-  N48["(anonymous)::predecessors"]
-  N49["(anonymous)::branch_positions"]
-  N50["glint_gdn"]
-  N51["glint_pointer_head"]
-  N52["(anonymous)::Scratch::~Scratch"]
-  N53["(anonymous)::Scratch::buf"]
-  N54["(anonymous)::Scratch::quantize"]
-  N55["(anonymous)::must"]
-  N56["glint_block_create"]
-  N57["glint_block_free"]
-  N58["glint_block_run"]
-  N59["glint_graph_create"]
-  N60["glint_graph_create_pointer"]
-  N61["glint_graph_load"]
-  N62["glint_graph_free"]
-  N63["glint_graph_run"]
-  N64["glint_graph_run_pointer"]
-  N65["glint_scatter"]
-  N66["glint_layernorm"]
-  N67["glint_gelu"]
-  N68["glint_merge_rows"]
-  N69["(anonymous)::grid_row"]
-  N70["glint_conv2d_gate"]
-  N71["glint_attention_prepare_axial"]
-  N72["glint_graph_run_features"]
-  N73["glint_cpu::dot_scalar"]
-  N74["glint_cpu::dot4_scalar"]
-  N75["glint_cpu::tail4"]
-  N76["glint_cpu::GLINT_TARGET"]
-  N77["glint_cpu::hsum256"]
-  N78["glint_cpu::dot4_avx2"]
-  N79["glint_cpu::GLINT_LD @ int8_kernels.hpp:80"]
-  N80["glint_cpu::dot4_avx512bw"]
-  N81["glint_cpu::GLINT_LD @ int8_kernels.hpp:96"]
-  N82["glint_cpu::dot4_avxvnni"]
-  N83["glint_cpu::GLINT_LD @ int8_kernels.hpp:117"]
-  N84["glint_cpu::dot4_avx512vnni"]
-  N85["glint_cpu::GLINT_LD @ int8_kernels.hpp:136"]
-  N86["glint_cpu::dot4_neon"]
-  N87["glint_cpu::dot4_neon_dotprod"]
-  N88["glint_cpu::kernels"]
-  N89["glint_cpu::self_check"]
-  N90["glint_cpu::choose"]
+  N46["glint_attention_prepare_table"]
+  N47["glint_gate"]
+  N48["(anonymous)::silu"]
+  N49["(anonymous)::predecessors"]
+  N50["(anonymous)::branch_positions"]
+  N51["glint_gdn"]
+  N52["glint_pointer_head"]
+  N53["(anonymous)::Scratch::~Scratch"]
+  N54["(anonymous)::Scratch::buf"]
+  N55["(anonymous)::Scratch::quantize"]
+  N56["(anonymous)::one_chain"]
+  N57["(anonymous)::must"]
+  N58["glint_block_create"]
+  N59["glint_block_free"]
+  N60["glint_block_run"]
+  N61["glint_graph_create"]
+  N62["glint_graph_create_pointer"]
+  N63["glint_graph_load"]
+  N64["glint_graph_free"]
+  N65["glint_graph_run"]
+  N66["glint_graph_run_pointer"]
+  N67["glint_scatter"]
+  N68["glint_layernorm"]
+  N69["glint_gelu"]
+  N70["glint_merge_rows"]
+  N71["(anonymous)::grid_row"]
+  N72["glint_conv2d_gate"]
+  N73["glint_attention_prepare_axial"]
+  N74["glint_graph_run_features"]
+  N75["glint_cpu::dot_scalar"]
+  N76["glint_cpu::dot4_scalar"]
+  N77["glint_cpu::tail4"]
+  N78["glint_cpu::GLINT_TARGET"]
+  N79["glint_cpu::hsum256"]
+  N80["glint_cpu::dot4_avx2"]
+  N81["glint_cpu::GLINT_LD @ int8_kernels.hpp:80"]
+  N82["glint_cpu::dot4_avx512bw"]
+  N83["glint_cpu::GLINT_LD @ int8_kernels.hpp:96"]
+  N84["glint_cpu::dot4_avxvnni"]
+  N85["glint_cpu::GLINT_LD @ int8_kernels.hpp:117"]
+  N86["glint_cpu::dot4_avx512vnni"]
+  N87["glint_cpu::GLINT_LD @ int8_kernels.hpp:136"]
+  N88["glint_cpu::dot4_neon"]
+  N89["glint_cpu::dot4_neon_dotprod"]
+  N90["glint_cpu::kernels"]
+  N91["glint_cpu::self_check"]
+  N92["glint_cpu::choose"]
   N10 -->|4x| N0
   N10 --> N1
   N13 -->|2x| N0
@@ -137,106 +139,110 @@ flowchart LR
   N44 --> N4
   N45 -->|4x| N0
   N45 --> N1
-  N46 -->|2x| N0
-  N49 --> N48
-  N50 -->|8x| N0
-  N50 --> N48
-  N50 -->|2x| N47
-  N50 --> N1
-  N51 -->|5x| N0
-  N51 -->|2x| N4
+  N46 -->|4x| N0
+  N46 --> N1
+  N47 -->|2x| N0
+  N50 --> N49
+  N51 -->|8x| N0
+  N51 --> N49
+  N51 -->|2x| N48
   N51 --> N1
-  N53 --> N21
-  N54 --> N24
-  N54 --> N32
-  N56 -->|2x| N0
-  N56 --> N1
-  N58 --> N0
-  N58 -->|29x| N55
-  N58 -->|6x| N31
-  N58 --> N43
-  N58 -->|12x| N33
-  N58 -->|2x| N35
-  N58 --> N50
-  N58 --> N49
-  N58 --> N45
-  N58 -->|2x| N39
-  N58 --> N46
-  N58 --> N37
-  N58 --> N38
-  N58 --> N36
+  N52 -->|5x| N0
+  N52 -->|2x| N4
+  N52 --> N1
+  N54 --> N21
+  N55 --> N24
+  N55 --> N32
+  N58 -->|3x| N0
   N58 --> N1
-  N59 --> N0
-  N59 --> N1
-  N60 --> N0
-  N60 --> N59
+  N60 -->|2x| N0
+  N60 -->|34x| N57
+  N60 -->|7x| N31
+  N60 --> N43
+  N60 -->|14x| N33
+  N60 -->|2x| N35
+  N60 --> N51
+  N60 --> N50
+  N60 --> N45
+  N60 -->|3x| N39
+  N60 --> N47
+  N60 --> N56
+  N60 --> N46
+  N60 --> N37
+  N60 --> N38
+  N60 --> N36
+  N60 --> N1
   N61 --> N0
-  N63 -->|2x| N0
-  N63 -->|5x| N55
-  N63 --> N30
-  N63 --> N58
-  N63 --> N40
-  N63 --> N31
-  N63 --> N41
-  N63 --> N1
-  N64 -->|3x| N0
-  N64 -->|5x| N55
-  N64 --> N30
-  N64 --> N58
-  N64 --> N40
-  N64 --> N31
-  N64 --> N51
-  N64 --> N1
-  N65 -->|3x| N0
+  N61 --> N1
+  N62 --> N0
+  N62 --> N61
+  N63 --> N0
+  N65 -->|2x| N0
+  N65 -->|5x| N57
+  N65 --> N30
+  N65 --> N60
+  N65 --> N40
+  N65 --> N31
+  N65 --> N41
+  N65 --> N1
   N66 -->|3x| N0
-  N67 -->|2x| N0
+  N66 -->|5x| N57
+  N66 --> N30
+  N66 --> N60
+  N66 --> N40
+  N66 --> N31
+  N66 --> N52
+  N66 --> N1
+  N67 -->|3x| N0
   N68 -->|3x| N0
-  N70 -->|5x| N0
-  N70 --> N69
-  N70 --> N1
-  N71 -->|4x| N0
-  N71 --> N1
-  N72 -->|2x| N0
-  N72 -->|6x| N55
-  N72 --> N30
-  N72 --> N65
-  N72 --> N58
-  N72 --> N40
-  N72 --> N31
-  N72 --> N41
+  N69 -->|2x| N0
+  N70 -->|3x| N0
+  N72 -->|5x| N0
+  N72 --> N71
   N72 --> N1
-  N75 --> N73
-  N78 -->|?5x| N79
-  N78 -->|?5x| N81
-  N78 -->|?5x| N83
-  N78 -->|?5x| N85
-  N78 -->|4x| N77
-  N78 --> N75
-  N80 -->|?5x| N79
+  N73 -->|4x| N0
+  N73 --> N1
+  N74 -->|2x| N0
+  N74 -->|6x| N57
+  N74 --> N30
+  N74 --> N67
+  N74 --> N60
+  N74 --> N40
+  N74 --> N31
+  N74 --> N41
+  N74 --> N1
+  N77 --> N75
   N80 -->|?5x| N81
   N80 -->|?5x| N83
   N80 -->|?5x| N85
-  N80 --> N75
-  N82 -->|?5x| N79
+  N80 -->|?5x| N87
+  N80 -->|4x| N79
+  N80 --> N77
   N82 -->|?5x| N81
   N82 -->|?5x| N83
   N82 -->|?5x| N85
-  N82 -->|5x| N77
-  N82 --> N75
-  N84 -->|?5x| N79
+  N82 -->|?5x| N87
+  N82 --> N77
   N84 -->|?5x| N81
   N84 -->|?5x| N83
   N84 -->|?5x| N85
-  N84 --> N75
-  N86 --> N75
-  N87 --> N75
-  N89 --> N74
-  N90 --> N88
-  N90 --> N89
-  N6 --> N73
-  N10 --> N90
-  N58 -->|?15x| N53
-  N58 -->|?10x| N54
-  N63 -->|?2x| N53
-  N64 -->|?2x| N53
-  N72 -->|?2x| N53
+  N84 -->|?5x| N87
+  N84 -->|5x| N79
+  N84 --> N77
+  N86 -->|?5x| N81
+  N86 -->|?5x| N83
+  N86 -->|?5x| N85
+  N86 -->|?5x| N87
+  N86 --> N77
+  N88 --> N77
+  N89 --> N77
+  N91 --> N76
+  N92 --> N90
+  N92 --> N91
+  N6 --> N75
+  N10 --> N92
+  N60 -->|?17x| N54
+  N60 -->|?12x| N55
+  N65 -->|?2x| N54
+  N66 -->|?2x| N54
+  N74 -->|?2x| N54

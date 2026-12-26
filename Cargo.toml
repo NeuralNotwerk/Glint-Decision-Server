@@ -22,7 +22,9 @@ clap = { version = "4", features = ["derive"] }
 libloading = "0.8"
 memmap2 = "0.9"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+# arbitrary_precision: a number keeps its digits, so an integer beyond 64 bits and "-0" reach the
+# prompt as the release's Python writes them (src/pyjson.rs)
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "arbitrary_precision"] }
 tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
 png = { version = "0.18", default-features = false }

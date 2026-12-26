@@ -32,6 +32,8 @@ pub const BLOCK_FFN: u32 = 3;
 
 pub const BLOCK_GDN: u32 = 4;
 pub const BLOCK_GATED_ATTENTION: u32 = 5;
+/// Attention without Q/K norms or a gate, its rotary frequencies given as a table.
+pub const BLOCK_PLAIN_ATTENTION: u32 = 48;
 
 pub const MASK_SET: u32 = 1;
 pub const MASK_WINDOW: u32 = 2;
@@ -52,6 +54,8 @@ pub const OP_GELU: u64 = 1 << 10;
 pub const OP_MERGE_ROWS: u64 = 1 << 11;
 pub const OP_CONV2D_GATE: u64 = 1 << 12;
 pub const OP_ATTENTION_AXIAL: u64 = 1 << 13;
+/// Optional, looked up on its own: `glint_attention_prepare_table`.
+pub const OP_ATTENTION_TABLE: u64 = 1 << 48;
 
 pub const FEATURE_PRENORM: u64 = 1 << 0;
 pub const FEATURE_BRANCH: u64 = 1 << 1;
@@ -115,7 +119,8 @@ impl Features {
 
     /// The first thing in `needs` this backend lacks, by its header name.
     pub fn missing(&self, needs: &Features) -> Option<String> {
-        const OPS: [(u64, &str); 14] = [
+        const OPS: [(u64, &str); 15] = [
+            (OP_ATTENTION_TABLE, "the rotary embedding by frequency table (glint_attention_prepare_table)"),
             (OP_SCATTER, "the row scatter (glint_scatter)"),
             (OP_LAYERNORM, "layer normalisation (glint_layernorm)"),
             (OP_GELU, "the GELU activation (glint_gelu)"),
@@ -131,7 +136,8 @@ impl Features {
             (OP_MASK_BRANCH, "the branch mask (GLINT_MASK_BRANCH)"),
             (OP_GDN_BRANCH, "the gated-delta-net stage over a branched sequence (GLINT_OP_GDN_BRANCH)"),
         ];
-        const KINDS: [(u32, &str); 5] = [
+        const KINDS: [(u32, &str); 6] = [
+            (BLOCK_PLAIN_ATTENTION, "the ungated attention block (GLINT_BLOCK_PLAIN_ATTENTION)"),
             (BLOCK_CONV, "the convolution block (GLINT_BLOCK_CONV)"),
             (BLOCK_ATTENTION, "the attention block (GLINT_BLOCK_ATTENTION)"),
             (BLOCK_FFN, "the feed-forward block (GLINT_BLOCK_FFN)"),
@@ -213,6 +219,48 @@ struct RawGatedAttn {
     rope_dim: u32,
     mask_kind: u32,
     window: u32,
+    reserved: u32,
+}
+
+/// `glint_rope_table`
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawRope {
+    inv_freq: *const f32,
+    pairs: u32,
+    scale_span: u32,
+    scale_beta: f64,
+}
+
+/// A rotary embedding given as its frequencies, one per pair of a head, and
+/// a query scale `1 + scale_beta * ln(1 + floor(position / scale_span))`
+/// (`scale_span` 0: none).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RopeTable {
+    pub inv_freq: Vec<f32>,
+    pub scale_span: u32,
+    pub scale_beta: f64,
+}
+
+impl RopeTable {
+    fn raw(&self) -> RawRope {
+        RawRope { inv_freq: self.inv_freq.as_ptr(), pairs: self.inv_freq.len() as u32, scale_span: self.scale_span, scale_beta: self.scale_beta }
+    }
+}
+
+/// `glint_plain_attention_block`
+#[repr(C)]
+struct RawPlainAttn {
+    norm_in: H,
+    q_in: H,
+    w_qkv: H,
+    q_out: H,
+    w_o: H,
+    norm_out: H,
+    eps: f32,
+    shape: AttnShape,
+    rope: RawRope,
+    mask_kind: u32,
     reserved: u32,
 }
 
@@ -450,6 +498,10 @@ pub enum BlockDesc<'a> {
         /// Branch mask (the run context says where the branches are), else plain causal.
         branch: bool,
     },
+    /// A pre-norm attention block without Q/K norms or a gate, every row
+    /// seeing every row (`BLOCK_PLAIN_ATTENTION`). It runs over one chain:
+    /// `state_len` == rows and one group id.
+    PlainAttention { norm_in: &'a Tensor, q_in: &'a Quant, w_qkv: &'a Weight, q_out: &'a Quant, w_o: &'a Weight, eps: f32, shape: AttnShape, rope: &'a RopeTable },
 }
 
 #[repr(C)]
@@ -540,10 +592,13 @@ struct Fns3 {
     buffer_alloc_f32: Option<unsafe extern "C" fn(Dev, u64, u64, *mut H) -> i32>,
 }
 
+type PrepareTable = unsafe extern "C" fn(Dev, H, *const AttnShape, *const RawRope, *const i32) -> i32;
+
 struct Inner {
     fns: Fns,
     fns2: Option<Fns2>,
     fns3: Option<Fns3>,
+    prepare_table: Option<PrepareTable>,
     dev: Dev,
     name: String,
     // Never unloaded: device runtimes (OpenMP here, SYCL / CUDA / HIP elsewhere)
@@ -687,6 +742,7 @@ impl Device {
             } else {
                 None
             };
+            let prepare_table = lib.get::<PrepareTable>(b"glint_attention_prepare_table\0").ok().map(|f| *f);
             let abi = (fns.abi_version)();
             if abi != ABI_VERSION {
                 bail!("backend {} speaks ABI {abi}, this gds speaks {ABI_VERSION}", library.display());
@@ -698,7 +754,7 @@ impl Device {
                 let why = CStr::from_ptr((fns.last_error)(std::ptr::null_mut())).to_string_lossy().into_owned();
                 bail!("backend `{name}` could not open a device: {why}");
             }
-            Ok(Device(Arc::new(Inner { fns, fns2, fns3, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
+            Ok(Device(Arc::new(Inner { fns, fns2, fns3, prepare_table, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
         }
     }
 
@@ -743,11 +799,14 @@ impl Device {
         self.check("get_features", unsafe { (f.get_features)(self.0.dev, &mut raw) })?;
         if self.0.fns3.is_none() {
             // a library without the level 3 symbols has none of level 3, whatever it reports
-            raw.ops &= (1 << 8) - 1;
+            raw.ops &= ((1 << 8) - 1) | OP_ATTENTION_TABLE;
             raw.flags &= !FEATURE_GRAPH_FEATURES;
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.buffer_alloc_f32.is_some()) {
             raw.flags &= !FEATURE_BUFFER_F32;
+        }
+        if self.0.prepare_table.is_none() {
+            raw.ops &= !OP_ATTENTION_TABLE;
         }
         Ok(Features { level: raw.feature_level, ops: raw.ops, block_kinds: raw.block_kinds, flags: raw.flags })
     }
@@ -980,6 +1039,16 @@ impl Device {
         })
     }
 
+    /// Rotate Q and K heads by a frequency table and scale the queries by position; nothing is normalised.
+    pub fn attention_prepare_table(&self, qkv: &Buffer, shape: &AttnShape, rope: &RopeTable, positions: Option<&[i32]>) -> Result<()> {
+        let f = self.0.prepare_table.ok_or_else(|| anyhow!("backend `{}` has no glint_attention_prepare_table", self.0.name))?;
+        if positions.is_some_and(|p| p.len() != qkv.rows) {
+            bail!("attention_prepare_table: positions for {} rows expected", qkv.rows);
+        }
+        let p = positions.map_or(std::ptr::null(), |p| p.as_ptr());
+        self.check("attention_prepare_table", unsafe { f(self.0.dev, qkv.h, shape, &rope.raw(), p) })
+    }
+
     /// out = x * sigmoid(gate), element by element. `out` may be `x`.
     pub fn gate(&self, x: &Buffer, gate: &Buffer, out: &Buffer) -> Result<()> {
         let f = self.fns2()?;
@@ -1111,6 +1180,22 @@ impl Device {
                         reserved: 0,
                     };
                     (self.0.fns.block_create)(self.0.dev, BLOCK_GATED_ATTENTION, (&raw as *const RawGatedAttn).cast(), &mut h)
+                }
+                BlockDesc::PlainAttention { norm_in, q_in, w_qkv, q_out, w_o, eps, shape, rope } => {
+                    let raw = RawPlainAttn {
+                        norm_in: norm_in.h,
+                        q_in: q_in.h,
+                        w_qkv: w_qkv.h,
+                        q_out: q_out.h,
+                        w_o: w_o.h,
+                        norm_out: std::ptr::null_mut(),
+                        eps,
+                        shape,
+                        rope: rope.raw(),
+                        mask_kind: MASK_SET,
+                        reserved: 0,
+                    };
+                    (self.0.fns.block_create)(self.0.dev, BLOCK_PLAIN_ATTENTION, (&raw as *const RawPlainAttn).cast(), &mut h)
                 }
             }
         };

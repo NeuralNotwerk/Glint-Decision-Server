@@ -986,6 +986,70 @@ int glint_graph_run_features(glint_device* dev, const glint_graph* graph, const 
 /* glint_buffer_alloc, the buffer held in float32. Contents undefined. */
 int glint_buffer_alloc_f32(glint_device* dev, uint64_t rows, uint64_t cols, glint_buffer** out);
 
+/* ======================================================================== */
+/* Attention without Q/K norms, gate or a derived frequency (append-only,    */
+/* optional: no feature level; bits and kinds from 48 up)                    */
+/* ======================================================================== */
+/* What a Llama-shaped trunk whose rotary frequencies are not theta^(-2i/D)
+ * needs (the nemotron family: Ministral-3 with YaRN and a query scale, read
+ * two-way). One stage operation and one block kind; the rest is reused:
+ * glint_attention with GLINT_MASK_SET, state_len == T and gate == NULL (every
+ * row sees every row), GLINT_BLOCK_FFN with norm_out == NULL, glint_graph_run
+ * and glint_head. A backend reports each of the two on its own. */
+
+/* A rotary embedding given as its frequencies, and a query scale that grows
+ * with the position. The host computes the table in the precision the
+ * reference model does; a backend uses it as it is. */
+typedef struct glint_rope_table {
+    const float* inv_freq; /* host [pairs]; read during the call it is passed to (a block keeps a copy) */
+    uint32_t pairs;        /* head_dim / 2: every pair rotates */
+    uint32_t scale_span;   /* S; 0 = queries are not scaled */
+    double scale_beta;     /* B */
+} glint_rope_table;
+
+#define GLINT_OP_ATTENTION_TABLE (1ull << 48) /* glint_features.ops: glint_attention_prepare_table */
+
+/* Attention, step 1, for a trunk without Q/K norms. In place on qkv, laid
+ * out as for glint_attention_prepare. With p = positions[t] (t when
+ * positions is NULL), i < head_dim / 2 and every Q and K head vector v:
+ *     angle              = (float)p * inv_freq[i]                    (float32)
+ *     v'[i]              = v[i] * cos(angle) - v[i + head_dim/2] * sin(angle)
+ *     v'[i + head_dim/2] = v[i + head_dim/2] * cos(angle) + v[i] * sin(angle)
+ * and then every Q head vector, when scale_span > 0,
+ *     q' = q' * (1 + scale_beta * ln(1 + floor(p / scale_span)))
+ * V is left as it is. Nothing is normalised. The angle is formed and reduced
+ * in float32 or wider (p reaches 131,071 in the nemotron family and a
+ * half-precision angle holds none of it). Positions are >= 0. Looked up on
+ * its own: a library without the symbol lacks the operation. */
+int glint_attention_prepare_table(glint_device* dev, glint_buffer* qkv, const glint_attn_shape* shape,
+                                  const glint_rope_table* rope, const int32_t* positions);
+
+/* Ungated attention block (glint_features.block_kinds bit 48).
+ * F(n) = gemm(quantize(A, q_out), w_o), where
+ *   qkv = gemm(quantize(n, q_in), w_qkv), through
+ *         glint_attention_prepare_table with positions pos0 + t
+ *   A   = glint_attention(qkv, NULL, mask) over every query row
+ * mask_kind is GLINT_MASK_SET, full attention over one chain: the run context
+ * has state_len == T and one group id for every row, and any other context is
+ * an error (the rule of a gated-attention block that takes GLINT_MASK_SET).
+ * Any other mask_kind fails at glint_block_create; the field is there for a
+ * causal trunk to use later. */
+typedef struct glint_plain_attention_block {
+    const glint_tensor* norm_in;
+    const glint_quant*  q_in;
+    const glint_weight* w_qkv;    /* [(heads + 2 kv_heads) * head_dim, d]: Q, K, V stacked */
+    const glint_quant*  q_out;
+    const glint_weight* w_o;      /* [d, heads * head_dim] */
+    const glint_tensor* norm_out; /* NULL for a pre-norm block */
+    float eps;
+    glint_attn_shape shape;
+    glint_rope_table rope;        /* inv_freq is copied by glint_block_create */
+    uint32_t mask_kind;
+    uint32_t reserved;
+} glint_plain_attention_block;
+
+#define GLINT_BLOCK_PLAIN_ATTENTION 48u
+
 #ifdef __cplusplus
 }
 #endif
