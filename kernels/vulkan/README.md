@@ -1,0 +1,194 @@
+# Glint Vulkan backend
+
+`libglint_vulkan.so`: the Glint backend ABI (`../glint_backend.h`, ABI 1, feature level 2) on
+Vulkan compute shaders. One library runs on Intel, AMD and NVIDIA cards; which kernels it uses
+is decided from what the driver reports, never from the vendor's name.
+
+It runs the calibrated integer builds (d1q, int8 x int8 with exact int32 sums) at the stages,
+blocks and whole-forward levels, keeps every tensor of a request on the card, and reuses its
+buffers from one request to the next. An 8-bit float (E4M3) weight product is implemented and
+proven on its own; it is not reachable through ABI 1 yet (see "8-bit float weights").
+
+Nothing here is specific to a model: shapes and layer kinds arrive through the ABI.
+
+## What the drivers expose (probe: `../probe/vulkan/`)
+
+Measured in the `gds-vulkan-dev` container (Mesa 26.2.4 for Intel and AMD, NVIDIA 610.57).
+
+| | Intel Arc Pro B50 (ANV) | AMD Radeon AI PRO R9700 (RADV) | NVIDIA RTX 4090 |
+|---|---|---|---|
+| `shaderInt8`, `shaderFloat16`, 8/16-bit storage | yes | yes | yes |
+| `VK_KHR_shader_integer_dot_product` | yes; 4x8 packed "accelerated", 8-bit vector form not | yes; both "accelerated" | yes; 4x8 packed "accelerated", vector form not |
+| `VK_KHR_cooperative_matrix` s8 x s8 -> s32 | 8 x 16, K 32 | 16 x 16, K 16 | 16 x 16 and 16 x 8, K 32 |
+| ... f16 x f16 -> f32 | 8 x 16, K 16 | 16 x 16, K 16 | 16 x 16, 16 x 8 (K 16), 16 x 8 (K 8) |
+| `VK_EXT_shader_float8` (E4M3 / E5M2 types) | **not exposed** | yes, also as cooperative matrices (f8 x f8 -> f32, 16 x 16 x 16) | yes, also as cooperative matrices (f8 x f8 -> f16 / f32, 16 x 16 x 32) |
+| `VK_KHR_shader_bfloat16` | yes | yes | yes |
+| subgroup sizes | 16 to 32 | 32 to 64 | 32 |
+
+Vulkan does have 8-bit float types: `VK_EXT_shader_float8` (Vulkan headers 1.4.341; GLSL
+`GL_EXT_float_e4m3` / `GL_EXT_float_e5m2`) adds `float8` E4M3 and E5M2 scalars, vectors and
+cooperative-matrix components. Whether a card has them is the driver's choice: on this machine
+AMD's and NVIDIA's drivers do, Intel's does not. Where they exist as cooperative matrices, both
+operands must be 8-bit floats; none of the three drivers lists an f8 x f16 product.
+
+Every integer route was checked against a CPU reference on random int8 data, all sums compared
+(the probe prints `exact (n of n sums)`), and timed. Rates in 10^12 multiply-accumulates per
+second (the Arc Pro B50 shared with a production server; shape 1,024 x 7,680 x 2,048 for the
+best routes, 256 x 1,920 x 2,048 for the others):
+
+| route | B50 | R9700 | RTX 4090 |
+|---|---|---|---|
+| plain int8 arithmetic, 4 x 2 outputs per invocation | 0.55 | 0.69 | 1.8 |
+| `OpSDot` on 8-bit vectors | 0.86 | 2.4 | 1.9 |
+| `OpSDot` 4x8 packed, 4 x 4 block | 3.2 to 3.6 | 3.5 | 7.6 |
+| `OpSDotAccSat` 4x8 packed (exact here: no sum saturates) | 3.0 | 2.5 | 3.7 |
+| cooperative matrix, operands bound as bytes, 4 x 2 tiles | 3.7 to 4.0 | 25 | 16.8 |
+| cooperative matrix, operands bound as 32-bit words, 4 x 2 tiles | **11.1 to 11.9** | not measured | 16.8 |
+| cooperative matrix, 4 x 4 tiles (bytes) | not measured | **44** | **18.3** |
+| float16 x float16 -> float32 cooperative matrix, 4 x 2 tiles | 3.3 (bit-equal to the reference) | not measured | 13.1 (bit-equal) |
+| E4M3 bytes through a lookup, float32 products, plain | 0.58 (5e-6 of the result rms) | 2.4 | 2.0 |
+
+For comparison on the B50: the SYCL backend's hand-written `dpas` kernel does 28 to 35 x10^12.
+
+Found while probing:
+
+- **Intel's driver loads a cooperative matrix one byte at a time** when the buffer is declared
+  `int8_t[]` (48 load messages per `dpas`, seen in the generated code with `INTEL_DEBUG=cs`).
+  Declaring the same bytes as `uint[]` and giving offsets and strides in words makes it fetch
+  whole words: 3 times the rate. The stride of `coopMatLoad` counts elements of the declared
+  array type, which is what makes this legal. All three drivers accept it.
+- A work group is one subgroup; four row tiles by two output tiles per group is best on Intel's
+  8 x 16 tile (the registers run out beyond that), four by four on 16 x 16 tiles.
+- The accumulator tiles are stored to shared memory and scaled there, so the int32 sums never
+  touch a buffer.
+
+## How a request runs
+
+| stage | kernel |
+|---|---|
+| quantizer | `rmsnorm.comp -DROWSTEP` (step = alpha x rms), `quant.comp` (sign flips, Hadamard per 128, round half to even, clamp; 16 codes per invocation) |
+| integer product | `gemm_cm.comp` (cooperative matrix; tiles and block from the driver's list), else `gemm_dot.comp` (4x8 packed dot product), else the same file `-DPLAIN`; the epilogue multiplies by step x scale and stores float16 |
+| norms, SwiGLU, convolution, small linears | one shader each, float32 arithmetic on float16 storage |
+| attention | head norm + rotary (`headnorm.comp`, `rope.comp` / `rope2.comp`), scores and values as float16 cooperative-matrix products with float32 sums (`attn_qk_cm.comp`, `attn_pv_cm.comp`) around `softmax.comp`; plain forms where there is no float16 cooperative matrix |
+| gated delta net (level 2) | `gdn_conv.comp`, `gdn_step.comp` (the recurrence in float32: one invocation per state column, rows in order, state carried between launches), `gdn_norm.comp` |
+| answer read | `linear.comp -DHEAD`, or the pointer head (two biased linears on the card, the dot products on the host) |
+
+Float storage is float16 (`float=32` for float32); sums, norms, softmax and the delta-net
+state are float32. Uploads are copied into a staging buffer first (never mapped from the
+caller's memory); ids and group lists go through a small host-visible arena.
+
+Feature level 2 is implemented for single chains: `glint_get_features` reports every stage
+operation except `GLINT_OP_GDN_BRANCH`, both new block kinds, pre-norm blocks and the pointer
+graph, and not `GLINT_FEATURE_BRANCH` (the host then sends one chain per question).
+
+## Proofs
+
+`d1-2b-w8a8` on each card. "golden" is `gds check --golden`: part (a) all 142 GEMMs compared
+bit for bit with the CPU simulation's integer sums. "answers" is `gds check --requests` against
+the CPU simulation's answers, largest probability difference per question.
+
+| | Arc Pro B50 | R9700 | RTX 4090 |
+|---|---|---|---|
+| `backend_conformance` (13 tests, level 2 included) | pass, also with `float=32`, `gemm=dot;attention=plain`, `gemm=plain` | pass (same modes) | pass (same modes) |
+| `decider4b_graph` (stages, blocks, graph; single chains) | pass | not run yet | not run yet |
+| golden (a) | 142 of 142 bit-exact | 142 of 142 bit-exact | 142 of 142 bit-exact |
+| golden (b) quantizer | 0.56% of codes differ by 1 step at most (float16 input) | same | same |
+| answers, 639 requests / 3,333 answers | mean 0.0056, p99 0.029, max 0.083; 16 decisions changed (0.48%): PASS | mean 0.0056, p99 0.031, max 0.112; 13 changed (0.39%): PASS | mean 0.0056, p99 0.032, max 0.078; 12 changed (0.36%): PASS |
+| `gds serve` | 42 requests x 3 rounds answered | 42 requests x 3 rounds answered | 42 requests x 3 rounds answered |
+
+For scale: the SYCL backend on the same 42-request sample is at mean 0.0044 / max 0.032 from
+the same reference, the Vulkan backend at 0.0044 / 0.029 (served, B50); the reference itself is
+0.0040 / 0.026 from the float32 model. HIP's full run: mean 0.0054, 11 changed of 3,333.
+
+## Speed
+
+Client wall time per request, minimum of 3 rounds, the same 42 evaluation requests in token
+order. On the B50 the requests alternate between this backend's server and the production
+server (Glint SYCL, same card, same model file), which was also answering live traffic at about
+10 requests a second, so both columns carry that noise.
+
+| tokens | Vulkan, B50 | SYCL, B50 (production) | llama.cpp Q8_0, B50 (from the SYCL README) | Vulkan, R9700 | HIP, R9700 | Vulkan, RTX 4090 |
+|---|---|---|---|---|---|---|
+| 109 | 33 ms | 31 | 53 | 16 | 10 | 29 (23 at 119) |
+| 367 | 65 | 46 | 80 | 29 | | 36 |
+| 601 | 101 | 73 | 111 | 45 | | 50 |
+| 888 | 155 | 92 | 158 | 61 | | 72 |
+| 1,248 | 216 | 138 | 228 | 84 | | 108 |
+| 2,346 | 432 | 267 | 466 | 158 | 75 | 210 |
+| 8,021 | 1,918 | 1,447 | 2,525 | 674 | | 958 |
+| 9,288 | 2,375 | 1,823 | 2,774 | 818 | 330 | 1,286 |
+| sum of the 42 | 8.4 s | 6.0 s | | 3.2 s | | 4.3 s |
+
+On the B50 the Vulkan backend is 0.6 to 1.1 times the SYCL backend's speed and ahead of
+llama.cpp's Q8_0 at every size. The gap to SYCL is the integer product: 11 to 17 x10^12
+multiply-accumulates per second through the driver's cooperative matrix against 28 to 35 from
+the hand-written kernel. Card memory for the longest request: about 2.7 GiB.
+
+The R9700 and RTX 4090 columns are this backend as it stands, tuned on neither card beyond the
+choice of tile block: HIP's own kernel is 1.5 to 2.5 times faster on the R9700, and the RTX
+4090 is held back by this driver's cooperative-matrix rate (18 x10^12 against 44 on the R9700).
+With less than about 3 GiB free on a card, requests of several thousand tokens fail with a
+clean out-of-memory error and the server keeps serving (seen on the RTX 4090 at 2.2 GiB free).
+
+## 8-bit float weights (E4M3)
+
+The second form: weights stored as E4M3 bytes with one float scale per output row, activations
+float16, no rotation and no activation codes:
+
+    y[o] = scale[o] * sum_k x[k] * e4m3(w[o][k])        float32 sums
+
+- **Calibration** (`../../calib/fp8.py`, `build_fp8.py`, `eval_fp8.py`): GPTQ of every weight
+  against the Hessian of its input, taking its nearest-value step on the E4M3 grid; one scale
+  per output row puts the row's largest magnitude between 224 and 448 (16 candidates, error
+  weighted by the Hessian diagonal). No byte is rounded outside the GPTQ loop.
+- **Kernel** (`shaders/gemm_f8.comp`): the bytes stay E4M3 on the card and are decoded in the
+  shader. With a float16 cooperative matrix, each K step decodes the group's weight tiles into
+  shared memory and loads the second operand from there; otherwise a scalar form.
+  `test/fp8_test.cpp` checks it against a CPU reference on every finite byte value (both zeros
+  and the subnormals included): within 1e-5 of the result rms with float32 buffers, within
+  float16 rounding (1.5e-3) with float16 buffers.
+- **Not behind the ABI yet.** ABI 1 has no float weight kind, so the entry points are
+  provisional (`glint_x_weight_upload_e4m3`, `glint_x_gemm_float`) and `gds` cannot serve the
+  build until the header and the host add it.
+- The native 8-bit float cooperative matrices of AMD's and NVIDIA's drivers need 8-bit float
+  activations as well, which this form does not have; they are not used.
+
+## Options
+
+`key=value;key=value` in `--backend-opt`:
+
+| option | meaning |
+|---|---|
+| `pci=dddd:bb:dd.f`, `device=N` | which card (PCI address, or index in the driver's list) |
+| `cpu=1` | allow a software device (llvmpipe), for tests |
+| `float=16\|32` | buffer storage |
+| `gemm=auto\|coop\|dot\|plain` | integer product route |
+| `attention=auto\|coop\|plain` | attention products |
+| `tiles=auto\|4x4\|4x2`, `subgroup=N` | cooperative-matrix tiles per work group, subgroup size |
+| `fp8=auto\|plain` | the 8-bit float product |
+| `split=N` | outputs per launch of a product (default 7680) |
+| `attn_mb=N`, `gdn_rows=N` | attention score scratch per pass; rows per launch of the delta-net recurrence |
+| `pool_mb=N`, `stage_mb=N` | idle request memory kept; staging buffer |
+| `profile=1` | per-stage times on stderr (waits after every stage: slower) |
+
+## Build and run
+
+Everything runs in the `gds-vulkan-dev` image (`Dockerfile`; nothing is installed on the host).
+
+    docker build -t gds-vulkan-dev .
+    ./build.sh                                   # build/libglint_vulkan.so, build/fp8_test
+    GDS_PCI=0000:bb:dd.f ./run.sh t 120 /w/build/fp8_test /w/build/libglint_vulkan.so "pci=0000:bb:dd.f"
+    GDS_PCI=... GDS_GDS=.../gds GDS_MODEL=... GDS_RELEASE=... GDS_PORT=... ./serve.sh name
+
+An NVIDIA card is passed through the NVIDIA container runtime instead of DRM nodes: set
+`GDS_NVIDIA=<index>`; `nvidia_icd.json` points the Vulkan loader at the driver's headless
+library (`libEGL_nvidia.so.0`; `libGLX_nvidia.so.0` does not load without an X server).
+
+## Taken from elsewhere
+
+- llama.cpp's Vulkan backend: that an int8 cooperative-matrix product exists at all
+  (`mul_mmq.comp`, enabled there for AMD only), the `coopmat` declaration syntax, and the
+  existence of `GL_EXT_float_e4m3`. No code was copied.
+- The SYCL backend: the measuring method, and the arithmetic every backend must reproduce
+  (`../cpu/glint_cpu.cpp` is the reference).
+- Nothing from Oktin.

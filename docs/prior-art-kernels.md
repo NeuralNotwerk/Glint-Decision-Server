@@ -460,3 +460,37 @@ K = 2,048) and noisy by several percent for that reason.
    d1q pass is sensitive to rounding at code boundaries (half the codes differ by a step between
    any two implementations by the last layers), so single-request answer tolerances of 0.01 are
    at the noise level.
+
+## 11. Vulkan on three vendors' drivers: what the Glint backend took and found
+
+Added 2026-12-26 by the Vulkan backend's author, from building and measuring `kernels/vulkan/`
+on an Arc Pro B50 (ANV, Mesa 26.2.4), a Radeon AI PRO R9700 (RADV, Mesa 26.2.4) and an RTX 4090
+(NVIDIA 610.57). Rates are x10^12 multiply-accumulates a second (the "x10^9" of section 10 is
+the same unit mislabelled: its 29 to 37 are 29 to 37 x10^12). Full tables: `kernels/vulkan/README.md`.
+
+### 11.1 Taken from the engines above
+
+| Idea | Source | In Glint |
+|---|---|---|
+| int8 cooperative matrix into int32 | llama.cpp `mul_mmq_cm1.comp` (enabled there for AMD only, float fold per 32) | `gemm_cm.comp`, on every driver that lists s8 x s8 -> s32 (all three here), int32 for the whole K, one scale at the store |
+| 4 activation tiles x 2 weight tiles a thread | Radiance, the SYCL backend | Best on Intel's 8 x 16 tile; 4 x 4 on the 16 x 16 tiles of AMD and NVIDIA |
+| Attention as matrix products | all GPU engines | float16 cooperative matrices with float32 sums for scores and values; the values are transposed once so a tile's keys are contiguous |
+
+### 11.2 Found here
+
+1. **`VK_EXT_shader_float8` exists** (E4M3 and E5M2 scalars and cooperative-matrix components),
+   so "Vulkan has no 8-bit float type" is wrong as a statement about the API. RADV and NVIDIA
+   expose it, with f8 x f8 -> f32 cooperative matrices; ANV does not. No driver lists a product of
+   an 8-bit float operand with a float16 one, so a build with float16 activations cannot use them.
+2. **ANV loads a cooperative matrix a byte at a time from an `int8_t[]` buffer** (48 load messages
+   a `dpas`). The same bytes declared `uint[]`, with offsets and strides in words, load as words:
+   3.7 -> 11.9. That is still a third of the SYCL backend's hand-written kernel (28 to 35), which
+   is the whole of the speed gap between the two backends on that card.
+3. **The driver's "accelerated" flags do not predict the best route.** All three report the 4x8
+   packed dot product as accelerated; the cooperative matrix is 3 to 12 times faster on each.
+4. **A cooperative matrix can be loaded from shared memory**, which is how the 8-bit float weight
+   product decodes E4M3 bytes into float16 tiles inside the shader on all three drivers.
+5. **NVIDIA in a container** needs the Vulkan loader pointed at `libEGL_nvidia.so.0`; the
+   `libGLX_nvidia.so.0` the stock manifest names fails without an X server.
+6. On the Arc Pro B50, with the card shared: the cooperative-matrix int8 product 11 to 17, RADV on
+   the R9700 44 at a small shape (HIP's own kernel: 76).
