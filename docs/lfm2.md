@@ -152,6 +152,14 @@ answers.
   float products equal the plain ones within 4.1e-7. The release asks for
   transformers 5.14 or later; these runs used 5.7.0 (torch 2.11.0, tokenizers
   0.22.2), which its code accepts.
+- The real model as an 8-bit file calibrated on only those 12 requests (1,056
+  tokens; a test of the path, not a build to use): 166 of 166 matrix products
+  bit-exact on the CPU backend, answers bit-identical at every level with
+  branches and without. Its 44 answers are at mean 0.0047, largest 0.011,
+  from the float32 model, but on the very requests it was calibrated on, so
+  this says nothing about accuracy.
+- Conversion cost at 6 threads: 19.2 GB of memory at most in parts of six
+  layers, 30 to 75 seconds of GPTQ a layer.
 
 ## Tunes that use this family
 
@@ -171,8 +179,8 @@ Every tune needs its own calibration.
 
 ## Not yet done
 
-- No calibrated file of the real model exists: no full calibration, no
-  accuracy figures, no published file.
+- No usable file of the real model exists: no calibration on a real request
+  set, no accuracy figures, nothing published.
 - The SYCL, HIP, CUDA and Vulkan code has never run on a card. CUDA, HIP and
   the Vulkan shaders compile; the SYCL file and the Vulkan host code were not
   compiled as a whole.
