@@ -25,6 +25,7 @@
 //! question's branch continuing from the state's end (`Sequence::group`).
 
 use crate::contract::{Question, Refusal};
+use crate::family::qwen35::tokenizer::Encode;
 use crate::family::Sequence;
 use crate::pyjson::{is_non_finite, py_str};
 use anyhow::{anyhow, Result};
@@ -93,11 +94,6 @@ impl Default for Limits {
     }
 }
 
-pub trait Encode {
-    /// Token ids of `text`, with no special tokens added.
-    fn encode(&self, text: &str) -> Result<Vec<u32>>;
-    fn token_id(&self, token: &str) -> Option<u32>;
-}
 
 /// Python's `str.lstrip()`: Unicode whitespace as `str.isspace` has it,
 /// which is Rust's plus the four information separators.

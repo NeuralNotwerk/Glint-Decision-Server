@@ -160,7 +160,7 @@ What a backend must implement to serve it:
 | one pass per request (optional) | stages: `GLINT_OP_MASK_BRANCH` and `GLINT_OP_GDN_BRANCH`; blocks and graph: `GLINT_FEATURE_BRANCH` |
 
 Tests that need no model file: `tests/backend_conformance.rs` (each operation
-against plain arithmetic) and `tests/decider4b_graph.rs` (the family's graph
+against plain arithmetic) and `tests/qwen35_graph.rs` (the family's graph
 on a synthetic four-layer container, every level against the stages level).
 
 ## Calibration

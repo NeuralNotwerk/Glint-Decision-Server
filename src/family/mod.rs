@@ -29,14 +29,18 @@
 //!    release's text requests only. `docs/sensenova.md` has the model, the
 //!    results on every backend, and what is not served.
 //!
+//! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
+//! above but `d1` runs on, and what those families share (`docs/qwen35.md`).
+//!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
 //! the server.
 
 pub mod d1;
 pub mod decider4b;
-pub mod sensenova;
 pub mod load;
+pub mod qwen35;
+pub mod sensenova;
 
 use crate::backend::{Device, Quant, Weight};
 use crate::check::Tolerance;

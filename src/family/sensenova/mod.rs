@@ -1,18 +1,19 @@
 //! SenseNova-Decision-4B: structured text requests, a Qwen3.5 trunk with
-//! non-causal full attention and causal gated-delta-net recurrence, and a
-//! separate 255-row classification head.
+//! non-causal full attention and causal gated-delta-net recurrence (the
+//! shared `family::qwen35`), and a separate 255-row classification head.
 
-pub mod graph;
 pub mod prompt;
 
+use super::qwen35::graph::{Ask, Model, ReadOut, Spec, Use};
+use super::qwen35::softmax;
+use super::qwen35::tokenizer::Tokenizer;
 use super::{Family, Loaded, Prepared, Source, Text};
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
 use crate::d1q::SafeTensors;
 use crate::model::{Level, LinearRef, Trace};
 use anyhow::{anyhow, Result};
-use graph::{Model, Spec};
-use prompt::{Encode, Prompt};
+use prompt::Prompt;
 use serde_json::{json, Map, Value};
 use std::sync::atomic::AtomicBool;
 
@@ -23,6 +24,23 @@ fn release_config(src: &Source) -> Result<Value> {
         return Ok(a);
     }
     src.read("sensenova_decision/config.json")
+}
+
+/// The text trunk's part of the release's config.
+pub fn spec(config: &Value) -> Result<Spec> {
+    let backbone = config.get("backbone").unwrap_or(config);
+    Spec::from_config(backbone.get("text_config").unwrap_or(backbone))
+}
+
+/// The trunk as this family uses it: full attention, one chain a question, read by the separate head.
+pub fn uses(config: &Value) -> Use {
+    let classes = config["head"]["num_classes"].as_u64().or(config["num_classes"].as_u64()).unwrap_or(255) as usize;
+    Use {
+        who: "the sensenova family (Qwen3.5 trunk with full attention and a classification head)",
+        full_attention: true,
+        branch: false,
+        read: ReadOut::Classes(classes),
+    }
 }
 
 impl Family for SenseNova {
@@ -44,36 +62,19 @@ impl Family for SenseNova {
 
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let config = release_config(src)?;
-        let spec = Spec::from_config(&config)?;
-        Ok(Box::new(SenseNovaModel { model: Model::load(dev, file, spec, level)? }))
+        Ok(Box::new(SenseNovaModel { model: Model::load(dev, file, spec(&config)?, level, uses(&config))? }))
     }
-
-}
-
-pub struct HfTokenizer(tokenizers::Tokenizer);
-
-impl Encode for HfTokenizer {
-    fn encode(&self, text: &str) -> Result<Vec<u32>> {
-        let enc = self.0.encode(text, false).map_err(|e| anyhow!("tokenizer: {e}"))?;
-        Ok(enc.get_ids().to_vec())
-    }
-    fn token_id(&self, token: &str) -> Option<u32> { self.0.token_to_id(token) }
 }
 
 pub struct SenseNovaText {
-    pub prompt: Prompt<HfTokenizer>,
+    pub prompt: Prompt<Tokenizer>,
     pub max_tokens: usize,
 }
 
 impl SenseNovaText {
     pub fn load(src: &Source, max_tokens: usize) -> Result<SenseNovaText> {
         let config = release_config(src)?;
-        let path = [src.release.join("native/tokenizer.json"), src.release.join("tokenizer.json")]
-            .into_iter().find(|p| p.is_file())
-            .ok_or_else(|| anyhow!("no native/tokenizer.json or tokenizer.json in the release"))?;
-        let mut tok = tokenizers::Tokenizer::from_file(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
-        tok.with_padding(None);
-        tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
+        let Tokenizer(mut tok) = Tokenizer::load(src.release, &["native/tokenizer.json", "tokenizer.json"])?;
         // The release's processor adds these after loading the native tokenizer.
         let audio = ["<|audio_start|>", "<|audio_end|>", "<tts_pad>", "<tts_text_bos>", "<tts_text_eod>", "<tts_text_bos_single>", "<|audio_pad|>"];
         for token in audio {
@@ -94,7 +95,7 @@ impl SenseNovaText {
                 return Err(anyhow!("release codebook does not match the tokenizer at {code:?}"));
             }
         }
-        let prompt = Prompt::new(HfTokenizer(tok), &ids, max_tokens)?;
+        let prompt = Prompt::new(Tokenizer(tok), &ids, max_tokens)?;
         Ok(SenseNovaText { prompt, max_tokens })
     }
 }
@@ -175,8 +176,7 @@ impl Loaded for SenseNovaModel {
             let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
             let slots = [seq.ends[0] as i32];
             let tokens: Vec<i32> = prep.readouts[k].iter().flatten().map(|id| *id as i32).collect();
-            let reborrow: Option<Trace> = match trace.as_mut() { Some(t) => Some(&mut **t), None => None };
-            let logits = self.model.forward(&ids, &slots, &tokens, cancel, reborrow)?;
+            let logits = self.model.forward(&ids, None, &slots, Ask::Head(&tokens), cancel, trace.as_mut().map(|t| &mut **t as Trace))?;
             out.push(probabilities_of(&logits, &prep.readouts[k])?);
         }
         Ok(out)
@@ -185,21 +185,19 @@ impl Loaded for SenseNovaModel {
 
 /// The release slices the head logits to the question's options, refuses
 /// non-finite values ("Non-finite classification logits"), then takes the
-/// softmax. `logits[i]` belongs to the i-th head row of the flattened groups.
+/// softmax. `logits[i]` belongs to the i-th head row of the flattened groups;
+/// an option of several rows counts its largest.
 fn probabilities_of(logits: &[f32], groups: &[Vec<u32>]) -> Result<Vec<f64>> {
     let n: usize = groups.iter().map(Vec::len).sum();
     if logits.len() < n { return Err(anyhow!("the head returned {} logits for {n} options", logits.len())); }
     if logits[..n].iter().any(|v| !v.is_finite()) { return Err(anyhow!("non-finite classification logits")); }
-    let mut at = 0;
-    let selected: Vec<f64> = groups.iter().map(|group| {
-        let best = logits[at..at + group.len()].iter().map(|v| *v as f64).fold(f64::NEG_INFINITY, f64::max);
-        at += group.len();
-        best
+    let mut rest = logits;
+    let best: Vec<f32> = groups.iter().map(|group| {
+        let (own, after) = rest.split_at(group.len());
+        rest = after;
+        own.iter().copied().fold(f32::NEG_INFINITY, f32::max)
     }).collect();
-    let max = selected.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let exps: Vec<f64> = selected.iter().map(|v| (v - max).exp()).collect();
-    let total: f64 = exps.iter().sum();
-    Ok(exps.iter().map(|v| v / total).collect())
+    softmax(&best, 1.0)
 }
 
 #[cfg(test)]
