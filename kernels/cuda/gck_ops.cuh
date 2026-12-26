@@ -174,8 +174,18 @@ __global__ void attn_prepare_kernel(__half * qkv, int64_t rows, int cols, int H,
     }
 }
 
+// qkv [T][heads][D] -> planar [heads][T][D] (heads = query, key and value heads together): every
+// head's vectors contiguous, as the fp16 products want their operands.
+__global__ void attn_pack_kernel(const __half * __restrict__ qkv, __half * __restrict__ pl, int64_t rows, int heads, int D) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x, per = (int64_t) heads * D;
+    if (i >= rows * per) return;
+    const int64_t t = i / per, r = i - t * per, h = r / D, k = r - h * D;
+    pl[(h * rows + t) * D + k] = qkv[i];
+}
+
 struct softmax_args {
-    __half *       s;         // [H][nq][nk]: raw scores Q . K in, gated probabilities out
+    float *        s;         // [H][nq][nk]: raw scores Q . K (fp32); overwritten
+    __half *       p;         // [H][nq][nk]: gated probabilities out
     const __half * gate;      // [T][H] logits, or null
     const int *    group;     // [T] (set mask)
     float          scale;     // 1 / sqrt(head_dim)
@@ -195,23 +205,23 @@ __global__ void softmax_kernel(const softmax_args p) {
     __shared__ float sm[32];
     const int     h = blockIdx.x / p.nq, qi = blockIdx.x - h * p.nq;
     const int64_t i = (int64_t) p.q0 + qi;
-    __half *      row = p.s + ((int64_t) h * p.nq + qi) * p.nk;
+    float *       row = p.s + ((int64_t) h * p.nq + qi) * p.nk;
+    __half *      prow = p.p + ((int64_t) h * p.nq + qi) * p.nk;
     const int     gi = p.mask_set ? p.group[i] : 0;
     float         m = -INFINITY;
     for (int k = threadIdx.x; k < p.nk; k += blockDim.x)
-        if (sees(p, i, (int64_t) p.k0 + k, gi)) m = fmaxf(m, __half2float(row[k]) * p.scale);
+        if (sees(p, i, (int64_t) p.k0 + k, gi)) m = fmaxf(m, row[k] * p.scale);
     m = block_reduce<true>(m, sm);
     float sum = 0.0f;
     for (int k = threadIdx.x; k < p.nk; k += blockDim.x) {
-        // rounded to half before it is summed: the normaliser is then the sum of what is stored
-        const __half e = sees(p, i, (int64_t) p.k0 + k, gi) ? __float2half_rn(expf(__half2float(row[k]) * p.scale - m)) : __float2half_rn(0.0f);
+        const float e = sees(p, i, (int64_t) p.k0 + k, gi) ? expf(row[k] * p.scale - m) : 0.0f;
         row[k] = e;
-        sum += __half2float(e);
+        sum += e;
     }
     sum = block_reduce<false>(sum, sm);
     float f = sum > 0.0f ? 1.0f / sum : 0.0f;
     if (p.gate) f *= 1.0f / (1.0f + expf(-__half2float(p.gate[i * p.H + h])));
-    for (int k = threadIdx.x; k < p.nk; k += blockDim.x) row[k] = __float2half_rn(__half2float(row[k]) * f);
+    for (int k = threadIdx.x; k < p.nk; k += blockDim.x) prow[k] = __float2half_rn(row[k] * f);
 }
 
 // out[r][j] = dot(x[r], table[ids[j]]) in fp32; one (row, token) a block.

@@ -17,11 +17,13 @@
 //   w4a4=0|1        list the 4 x 4 pair (default: listed on compute capability 7.5 .. 8.9)
 //   tile=auto|big|mid|small, group=<n>   product tile shape and raster (default auto)
 //   ffn_rows=<n>    token rows a feed-forward range covers (default 2048)
-//   attn_mb=<n>     most memory for one range of attention scores (default 128)
+//   attn=fused|blas attention by the fused kernel (default, head widths 32 / 64 / 128) or through cuBLAS
+//   attn_mb=<n>     most memory for one range of attention scores on the cuBLAS path (default 128)
 //   pool_mb=<n>     idle request memory kept for reuse (default 512)
 //   profile=1       wait after every stage and print the time by stage on stderr, per request
 #include "../glint_backend.h"
 
+#include "gck_attn.cuh"
 #include "gck_gemm.cuh"
 #include "gck_ops.cuh"
 
@@ -62,7 +64,7 @@ struct glint_device {
     cudaDeviceProp prop{};
     cublasHandle_t cb = nullptr;
     gemm_tuning    tu;
-    bool           list_w4a4 = false, host_tables = false, profile = false;
+    bool           list_w4a4 = false, host_tables = false, profile = false, attn_blas = false;
     uint64_t       ffn_rows = 2048, attn_bytes = (uint64_t) 128 << 20;
 
     // Request memory (buffers, codes, scratch) is recycled by size class: allocation is slow
@@ -255,40 +257,64 @@ const int * group_on_device(glint_device * dev, const int32_t * group, uint64_t 
     return dev->group_dev;
 }
 
-// Attention for query rows [q0, q0 + nq), as matrix products in ranges of queries: per key/value
-// head one batched fp16 product for the scores of its query heads, one kernel for every masked
-// softmax of the range (times the gate), one batched product with the values.
+// Attention for query rows [q0, q0 + nq). Head widths of 32, 64 and 128 run the fused kernel of
+// gck_attn.cuh. Any other width (and option attn=blas) goes through cuBLAS in ranges of queries: the head
+// vectors are first laid out contiguously per head; then, per range and per key/value head, one
+// batched product gives the fp32 scores of its query heads (fp16 operands), one kernel does every
+// masked softmax of the range (times the gate), and one batched product with the values writes
+// the output rows in place.
 void op_attention(glint_device * dev, const __half * qkv, uint64_t T, uint64_t cols, const __half * gate, const glint_attn_shape * s, const glint_mask * mask, uint64_t q0,
                   uint64_t nq, __half * out) {
     if (!nq) return;
+    if (!dev->attn_blas && attn_supported(s->head_dim)) {  // the fused tensor-core kernel
+        prof PF(dev, "attention");
+        attn_args p{};
+        p.qkv = qkv; p.gate = gate; p.out = out; p.T = (int64_t) T; p.cols = (int64_t) cols;
+        p.mask_set = mask->kind == GLINT_MASK_SET;
+        p.group = p.mask_set ? group_on_device(dev, mask->group, T) : nullptr;
+        p.state_len = (int64_t) std::min<uint64_t>(mask->state_len, T);
+        p.window = mask->window; p.H = (int) s->heads; p.Hk = (int) s->kv_heads; p.q0 = (int) q0; p.nq = (int) nq;
+        p.scale = 1.0f / std::sqrt((float) s->head_dim);
+        ck(attn_launch(p, (int) s->head_dim, dev->tu.sms, 0), "attention");
+        return;
+    }
     const uint64_t D = s->head_dim, H = s->heads, Hk = s->kv_heads, rep = H / Hk, ocols = H * D;
     const bool     set = mask->kind == GLINT_MASK_SET;
     const int *    group = set ? group_on_device(dev, mask->group, T) : nullptr;
     const uint64_t window = set ? 0 : std::min<uint64_t>(mask->window, T);
-    // rows a range of queries may take: its scores are [H][rows][keys] halves
+    // rows a range of queries may take: its scores are [H][rows][keys] floats and as many halves
     uint64_t step = nq;
-    if (set) step = std::max<uint64_t>(1, std::min<uint64_t>(nq, dev->attn_bytes / (H * T * 2)));
+    if (set) step = std::max<uint64_t>(1, std::min<uint64_t>(nq, dev->attn_bytes / (H * T * 6)));
     else {
         step = std::min<uint64_t>(nq, std::max<uint64_t>(window, 256));
-        while (step > 1 && H * step * (step + window) * 2 > dev->attn_bytes) step = (step + 1) / 2;
+        while (step > 1 && H * step * (step + window) * 6 > dev->attn_bytes) step = (step + 1) / 2;
     }
     const uint64_t max_keys = set ? T : std::min<uint64_t>(T, step + window);
-    __half *       sc = dev->take<__half>(H * step * max_keys);
-    const __half   one = __float2half(1.0f), zero = __float2half(0.0f);
+    __half *       pl = dev->take<__half>(T * cols);
+    float *        sc = dev->take<float>(H * step * max_keys);
+    __half *       pr = dev->take<__half>(H * step * max_keys);
+    {
+        prof PF(dev, "attn_pack");
+        attn_pack_kernel<<<blocks_for(T * cols, 256), 256>>>(qkv, pl, (int64_t) T, (int) (H + 2 * Hk), (int) D);
+        launched("attention layout");
+    }
+    const __half * Q = pl, * K = pl + H * T * D, * V = K + Hk * T * D;
+    const float    one = 1.0f, zero = 0.0f;
     for (uint64_t i0 = q0; i0 < q0 + nq; i0 += step) {
         const uint64_t n = std::min(step, q0 + nq - i0);
         const uint64_t k0 = set ? 0 : (i0 + 1 > window ? i0 + 1 - window : 0), k1 = set ? T : i0 + n, nk = k1 - k0;
         {
             prof PF(dev, "attn_scores");
             for (uint64_t g = 0; g < Hk; ++g)
-                cb_ok(cublasHgemmStridedBatched(dev->cb, CUBLAS_OP_T, CUBLAS_OP_N, (int) nk, (int) n, (int) D, &one, qkv + k0 * cols + (H + g) * D, (int) cols, 0,
-                                                qkv + i0 * cols + g * rep * D, (int) cols, (long long) D, &zero, sc + g * rep * n * nk, (int) nk, (long long) (n * nk), (int) rep),
+                cb_ok(cublasGemmStridedBatchedEx(dev->cb, CUBLAS_OP_T, CUBLAS_OP_N, (int) nk, (int) n, (int) D, &one, K + (g * T + k0) * D, CUDA_R_16F, (int) D, 0,
+                                                 Q + (g * rep * T + i0) * D, CUDA_R_16F, (int) D, (long long) (T * D), &zero, sc + g * rep * n * nk, CUDA_R_32F, (int) nk,
+                                                 (long long) (n * nk), (int) rep, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT),
                       "attention scores");
         }
         {
             prof PF(dev, "attn_softmax");
             softmax_args a{};
-            a.s = sc; a.gate = gate; a.group = group; a.scale = 1.0f / std::sqrt((float) D);
+            a.s = sc; a.p = pr; a.gate = gate; a.group = group; a.scale = 1.0f / std::sqrt((float) D);
             a.H = (int) H; a.nq = (int) n; a.nk = (int) nk; a.q0 = (int) i0; a.k0 = (int) k0;
             a.mask_set = set; a.window = mask->window; a.state_len = (int64_t) std::min<uint64_t>(mask->state_len, T);
             softmax_kernel<<<(unsigned) (H * n), ROW_THREADS>>>(a);
@@ -297,12 +323,13 @@ void op_attention(glint_device * dev, const __half * qkv, uint64_t T, uint64_t c
         {
             prof PF(dev, "attn_values");
             for (uint64_t g = 0; g < Hk; ++g)
-                cb_ok(cublasHgemmStridedBatched(dev->cb, CUBLAS_OP_N, CUBLAS_OP_N, (int) D, (int) n, (int) nk, &one, qkv + k0 * cols + (H + Hk + g) * D, (int) cols, 0,
-                                                sc + g * rep * n * nk, (int) nk, (long long) (n * nk), &zero, out + i0 * ocols + g * rep * D, (int) ocols, (long long) D, (int) rep),
+                cb_ok(cublasGemmStridedBatchedEx(dev->cb, CUBLAS_OP_N, CUBLAS_OP_N, (int) D, (int) n, (int) nk, &one, V + (g * T + k0) * D, CUDA_R_16F, (int) D, 0,
+                                                 pr + g * rep * n * nk, CUDA_R_16F, (int) nk, (long long) (n * nk), &zero, out + i0 * ocols + g * rep * D, CUDA_R_16F, (int) ocols,
+                                                 (long long) D, (int) rep, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT),
                       "attention values");
         }
     }
-    dev->give(sc);
+    dev->give(pl); dev->give(sc); dev->give(pr);
 }
 
 void op_head(glint_device * dev, const __half * x, uint64_t rows, uint64_t d, const glint_tensor * table, const int32_t * token_ids, uint64_t n_tokens, float * out) {
@@ -394,10 +421,11 @@ int glint_open(const char * options, glint_device ** out) {
             else if (key == "tile" && (val == "auto" || val == "big" || val == "mid" || val == "small"))
                 dev->tu.tile = val == "big" ? TILE_BIG : val == "mid" ? TILE_MID : val == "small" ? TILE_SMALL : TILE_AUTO;
             else if (key == "group") dev->tu.group = atoi(val.c_str());
+            else if (key == "attn" && (val == "fused" || val == "blas")) dev->attn_blas = val == "blas";
             else if (key == "ffn_rows" && atoll(val.c_str()) > 0) dev->ffn_rows = (uint64_t) atoll(val.c_str());
             else if (key == "attn_mb" && atoll(val.c_str()) > 0) dev->attn_bytes = (uint64_t) atoll(val.c_str()) << 20;
             else if (key == "pool_mb") dev->pool_cap = (size_t) atoll(val.c_str()) << 20;
-            else throw std::runtime_error("cuda backend: unknown option or value '" + kv + "' (known: device, tables, w4a4, tile, group, ffn_rows, attn_mb, pool_mb, profile)");
+            else throw std::runtime_error("cuda backend: unknown option or value '" + kv + "' (known: device, tables, w4a4, tile, group, attn, ffn_rows, attn_mb, pool_mb, profile)");
         }
         int count = 0;
         ck(cudaGetDeviceCount(&count), "cudaGetDeviceCount");
@@ -429,6 +457,7 @@ void glint_close(glint_device * dev) {
     if (!dev) return;
     cudaSetDevice(dev->ordinal);
     cudaDeviceSynchronize();
+    if (!dev->times.empty()) prof_report(dev, 0);
     if (dev->group_dev) dev->give(dev->group_dev);
     dev->drain();
     for (auto & r : dev->ropes) cudaFree(r.inv);
@@ -455,7 +484,7 @@ int glint_get_caps(glint_device * dev, glint_caps * caps) {
         c.max_rows = 0;
         size_t fr = 0, tot = 0;
         if (cudaMemGetInfo(&fr, &tot) == cudaSuccess) { c.memory_total = tot; c.memory_free = fr + dev->pooled; }
-        snprintf(c.device_name, sizeof(c.device_name), "%s (sm_%d%d)", dev->prop.name, dev->cc_major, dev->cc_minor);
+        snprintf(c.device_name, sizeof(c.device_name), "%.100s (sm_%d%d)", dev->prop.name, dev->cc_major, dev->cc_minor);
         memcpy(caps, &c, std::min<size_t>(sz ? sz : sizeof(c), sizeof(c)));
         return 0;
     })

@@ -19,6 +19,7 @@ for t in "$@"; do
     CMDS="$CMDS nvcc $FLAGS -shared glint_cuda.cu -o build/libglint_cuda.so -lcublas && echo built libglint_cuda.so &&"
   else
     EXTRA="-lcublas"
+    grep -q "glint_backend.h" "$HERE/tests/$t.cu" && EXTRA="-Lbuild -Xlinker -rpath,\\\$ORIGIN -lglint_cuda"
     grep -q "dlopen" "$HERE/tests/$t.cu" && EXTRA="$EXTRA -ldl"
     CMDS="$CMDS nvcc $FLAGS tests/$t.cu -o build/$t $EXTRA && echo built $t &&"
   fi
