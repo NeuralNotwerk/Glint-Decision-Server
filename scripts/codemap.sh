@@ -20,6 +20,7 @@ map server           src                                     # the host: HTTP, c
 map server-core      src --exclude-partial family:: --exclude-partial media::
 map family-d1        src --filter 'family::d1' -n 1
 map family-decider4b src --filter 'family::decider4b' -n 1
+map family-intern     src --filter 'family::intern' -n 1
 map media            src --filter 'media::' -n 1
 map gpu              kernels/sycl kernels/hip kernels/cuda kernels/vulkan --rollup 100k
 map backend-cpu      kernels/cpu
