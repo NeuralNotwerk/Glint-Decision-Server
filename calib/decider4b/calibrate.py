@@ -17,7 +17,7 @@ if start:
     for name, g in groups.items():
         st = torch.load(f"{S}/{name}.pt"); g.H, g.n, g.samples = st["H"].clone(), st["n"], [st["samples"]]
 def save(done):
-    meta = {"requests_done": done, "requests_used": used, "requests_refused": refused, "tokens": toks, "source": f"{dq.REPO}@{dq.REV}", "groups": {}}
+    meta = {"requests_done": done, "complete": done == len(rows), "requests_used": used, "requests_refused": refused, "tokens": toks, "source": f"{dq.REPO}@{dq.REV}", "groups": {}}
     for name, g in groups.items():
         g.flush()
         torch.save({"H": g.H, "n": g.n, "samples": torch.cat(g.samples)}, f"{S}/{name}.pt.tmp"); os.replace(f"{S}/{name}.pt.tmp", f"{S}/{name}.pt")

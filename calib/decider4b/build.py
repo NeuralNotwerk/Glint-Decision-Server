@@ -11,7 +11,7 @@ import dq, d1q
 threads, wbits, abits = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); pat = re.compile(sys.argv[4]) if len(sys.argv) > 4 else None
 dec = dq.Decider(threads); q, groups = dq.wrap(dec)
 os.makedirs(os.path.join(dq.WORK, "builds", "cache"), exist_ok=True); t0 = time.time(); n = 0
-meta = json.load(open(os.path.join(dq.WORK, "stats", "meta.json"))); assert meta["requests_done"] >= 480, "calibration pass not finished"
+meta = json.load(open(os.path.join(dq.WORK, "stats", "meta.json"))); assert meta.get("complete", meta["requests_done"] >= 480), "calibration pass not finished"
 for gname, g in groups.items():
     todo = [ql for ql in q.values() if ql.group is g and (not pat or pat.search(ql.name)) and not os.path.exists(dq.cache_path(ql.name, wbits, abits))]
     if not todo: continue
