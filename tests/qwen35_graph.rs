@@ -15,7 +15,7 @@
 use glint::backend::{Caps, Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
 use glint::family::qwen35::graph::{Ask, LayerKind, Model, ReadOut, Spec, Use};
-use glint::family::{decider4b, sensenova, Sequence};
+use glint::family::{d3, decider4b, sensenova, Sequence};
 use glint::model::Level;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -159,6 +159,8 @@ enum Shape {
     Two,
     /// The 0.8B models: as `Two`, and attention and delta net twice as wide as the residual stream.
     Small,
+    /// d3-edge: as `Small`, with its layers in no regular order (here with its run of attention layers at the end).
+    Edge,
 }
 
 fn arch(shape: Shape) -> Value {
@@ -166,6 +168,7 @@ fn arch(shape: Shape) -> Value {
         Shape::Four => ("llla", 256, 2, 4, 32, 64),
         Shape::Two => ("allla", 256, 4, 4, 32, 32),
         Shape::Small => ("llla", 128, 4, 4, 64, 64),
+        Shape::Edge => ("llallaaa", 128, 4, 4, 64, 64),
     };
     let types: Vec<&str> = kinds.chars().map(|k| if k == 'a' { "full_attention" } else { "linear_attention" }).collect();
     json!({
@@ -302,4 +305,23 @@ fn sensenova_full_attention_with_a_head_of_its_own() {
         assert!(m.forward(&ids, Some((70, &branched().group)), &[93], Ask::Head(&[0]), None, None).is_err(), "no branched sequence");
         got
     });
+}
+
+#[test]
+fn d3_full_or_causal_attention_with_a_code_matrix() {
+    for shape in [Shape::Four, Shape::Two, Shape::Small, Shape::Edge] {
+        let config = json!({"model_type": "qwen3_5", "text_config": arch(shape)});
+        assert_eq!(d3::spec(&config).unwrap().layer_types.len(), arch(shape)["layer_types"].as_array().unwrap().len());
+        for full in [true, false] {
+            // a causal release needs no full attention of the backend
+            every_level(if full { "d3" } else { "d3-causal" }, shape, d3::uses(full), ["glint_add", "GLINT_BLOCK_GDN", "GLINT_BLOCK_GDN"], &|m, _| {
+                let ids = chain(94);
+                let read = |ids: &[i32], row: i32| m.forward(ids, None, &[row], Ask::Head(&[0, 1, 2, 254]), None, None).unwrap();
+                let (long, short) = (read(&ids, 40), read(&ids[..41], 40));
+                assert_eq!(full, long.iter().zip(&short).any(|(a, b)| (a - b).abs() > 1e-3), "the rows after a row reach it under full attention only");
+                assert!(m.forward(&ids, None, &[93], Ask::Head(&[255]), None, None).is_err(), "a row past the matrix");
+                read(&ids, 93)
+            });
+        }
+    }
 }

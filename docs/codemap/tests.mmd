@@ -99,8 +99,10 @@ flowchart LR
   N93["glint_decision_server::tests::qwen35_graph::chain"]
   N94["glint_decision_server::tests::qwen35_graph::decider4b_branched_with_a_pointer_head"]
   N95["glint_decision_server::tests::qwen35_graph::sensenova_full_attention_with_a_head_of_its_own"]
-  N96["glint_decision_server::tests::qwen35_graph::read"]
-  N97["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N96["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:299"]
+  N97["glint_decision_server::tests::qwen35_graph::d3_full_or_causal_attention_with_a_code_matrix"]
+  N98["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:319"]
+  N99["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N2 --> N1
   N3 --> N1
@@ -261,6 +263,10 @@ flowchart LR
   N95 --> N93
   N95 -->|3x| N96
   N95 --> N90
+  N97 -->|2x| N85
+  N97 --> N88
+  N97 --> N93
+  N97 -->|3x| N98
   N21 -->|?2x| N31
   N21 -->|?2x| N51
   N22 -->|?| N31
@@ -282,24 +288,25 @@ flowchart LR
   N60 -->|?2x| N34
   N60 -->|?2x| N56
   N50 -->|?2x| N31
-  N97 -->|entry| N2
-  N97 -->|entry| N3
-  N97 -->|entry| N20
-  N97 -->|entry| N21
-  N97 -->|entry| N22
-  N97 -->|entry| N23
-  N97 -->|entry| N24
-  N97 -->|entry| N26
-  N97 -->|entry| N30
-  N97 -->|entry| N42
-  N97 -->|entry| N43
-  N97 -->|entry| N45
-  N97 -->|entry| N47
-  N97 -->|entry| N50
-  N97 -->|entry| N64
-  N97 -->|entry| N65
-  N97 -->|entry| N66
-  N97 -->|entry| N71
-  N97 -->|entry| N73
-  N97 -->|entry| N94
-  N97 -->|entry| N95
+  N99 -->|entry| N2
+  N99 -->|entry| N3
+  N99 -->|entry| N20
+  N99 -->|entry| N21
+  N99 -->|entry| N22
+  N99 -->|entry| N23
+  N99 -->|entry| N24
+  N99 -->|entry| N26
+  N99 -->|entry| N30
+  N99 -->|entry| N42
+  N99 -->|entry| N43
+  N99 -->|entry| N45
+  N99 -->|entry| N47
+  N99 -->|entry| N50
+  N99 -->|entry| N64
+  N99 -->|entry| N65
+  N99 -->|entry| N66
+  N99 -->|entry| N71
+  N99 -->|entry| N73
+  N99 -->|entry| N94
+  N99 -->|entry| N95
+  N99 -->|entry| N97

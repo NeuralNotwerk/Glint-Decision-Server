@@ -1,0 +1,167 @@
+%% cgg: <framework-entry> nodes are SYNTHESIZED. No call to them exists
+%% in your source; they represent control entering from a framework.
+%% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
+%% missing entry is not proof that nothing calls in.
+flowchart LR
+  N0["glint_decision_server::check::golden"]
+  N1["glint_decision_server::check::vision"]
+  N2["glint_decision_server::contract::body_object"]
+  N3["glint_decision_server::engine::Engine::load"]
+  N4["glint_decision_server::engine::Engine::run"]
+  N5["glint_decision_server::family::d3::arch"]
+  N6["glint_decision_server::family::d3::spec"]
+  N7["glint_decision_server::family::d3::Decision::from_config"]
+  N8["glint_decision_server::family::d3::Decision::is"]
+  N9["glint_decision_server::family::d3::Decision::list"]
+  N10["glint_decision_server::family::d3::uses"]
+  N11["glint_decision_server::family::d3::&lt;D3 as Family&gt;::name"]
+  N12["glint_decision_server::family::d3::&lt;D3 as Family&gt;::architectures"]
+  N13["glint_decision_server::family::d3::&lt;D3 as Family&gt;::text"]
+  N14["glint_decision_server::family::d3::&lt;D3 as Family&gt;::load"]
+  N15["glint_decision_server::family::d3::&lt;D3 as Family&gt;::answer_holds"]
+  N16["glint_decision_server::family::d3::D3Text::load"]
+  N17["glint_decision_server::family::d3::confidence"]
+  N18["glint_decision_server::family::d3::answer"]
+  N19["glint_decision_server::family::d3::&lt;D3Text as Text&gt;::prepare"]
+  N20["glint_decision_server::family::d3::&lt;D3Text as Text&gt;::max_tokens"]
+  N21["glint_decision_server::family::d3::&lt;D3Text as Text&gt;::limit_tokens"]
+  N22["glint_decision_server::family::d3::&lt;D3Text as Text&gt;::answer"]
+  N23["glint_decision_server::family::d3::&lt;D3Model as Loaded&gt;::level"]
+  N24["glint_decision_server::family::d3::&lt;D3Model as Loaded&gt;::device"]
+  N25["glint_decision_server::family::d3::&lt;D3Model as Loaded&gt;::linear"]
+  N26["glint_decision_server::family::d3::&lt;D3Model as Loaded&gt;::linear_names"]
+  N27["glint_decision_server::family::d3::&lt;D3Model as Loaded&gt;::probabilities"]
+  N28["glint_decision_server::family::d3::tests::config"]
+  N29["glint_decision_server::family::d3::tests::a_release_of_another_kind_is_refused"]
+  N30["glint_decision_server::family::d3::tests::with"]
+  N31["glint_decision_server::family::d3::tests::answers_as_the_release_gives_them"]
+  N32["glint_decision_server::family::d3::tests::near"]
+  N33["glint_decision_server::family::d3::prompt::invalid"]
+  N34["glint_decision_server::family::d3::prompt::describe"]
+  N35["glint_decision_server::family::d3::prompt::truthy"]
+  N36["glint_decision_server::family::d3::prompt::holds_infinity"]
+  N37["glint_decision_server::family::d3::prompt::finite"]
+  N38["glint_decision_server::family::d3::prompt::canonical"]
+  N39["glint_decision_server::family::d3::prompt::sorted"]
+  N40["glint_decision_server::family::d3::prompt::ask"]
+  N41["glint_decision_server::family::d3::prompt::parse"]
+  N42["glint_decision_server::family::d3::prompt::holds"]
+  N43["glint_decision_server::family::d3::prompt::render"]
+  N44["glint_decision_server::family::d3::prompt::pack"]
+  N45["glint_decision_server::family::d3::prompt::tests::codes"]
+  N46["glint_decision_server::family::d3::prompt::tests::one"]
+  N47["glint_decision_server::family::d3::prompt::tests::why"]
+  N48["glint_decision_server::family::d3::prompt::tests::the_whole_prompt"]
+  N49["glint_decision_server::family::d3::prompt::tests::options_as_the_release_words_them"]
+  N50["glint_decision_server::family::d3::prompt::tests::states"]
+  N51["glint_decision_server::family::d3::prompt::tests::of"]
+  N52["glint_decision_server::family::d3::prompt::tests::refusals"]
+  N53["glint_decision_server::family::Source&lt;'_&gt;::read"]
+  N54["glint_decision_server::family::names"]
+  N55["glint_decision_server::family::find"]
+  N56["glint_decision_server::family::qwen35::graph::Spec::from_config"]
+  N57["glint_decision_server::family::qwen35::graph::Model::load"]
+  N58["glint_decision_server::family::qwen35::graph::Model::linear"]
+  N59["glint_decision_server::family::qwen35::graph::Model::linear_names"]
+  N60["glint_decision_server::family::qwen35::graph::Model::forward"]
+  N61["glint_decision_server::family::qwen35::softmax"]
+  N62["glint_decision_server::family::qwen35::tokenizer::Encode::encode"]
+  N63["glint_decision_server::family::qwen35::tokenizer::Tokenizer::load"]
+  N64["glint_decision_server::family::qwen35::tokenizer::Tokenizer::as_qwen2"]
+  N65["glint_decision_server::family::qwen35::tokenizer::&lt;Tokenizer as Encode&gt;::encode"]
+  N66["glint_decision_server::family::sensenova::&lt;SenseNova as Family&gt;::answer_holds"]
+  N67["glint_decision_server::load"]
+  N68["glint_decision_server::run"]
+  N69["glint_decision_server::pyjson::dumps_compact"]
+  N70["glint_decision_server::pyjson::dumps"]
+  N71["glint_decision_server::pyjson::is_non_finite"]
+  N72["glint_decision_server::readout::fsum"]
+  N73["glint_decision_server::readout::answer"]
+  N74["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N7 -->|3x| N8
+  N7 -->|2x| N9
+  N13 --> N16
+  N14 --> N5
+  N14 --> N7
+  N14 --> N6
+  N14 --> N10
+  N16 --> N5
+  N16 --> N6
+  N16 --> N7
+  N18 -->|2x| N17
+  N22 --> N18
+  N29 --> N7
+  N29 --> N28
+  N30 --> N28
+  N30 --> N7
+  N29 -->|4x| N30
+  N31 -->|5x| N18
+  N31 -->|6x| N32
+  N37 --> N36
+  N37 --> N33
+  N39 --> N39
+  N38 --> N39
+  N40 -->|8x| N33
+  N40 -->|2x| N37
+  N40 -->|2x| N35
+  N40 -->|3x| N34
+  N41 -->|4x| N33
+  N41 --> N37
+  N41 --> N34
+  N41 --> N40
+  N44 --> N43
+  N46 --> N41
+  N48 --> N41
+  N48 --> N43
+  N48 --> N45
+  N49 -->|3x| N46
+  N51 --> N41
+  N50 -->|5x| N51
+  N52 -->|9x| N47
+  N52 -->|9x| N46
+  N52 -->|4x| N41
+  N55 --> N54
+  N68 -->|3x| N67
+  N0 -->|?| N24
+  N0 -->|?| N19
+  N0 -->|?| N23
+  N0 --> N4
+  N1 -->|?| N19
+  N3 -->|?| N21
+  N4 -->|?| N27
+  N5 -->|2x| N53
+  N6 --> N56
+  N14 --> N57
+  N15 --> N66
+  N16 --> N64
+  N16 --> N63
+  N16 --> N53
+  N16 --> N65
+  N17 --> N72
+  N18 --> N72
+  N18 --> N73
+  N19 --> N41
+  N19 --> N44
+  N25 --> N58
+  N26 --> N59
+  N27 --> N60
+  N27 --> N61
+  N34 --> N70
+  N36 --> N71
+  N38 --> N69
+  N41 --> N2
+  N44 --> N62
+  N54 -->|?| N11
+  N55 -->|?| N11
+  N67 --> N3
+  N67 -->|?| N23
+  N68 --> N0
+  N68 -->|?| N15
+  N68 -->|2x| N55
+  N68 --> N1
+  N74 -->|entry| N29
+  N74 -->|entry| N31
+  N74 -->|entry| N48
+  N74 -->|entry| N49
+  N74 -->|entry| N50
+  N74 -->|entry| N52

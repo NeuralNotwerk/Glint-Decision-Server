@@ -49,6 +49,42 @@ fn write_compact(out: &mut String, v: &Value) {
     }
 }
 
+/// `json.dumps(value, ensure_ascii=False)` as CPython writes it, on one line
+/// with its default separators `", "` and `": "` (the decider family).
+pub fn dumps(v: &Value) -> String {
+    let mut out = String::new();
+    write_spaced(&mut out, v);
+    out
+}
+
+fn write_spaced(out: &mut String, v: &Value) {
+    match v {
+        Value::Array(a) => {
+            out.push('[');
+            for (i, item) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_spaced(out, item);
+            }
+            out.push(']');
+        }
+        Value::Object(o) => {
+            out.push('{');
+            for (i, (k, item)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_string(out, k);
+                out.push_str(": ");
+                write_spaced(out, item);
+            }
+            out.push('}');
+        }
+        scalar => write_compact(out, scalar),
+    }
+}
+
 /// A JSON number as Python reads and writes it back: `json.loads` makes an
 /// `int` of digits alone, of any size (`-0` is the int 0), and a `float` of
 /// anything with a fraction or an exponent (`1E2` is 100.0, `1e400` is inf).
@@ -287,6 +323,12 @@ mod tests {
     fn compact_json_matches_python() {
         let v = json!({"x": 1e16, "y": 1e-5, "z": 1.0, "s": "é", "t": true, "n": null});
         assert_eq!(dumps_compact(&v), "{\"x\":1e+16,\"y\":1e-05,\"z\":1.0,\"s\":\"é\",\"t\":true,\"n\":null}");
+    }
+
+    #[test]
+    fn default_separators_match_python() {
+        let v: Value = serde_json::from_str(r#"{"x":[1,2.50,[]],"d":{},"s":"é\"\n","n":null,"o":{"a":true,"b":-0}}"#).unwrap();
+        assert_eq!(dumps(&v), "{\"x\": [1, 2.5, []], \"d\": {}, \"s\": \"é\\\"\\n\", \"n\": null, \"o\": {\"a\": true, \"b\": 0}}");
     }
 
     #[test]

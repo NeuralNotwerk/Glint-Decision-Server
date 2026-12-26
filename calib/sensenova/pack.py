@@ -7,7 +7,7 @@ import sys, os, json, hashlib, torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dq
 from safetensors.torch import save_file, load_file
-configs = json.load(open(sys.argv[1])); name = sys.argv[2]; cfg = configs[name]; stem = os.environ.get("DQ_NAME", "sensenova")
+configs = json.load(open(sys.argv[1])); name = sys.argv[2]; cfg = configs[name]; stem = os.environ.get("DQ_NAME", dq.FAMILY)
 dec = dq.SenseNova(8); cfg_arch = dec.model.model.config.text_config.to_dict(); sd = dict(dec.model.model.language_model.state_dict()); q, groups = dq.wrap(dec)
 def pack4(codes):
     c = (codes.to(torch.int16) & 0xF).to(torch.uint8)
@@ -51,12 +51,12 @@ for i, layer in enumerate(dec.model.model.language_model.layers):
         put(f"layers.{i}.linear_attn.in_proj_ab.weight", torch.cat([sd[f"layers.{i}.linear_attn.in_proj_a.weight"], sd[f"layers.{i}.linear_attn.in_proj_b.weight"]]).float().contiguous())
 put("lm_head.weight", dec.model.lm_head.weight.float().contiguous())
 assert len(quantized) == len(q) and all(k in sd for k in quantized)
-# Keep the release's `backbone` + `head` shape: the family reads both the
-# text trunk and the separate classification head from this manifest.
+# Keep the release's own configuration: the family reads both the text
+# trunk and the separate classification head from this manifest.
 arch = dq.config()
-arch["model_type"] = "sensenova_decision"
-man.update({"family": "sensenova", "arch": arch, "model": f"{stem}-{name}", "build": name, "format": "d1q-1", "source": f"{dq.REPO}@{dq.REV}",
-            "license": "Apache-2.0 (the release's; base model Qwen3.5-4B, Apache-2.0)", "config": cfg,
+arch["model_type"] = dq.ARCH
+man.update({"family": dq.FAMILY, "arch": arch, "model": f"{stem}-{name}", "build": name, "format": "d1q-1", "source": f"{dq.REPO}@{dq.REV}",
+            "license": dq.LICENSE, "config": cfg,
             "rotation": "x' = H128 (signs * x) per block of 128, H orthonormal Sylvester-Hadamard",
             "activation": "codes = clamp(round_half_even(x' / (alpha * rms(x))), -2^(b-1), 2^(b-1)-1), per token row",
             "weights": "signed codes, one scale per output row, no zero point",

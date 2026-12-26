@@ -28,6 +28,10 @@
 //!    full-attention feature (bit 5) and no branching; it serves the
 //!    release's text requests only. `docs/sensenova.md` has the model, the
 //!    results on every backend, and what is not served.
+//!  - `d3` (vllm-sr/d3-mini and the releases of its format, d3-nano, -lite,
+//!    -edge and grafanalabs/gavel-1-nano: a chat prompt with one-token option
+//!    codes, the same trunk use as `sensenova`, a 255-row code matrix). Text
+//!    requests only. `docs/d3.md`.
 //!
 //! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
 //! above but `d1` runs on, and what those families share (`docs/qwen35.md`).
@@ -37,6 +41,7 @@
 //! the server.
 
 pub mod d1;
+pub mod d3;
 pub mod decider4b;
 pub mod load;
 pub mod qwen35;
@@ -193,7 +198,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 3] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova];
+static FAMILIES: [&dyn Family; 4] = [&d1::D1, &d3::D3, &decider4b::Decider4b, &sensenova::SenseNova];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -245,5 +250,7 @@ mod tests {
         assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "sensenova", "arch": {"model_type": "sensenova_decision"}"#), None).unwrap().name(), "sensenova");
         assert!(e(&manifest(r#", "family": "sensenova", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "d3", "arch": {"model_type": "qwen3_5"}"#), None).unwrap().name(), "d3");
+        assert!(e(&manifest(r#", "family": "d3", "arch": {"model_type": "qwen3_vl"}"#), None).contains("no graph for architecture"));
     }
 }
