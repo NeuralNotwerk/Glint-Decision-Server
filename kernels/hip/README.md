@@ -148,7 +148,30 @@ Feature level 2 (no model file; 2026-12-25 on the same card):
   0.038 / 0.055. The float16 CUDA backend shows the same growth and the same answer distance on
   this fixture: a random model has no trained margin to absorb half-precision rounding. 70
   requests, 18,215 tokens, 0.5 s of device time.
-- Not yet run on the calibrated Decider-4B file itself (it does not exist yet).
+
+Decider-4B itself (calibrated 8-bit build, 32 layers), 2026-12-26 on the same card, identical at
+the stage and block levels:
+
+- `gds check --golden`: PASS. 208 of 208 products bit-exact; quantizer codes differ on at most
+  0.400% of an input, by one step, steps within 3.8e-4 (the float32 CPU backend: the same three
+  figures). Load 9 s.
+- `gds check --requests`, 204 real requests (178,326 tokens, 853 answers) against the float32 CPU
+  backend's own answers: mean 0.0256, 99th percentile 0.112, largest 0.167, 27 decisions changed
+  (3.2%). No holds are set for this model yet; d1's (0.012 / 0.07 / 0.2 / 2%) would not pass.
+  25.5 s of device time.
+- `gds serve` at the block level answered noul, choice and score questions. Made-up states with
+  three questions, client wall time, minimum of 3 rounds (Glint SYCL on an Arc Pro B50 from
+  `../sycl/README.md`, measured there with production traffic on that card):
+
+  | input tokens | Glint HIP, R9700 | Glint SYCL, B50 |
+  |---|---|---|
+  | 161 | 35 ms | 176 ms |
+  | 426 | 67 ms | 268 ms |
+  | 946 | 129 ms | 263 ms |
+  | 2,326 | 329 ms | 687 ms |
+  | 7,966 | 1,160 ms | 4.6 s |
+
+  Card memory at peak: 7.0 GiB (model about 5 GiB, plus request memory kept for reuse).
 
 Not yet: level 3; the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
 fp16 step on 0.006% of values (never more).
