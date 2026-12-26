@@ -131,7 +131,7 @@ At short inputs the floor is about 700 kernel launches a request.
 
 Feature level 2 (no model file; 2026-12-25 on the same card):
 
-- `backend_conformance`: 13 of 13, branched sequences included. `decider4b_graph` (a synthetic
+- `backend_conformance`: 13 of 13, branched sequences included. `qwen35_graph` (a synthetic
   four-layer container through the family's graph): stages and blocks, branched, pass.
 - `../sycl/tests/test_level2.cpp` (ABI only) against the CPU backend: all 18 cases pass, error about
   5e-4 of the reference rms (the fp16 inputs and outputs). Gated delta net at 16 key / 32 value
@@ -193,7 +193,7 @@ Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created
 attends over the whole chain, and is refused for any run context but one chain with one group.
 On a Radeon AI PRO R9700 (210 W cap, card otherwise idle): `backend_conformance` 16 of 16 (the full-attention block held to its stages, told
 apart from causal attention at this backend's own precision, and its three refusals),
-`sensenova_graph` passes, and the real golden request is bit-exact on 208 of 208 products at
+`qwen35_graph` passes, and the real golden request is bit-exact on 208 of 208 products at
 the stage and block levels. The 106 held-out requests (399 answers, 219,395 tokens, one request at a time) took
 32.4 s of device time, 6,760 tokens a second, median 142 ms for a request under 1,500 tokens;
 against the release's float32 model the answers are at mean 0.0105, 99th percentile 0.071, largest 0.092, 10 decisions changed. The whole-forward level is not implemented on this backend. `docs/sensenova.md` has every backend's row and why two correct runs differ by as much.

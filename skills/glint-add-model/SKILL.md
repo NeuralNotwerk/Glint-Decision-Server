@@ -238,7 +238,7 @@ All on CPU, outside the repository:
      there with the missing piece named.
 4. **Three levels.** Drive the backend at stages first. Blocks and the whole graph are faster and
    optional per backend; each must give the stages' answers. Add `tests/<family>_graph.rs` on the
-   tiny fixture, every level against the stages level, as `tests/decider4b_graph.rs` does.
+   tiny fixture, every level against the stages level, as `tests/qwen35_graph.rs` does.
 
 ## Step 5: convert the weights
 

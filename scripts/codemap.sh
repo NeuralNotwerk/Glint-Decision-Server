@@ -19,7 +19,9 @@ map project          src kernels calib tests --rollup 100k   # everything, coars
 map server           src                                     # the host: HTTP, contract, engine, families
 map server-core      src --exclude-partial family:: --exclude-partial media::
 map family-d1        src --filter 'family::d1' -n 1
+map family-qwen35    src --filter 'family::qwen35' -n 1      # the trunk the families below share
 map family-decider4b src --filter 'family::decider4b' -n 1
+map family-sensenova src --filter 'family::sensenova' -n 1
 map media            src --filter 'media::' -n 1
 map gpu              kernels/sycl kernels/hip kernels/cuda kernels/vulkan --rollup 100k
 map backend-cpu      kernels/cpu

@@ -10,6 +10,7 @@
 //! requests. Media, native requests and localization read-outs are refused.
 
 use crate::contract::{Question, Refusal};
+use crate::family::qwen35::tokenizer::Encode;
 use crate::family::Sequence;
 use crate::pyjson;
 use anyhow::{anyhow, Result};
@@ -278,10 +279,6 @@ pub fn parse(body: &Value) -> Result<Vec<Asked>, Refusal> {
     Ok(asked)
 }
 
-pub trait Encode {
-    fn encode(&self, text: &str) -> Result<Vec<u32>>;
-    fn token_id(&self, token: &str) -> Option<u32>;
-}
 
 /// The release's prompt for one question. `state` is already normalized by
 /// `structured_text`; option keys use `_text`, values use structured text.

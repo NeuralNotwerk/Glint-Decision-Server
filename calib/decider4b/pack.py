@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dq
 from safetensors.torch import save_file, load_file
 configs = json.load(open(sys.argv[1])); name = sys.argv[2]; cfg = configs[name]; stem = os.environ.get("DQ_NAME", "decider-4b")
-dec = dq.Decider(8); arch = dec.model.config.to_dict(); sd = dict(dec.model.state_dict()); q, groups = dq.wrap(dec)
+dec = dq.Decider(int(os.environ.get("DQ_THREADS", 8))); arch = dec.model.config.to_dict(); sd = dict(dec.model.state_dict()); q, groups = dq.wrap(dec)
 def pack4(codes):
     c = (codes.to(torch.int16) & 0xF).to(torch.uint8)
     if c.shape[1] % 2: c = torch.cat([c, torch.zeros(c.shape[0], 1, dtype=torch.uint8)], 1)
@@ -35,8 +35,11 @@ for gname, g in groups.items():
             T[f"{cname}.codes"] = pack4(codes) if w == 4 else codes.contiguous(); T[f"{cname}.scale"] = scale.contiguous(); expect[cname] = (w, codes)
             man["linears"][cname] = {"weight_bits": w, "shape": list(codes.shape), "input": gname, "rel_output_err": c["err_gptq"], "hessian_rows": c["hessian_rows"]}
         i, n = ql.name[1:].split(".", 1); quantized.add(f"layers.{i}.{n}.weight")
-nf = 0; bf = lambda v: v.to(torch.bfloat16).contiguous()
-wide = (lambda v: v.float().contiguous()) if dq.EQ else bf     # tensors equalisation rescales are no longer bf16 values: keep float32
+nf = 0
+def bf(v):
+    b = v.to(torch.bfloat16); assert torch.equal(b.float(), v.float()), "a tensor that bf16 does not hold exactly"
+    return b.contiguous()
+wide = (lambda v: v.float().contiguous()) if dq.EQ or dq.KEV else bf     # tensors that equalisation rescales or an adapter was merged into are no longer bf16 values: keep float32
 def put(k, v):
     global nf
     T["float." + k] = v; nf += v.numel()
@@ -52,12 +55,10 @@ for i, layer in enumerate(dec.model.layers):
         put(f"layers.{i}.linear_attn.in_proj_ab.weight", wide(torch.cat([sd[f"layers.{i}.linear_attn.in_proj_a.weight"], sd[f"layers.{i}.linear_attn.in_proj_b.weight"]])))
 for k, v in dec.head.state_dict().items(): put("pointer." + k, v.float().contiguous())
 assert len(quantized) == len(q) and all(k in sd for k in quantized)
-bundle = json.load(open(os.path.join(dq.BUNDLE, "model_manifest.json")))
-arch["decider"] = {"head_dim": bundle["head_dim"], "temperature": dec.temperature, "option_isolation": bundle["option_isolation"],
-                   "max_state_tokens": dq.MAX_STATE, "max_row_tokens": dq.MAX_ROW, "max_expanded_tokens": dq.MAX_EXPANDED, "max_questions": dq.MAX_QUESTIONS}
+arch["decider"] = dec.settings
 stats = json.load(open(os.path.join(dq.WORK, "stats", "meta.json")))
 man.update({"family": "decider4b", "arch": arch, "model": f"{stem}-{name}", "build": name, "format": "d1q-1", "source": f"{dq.REPO}@{dq.REV}",
-            "license": "Apache-2.0 (the release's; base model Qwen3.5-4B, Apache-2.0)", "config": cfg,
+            "license": "Apache-2.0 (the release's; its Qwen3.5 base model, Apache-2.0)", "config": cfg,
             "rotation": "x' = H128 (signs * x) per block of 128, H orthonormal Sylvester-Hadamard",
             "activation": "codes = clamp(round_half_even(x' / (alpha * rms(x))), -2^(b-1), 2^(b-1)-1), per token row",
             "weights": "signed codes, one scale per output row, no zero point",

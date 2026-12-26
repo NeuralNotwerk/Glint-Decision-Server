@@ -1,28 +1,33 @@
-//! Decider-4B on a device: what its d1q container holds, and the layer graph
-//! that drives the backend over it at the level the backend takes.
+//! The trunk's layers on a device: what a d1q container holds of it, and the
+//! layer graph that drives the backend over it at the level the backend takes.
 //!
-//! The trunk is `Qwen3_5TextModel` as HF transformers runs it
-//! (`modeling_qwen3_5.py`). Every layer is two pre-norm residual halves:
+//! `Qwen3_5TextModel` as HF transformers runs it (`modeling_qwen3_5.py`).
+//! Every layer is two pre-norm residual halves:
 //!
 //! ```text
-//!   h += mixer(rmsnorm(h, input_layernorm))            gated delta net, or gated causal attention
+//!   h += mixer(rmsnorm(h, input_layernorm))            gated delta net, or gated attention
 //!   h += down(silu(gate(n)) * up(n)),  n = rmsnorm(h, post_attention_layernorm)
 //! ```
 //!
-//! and the final norm is applied only to the rows the pointer head reads.
-//! The integer GEMMs are the ten weight matrices of a layer (the container's
-//! linears); everything else is float on the device: the embedding, the
-//! norms (stored as 1 + w, which is what the trunk multiplies by), the gated
-//! delta net's convolution, gates, recurrence and output norm, the attention
-//! products, and the pointer head.
+//! and the final norm is applied only to the rows that are read. The integer
+//! GEMMs are the ten weight matrices of a layer (the container's linears);
+//! everything else is float on the device: the embedding, the norms (stored
+//! as 1 + w, which is what the trunk multiplies by), the gated delta net's
+//! convolution, gates, recurrence and output norm, the attention products,
+//! and the read-out.
+//!
+//! What the models on this trunk do differently is a [`Use`]: whether the
+//! attention layers are causal, whether a request may run as one branched
+//! sequence, and how the final hidden state is read.
 
 use crate::backend::{
     AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
-    BLOCK_GDN, FEATURE_BRANCH, FEATURE_GRAPH_POINTER, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE, OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_MASK_BRANCH,
-    OP_POINTER_HEAD,
+    BLOCK_GDN, DTYPE_BF16, DTYPE_F16, DTYPE_F32, FEATURE_BRANCH, FEATURE_FULL_ATTENTION, FEATURE_GRAPH_POINTER, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE,
+    OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_MASK_BRANCH, OP_POINTER_HEAD,
 };
 use crate::d1q::{Manifest, SafeTensors};
 use crate::family::load::{CodesPool, Loader};
+use crate::family::Sequence;
 use crate::model::{Cancelled, Level, LinearRef, Trace};
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value;
@@ -33,11 +38,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub enum LayerKind {
     /// `linear_attention`: the gated delta net.
     DeltaNet,
-    /// `full_attention`: causal attention with an output gate.
+    /// `full_attention`: attention with an output gate, causal or not (`Use::full_attention`).
     Attention,
 }
 
-/// The architecture a release's `backbone/config.json` records.
+/// The architecture a release's config records of the text trunk.
 #[derive(Clone, Debug)]
 pub struct Spec {
     pub layer_types: Vec<LayerKind>,
@@ -165,14 +170,52 @@ impl Head {
     }
 }
 
+/// What reads the final hidden states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadOut {
+    /// A pointer head (the file's `pointer.*` tensors): option rows against a decide row.
+    Pointer,
+    /// Logits of chosen vocabulary rows, the embedding being the head (`tie_word_embeddings`).
+    Vocabulary,
+    /// Logits of chosen rows of a separate head of this many rows (the file's `lm_head.weight`).
+    Classes(usize),
+}
+
+/// How a family uses the trunk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Use {
+    /// The family's name for itself, said when a backend cannot run it.
+    pub who: &'static str,
+    /// The attention layers see every row, not only the rows before (the gated delta nets run forward as ever). Such a
+    /// model takes one chain at a time.
+    pub full_attention: bool,
+    /// Run a request as one branched sequence when the backend can.
+    pub branch: bool,
+    pub read: ReadOut,
+}
+
+/// What one pass reads.
+#[derive(Clone, Copy, Debug)]
+pub enum Ask<'a> {
+    /// `ReadOut::Pointer`: how many of the rows read belong to each question, its decide row first, then its options.
+    /// The logits are the options', one question after another.
+    Options(&'a [u32]),
+    /// The other read-outs: the logits of these rows of the head at every row read, [rows read, these].
+    Head(&'a [i32]),
+}
+
 pub struct Model {
     pub dev: Device,
     pub caps: Caps,
     pub spec: Spec,
     pub manifest: Manifest,
+    /// The token embedding; under `ReadOut::Classes` the separate head's rows follow it, so that the backend's one table
+    /// serves both.
     embed: Tensor,
     final_norm: Tensor,
-    head: Head,
+    /// The pointer head, under `ReadOut::Pointer`.
+    head: Option<Head>,
+    uses: Use,
     layers: Vec<Layer>,
     weights: Vec<Weight>,
     quants: Vec<(String, Quant)>,
@@ -194,22 +237,49 @@ impl Drop for Model {
     }
 }
 
-/// What a level needs of a backend beyond feature level 1.
-fn needs(level: Level) -> Features {
-    let blocks = (1 << BLOCK_GDN) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
+/// What a level needs of a backend beyond feature level 1. Reading rows of
+/// the embedding (`glint_head`, `glint_graph_run`) is feature level 1.
+fn needs(level: Level, uses: &Use) -> Features {
+    let pointer = uses.read == ReadOut::Pointer;
+    let when = |yes: bool, bit: u64| if yes { bit } else { 0 };
+    let kinds = (1 << BLOCK_GDN) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
+    let blocks = FEATURE_PRENORM | when(uses.full_attention, FEATURE_FULL_ATTENTION);
+    let head = when(pointer, OP_POINTER_HEAD);
     match level {
-        Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | OP_POINTER_HEAD, block_kinds: 0, flags: 0 },
-        Level::Blocks => Features { level: 2, ops: OP_POINTER_HEAD, block_kinds: blocks, flags: FEATURE_PRENORM },
-        Level::Graph => Features { level: 2, ops: 0, block_kinds: blocks, flags: FEATURE_PRENORM | FEATURE_GRAPH_POINTER },
+        Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | head, block_kinds: 0, flags: 0 },
+        Level::Blocks => Features { level: 2, ops: head, block_kinds: kinds, flags: blocks },
+        Level::Graph => Features { level: 2, ops: 0, block_kinds: kinds, flags: blocks | when(pointer, FEATURE_GRAPH_POINTER) },
     }
+}
+
+/// The embedding and a separate head as one table: head row `i` is at `vocab + i`.
+fn combine_table(dev: &Device, st: &SafeTensors, vocab: usize, classes: usize, d: usize) -> Result<Tensor> {
+    let dtype = st.entry("float.embed_tokens.weight")?.dtype.clone();
+    if st.entry("float.lm_head.weight")?.dtype != dtype {
+        bail!("embedding and head must have the same dtype");
+    }
+    let (embed, embed_shape) = st.bytes("float.embed_tokens.weight", &dtype)?;
+    let (head, head_shape) = st.bytes("float.lm_head.weight", &dtype)?;
+    if embed_shape != [vocab, d] || head_shape != [classes, d] {
+        bail!("the embedding is {embed_shape:?} and the head {head_shape:?}, expected {vocab} and {classes} rows of {d}");
+    }
+    let code = match dtype.as_str() {
+        "BF16" => DTYPE_BF16,
+        "F16" => DTYPE_F16,
+        "F32" => DTYPE_F32,
+        other => bail!("unsupported table dtype {other}"),
+    };
+    dev.tensor(code, &[embed, head].concat(), vocab + classes, d)
 }
 
 impl Model {
     /// Upload a d1q container to the device. Refuses a backend that lacks an
     /// operation the graph needs, and a file holding a precision pair the
-    /// device does not multiply natively. `branch` = run a request as one
-    /// branched sequence when the backend can.
-    pub fn load(dev: &Device, st: &SafeTensors, spec: Spec, level: Option<Level>, branch: bool) -> Result<Model> {
+    /// device does not multiply natively.
+    pub fn load(dev: &Device, st: &SafeTensors, spec: Spec, level: Option<Level>, uses: Use) -> Result<Model> {
+        if uses.full_attention && uses.branch {
+            bail!("full attention reads one chain at a time, not a branched sequence");
+        }
         let manifest = Manifest::from_file(st)?;
         let caps = dev.caps()?;
         let have = dev.features()?;
@@ -224,14 +294,14 @@ impl Model {
                 };
                 let offered: Vec<Level> = [preferred, Level::Graph, Level::Blocks, Level::Stages].into_iter().filter(|l| caps.flags & l.flag() != 0).collect();
                 // the most the backend can run this model at; if none, the refusal below names what the first lacks
-                match offered.iter().find(|l| have.missing(&needs(**l)).is_none()).or(offered.first()) {
+                match offered.iter().find(|l| have.missing(&needs(**l, &uses)).is_none()).or(offered.first()) {
                     Some(l) => *l,
                     None => bail!("backend `{}` reports no usable level", dev.name()),
                 }
             }
         };
-        dev.require(&needs(level), "the decider4b family (Qwen3.5 trunk with a pointer head)")?;
-        let branched = branch
+        dev.require(&needs(level, &uses), uses.who)?;
+        let branched = uses.branch
             && match level {
                 Level::Stages => have.ops & (OP_MASK_BRANCH | OP_GDN_BRANCH) == (OP_MASK_BRANCH | OP_GDN_BRANCH),
                 _ => have.flags & FEATURE_BRANCH != 0,
@@ -242,18 +312,25 @@ impl Model {
         let mut ld = Loader::new(dev, st, &manifest, "float.".to_string());
         let d = spec.hidden;
         let g = spec.gdn;
-        let embed = ld.float("embed_tokens.weight", spec.vocab, d)?;
+        let embed = match uses.read {
+            ReadOut::Classes(n) => combine_table(dev, st, spec.vocab, n, d)?,
+            _ => ld.float("embed_tokens.weight", spec.vocab, d)?,
+        };
         let final_norm = ld.float("norm.weight", 1, d)?;
-        let dp = st.entry("float.pointer.q.weight")?.shape.first().copied().unwrap_or(0);
-        if dp == 0 {
-            bail!("float.pointer.q.weight: no rows");
-        }
-        let head = Head {
-            wq: ld.float("pointer.q.weight", dp, d)?,
-            bq: ld.float("pointer.q.bias", 1, dp)?,
-            wk: ld.float("pointer.k.weight", dp, d)?,
-            bk: ld.float("pointer.k.bias", 1, dp)?,
-            scale: 1.0 / (dp as f32).sqrt(),
+        let head = if uses.read == ReadOut::Pointer {
+            let dp = st.entry("float.pointer.q.weight")?.shape.first().copied().unwrap_or(0);
+            if dp == 0 {
+                bail!("float.pointer.q.weight: no rows");
+            }
+            Some(Head {
+                wq: ld.float("pointer.q.weight", dp, d)?,
+                bq: ld.float("pointer.q.bias", 1, dp)?,
+                wk: ld.float("pointer.k.weight", dp, d)?,
+                bk: ld.float("pointer.k.bias", 1, dp)?,
+                scale: 1.0 / (dp as f32).sqrt(),
+            })
+        } else {
+            None
         };
         let mut layers = Vec::new();
         for (i, kind) in spec.layer_types.iter().enumerate() {
@@ -350,7 +427,7 @@ impl Model {
                         rope_theta: spec.rope_theta,
                         rope_dim: spec.rope_dim,
                         branch: branched,
-                        full: false,
+                        full: uses.full_attention,
                     },
                 };
                 blocks.push(dev.block(&desc)?);
@@ -365,12 +442,15 @@ impl Model {
                 })?);
             }
             if level == Level::Graph {
-                graph = Some(dev.graph_pointer(&blocks, &embed, &final_norm, eps, &head.pointer())?);
+                graph = Some(match &head {
+                    Some(h) => dev.graph_pointer(&blocks, &embed, &final_norm, eps, &h.pointer())?,
+                    None => dev.graph(&blocks, &embed, &final_norm, eps)?,
+                });
             }
         }
         dev.sync().context("uploading the model")?;
         let attention_rows = if caps.attention_query_rows > 0 { caps.attention_query_rows as usize } else { usize::MAX };
-        Ok(Model { dev: dev.clone(), caps, spec, manifest, embed, final_norm, head, layers, weights, quants, linears, attention_rows, level, branched, blocks, graph })
+        Ok(Model { dev: dev.clone(), caps, spec, manifest, embed, final_norm, head, uses, layers, weights, quants, linears, attention_rows, level, branched, blocks, graph })
     }
 
     /// A linear of the file: its weight on the device, its rows within it, and its input's quantizer.
@@ -385,39 +465,101 @@ impl Model {
         v
     }
 
-    /// One pass over `ids`: a causal row (`branches` = `None`), or a state of
+    /// The rows of one request's sequence, branch by branch: `branches[k]` lists the rows read of branch k (a question,
+    /// or one level of a score), whose last token is among them. One branched pass, or on a model loaded without branches
+    /// one causal row per branch, as the releases run it: the state, then that branch. `head` = the head's rows to score,
+    /// `None` = the pointer head, each branch's decide row first. Returns every branch's logits.
+    pub fn branches(&self, seq: &Sequence, branches: &[Vec<usize>], head: Option<&[i32]>, cancel: Option<&AtomicBool>, mut trace: Option<Trace>) -> Result<Vec<Vec<f32>>> {
+        let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
+        let per = |b: &Vec<usize>| head.map_or(b.len() - 1, |h| h.len() * b.len());
+        if branches.is_empty() || branches.iter().any(Vec::is_empty) {
+            bail!("branches: nothing to read");
+        }
+        if self.branched {
+            let rows: Vec<i32> = branches.iter().flatten().map(|r| *r as i32).collect();
+            let counts: Vec<u32> = branches.iter().map(|b| b.len() as u32).collect();
+            let all = self.forward(&ids, Some((seq.state_len, &seq.group)), &rows, head.map_or(Ask::Options(&counts), Ask::Head), cancel, trace)?;
+            let mut rest = all.as_slice();
+            return Ok(branches
+                .iter()
+                .map(|b| {
+                    let (own, after) = rest.split_at(per(b));
+                    rest = after;
+                    own.to_vec()
+                })
+                .collect());
+        }
+        let mut out = Vec::with_capacity(branches.len());
+        let mut from = seq.state_len;
+        for b in branches {
+            let end = *b.iter().max().expect("not empty") + 1;
+            if end > ids.len() || b.iter().any(|r| *r < from) {
+                bail!("branches: rows {b:?} of a branch that begins at {from}, of {} tokens", ids.len());
+            }
+            let row: Vec<i32> = ids[..seq.state_len].iter().chain(&ids[from..end]).copied().collect();
+            let rows: Vec<i32> = b.iter().map(|r| (r - from + seq.state_len) as i32).collect();
+            let counts = [b.len() as u32];
+            out.push(self.forward(&row, None, &rows, head.map_or(Ask::Options(&counts), Ask::Head), cancel, trace.as_mut().map(|t| &mut **t as Trace))?);
+            from = end;
+        }
+        Ok(out)
+    }
+
+    /// One pass over `ids`: one chain (`branches` = `None`), or a state of
     /// `state_len` tokens followed by branches (`group` = each token's
-    /// branch). `read` lists, per question, its decide row then its option
-    /// rows; `counts[i]` = 1 + question i's options. Returns the pointer
-    /// logits of every question's options, one question after another.
+    /// branch). Returns the logits `ask` describes at the rows `read`.
     pub fn forward(
         &self,
         ids: &[i32],
         branches: Option<(usize, &[i32])>,
         read: &[i32],
-        counts: &[u32],
+        ask: Ask,
         cancel: Option<&AtomicBool>,
         mut trace: Option<Trace>,
     ) -> Result<Vec<f32>> {
-        let t = ids.len();
+        let (dev, s, t) = (&self.dev, &self.spec, ids.len());
+        if t == 0 || read.iter().any(|r| *r < 0 || *r as usize >= t) {
+            bail!("forward: {t} ids, rows read {read:?}");
+        }
+        if let Some(id) = ids.iter().find(|i| **i < 0 || **i as usize >= s.vocab) {
+            bail!("forward: token {id} is not in a vocabulary of {}", s.vocab);
+        }
+        // the rows of `embed` to score: a separate head's follow the vocabulary's
+        let head_rows: Vec<i32> = match (self.uses.read, ask) {
+            (ReadOut::Pointer, Ask::Options(_)) => Vec::new(),
+            (ReadOut::Vocabulary | ReadOut::Classes(_), Ask::Head(rows)) => {
+                let (first, n) = if let ReadOut::Classes(n) = self.uses.read { (s.vocab, n) } else { (0, s.vocab) };
+                if let Some(bad) = rows.iter().find(|r| **r < 0 || **r as usize >= n) {
+                    bail!("forward: row {bad} of a head of {n} rows");
+                }
+                rows.iter().map(|r| r + first as i32).collect()
+            }
+            (read, _) => bail!("forward: this model is read by {read:?}"),
+        };
+        // one chain as the backend's blocks and graphs take it: all state, one group
+        let whole = vec![1i32; if branches.is_none() { t } else { 0 }];
         let rows = match branches {
+            Some(_) if self.uses.full_attention => bail!("forward: full attention reads one chain, not a branched sequence"),
             Some((state_len, group)) => {
                 if group.len() != t || state_len > t {
                     bail!("forward: {t} ids, {} groups, state {state_len}", group.len());
                 }
                 Rows::Branched { state_len, group }
             }
+            None if self.uses.full_attention => Rows::Branched { state_len: t, group: &whole },
             None => Rows::Chain,
         };
-        if t == 0 || read.iter().any(|r| *r < 0 || *r as usize >= t) {
-            bail!("forward: {t} ids, rows read {read:?}");
-        }
-        let (dev, s) = (&self.dev, &self.spec);
         if self.level != Level::Stages && trace.is_some() {
             bail!("intermediate values can only be traced at the stages level");
         }
         if let Some(graph) = &self.graph {
-            return dev.graph_run_pointer(graph, ids, rows, read, counts);
+            return match ask {
+                Ask::Options(counts) => dev.graph_run_pointer(graph, ids, rows, read, counts),
+                Ask::Head(_) => {
+                    let (state_len, group) = branches.unwrap_or((t, &whole));
+                    dev.graph_run(graph, ids, state_len, group, read, &head_rows)
+                }
+            };
         }
         let check = || -> Result<()> {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -432,7 +574,10 @@ impl Model {
             let picked = dev.buffer(read.len(), d)?;
             dev.gather(h, read, &picked)?;
             dev.rmsnorm(&picked, &self.final_norm, eps, None, &picked)?;
-            dev.pointer_head(&picked, &self.head.pointer(), counts)
+            match (ask, &self.head) {
+                (Ask::Options(counts), Some(head)) => dev.pointer_head(&picked, &head.pointer(), counts),
+                _ => dev.head(&picked, &self.embed, &head_rows),
+            }
         };
         if self.level == Level::Blocks {
             for block in &self.blocks {
@@ -442,6 +587,8 @@ impl Model {
             return finish(&h);
         }
 
+        // only attention tells a full chain from a causal one
+        let rows = if self.uses.full_attention { Rows::Chain } else { rows };
         let shape = s.attn_shape();
         let (n, y) = (dev.buffer(t, d)?, dev.buffer(t, d)?);
         let (ffn_ab, ffn_mid) = (dev.buffer(t, 2 * s.intermediate)?, dev.buffer(t, s.intermediate)?);
@@ -462,6 +609,7 @@ impl Model {
             }
         };
         let mask = match rows {
+            _ if self.uses.full_attention => Mask::Set { state_len: 0, group: &whole },
             Rows::Chain => Mask::Window(u32::MAX),
             Rows::Branched { state_len, group } => Mask::Branch { state_len, group },
         };

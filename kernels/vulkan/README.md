@@ -123,7 +123,7 @@ the CPU simulation's answers, largest probability difference per question.
 | | Arc Pro B50 | R9700 | RTX 4090 |
 |---|---|---|---|
 | `backend_conformance` (13 tests, level 2 included) | pass, also with `float=32`, `gemm=dot;attention=plain`, `gemm=plain` | pass (same modes) | pass (same modes) |
-| `decider4b_graph` (stages, blocks, graph) | pass, branched and single chains | pass, single chains (the branched form was written after this card's window) | pass, branched |
+| `qwen35_graph` (stages, blocks, graph) | pass, branched and single chains | pass, single chains (the branched form was written after this card's window) | pass, branched |
 | golden (a) | 142 of 142 bit-exact | 142 of 142 bit-exact | 142 of 142 bit-exact |
 | golden (b) quantizer | 0.56% of codes differ by 1 step at most (float16 input) | same | same |
 | answers, 639 requests / 3,333 answers | mean 0.0056, p99 0.029, max 0.083; 16 decisions changed (0.48%): PASS | mean 0.0056, p99 0.031, max 0.112; 13 changed (0.39%): PASS | mean 0.0056, p99 0.032, max 0.078; 12 changed (0.36%): PASS |
@@ -259,7 +259,7 @@ Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created
 attends over the whole chain, and is refused for any run context but one chain with one group.
 On an Arc Pro B70, a Radeon AI PRO R9700 and an RTX 4090: `backend_conformance` 16 of 16 (the full-attention block held to its stages, told
 apart from causal attention at this backend's own precision, and its three refusals),
-`sensenova_graph` passes, and the real golden request is bit-exact on 208 of 208 products at
+`qwen35_graph` passes, and the real golden request is bit-exact on 208 of 208 products at
 the stage, block and whole-forward levels on each. The 106 held-out requests (399 answers, 219,395 tokens, one request at a time) took
 76.6, 80.0 and 71.6 s of device time, 2,860, 2,740 and 3,070 tokens a second, median 336, 357 and 331 ms for a request under 1,500 tokens;
 against the release's float32 model the answers are at mean 0.0099 / 0.0101 / 0.0104, 99th percentile 0.062 / 0.075 / 0.063, largest 0.082 / 0.100 / 0.080, with 6 / 6 / 8 decisions changed. `docs/sensenova.md` has every backend's row and why two correct runs differ by as much.
