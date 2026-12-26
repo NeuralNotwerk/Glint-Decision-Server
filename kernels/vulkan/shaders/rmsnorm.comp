@@ -7,13 +7,24 @@
 #extension GL_KHR_shader_subgroup_arithmetic : require
 layout(local_size_x = 64) in;
 layout(push_constant) uniform P { uint cols; float eps; uint has_res; float alpha; } p;
-layout(binding = 0) readonly buffer X { FT x[]; };
+// -DXW: x is float32 whatever FT is; -DOW: res and dst are (the residual stream kept wide)
+#ifdef XW
+#define XT float
+#else
+#define XT FT
+#endif
+#ifdef OW
+#define OT float
+#else
+#define OT FT
+#endif
+layout(binding = 0) readonly buffer X { XT x[]; };
 #ifdef ROWSTEP
 layout(binding = 1) writeonly buffer S { float step_[]; };
 #else
 layout(binding = 1) readonly buffer W { FT w[]; };
-layout(binding = 2) readonly buffer R { FT res[]; };
-layout(binding = 3) buffer O { FT dst[]; };
+layout(binding = 2) readonly buffer R { OT res[]; };
+layout(binding = 3) buffer O { OT dst[]; };
 #endif
 shared float part[64];
 void main() {
@@ -36,7 +47,7 @@ void main() {
     for (uint k = i; k < p.cols; k += 64) {
         float v = float(w[k]) * (float(x[base + k]) * r);
         if (p.has_res != 0) v += float(res[base + k]);
-        dst[base + k] = FT(v);
+        dst[base + k] = OT(v);
     }
 #endif
 }

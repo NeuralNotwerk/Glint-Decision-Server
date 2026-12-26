@@ -21,6 +21,12 @@ both() { local n=$1 src=$2; shift 2; one ${n}_f16 $src -DF16 "$@"; one ${n}_f32 
 both rows rows.comp
 both rmsnorm rmsnorm.comp
 both rowstep rmsnorm.comp -DROWSTEP
+# the residual stream kept in float32 beside float16 buffers (option residual=32)
+one rows_ow rows.comp -DF16 -DOW
+one rmsnorm_xw rmsnorm.comp -DF16 -DXW
+one rmsnorm_ow rmsnorm.comp -DF16 -DOW
+one ew_aw ew.comp -DF16 -DAW
+one round16 round16.comp
 both quant quant.comp
 both linear linear.comp
 both head linear.comp -DHEAD

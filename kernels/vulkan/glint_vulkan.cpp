@@ -24,6 +24,7 @@
 //   tiles=auto|4x4|4x2            cooperative-matrix tiles per work group
 //   subgroup=N                    subgroup size for the cooperative-matrix kernels (default: the smallest)
 //   fp8=auto|plain                the 8-bit float weight product: cooperative matrix where there is one, or scalar
+//   residual=32                   whole-forward level, float16 buffers: keep the residual stream in float32
 //   branch=0                      report single chains only (no branched sequences)
 //   gdn_rows=N                    rows per launch of the gated-delta-net recurrence (default 256)
 //   attn_mb=N                     score scratch per attention pass (default 96); sets the queries per pass
@@ -85,6 +86,7 @@ struct glint_quant {
 };
 struct glint_buffer {
     uint64_t rows = 0, cols = 0;
+    bool wide = false; // float32 values in a float16 device (the residual stream, option residual=32)
     gvk::Buf b;
 };
 struct glint_codes {
@@ -113,7 +115,14 @@ struct glint_device {
     double prof_t0 = 0;
 
     gvk::Pipe p_rows, p_rmsnorm, p_rowstep, p_quant, p_gemm, p_gemm_i32, p_linear, p_head, p_swiglu, p_conv, p_headnorm, p_rope, p_qk, p_pv, p_qk_cm,
-        p_pv_cm, p_softmax, p_vt, p_gemm_f8, p_gemm_f8_cm, p_ew, p_linear_bias, p_rope2, p_gdn_conv, p_gdn_step, p_gdn_norm;
+        p_pv_cm, p_softmax, p_vt, p_gemm_f8, p_gemm_f8_cm, p_ew, p_linear_bias, p_rope2, p_gdn_conv, p_gdn_step, p_gdn_norm, p_rows_ow, p_rows_ww, p_rmsnorm_xw, p_rmsnorm_ow, p_ew_aw, p_round16;
+    bool wide_residual = false;
+    uint32_t round16 = 0; // diagnostic: 1 residual stream, 2 block-input norm, 4 integer products, 8 everything else a block makes
+    void round(const glint_buffer* b, uint32_t bit) {
+        if (!(round16 & bit) || f16 || !b->rows) return;
+        const uint32_t n = static_cast<uint32_t>(b->rows * b->cols);
+        run(p_round16, {gvk::Bind{b->b.buf, 0, VK_WHOLE_SIZE}}, &n, sizeof(n), (std::min<uint32_t>(n, 65536u * 64u) + 63) / 64, (n + 65536u * 64u - 1) / (65536u * 64u));
+    }
     bool f8_coop = false;
     std::vector<gvk::Pipe*> pipes;
 
@@ -288,7 +297,10 @@ void op_rmsnorm(Dev* d, const glint_buffer* x, const glint_tensor* w, float eps,
         uint32_t has_res;
         float alpha;
     } push = {static_cast<uint32_t>(x->cols), eps, res ? 1u : 0u, 0.0f};
-    d->run(d->p_rmsnorm, {whole(x->b), whole(w->b), whole(res ? res->b : x->b), whole(out->b)}, &push, sizeof(push), x->rows);
+    if (x->wide == out->wide && x->wide) throw std::runtime_error("norm: a float32 buffer on both sides is not built");
+    if ((res ? res->wide : out->wide) != out->wide) throw std::runtime_error("norm: residual and output differ in width");
+    const gvk::Pipe& pipe = x->wide ? d->p_rmsnorm_xw : out->wide ? d->p_rmsnorm_ow : d->p_rmsnorm;
+    d->run(pipe, {whole(x->b), whole(w->b), whole(res ? res->b : out->b), whole(out->b)}, &push, sizeof(push), x->rows);
 }
 
 void op_quantize(Dev* d, const glint_buffer* x, const glint_quant* q, glint_codes* out) {
@@ -414,7 +426,7 @@ void op_prepare(Dev* d, glint_buffer* qkv, const glint_attn_shape* s, const glin
 void op_ew(Dev* d, const glint_buffer* a, const glint_buffer* b, glint_buffer* out, uint32_t mode) {
     if (!a->rows || !a->cols) return;
     const uint32_t push[2] = {static_cast<uint32_t>(a->cols), mode};
-    d->run(d->p_ew, {whole(a->b), whole(b->b), whole(out->b)}, push, sizeof(push), (a->cols + 63) / 64, a->rows);
+    d->run(a->wide ? d->p_ew_aw : d->p_ew, {whole(a->b), whole(b->b), whole(out->b)}, push, sizeof(push), (a->cols + 63) / 64, a->rows);
 }
 
 void op_linear_bias(Dev* d, const glint_buffer* x, const glint_tensor* w, const glint_tensor* bias, glint_buffer* out) {
@@ -677,10 +689,10 @@ void parse_options(const char* options, gvk::Options* vo, std::map<std::string, 
         if (item.empty()) continue;
         size_t eq = item.find('=');
         std::string key = item.substr(0, eq), val = eq == std::string::npos ? "" : item.substr(eq + 1);
-        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile", "attn_mb", "tiles", "subgroup", "fp8", "gdn_rows", "branch"};
+        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile", "attn_mb", "tiles", "subgroup", "fp8", "gdn_rows", "branch", "residual", "round16"};
         bool ok = false;
         for (const char* k : known) ok = ok || key == k;
-        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, attn_mb, pool_mb, stage_mb, profile, tiles, subgroup, fp8, gdn_rows, branch)");
+        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, attn_mb, pool_mb, stage_mb, profile, tiles, subgroup, fp8, gdn_rows, branch, residual)");
         (*kv)[key] = val;
     }
     if (kv->count("device")) vo->device = std::atoi((*kv)["device"].c_str());
@@ -718,6 +730,8 @@ int glint_open(const char* options, glint_device** out) {
         if (kv.count("stage_mb")) d->stage_bytes = static_cast<uint64_t>(std::max(1, std::atoi(kv["stage_mb"].c_str()))) << 20;
         if (kv.count("attn_mb")) d->attn_scratch = static_cast<uint64_t>(std::max(1, std::atoi(kv["attn_mb"].c_str()))) << 20;
         d->chains_only = kv.count("branch") && kv["branch"] == "0";
+        if (kv.count("round16")) d->round16 = static_cast<uint32_t>(std::stoul(kv["round16"]));
+        d->wide_residual = kv.count("residual") && kv["residual"] == "32";
         if (kv.count("gdn_rows")) d->gdn_rows = static_cast<uint64_t>(std::max(1, std::atoi(kv["gdn_rows"].c_str())));
         d->profile = kv.count("profile") && kv["profile"] != "0";
 
@@ -796,6 +810,14 @@ int glint_open(const char* options, glint_device** out) {
             make(d->p_gemm_i32, SPV(gemm_plain_i32), 3);
         }
         make(d->p_ew, PICK(ew), 3);
+        make(d->p_round16, SPV(round16), 1);
+        if (h) {
+            make(d->p_rows_ow, SPV(rows_ow), 3);
+            make(d->p_rows_ww, SPV(rows_f32), 3);
+            make(d->p_rmsnorm_xw, SPV(rmsnorm_xw), 4);
+            make(d->p_rmsnorm_ow, SPV(rmsnorm_ow), 4);
+            make(d->p_ew_aw, SPV(ew_aw), 3);
+        }
         make(d->p_linear_bias, PICK(linear_bias), 4);
         make(d->p_rope2, PICK(rope2), 6);
         make(d->p_gdn_conv, PICK(gdn_conv), 3);
@@ -1339,6 +1361,23 @@ struct Scratch {
         buffer_init(d, bufs.back(), rows, cols, zero_slack);
         return bufs.back();
     }
+    // the residual stream of a whole forward: float32 when the device is float16 and residual=32
+    glint_buffer* residual(uint64_t rows, uint64_t cols) {
+        if (!(d->wide_residual && d->f16)) return buf(rows, cols, true);
+        bufs.push_back(new glint_buffer());
+        bufs.back()->rows = rows;
+        bufs.back()->cols = cols;
+        bufs.back()->wide = true;
+        bufs.back()->b = d->take(rows * cols * 4 + 64);
+        return bufs.back();
+    }
+    // rows of the embedding table or of the residual stream
+    void rows(const gvk::Buf& src, bool src_wide, uint64_t cols, const int32_t* idx, uint64_t n, glint_buffer* out) {
+        if (!n) return;
+        if (src_wide && !out->wide) throw std::runtime_error("rows: float32 into float16 is not built");
+        const uint32_t push[2] = {static_cast<uint32_t>(cols), static_cast<uint32_t>(n)};
+        d->run(src_wide ? d->p_rows_ww : out->wide ? d->p_rows_ow : d->p_rows, {whole(src), d->host_array(idx, n * 4), whole(out->b)}, push, sizeof(push), (cols + 63) / 64, n);
+    }
     glint_codes* quantize(const glint_buffer* x, const glint_quant* q) {
         if (q->cols != x->cols) throw std::runtime_error("glint_block_run: quantizer width does not match its input");
         codes.push_back(new glint_codes());
@@ -1352,12 +1391,14 @@ struct Scratch {
         if (a->cols != w->cols || out->cols != w->rows) throw std::runtime_error("glint_block_run: product shapes do not chain");
         d->prof_begin();
         op_gemm(d, a, w, &out->b, nullptr);
+        d->round(out, 4);
         d->prof_end(ST_GEMM);
     }
     void norm(const glint_buffer* x, const glint_tensor* w, float eps, const glint_buffer* res, glint_buffer* out) {
         if (w->rows * w->cols != x->cols) throw std::runtime_error("glint_block_run: norm width mismatch");
         d->prof_begin();
         op_rmsnorm(d, x, w, eps, res, out);
+        d->round(out, res ? 1 : 2);
         d->prof_end(ST_NORM);
     }
 };
@@ -1400,7 +1441,9 @@ void block_run(Dev* dev, const glint_block* block, const glint_run_context* ctx,
         if (norm_out) s.norm(n, norm_out, eps, h, h);
         else {
             dev->prof_begin();
+            dev->round(n, 8);
             op_ew(dev, h, n, h, 0);
+            dev->round(h, 1);
             dev->prof_end(ST_NORM);
         }
     };
@@ -1585,16 +1628,22 @@ int glint_graph_run(glint_device* dev, const glint_graph* g, const glint_forward
     if (g->final_norm->rows * g->final_norm->cols != d) return fail(dev, "glint_graph_run: final norm width mismatch");
     GUARD_BEGIN
     Scratch s{dev, {}, {}};
-    glint_buffer* h = s.buf(r->n_tokens, d, true);
-    op_rows(dev, g->embed->b, d, r->ids, r->n_tokens, h->b);
+    glint_buffer* h = s.residual(r->n_tokens, d);
+    s.rows(g->embed->b, false, d, r->ids, r->n_tokens, h);
     glint_run_context ctx{0, r->state_len, r->group};
     for (const glint_block* b : g->blocks) {
         block_run(dev, b, &ctx, h);
         dev->vk.flush();
     }
     glint_buffer* x = s.buf(r->n_slots, d);
-    op_rows(dev, h->b, d, r->slot_rows, r->n_slots, x->b);
-    op_rmsnorm(dev, x, g->final_norm, g->eps, nullptr, x);
+    if (h->wide) { // gather wide, normalise into float16
+        glint_buffer* xw = s.residual(r->n_slots, d);
+        s.rows(h->b, true, d, r->slot_rows, r->n_slots, xw);
+        op_rmsnorm(dev, xw, g->final_norm, g->eps, nullptr, x);
+    } else {
+        op_rows(dev, h->b, d, r->slot_rows, r->n_slots, x->b);
+        op_rmsnorm(dev, x, g->final_norm, g->eps, nullptr, x);
+    }
     op_head(dev, x, g->embed, r->token_ids, r->n_head_tokens, out);
     return 0;
     GUARD_END(dev)
@@ -1743,16 +1792,22 @@ int glint_graph_run_pointer(glint_device* dev, const glint_graph* g, const glint
     if (g->final_norm->rows * g->final_norm->cols != d) return fail(dev, "glint_graph_run_pointer: final norm width mismatch");
     GUARD_BEGIN
     Scratch s{dev, {}, {}};
-    glint_buffer* h = s.buf(r->n_tokens, d, true);
-    op_rows(dev, g->embed->b, d, r->ids, r->n_tokens, h->b);
+    glint_buffer* h = s.residual(r->n_tokens, d);
+    s.rows(g->embed->b, false, d, r->ids, r->n_tokens, h);
     glint_run_context ctx{0, r->state_len, r->group};
     for (const glint_block* b : g->blocks) {
         block_run(dev, b, &ctx, h);
         dev->vk.flush();
     }
     glint_buffer* x = s.buf(n, d);
-    op_rows(dev, h->b, d, r->rows, n, x->b);
-    op_rmsnorm(dev, x, g->final_norm, g->eps, nullptr, x);
+    if (h->wide) {
+        glint_buffer* xw = s.residual(n, d);
+        s.rows(h->b, true, d, r->rows, n, xw);
+        op_rmsnorm(dev, xw, g->final_norm, g->eps, nullptr, x);
+    } else {
+        op_rows(dev, h->b, d, r->rows, n, x->b);
+        op_rmsnorm(dev, x, g->final_norm, g->eps, nullptr, x);
+    }
     if (const char* e = pointer_error(x, &g->head, r->counts, r->n_questions)) return fail(dev, std::string("glint_graph_run_pointer: ") + e);
     op_pointer_head(dev, x, &g->head, r->counts, r->n_questions, out);
     dev->sync();

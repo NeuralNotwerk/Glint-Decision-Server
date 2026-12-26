@@ -5,9 +5,15 @@ layout(local_size_x = 64) in;
 layout(push_constant) uniform P { uint cols, n; } p;
 layout(binding = 0) readonly buffer S { FT src[]; };
 layout(binding = 1) readonly buffer I { int idx[]; };
-layout(binding = 2) writeonly buffer O { FT dst[]; };
+// -DOW: dst is float32 whatever FT is
+#ifdef OW
+#define OT float
+#else
+#define OT FT
+#endif
+layout(binding = 2) writeonly buffer O { OT dst[]; };
 void main() {
     const uint c = gl_GlobalInvocationID.x, r = gl_GlobalInvocationID.y;
     if (c >= p.cols) return;
-    dst[r * p.cols + c] = src[uint(idx[r]) * p.cols + c];
+    dst[r * p.cols + c] = OT(src[uint(idx[r]) * p.cols + c]);
 }
