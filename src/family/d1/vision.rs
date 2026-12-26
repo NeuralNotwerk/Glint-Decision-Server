@@ -17,6 +17,7 @@
 
 use crate::family::{Frame, Visual};
 use crate::media::resample::{pillow_bicubic, torch_bicubic};
+use crate::media::clip::Clip;
 use crate::media::{Item, Rgb, Video};
 use anyhow::{bail, Result};
 use serde_json::Value;
@@ -282,12 +283,42 @@ impl Processor {
         if video.frames.iter().any(|f| (f.width, f.height) != (first.width, first.height)) {
             return Err("a video's frames must all be the same size".into());
         }
-        let mut picked = self.sampled(video.frames.len(), fps);
-        let (h, w) = self.video_size(picked.len(), first.height, first.width)?;
+        let picked = self.sampled(video.frames.len(), fps);
+        let frames: Vec<&Rgb> = picked.iter().map(|i| &video.frames[*i]).collect();
+        self.sampled_video(&picked, &frames, fps)
+    }
+
+    /// A video file: the frames this model samples from it (`sampled`, on the
+    /// count and rate its container states, as the release's loader does),
+    /// decoded and no others. `most`: the frames a request may sample.
+    pub fn clip(&self, clip: &Clip, most: usize) -> Result<(Visual, String), String> {
+        let picked = self.sampled(clip.total, clip.fps);
+        let mut distinct = picked.clone();
+        distinct.dedup();
+        if distinct.len() > most {
+            return Err(format!(
+                "this model samples {} frames from the video ({} a second of its {:.0} seconds); this server takes at most {most} a video",
+                distinct.len(),
+                self.video_fps,
+                clip.total as f64 / clip.fps
+            ));
+        }
+        self.video_size(picked.len(), clip.height, clip.width)?; // what cannot be sized is refused before it is decoded
+        let decoded = clip.frames(&distinct)?;
+        let frames: Vec<&Rgb> = picked.iter().map(|i| &decoded[distinct.binary_search(i).expect("a sampled frame")]).collect();
+        self.sampled_video(&picked, &frames, clip.fps)
+    }
+
+    /// The sampled frames (`picked`: each one's number in the clip) as pairs with their times.
+    fn sampled_video(&self, picked: &[usize], frames: &[&Rgb], fps: f64) -> Result<(Visual, String), String> {
+        let mut picked = picked.to_vec();
+        let mut chosen = frames.to_vec();
+        let (h, w) = self.video_size(picked.len(), chosen[0].height, chosen[0].width)?;
         while picked.len() % self.temporal != 0 {
             picked.push(*picked.last().expect("at least one frame"));
+            chosen.push(chosen[chosen.len() - 1]);
         }
-        let sized: Vec<Rgb> = picked.iter().map(|i| torch_bicubic(&video.frames[*i], w, h)).collect();
+        let sized: Vec<Rgb> = chosen.iter().map(|f| torch_bicubic(f, w, h)).collect();
         let mut frames = Vec::with_capacity(sized.len() / self.temporal);
         let mut markup = self.vision_start.clone();
         for (k, pair) in sized.chunks(self.temporal).enumerate() {
@@ -302,15 +333,14 @@ impl Processor {
         Ok((Visual { video: true, frames }, markup))
     }
 
-    /// A request's media in order: what the tower takes, and the markup that
-    /// heads the user turn.
-    pub fn process(&self, items: &[Item]) -> Result<(Vec<Visual>, String), String> {
+    pub fn process(&self, items: &[Item], most_frames: usize) -> Result<(Vec<Visual>, String), String> {
         let mut visuals = Vec::with_capacity(items.len());
         let mut markup = String::new();
         for (i, item) in items.iter().enumerate() {
             let (v, m) = match item {
                 Item::Image(p) => self.image(p),
                 Item::Video(v) => self.video(v),
+                Item::Clip(c) => self.clip(c, most_frames),
             }
             .map_err(|e| format!("media[{i}]: {e}"))?;
             visuals.push(v);

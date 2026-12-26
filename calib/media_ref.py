@@ -62,10 +62,10 @@ print("torch", torch.__version__, "cpu", torch.backends.cpu.get_cpu_capability()
 with open(out, "w") as f:
     for i, line in enumerate(open(src)):
         row = json.loads(line); req = row.get("request", row); rid = row.get("id", str(i))
-        qs = [prompt.as_question(q) for q in req["questions"].values()]
-        for q in req["questions"].values(): prompt.check_question(q, tok)
-        items = [item(m) for m in req.get("media") or []]
         try:
+            for q in req["questions"].values(): prompt.check_question(q, tok)
+            qs = [prompt.as_question(q) for q in req["questions"].values()]
+            items = [item(m) for m in req.get("media") or []]
             seqs = r._sequences([(req.get("state"), qs, items)])
         except Exception as e:  # what the release refuses, gds must refuse
             f.write(json.dumps({"id": rid, "refused": f"{type(e).__name__}: {e}"}) + "\n"); n += 1

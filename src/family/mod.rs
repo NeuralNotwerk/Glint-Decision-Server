@@ -50,8 +50,11 @@ pub struct Sequence {
     pub state_len: usize,
     /// Each token's question, 1..N, and -1 on the state.
     pub group: Vec<i32>,
-    /// Each question's answer position.
+    /// Each question's answer position (its last, when it has several).
     pub ends: Vec<usize>,
+    /// Each question's answer positions, in order: one for a noul, a choice
+    /// or a score; a typed question's slots (a box: presence and four edges).
+    pub slots: Vec<Vec<usize>>,
 }
 
 /// One grid of patches for a vision encoder: a picture, or the frames of a
@@ -83,6 +86,10 @@ pub struct Prepared {
     /// Per question, what is read at its answer position, in the family's
     /// own terms (d1: per option, the vocabulary tokens that stand for it).
     pub readouts: Vec<Vec<Vec<u32>>>,
+    /// Per question, per answer position of a typed question, what is read
+    /// there (shared: a box's four edges read one table). Empty for a
+    /// question with the one position `readouts` describes.
+    pub slot_readouts: Vec<Vec<std::sync::Arc<Vec<Vec<u32>>>>>,
     /// Per question, the calibration temperature of its answer.
     pub temperatures: Vec<f64>,
     pub input_tokens: usize,
@@ -96,6 +103,9 @@ pub struct Prepared {
 pub struct Source<'a> {
     pub manifest: Option<&'a Manifest>,
     pub release: &'a Path,
+    /// A file holding the model's vision section, when it is not in the
+    /// model file itself (one such file serves every build of a model).
+    pub vision: Option<&'a Path>,
 }
 
 impl Source<'_> {
@@ -125,6 +135,14 @@ pub trait Text: Send + Sync {
     /// operation). A family that reads text only ignores this and refuses
     /// media itself.
     fn media(&mut self, _serve: Result<crate::media::Limits, String>) {}
+    /// One question's answer object from its probabilities.
+    fn answer(&self, q: &Question, p: &[f64]) -> serde_json::Value {
+        crate::readout::answer(q, p)
+    }
+    /// What `GET /v1/capabilities` reports of the family: question types, media.
+    fn capabilities(&self) -> serde_json::Value {
+        serde_json::json!({"question_types": ["noul", "choice", "score"], "media": {"served": false}})
+    }
 }
 
 /// A family's model on a device.
@@ -137,6 +155,11 @@ pub trait Loaded: Send {
     /// it, and its input's quantizer. For the golden check.
     fn linear(&self, name: &str) -> Option<(&Weight, LinearRef, &Quant)>;
     fn linear_names(&self) -> Vec<String>;
+    /// For `gds vision`: what the vision encoder hands the language model for
+    /// a request's media, row-major [rows, cols], in placeholder order.
+    fn vision_features(&self, _prep: &Prepared, _cancel: Option<&AtomicBool>) -> Result<Option<(usize, usize, Vec<f32>)>> {
+        Ok(None)
+    }
     /// Whether this model on this device answers requests with media; `Err`
     /// says what is missing.
     fn takes_media(&self) -> Result<(), String> {

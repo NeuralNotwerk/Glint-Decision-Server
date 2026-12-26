@@ -259,7 +259,7 @@ impl<T: Encode> Prompt<T> {
         if expanded > self.limits.expanded {
             return Err(Refusal::TooLong { tokens: expanded, limit: self.limits.expanded });
         }
-        Ok(Packed { sequence: Sequence { first: 0, ids, state_len, group, ends }, options, expanded })
+        Ok(Packed { sequence: Sequence { first: 0, ids, state_len, group, slots: ends.iter().map(|e| vec![*e]).collect(), ends }, options, expanded })
     }
 }
 

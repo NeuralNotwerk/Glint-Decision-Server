@@ -4,11 +4,13 @@
 //! A request names its media in `media` (or `images` and `videos`). A picture
 //! is inline (a `data:` URL or base64) or, only when the server was started
 //! with a media folder, a file under that folder. Nothing is ever fetched:
-//! any URL other than `data:` is refused. A video is its frames.
+//! any URL other than `data:` is refused. A video is its frames, or, when
+//! the server was started with `--ffmpeg`, a video file (`clip`).
 //!
 //! What a family does with the pictures (its processor's sizes, patches and
 //! placeholder tokens) is the family's; see `family::d1::vision`.
 
+pub mod clip;
 pub mod decode;
 pub mod resample;
 
@@ -30,11 +32,13 @@ pub struct Limits {
     pub max_pixels: usize,
     /// The folder `{"path": ...}` items are read from; None: paths are refused.
     pub dir: Option<PathBuf>,
+    /// How video files are decoded; None: a video is taken as its frames only.
+    pub files: Option<clip::Files>,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_items: 8, max_frames: 64, max_bytes: 16 << 20, max_pixels: 40_000_000, dir: None }
+        Limits { max_items: 8, max_frames: 64, max_bytes: 16 << 20, max_pixels: 40_000_000, dir: None, files: None }
     }
 }
 
@@ -43,6 +47,8 @@ impl Default for Limits {
 pub enum Item {
     Image(Rgb),
     Video(Video),
+    /// A video file, probed; the family decodes the frames it samples.
+    Clip(clip::Clip),
 }
 
 #[derive(Clone, Debug)]
@@ -126,13 +132,13 @@ fn has_scheme(text: &str) -> bool {
     text[head.len()..].starts_with(':') && head.len() > 1 && head.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
 }
 
-/// A file under the media folder. One message for every failure: it does not
-/// say whether a file exists outside the folder.
-fn from_dir(path: &str, limits: &Limits, what: &str) -> Result<Vec<u8>, Refusal> {
+/// A file under the media folder, resolved and confined. One message for
+/// every failure: it does not say whether a file exists outside the folder.
+fn in_dir(path: &str, limits: &Limits, what: &str, kind: &str, max_bytes: usize) -> Result<PathBuf, Refusal> {
     let Some(dir) = &limits.dir else {
-        return invalid(format!("{what}: file paths are not taken by this server (it was started without --media-dir); send the picture inline as a data URL"));
+        return invalid(format!("{what}: file paths are not taken by this server (it was started without --media-dir); send the {kind} inline as a data URL"));
     };
-    let refuse = || invalid(format!("{what}: the path must name a readable picture file inside the server's media folder"));
+    let refuse = || invalid(format!("{what}: the path must name a readable {kind} file inside the server's media folder"));
     let rel = Path::new(path);
     if path.is_empty() || path.contains('\0') || rel.is_absolute() || has_scheme(path) {
         return refuse();
@@ -144,11 +150,46 @@ fn from_dir(path: &str, limits: &Limits, what: &str) -> Result<Vec<u8>, Refusal>
         return refuse();
     }
     match std::fs::metadata(&full) {
-        Ok(m) if m.len() as usize <= limits.max_bytes => {}
-        Ok(_) => return invalid(format!("{what}: larger than the {} bytes this server takes for one picture", limits.max_bytes)),
-        Err(_) => return refuse(),
+        Ok(m) if m.len() as usize <= max_bytes => Ok(full),
+        Ok(_) => invalid(format!("{what}: larger than the {max_bytes} bytes this server takes for one {kind}")),
+        Err(_) => refuse(),
     }
-    std::fs::read(&full).or_else(|_| refuse())
+}
+
+fn from_dir(path: &str, limits: &Limits, what: &str) -> Result<Vec<u8>, Refusal> {
+    let full = in_dir(path, limits, what, "picture", limits.max_bytes)?;
+    std::fs::read(&full).or_else(|_| invalid(format!("{what}: the path must name a readable picture file inside the server's media folder")))
+}
+
+/// A video file from its JSON: `data` (a data URL or base64) or `path`.
+fn video_file(o: &Map<String, Value>, limits: &Limits, what: &str) -> Result<clip::Clip, Refusal> {
+    let Some(files) = &limits.files else {
+        return invalid(format!(
+            "{what}: this server takes a video as its frames, {{\"type\": \"video\", \"fps\": 30, \"frames\": [<picture>, ...]}}; it was started without a video decoder (--ffmpeg) and does not decode video files"
+        ));
+    };
+    let given: Vec<&str> = ["data", "data_base64", "base64", "url", "video_url", "video", "path"].into_iter().filter(|k| o.contains_key(*k)).collect();
+    let [key] = given.as_slice() else {
+        return invalid(format!("{what}: give exactly one of \"frames\", \"data\" (a video file as a data URL or base64) or \"path\""));
+    };
+    let Some(text) = o[*key].as_str().or_else(|| o[*key].get("url").and_then(Value::as_str)) else {
+        return invalid(format!("{what}: {key:?} is text"));
+    };
+    if !text.starts_with("data:") && has_scheme(text) {
+        return invalid(format!("{what}: this server does not fetch URLs; send the video inline as a data URL (`data:video/mp4;base64,<data>`)"));
+    }
+    let wide = Limits { max_bytes: files.max_bytes, ..limits.clone() };
+    let clip = if *key == "path" {
+        let full = in_dir(text, limits, what, "video", files.max_bytes)?;
+        clip::Clip::from_path(&full, files, limits.max_pixels)
+    } else {
+        let bytes = inline(text, &wide, what).map_err(|e| match e {
+            Refusal::Invalid(m) => Refusal::Invalid(m.replace("one picture", "one video file").replace("data:image/png", "data:video/mp4")),
+            other => other,
+        })?;
+        clip::Clip::from_bytes(&bytes, files, limits.max_pixels)
+    };
+    clip.map_err(|e| Refusal::Invalid(format!("{what}: {e}")))
 }
 
 /// One picture from its JSON: a string (a data URL or base64), or an object
@@ -209,6 +250,9 @@ fn video(o: &Map<String, Value>, limits: &Limits, what: &str) -> Result<Video, R
             "{what}: this server takes a video as its frames, {{\"type\": \"video\", \"fps\": 30, \"frames\": [<picture>, ...]}}; it does not decode video files"
         ));
     };
+    if ["data", "data_base64", "base64", "url", "video_url", "path"].iter().any(|k| o.contains_key(*k)) {
+        return invalid(format!("{what}: give exactly one of \"frames\", \"data\" (a video file as a data URL or base64) or \"path\""));
+    }
     if frames.is_empty() {
         return invalid(format!("{what}: a video needs at least one frame"));
     }
@@ -233,8 +277,15 @@ fn item(v: &Value, kind: Option<&str>, limits: &Limits, what: &str) -> Result<It
     let named = v.get("type").and_then(Value::as_str);
     match named.or(kind) {
         Some("video") => match v.as_object() {
-            Some(o) => Ok(Item::Video(video(o, limits, what)?)),
-            None => invalid(format!("{what}: a video is an object with its \"frames\"")),
+            Some(o) if o.contains_key("frames") || o.get("video").is_some_and(Value::is_array) => Ok(Item::Video(video(o, limits, what)?)),
+            Some(o) => Ok(Item::Clip(video_file(o, limits, what)?)),
+            // a bare string in `videos` is a video file inline
+            None if v.is_string() => {
+                let mut o = Map::new();
+                o.insert("data".into(), v.clone());
+                Ok(Item::Clip(video_file(&o, limits, what)?))
+            }
+            None => invalid(format!("{what}: a video is an object with its \"frames\", or with a video file as \"data\" or \"path\"")),
         },
         Some("audio") => invalid(format!("{what}: audio is not served")),
         Some("image" | "image_url") | None => Ok(Item::Image(picture(v, limits, what)?)),
@@ -395,6 +446,31 @@ mod tests {
         }
         assert_eq!(messages.len(), 1, "one message whatever the reason: {messages:?}");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn video_files_need_the_decoder_and_stay_local() {
+        let refuse = |media: Value, limits: &Limits| message(parse(json!({"media": media}).as_object().unwrap(), limits));
+        let none = Limits::default();
+        assert!(refuse(json!([{"type": "video", "data": b64(b"\0\0\0\x20ftypisom")}]), &none).contains("--ffmpeg"));
+        assert!(message(parse(json!({"videos": [b64(b"\0\0\0\x20ftypisom")]}).as_object().unwrap(), &none)).contains("--ffmpeg"));
+        // with a decoder named: still nothing fetched, one source an item, and only the two containers, told by the bytes
+        let with = Limits { files: Some(clip::Files::new(PathBuf::from("/nonexistent/ffmpeg"))), ..Limits::default() };
+        for url in ["http://169.254.169.254/x.mp4", "https://example.com/a.mp4", "file:///etc/passwd", "rtsp://h/x", "concat:a|b"] {
+            assert!(refuse(json!([{"type": "video", "data": url}]), &with).contains("does not fetch URLs"), "{url}");
+            assert!(refuse(json!([{"type": "video", "path": url}]), &with).contains("does not fetch URLs"), "{url}");
+            assert!(refuse(json!([{"type": "video", "video_url": {"url": url}}]), &with).contains("does not fetch URLs"), "{url}");
+        }
+        assert!(refuse(json!([{"type": "video", "path": "a.mp4"}]), &with).contains("--media-dir"));
+        assert!(refuse(json!([{"type": "video", "path": "a.mp4", "data": "x"}]), &with).contains("exactly one"));
+        assert!(refuse(json!([{"type": "video", "path": "a.mp4", "frames": ["x"]}]), &with).contains("exactly one"));
+        assert!(refuse(json!([{"type": "video"}]), &with).contains("exactly one"));
+        for not_video in [&b"#EXTM3U\n#EXTINF:1,\nhttp://h/x.ts\n"[..], b"ffconcat version 1.0\nfile /etc/passwd\n", b"\x89PNG\r\n\x1a\n"] {
+            let said = refuse(json!([{"type": "video", "data": b64(not_video)}]), &with);
+            assert!(said.contains("MP4 / MOV or WebM / Matroska"), "{said}");
+        }
+        let small = Limits { files: Some(clip::Files { max_bytes: 16, ..clip::Files::new(PathBuf::from("/nonexistent/ffmpeg")) }), ..Limits::default() };
+        assert!(refuse(json!([{"type": "video", "data": b64(&[0u8; 64])}]), &small).contains("one video file"));
     }
 
     #[test]

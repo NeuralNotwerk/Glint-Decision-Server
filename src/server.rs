@@ -1,5 +1,7 @@
 //! The HTTP side: `POST /v1/systemone` and the health routes, as the server
-//! this replaces answers them.
+//! this replaces answers them, and beside them a batch route, a token count
+//! and what the server takes (`/v1/systemone/batch`, `/v1/tokens`,
+//! `/v1/capabilities`).
 
 use crate::engine::{Engine, Refusal};
 use axum::body::Bytes;
@@ -25,17 +27,17 @@ impl Drop for Abandoned {
     }
 }
 
-async fn systemone(State(engine): State<Arc<Engine>>, body: Bytes) -> Response {
+/// Parse a JSON body and run `work` on it off the async threads; a request
+/// that nobody is waiting for is dropped: before it reaches the device if it
+/// is still queued, between device calls if it is running.
+async fn run(engine: Arc<Engine>, body: Bytes, work: fn(&Engine, &Value, &AtomicBool) -> Result<Value, Refusal>) -> Response {
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(e) => return reply(400, &Refusal::Invalid(format!("the request body is not JSON: {e}")).body()),
     };
-    // A request that nobody is waiting for is dropped: before it reaches the
-    // device if it is still queued, between device calls if it is running.
     let cancel = Arc::new(AtomicBool::new(false));
     let _guard = Abandoned(cancel.clone());
-    let work = tokio::task::spawn_blocking(move || engine.decide(&parsed, Some(&cancel)));
-    let result = work.await;
+    let result = tokio::task::spawn_blocking(move || work(&engine, &parsed, &cancel)).await;
     match result {
         Ok(Ok(v)) => reply(200, &v),
         Ok(Err(e)) => {
@@ -46,6 +48,22 @@ async fn systemone(State(engine): State<Arc<Engine>>, body: Bytes) -> Response {
         }
         Err(e) => reply(500, &Refusal::Failed(anyhow::anyhow!("worker: {e}")).body()),
     }
+}
+
+async fn systemone(State(engine): State<Arc<Engine>>, body: Bytes) -> Response {
+    run(engine, body, |e, v, c| e.decide(v, Some(c))).await
+}
+
+async fn batch(State(engine): State<Arc<Engine>>, body: Bytes) -> Response {
+    run(engine, body, |e, v, c| e.batch(v, Some(c))).await
+}
+
+async fn tokens(State(engine): State<Arc<Engine>>, body: Bytes) -> Response {
+    run(engine, body, |e, v, _| e.tokens(v)).await
+}
+
+async fn capabilities(State(engine): State<Arc<Engine>>) -> Response {
+    reply(200, &engine.capabilities())
 }
 
 async fn health() -> Response {
@@ -63,6 +81,9 @@ async fn not_found() -> Response {
 pub fn router(engine: Arc<Engine>) -> Router {
     Router::new()
         .route("/v1/systemone", post(systemone))
+        .route("/v1/systemone/batch", post(batch))
+        .route("/v1/tokens", post(tokens))
+        .route("/v1/capabilities", get(capabilities))
         .route("/health", get(health))
         .route("/healthz", get(health))
         .route("/v1/models", get(models))
