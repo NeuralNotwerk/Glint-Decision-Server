@@ -20,7 +20,8 @@
 //!    option's position against the question's decide position). It needs
 //!    ABI feature level 2 (`glint_backend.h`); `docs/decider4b.md` has the
 //!    model, what is integer and what is float, and what a backend
-//!    implements.
+//!    implements. jaredpalmer/kev's releases on the Qwen3.5 bases are the
+//!    same model shape and load here, with their own request rules.
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
