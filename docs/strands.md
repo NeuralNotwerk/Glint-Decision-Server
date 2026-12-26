@@ -145,4 +145,36 @@ later). `dq.py` reuses `calib/decider4b/dq.py` whole.
 
 ## Results
 
-See "Not yet done": no calibrated file of the real model exists.
+All on the CPU backend, float32.
+
+| What | Result |
+|---|---|
+| Tokens, option rows and refusals against the release's package | 78 of 78 synthetic corner cases, 35 of them refused by both |
+| Merged model against the release with its adapter at run time | largest probability difference 1.8e-7 (one request) |
+| Smoke build of the real weights: integer sums | 156 of 156 GEMMs bit-exact at the stage, block and graph levels |
+| The same build's answers, by level | bit for bit equal |
+| The same against the release's float32 answers, 8 short synthetic requests | 20 answers, mean 0.0048, largest 0.0122; one near-tie (0.390 against 0.382) picked the other way |
+| Tiny random models, attention last and attention first; 8-bit, 4-bit and mixed | integer sums exact, the three levels bit for bit equal |
+| 300 questions in one request, 255 options, a request of two passes | the levels and row-per-question runs bit for bit equal |
+
+The smoke build was calibrated on 12 short synthetic requests. It shows that
+the chain works; it is not a model file to serve, and 20 answers are too few to
+judge accuracy by.
+
+A tiny random model's answers cannot be compared across implementations:
+moving its GEMM inputs by 1e-7 of their value moves its answers by up to 0.2.
+
+## Not yet done
+
+- Calibration of the real model on a real request set, and any build but 8-bit
+  of the real weights. The equalised build has not been tried on this family.
+- An accuracy judgement (at least 100 answers) against `ref.py`, and against
+  the release's published evaluation.
+- `answer_holds` in `src/family/strands/mod.rs` is decider4b's, provisional.
+- Any run on a card. `glint_graph_create_pointer_layernorm` compiles for CUDA;
+  the HIP file passes the compiler's checks; the Vulkan host code was checked
+  without its shaders; the SYCL stub has not been compiled.
+- Token check on real requests, not only synthetic ones.
+- The sibling releases: read, not converted or run.
+- The number of questions in a request has no limit of its own, only the
+  server's limit on the body.
