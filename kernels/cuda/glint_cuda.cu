@@ -971,7 +971,7 @@ int glint_get_features(glint_device * dev, glint_features * f) {
     mine.feature_level = GLINT_ABI_FEATURE_LEVEL;
     mine.ops = GLINT_OP_ADD | GLINT_OP_LINEAR_BIAS | GLINT_OP_ATTENTION_ROPE | GLINT_OP_GATE | GLINT_OP_GDN | GLINT_OP_POINTER_HEAD | GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION);
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_FULL_ATTENTION;
     memcpy(f, &mine, mine.struct_size);
     return 0;
 }
@@ -1145,7 +1145,7 @@ int glint_block_create(glint_device * dev, uint32_t kind, const void * desc, gli
             const auto & c = b->gattn = *(const glint_gated_attention_block *) desc;
             const uint64_t D = c.shape.head_dim, H = c.shape.heads, Hk = c.shape.kv_heads;
             if (!(c.norm_in && c.q_in && c.w_qkv && c.w_gate && c.q_norm && c.k_norm && c.q_out && c.w_o)) bad = "a NULL handle in the description";
-            else if (c.mask_kind != GLINT_MASK_BRANCH && c.mask_kind != GLINT_MASK_WINDOW) bad = "a gated attention block takes the branch or the window mask";
+            else if (c.mask_kind != GLINT_MASK_SET && c.mask_kind != GLINT_MASK_BRANCH && c.mask_kind != GLINT_MASK_WINDOW) bad = "a gated attention block takes the set, branch or window mask";
             else if (c.mask_kind == GLINT_MASK_WINDOW && !c.window) bad = "window must be at least 1";
             else if (!c.norm_in->f || !c.q_norm->f || !c.k_norm->f) bad = "a float tensor of the block is not on the device";
             else if (!pair_ok(c.q_in, c.w_qkv) || !pair_ok(c.q_in, c.w_gate) || !pair_ok(c.q_out, c.w_o)) bad = "a quantizer does not match its weight (width or bits)";
@@ -1222,6 +1222,8 @@ void block_run(glint_device * dev, const glint_block * block, const glint_run_co
         const uint64_t H = c.shape.heads, D = c.shape.head_dim, qc = c.w_qkv->rows;
         // positions and mask of the run context; the window mask reads the rows as one chain
         const glint_run_context one{ ctx->pos0, T, nullptr };
+        const bool full = c.mask_kind == GLINT_MASK_SET;
+        if (full && !ctx->group) throw std::runtime_error("glint_block_run: full attention needs group ids in the run context");
         const chain_info chain = chain_of(dev, c.mask_kind == GLINT_MASK_BRANCH ? ctx : &one, T);
         op_rmsnorm(dev, h, c.norm_in->f, c.eps, nullptr, n, T, d);
         uint8_t * codes; float * step;
@@ -1230,7 +1232,8 @@ void block_run(glint_device * dev, const glint_block * block, const glint_run_co
         product(codes, step, c.w_qkv, qkv);
         product(codes, step, c.w_gate, gate);
         op_attn_prepare_rope(dev, qkv, T, qc, &c.shape, c.q_norm->f, c.k_norm->f, c.eps, c.rope_theta, c.rope_dim, chain.pos, chain.pos0);
-        const glint_mask mask = chain.branched ? glint_mask{ GLINT_MASK_BRANCH, 0, ctx->state_len, ctx->group }
+        const glint_mask mask = full ? glint_mask{ GLINT_MASK_SET, 0, 0, ctx->group }
+                                               : chain.branched ? glint_mask{ GLINT_MASK_BRANCH, 0, ctx->state_len, ctx->group }
                                                : glint_mask{ GLINT_MASK_WINDOW, c.mask_kind == GLINT_MASK_BRANCH ? 0xffffffffu : c.window, 0, nullptr };
         op_attention(dev, qkv, T, qc, nullptr, &c.shape, &mask, 0, T, y);
         op_gate(dev, y, gate, y, T * H * D);

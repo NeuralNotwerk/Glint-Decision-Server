@@ -90,6 +90,7 @@ class Group:
         self.mode = "off"                       # off | collect | quant
         self.H = None; self.n = 0; self.samples = []; self.buf = []; self.nbuf = 0
         self._last = None; self.fan = 0; self._left = 0; self._seen = None
+        self._last_codes = None; self._last_step = None
     def collect(self, x):
         rows = x.reshape(-1, self.d)
         n = rows.shape[0]     # the last 192 rows (the questions and their answer slots) and 128 random earlier ones
@@ -97,7 +98,8 @@ class Group:
         r = rotate(rows[idx].float(), self.s)
         self.buf.append(r); self.nbuf += r.shape[0]
         if self.nbuf >= 2048: self.flush()
-        pick = torch.cat([torch.randint(0, r.shape[0], (8,)), torch.arange(r.shape[0] - 4, r.shape[0])])
+        if r.shape[0] == 0: return
+        pick = torch.cat([torch.randint(0, r.shape[0], (8,)), torch.arange(max(r.shape[0] - 4, 0), r.shape[0])])
         self.samples.append(r[pick].half())
     def flush(self):
         if self.H is None: self.H = torch.zeros(self.d, self.d)
@@ -111,8 +113,10 @@ class Group:
             if self._left <= 0: self._last = None
             return xr
         xr = rotate(x, self.s)
+        self._last_codes = self._last_step = None
         if self.mode == "quant" and self.bits:
             codes, step = quant_rows(xr, self.alpha, self.bits)
+            self._last_codes, self._last_step = codes, step
             xr = codes * step
         self._left = self.fan - 1
         self._last = (x, xr) if self._left > 0 else None
@@ -125,6 +129,8 @@ class QLinear(nn.Module):
         super().__init__()
         self.lin, self.group, self.name = lin, group, name
         self.qweight = None
+        self.codes = None
+        self.scale = None
     def forward(self, x):
         g = self.group
         if g.mode == "off" or (g.mode == "quant" and self.qweight is None and not g.bits): return self.lin(x)
@@ -132,6 +138,13 @@ class QLinear(nn.Module):
             if g._seen != id(x): g.collect(x); g._seen = id(x)
             return self.lin(x)
         xr = g(x)
+        if self.codes is not None and self.qweight is None:
+            # Exact integer GEMM: integer activation codes x integer weight
+            # codes in float64, then the two scales. This is the same arithmetic
+            # as golden.py and the backend.
+            assert g._last_codes is not None and g._last_step is not None
+            acc = g._last_codes.double() @ self.codes.double().T
+            return (acc * g._last_step.double() * self.scale.double()).float()
         if self.qweight is None: return F.linear(xr, rotate_weight(self.lin.weight, g.s))
         return F.linear(xr, self.qweight)
 

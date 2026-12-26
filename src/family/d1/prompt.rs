@@ -80,10 +80,10 @@ fn fallback_pool() -> Vec<String> {
     pool
 }
 
-fn option_line(code: &str, label: &str, desc: Option<&str>) -> String {
+fn option_line(code: &str, label: &str, desc: Option<&Value>) -> String {
     // option style "desc": the description, else the name with its underscores as spaces
     let text = match desc {
-        Some(d) if !d.is_empty() => d.to_string(),
+        Some(Value::String(d)) if !d.is_empty() => d.clone(),
         _ => label.replace('_', " "),
     };
     format!("{code} {text}")
@@ -217,12 +217,12 @@ impl<E: Encode> Prompt<E> {
                     .aliases(&labels)?
                     .iter()
                     .zip(criteria)
-                    .map(|((code, _), (label, desc))| option_line(code, label, desc.as_deref()))
+                    .map(|((code, _), (label, desc))| option_line(code, label, desc.as_ref()))
                     .collect();
                 format!("{instructions}\n\nOptions:\n{}\n\nReply with the option code only.", lines.join("\n"))
             }
             Question::Score { instructions, criteria } => {
-                let legend: Vec<String> = criteria.iter().enumerate().map(|(i, name)| format!("{i} {name}")).collect();
+                let legend: Vec<String> = criteria.iter().enumerate().map(|(i, name)| format!("{i} {}", name.as_str().unwrap_or(""))).collect();
                 format!("{instructions}\n\n{}\n\nReply with a single digit 0-{} only.", legend.join("\n"), criteria.len() - 1)
             }
         })

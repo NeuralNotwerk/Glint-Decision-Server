@@ -1477,7 +1477,8 @@ void block_run(Dev* dev, const glint_block* block, const glint_run_context* ctx,
             c.q_norm->rows * c.q_norm->cols != D || c.k_norm->rows * c.k_norm->cols != D)
             throw std::runtime_error("glint_block_run: gated attention shapes do not chain");
         const bool branched = c.mask_kind == GLINT_MASK_BRANCH && ctx->state_len < T;
-        if (branched && !ctx->group) throw std::runtime_error("glint_block_run: a branched sequence needs group ids for the rows after the state");
+        const bool full = c.mask_kind == GLINT_MASK_SET;
+        if ((branched || full) && !ctx->group) throw std::runtime_error("glint_block_run: a set or branched mask needs group ids in the run context");
         if (c.mask_kind == GLINT_MASK_WINDOW && !c.window) throw std::runtime_error("glint_block_run: window must be at least 1");
         s.norm(h, c.norm_in, c.eps, nullptr, n);
         glint_codes* codes = s.quantize(n, c.q_in);
@@ -1490,7 +1491,7 @@ void block_run(Dev* dev, const glint_block* block, const glint_run_context* ctx,
             op_prepare_rope(dev, qkv, &c.shape, c.q_norm, c.k_norm, c.eps, c.rope_theta, c.rope_dim, pos.data(), 0);
         } else op_prepare_rope(dev, qkv, &c.shape, c.q_norm, c.k_norm, c.eps, c.rope_theta, c.rope_dim, nullptr, ctx->pos0);
         dev->prof_end(ST_PREPARE);
-        glint_mask mask{c.mask_kind, c.window, ctx->state_len, ctx->group};
+        glint_mask mask{c.mask_kind, c.window, full ? 0 : ctx->state_len, (full || branched) ? ctx->group : nullptr};
         glint_buffer* y = s.buf(T, H * D);
         dev->prof_begin();
         op_attention(dev, qkv, nullptr, &c.shape, &mask, 0, T, y);
@@ -1583,7 +1584,7 @@ int glint_block_create(glint_device* dev, uint32_t kind, const void* desc, glint
         b->gattn = *static_cast<const glint_gated_attention_block*>(desc);
         const auto& c = b->gattn;
         ok = c.norm_in && c.q_in && c.w_qkv && c.w_gate && c.q_norm && c.k_norm && c.q_out && c.w_o &&
-             (c.mask_kind == GLINT_MASK_BRANCH || c.mask_kind == GLINT_MASK_WINDOW);
+             (c.mask_kind == GLINT_MASK_SET || c.mask_kind == GLINT_MASK_BRANCH || c.mask_kind == GLINT_MASK_WINDOW);
     } else ok = false;
     if (!ok) return fail(dev, "glint_block_create: unknown kind or a NULL handle in the description");
     *out = b.release();
@@ -1666,7 +1667,7 @@ int glint_get_features(glint_device* dev, glint_features* f) {
                GLINT_OP_GDN_BRANCH;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) |
                        (1ull << GLINT_BLOCK_GATED_ATTENTION);
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_FULL_ATTENTION;
     if (dev->chains_only) { // "branch=0": report single chains only (the host then sends one chain per question)
         mine.ops &= ~static_cast<uint64_t>(GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH);
         mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_BRANCH);

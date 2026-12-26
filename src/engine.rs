@@ -7,7 +7,6 @@ use crate::backend::Device;
 use crate::d1q::{Manifest, SafeTensors};
 use crate::family::{self, Family, Loaded, Prepared, Source, Text};
 use crate::model::{Cancelled, Level, Trace};
-use crate::readout::answer;
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -76,7 +75,7 @@ impl Engine {
         })?;
         let mut answers = Map::new();
         for ((name, q), p) in prep.questions.iter().zip(&probabilities) {
-            answers.insert(name.clone(), answer(q, p));
+            answers.insert(name.clone(), self.family.answer(q, p));
         }
         Ok(json!({
             "model": self.model_name,

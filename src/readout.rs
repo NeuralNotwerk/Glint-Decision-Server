@@ -114,7 +114,7 @@ pub fn answer(q: &Question, p: &[f64]) -> Value {
             let mut legend = Map::new();
             for (i, (text, v)) in criteria.iter().zip(p).enumerate() {
                 probs.insert(i.to_string(), json!(v));
-                legend.insert(i.to_string(), json!(text));
+                legend.insert(i.to_string(), text.clone());
             }
             json!({"type": "score", "score": median_level(p) as f64, "legend": legend, "probabilities": probs, "confidence": p[argmax(p)]})
         }

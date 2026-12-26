@@ -742,7 +742,7 @@ int glint_get_features(glint_device * dev, glint_features * f) {
                GLINT_OP_GDN_BRANCH;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) |
                        (1ull << GLINT_BLOCK_GATED_ATTENTION);
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH;  // no pointer graph: level 3 is not implemented
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_FULL_ATTENTION;  // no pointer graph: level 3 is not implemented
     memcpy(f, &mine, mine.struct_size);
     return 0;
 }
@@ -956,7 +956,7 @@ int glint_block_create(glint_device * dev, uint32_t kind, const void * desc, gli
         b->gattn = *(const glint_gated_attention_block *) desc;
         const auto & c = b->gattn;
         if (!(c.norm_in && c.q_in && c.w_qkv && c.w_gate && c.q_norm && c.k_norm && c.q_out && c.w_o) ||
-            (c.mask_kind != GLINT_MASK_BRANCH && c.mask_kind != GLINT_MASK_WINDOW)) {
+            (c.mask_kind != GLINT_MASK_SET && c.mask_kind != GLINT_MASK_BRANCH && c.mask_kind != GLINT_MASK_WINDOW)) {
             delete b;
             return fail(dev, "glint_block_create: a NULL handle or an unknown mask kind in the gated-attention block");
         }
@@ -1018,12 +1018,13 @@ int glint_block_run(glint_device * dev, const glint_block * block, const glint_r
             glint_buffer * gate = s.buf(T, c.w_gate->rows);
             must(dev, glint_gemm(dev, codes, c.w_gate, gate));
             const bool branch = c.mask_kind == GLINT_MASK_BRANCH;
+            const bool full = c.mask_kind == GLINT_MASK_SET;
             if (branch && ctx->state_len < T && !ctx->group) throw std::runtime_error("glint_block_run: a branched sequence needs group ids");
             glint_run_context    chain{ ctx->pos0, T, nullptr };
             std::vector<int32_t> pred, pos;
             chain_of(branch ? ctx : &chain, T, pred, &pos);
             must(dev, glint_attention_prepare_rope(dev, qkv, &c.shape, c.q_norm, c.k_norm, c.eps, c.rope_theta, c.rope_dim, pos.data()));
-            glint_mask     mask{ c.mask_kind, c.window, branch ? ctx->state_len : 0, branch ? ctx->group : nullptr };
+            glint_mask     mask{ c.mask_kind, c.window, full ? 0 : (branch ? ctx->state_len : 0), (full || branch) ? ctx->group : nullptr };
             glint_buffer * y = s.buf(T, (uint64_t) c.shape.heads * c.shape.head_dim);
             must(dev, glint_attention(dev, qkv, nullptr, &c.shape, &mask, 0, T, y));
             must(dev, glint_gate(dev, y, gate, y));

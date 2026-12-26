@@ -459,6 +459,27 @@ fn attention_obeys_its_masks_in_any_query_ranges() {
     let set = |i: usize, j: usize| i < state_len || j < state_len || group[i] == group[j];
     assert!(set(0, 40) && set(25, 3) && set(25, 21) && set(21, 25), "state both ways; a question both ways within itself");
     assert!(!set(25, 30) && !set(40, 27), "questions do not see each other");
+
+    // SenseNova's full-attention form: an empty state and one group make every
+    // query see every key, including keys after the query. Check the actual
+    // backend result against plain arithmetic, not only the mask predicate.
+    let full_group = vec![1; t];
+    let full = Mask::Set { state_len: 0, group: &full_group };
+    let mut full_prepared = raw.clone();
+    ref_prepare(&mut full_prepared, &s, &qn, &kn, eps, 10_000.0, 16);
+    let full_qb = dev.buffer(t, cols).unwrap();
+    full_qb.write(&raw).unwrap();
+    dev.attention_prepare(&full_qb, &shape, &qt, &kt, eps, 10_000.0, 16, 0).unwrap();
+    let full_want = ref_attention(&full_prepared, Some(&gate), &s, &|_, _| true);
+    let full_got = dev.buffer(t, s.heads * s.dim).unwrap();
+    dev.attention(&full_qb, Some(&gb), &shape, &full, 0, t, &full_got).unwrap();
+    assert_close(&full_got.read(0, t).unwrap(), &full_want, tl, "empty-state one-group set mask is full attention");
+    let causal = Mask::Window(u32::MAX);
+    let causal_got = dev.buffer(t, s.heads * s.dim).unwrap();
+    dev.attention(&full_qb, Some(&gb), &shape, &causal, 0, t, &causal_got).unwrap();
+    let causal_want = ref_attention(&full_prepared, Some(&gate), &s, &|i, j| j <= i);
+    assert_close(&causal_got.read(0, t).unwrap(), &causal_want, tl, "window mask remains causal");
+    assert!(full_want.iter().zip(&causal_want).any(|(a, b)| (a - b).abs() > tl), "the two masks must produce different outputs");
 }
 
 #[test]
@@ -1023,6 +1044,7 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
                 rope_theta: 10_000_000.0,
                 rope_dim: 16,
                 branch,
+                full: false,
             })
             .unwrap(),
             dev.block(&BlockDesc::Ffn { norm_in: &norms[2], q_in: &q_fin, w_ab: &w_ab, q_mid: &q_mid, w_out: &w_2, norm_out: None, eps }).unwrap(),

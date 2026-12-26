@@ -184,7 +184,8 @@ pub fn parse(body: &Value, limits: &Limits) -> Result<(String, Vec<Asked>), Refu
                     return Err(bad(&format!("a score's \"criteria\" lists 2 to {MAX_OPTIONS} levels, lowest first: [\"Can wait\", \"Today\", \"Now\"]")));
                 };
                 let options: Vec<String> = a.iter().map(|x| render(x, 0)).collect();
-                (Question::Score { instructions: instr.clone(), criteria: options.clone() }, options)
+                let criteria = a.iter().map(|x| Value::String(render(x, 0))).collect();
+                (Question::Score { instructions: instr.clone(), criteria }, options)
             }
             _ => return Err(bad(&format!("\"type\" must be one of: {}", crate::contract::SERVED_TYPES))),
         };

@@ -28,10 +28,12 @@ fn invalid<T>(msg: impl Into<String>) -> Result<T, Invalid> {
 pub enum Question {
     /// Yes or no; `criteria` may say what each means.
     Noul { instructions: String, criteria: Option<Map<String, Value>> },
-    /// One of the named options (name, description).
-    Choice { instructions: String, criteria: Vec<(String, Option<String>)> },
-    /// An ordinal level, lowest first.
-    Score { instructions: String, criteria: Vec<String> },
+    /// One of the named options (name, description). A family may use JSON
+    /// descriptions; the existing text-only families store strings.
+    Choice { instructions: String, criteria: Vec<(String, Option<Value>)> },
+    /// An ordinal level, lowest first. Values are JSON so a family can retain
+    /// structured legends; the existing text-only families store strings.
+    Score { instructions: String, criteria: Vec<Value> },
 }
 
 impl Question {
@@ -76,8 +78,8 @@ pub fn parse_question(q: &Value) -> Result<Question, Invalid> {
             Some(_) => invalid(r#"a noul's "criteria", when given, is {"true": "what yes means", "false": "what no means"}"#),
         },
         "score" => {
-            let levels: Option<Vec<String>> =
-                criteria.and_then(Value::as_array).and_then(|a| a.iter().map(|v| v.as_str().map(str::to_string)).collect());
+            let levels: Option<Vec<Value>> =
+                criteria.and_then(Value::as_array).and_then(|a| a.iter().map(|v| v.as_str().map(|s| Value::String(s.to_string()))).collect());
             match levels {
                 Some(l) if (2..=10).contains(&l.len()) => Ok(Question::Score { instructions, criteria: l }),
                 _ => invalid(r#"a score's "criteria" lists 2 to 10 levels, lowest first: ["Can wait", "Today", "Now"]"#),
@@ -91,7 +93,7 @@ pub fn parse_question(q: &Value) -> Result<Question, Invalid> {
             for (name, desc) in m {
                 match desc {
                     Value::Null => options.push((name.clone(), None)),
-                    Value::String(s) => options.push((name.clone(), Some(s.clone()))),
+                    Value::String(s) => options.push((name.clone(), Some(Value::String(s.clone())))),
                     _ => return invalid(format!("a choice option's description is text or null (option {name:?})")),
                 }
             }

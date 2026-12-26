@@ -531,6 +531,7 @@ int glint_graph_run(glint_device* dev, const glint_graph* graph, const glint_for
 #define GLINT_FEATURE_PRENORM       (1ull << 0) /* every listed block kind accepts norm_out == NULL */
 #define GLINT_FEATURE_BRANCH        (1ull << 1) /* the listed GDN and gated-attention blocks (and a pointer graph) take a branched run context */
 #define GLINT_FEATURE_GRAPH_POINTER (1ull << 2) /* level 3: glint_graph_create_pointer / glint_graph_run_pointer */
+#define GLINT_FEATURE_FULL_ATTENTION (1ull << 3) /* gated-attention blocks accept GLINT_MASK_SET with an empty state and one group: full attention */
 
 typedef struct glint_features {
     uint32_t struct_size;   /* host sets to the sizeof(glint_features) it was built with; the backend

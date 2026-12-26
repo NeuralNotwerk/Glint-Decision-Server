@@ -14,6 +14,49 @@ pub fn dumps_indent2(v: &Value) -> String {
     out
 }
 
+/// `json.dumps(value, ensure_ascii=False, separators=(",", ":"))` as CPython
+/// writes it. SenseNova uses this compact form for structured content.
+pub fn dumps_compact(v: &Value) -> String {
+    let mut out = String::new();
+    write_compact(&mut out, v);
+    out
+}
+
+fn write_compact(out: &mut String, v: &Value) {
+    match v {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                let _ = write!(out, "{i}");
+            } else if let Some(u) = n.as_u64() {
+                let _ = write!(out, "{u}");
+            } else {
+                out.push_str(&float_repr(n.as_f64().unwrap_or(0.0)));
+            }
+        }
+        Value::String(s) => write_string(out, s),
+        Value::Array(a) => {
+            out.push('[');
+            for (i, item) in a.iter().enumerate() {
+                if i > 0 { out.push(','); }
+                write_compact(out, item);
+            }
+            out.push(']');
+        }
+        Value::Object(o) => {
+            out.push('{');
+            for (i, (k, item)) in o.iter().enumerate() {
+                if i > 0 { out.push(','); }
+                write_string(out, k);
+                out.push(':');
+                write_compact(out, item);
+            }
+            out.push('}');
+        }
+    }
+}
+
 fn newline(out: &mut String, level: usize) {
     out.push('\n');
     for _ in 0..level {
@@ -199,6 +242,12 @@ mod tests {
         ] {
             assert_eq!(float_repr(f), want, "{f:e}");
         }
+    }
+
+    #[test]
+    fn compact_json_matches_python() {
+        let v = json!({"x": 1e16, "y": 1e-5, "z": 1.0, "s": "é", "t": true, "n": null});
+        assert_eq!(dumps_compact(&v), "{\"x\":1e+16,\"y\":1e-05,\"z\":1.0,\"s\":\"é\",\"t\":true,\"n\":null}");
     }
 
     #[test]
