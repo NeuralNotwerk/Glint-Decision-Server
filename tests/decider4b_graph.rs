@@ -70,12 +70,25 @@ impl File {
     }
 }
 
-fn arch() -> Value {
+/// The shapes tested, in miniature: Decider-4B's and kev-4b's (a key head for every two value
+/// heads of the delta net), and kev-0.8b's (attention and delta net twice as wide as
+/// the residual stream, as many key heads as value heads).
+#[derive(Clone, Copy, Debug)]
+enum Shape {
+    Four,
+    Small,
+}
+
+fn arch(shape: Shape) -> Value {
+    let (hidden, key_heads, key_dim) = match shape {
+        Shape::Four => (256, 2, 32),
+        Shape::Small => (128, 4, 64),
+    };
     json!({
         "model_type": "qwen3_5_text", "attn_output_gate": true, "attention_bias": false, "hidden_act": "silu",
         "layer_types": ["linear_attention", "linear_attention", "linear_attention", "full_attention"], "num_hidden_layers": 4,
-        "hidden_size": 256, "intermediate_size": 384, "num_attention_heads": 4, "num_key_value_heads": 2, "head_dim": 64,
-        "linear_num_key_heads": 2, "linear_num_value_heads": 4, "linear_key_head_dim": 32, "linear_value_head_dim": 64, "linear_conv_kernel_dim": 4,
+        "hidden_size": hidden, "intermediate_size": 384, "num_attention_heads": 4, "num_key_value_heads": 2, "head_dim": 64,
+        "linear_num_key_heads": key_heads, "linear_num_value_heads": 4, "linear_key_head_dim": key_dim, "linear_value_head_dim": 64, "linear_conv_kernel_dim": 4,
         "rms_norm_eps": 1e-6, "vocab_size": 64,
         "rope_parameters": {"rope_type": "default", "rope_theta": 10000000, "partial_rotary_factor": 0.25},
         "decider": {"temperature": 1.0},
@@ -83,8 +96,9 @@ fn arch() -> Value {
 }
 
 /// Write a small model in the container layout `calib/decider4b/pack.py` writes.
-fn write_model(path: &Path) {
-    let (d, inter) = (256usize, 384usize);
+fn write_model(path: &Path, shape: Shape) {
+    let spec = Spec::from_config(&arch(shape)).unwrap();
+    let (d, inter, qkv) = (spec.hidden, spec.intermediate, spec.gdn_qkv());
     let mut rng = Rng(2026);
     let mut f = File::default();
     let (mut groups, mut linears) = (Map::new(), Map::new());
@@ -112,12 +126,12 @@ fn write_model(path: &Path) {
         f.floats(&p("post_attention_layernorm.weight"), &[d], &mut rng, 0.2, 1.0);
         if i < 3 {
             group(&mut f, &mut rng, l("gdn_in"), d);
-            linear(&mut f, &mut rng, l("linear_attn.in_proj_qkv"), l("gdn_in"), 384, d);
+            linear(&mut f, &mut rng, l("linear_attn.in_proj_qkv"), l("gdn_in"), qkv, d);
             linear(&mut f, &mut rng, l("linear_attn.in_proj_z"), l("gdn_in"), 256, d);
             group(&mut f, &mut rng, l("gdn_out"), 256);
             linear(&mut f, &mut rng, l("linear_attn.out_proj"), l("gdn_out"), d, 256);
             f.floats(&p("linear_attn.in_proj_ab.weight"), &[8, d], &mut rng, 0.1, 0.0);
-            f.floats(&p("linear_attn.conv1d.weight"), &[384, 4], &mut rng, 0.5, 0.0);
+            f.floats(&p("linear_attn.conv1d.weight"), &[qkv, 4], &mut rng, 0.5, 0.0);
             f.floats(&p("linear_attn.A_log"), &[4], &mut rng, 1.5, -0.5);
             f.floats(&p("linear_attn.dt_bias"), &[4], &mut rng, 1.0, 0.0);
             f.floats(&p("linear_attn.norm.weight"), &[64], &mut rng, 0.2, 1.0);
@@ -138,7 +152,7 @@ fn write_model(path: &Path) {
         group(&mut f, &mut rng, l("ffn_mid"), inter);
         linear(&mut f, &mut rng, l("mlp.down_proj"), l("ffn_mid"), d, inter);
     }
-    f.write(path, &json!({"format": "d1q-1", "family": "decider4b", "arch": arch(), "model": "tiny", "groups": groups, "linears": linears}));
+    f.write(path, &json!({"format": "d1q-1", "family": "decider4b", "arch": arch(shape), "model": "tiny", "groups": groups, "linears": linears}));
 }
 
 fn close(got: &[f32], want: &[f32], tol: f32, what: &str) {
@@ -151,12 +165,19 @@ fn close(got: &[f32], want: &[f32], tol: f32, what: &str) {
 
 #[test]
 fn every_level_and_both_ways_of_running_a_request_agree() {
+    for shape in [Shape::Four, Shape::Small] {
+        println!("{shape:?}");
+        levels_agree(shape);
+    }
+}
+
+fn levels_agree(shape: Shape) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("tiny-decider4b.d1q.safetensors");
-    write_model(&path);
+    let path = dir.join(format!("tiny-decider4b-{shape:?}.d1q.safetensors"));
+    write_model(&path, shape);
     let st = SafeTensors::open(&path).unwrap();
-    let spec = || Spec::from_config(&arch()).unwrap();
+    let spec = || Spec::from_config(&arch(shape)).unwrap();
 
     // a state of 70 tokens (longer than the reference model's chunk of 64), then questions of 12, 3 and 9 tokens
     let (state_len, t) = (70usize, 94usize);

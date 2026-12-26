@@ -81,11 +81,12 @@ flowchart LR
   N75["glint_decision_server::tests::decider4b_graph::p"]
   N76["glint_decision_server::tests::decider4b_graph::close"]
   N77["glint_decision_server::tests::decider4b_graph::every_level_and_both_ways_of_running_a_request_agree"]
-  N78["glint_decision_server::tests::decider4b_graph::spec"]
-  N79["glint_decision_server::tests::decider4b_graph::by_rows"]
-  N80["glint_decision_server::tests::model_file::env"]
-  N81["glint_decision_server::tests::model_file::golden_file_passes_at_every_level"]
-  N82["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N78["glint_decision_server::tests::decider4b_graph::levels_agree"]
+  N79["glint_decision_server::tests::decider4b_graph::spec"]
+  N80["glint_decision_server::tests::decider4b_graph::by_rows"]
+  N81["glint_decision_server::tests::model_file::env"]
+  N82["glint_decision_server::tests::model_file::golden_file_passes_at_every_level"]
+  N83["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N3 --> N2
   N4 --> N3
@@ -209,6 +210,7 @@ flowchart LR
   N66 --> N65
   N68 --> N66
   N68 --> N67
+  N71 -->|2x| N70
   N72 -->|?| N65
   N73 -->|?| N65
   N71 -->|12x| N68
@@ -217,15 +219,15 @@ flowchart LR
   N71 -->|28x| N74
   N71 -->|11x| N73
   N71 --> N69
-  N71 --> N70
-  N77 --> N71
-  N78 --> N70
-  N77 -->|3x| N63
-  N77 -->|3x| N64
-  N77 -->|3x| N78
-  N77 -->|2x| N79
-  N77 -->|3x| N76
-  N81 -->|3x| N80
+  N77 --> N78
+  N78 --> N71
+  N79 --> N70
+  N78 -->|3x| N63
+  N78 -->|3x| N64
+  N78 -->|3x| N79
+  N78 -->|2x| N80
+  N78 -->|3x| N76
+  N82 -->|3x| N81
   N17 -->|?2x| N27
   N17 -->|?2x| N47
   N18 -->|?| N27
@@ -245,21 +247,21 @@ flowchart LR
   N52 -->|?| N30
   N72 -->|?| N67
   N73 -->|?2x| N67
-  N82 -->|entry| N16
-  N82 -->|entry| N17
-  N82 -->|entry| N18
-  N82 -->|entry| N19
-  N82 -->|entry| N20
-  N82 -->|entry| N22
-  N82 -->|entry| N26
-  N82 -->|entry| N38
-  N82 -->|entry| N39
-  N82 -->|entry| N41
-  N82 -->|entry| N43
-  N82 -->|entry| N46
-  N82 -->|entry| N55
-  N82 -->|entry| N56
-  N82 -->|entry| N57
-  N82 -->|entry| N62
-  N82 -->|entry| N77
-  N82 -->|entry| N81
+  N83 -->|entry| N16
+  N83 -->|entry| N17
+  N83 -->|entry| N18
+  N83 -->|entry| N19
+  N83 -->|entry| N20
+  N83 -->|entry| N22
+  N83 -->|entry| N26
+  N83 -->|entry| N38
+  N83 -->|entry| N39
+  N83 -->|entry| N41
+  N83 -->|entry| N43
+  N83 -->|entry| N46
+  N83 -->|entry| N55
+  N83 -->|entry| N56
+  N83 -->|entry| N57
+  N83 -->|entry| N62
+  N83 -->|entry| N77
+  N83 -->|entry| N82

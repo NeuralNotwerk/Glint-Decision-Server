@@ -26,6 +26,7 @@ with torch.inference_mode():
     md = lambda x: max(abs(u - v) for u, v in zip(a, x))
     print(f"rotated {md(b):.2e} collect {md(c):.2e} off {md(d):.2e}; linears {len(q)} groups {len(groups)}")
     for gname, lname in (("L0.gdn_in", "L0.linear_attn.in_proj_qkv"), ("L3.attn_out", "L3.self_attn.o_proj"), ("L5.ffn_mid", "L5.mlp.down_proj")):
+        if gname not in groups: continue          # a model of fewer layers (tiny.py)
         g = groups[gname]; g.flush(); ql = q[lname]; W = d1q.rotate_weight(ql.lin.weight, g.s); t = time.time()
         codes, scale, e0, e1 = d1q.gptq(W, g.H, 8, 0.01)
         print(lname, "hessian rows", g.n, "gptq rel output err start", f"{e0:.3e}", "after", f"{e1:.3e}", "codes", codes.min().item(), codes.max().item(),
