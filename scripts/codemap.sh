@@ -1,0 +1,31 @@
+#!/bin/sh
+# Regenerates the call-graph maps in docs/codemap/ with cgg (https://github.com/NeuralNotwerk/cgg).
+#   scripts/codemap.sh [SOURCE_ROOT]      SOURCE_ROOT defaults to the repository root
+# Mermaid only: it is the format written for a reader's context window. The pre-commit hook
+# (.githooks/pre-commit) runs this on the staged tree, so the maps always describe the commit they are in.
+set -eu
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+ROOT=${1:-$REPO}
+OUT=$REPO/docs/codemap
+command -v cgg >/dev/null 2>&1 || { echo "codemap: cgg is not installed (https://github.com/NeuralNotwerk/cgg); maps not regenerated" >&2; exit 3; }
+mkdir -p "$OUT"
+cd "$ROOT"
+map() {  # map <name> <cgg arguments...>
+  name=$1; shift
+  cgg "$@" -t mermaid -o "$OUT/$name.mmd" 2>/dev/null || { echo "codemap: cgg failed on $name" >&2; exit 1; }
+  rm -f "$OUT/$name.mmd.audit.json"   # cgg's run log: it holds times and paths, so it is not kept
+}
+map project          src kernels calib tests --rollup 100k   # everything, coarsened to fit a budget
+map server           src                                     # the host: HTTP, contract, engine, families
+map server-core      src --exclude-partial family:: --exclude-partial media::
+map family-d1        src --filter 'family::d1' -n 1
+map family-decider4b src --filter 'family::decider4b' -n 1
+map media            src --filter 'media::' -n 1
+map gpu              kernels/sycl kernels/hip kernels/cuda kernels/vulkan --rollup 100k
+map backend-cpu      kernels/cpu
+map backend-sycl     kernels/sycl
+map backend-hip      kernels/hip
+map backend-cuda     kernels/cuda
+map backend-vulkan   kernels/vulkan
+map calib            calib
+map tests            tests

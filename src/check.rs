@@ -11,7 +11,7 @@
 
 use crate::d1q::SafeTensors;
 use crate::engine::{Engine, Refusal};
-use crate::family::Text;
+use crate::family::{Prepared, Text};
 use crate::model::Level;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
@@ -102,6 +102,15 @@ pub fn compare_answer(got: &Value, want: &Value) -> Result<(f64, bool)> {
             let (a, b) = (got["noul"].as_f64().context("noul")?, want["noul"].as_f64().context("noul")?);
             Ok(((a - b).abs(), (a >= 0.5) != (b >= 0.5)))
         }
+        "choice" if want.get("choices").is_some() => {
+            let (pa, pb) = (got["probabilities"].as_object().context("probabilities")?, want["probabilities"].as_object().context("probabilities")?);
+            let mut worst: f64 = 0.0;
+            for (k, v) in pb {
+                let a = pa.get(k).and_then(Value::as_f64).with_context(|| format!("option {k} missing"))?;
+                worst = worst.max((a - v.as_f64().unwrap_or(0.0)).abs());
+            }
+            Ok((worst, got["choices"] != want["choices"]))
+        }
         "choice" | "score" => {
             let (pa, pb) = (got["probabilities"].as_object().context("probabilities")?, want["probabilities"].as_object().context("probabilities")?);
             let mut worst: f64 = 0.0;
@@ -111,6 +120,27 @@ pub fn compare_answer(got: &Value, want: &Value) -> Result<(f64, bool)> {
             }
             let key = if kind == "choice" { "choice" } else { "score" };
             Ok((worst, got[key] != want[key]))
+        }
+        // a number estimated on a range: the median's distance in the unit asked; a flip when the median differs
+        "number" => {
+            let (a, b) = (got["number"].as_f64().context("number")?, want["number"].as_f64().context("number")?);
+            Ok((0.0, a != b))
+        }
+        // A box is judged by its presence, a probability like a noul's; a flip when one drew it and the other did not.
+        // Edges and confidences are not probabilities (a median, and a share of drawn boxes that overlap it): an
+        // unsure box moves far on a small change. `calib/typed_stats.py` reports them.
+        "box" => {
+            let f = |v: &Value| v["found"].as_f64().context("box found");
+            Ok(((f(got)? - f(want)?).abs(), got["box"].is_null() != want["box"].is_null()))
+        }
+        // each block's presence; a flip when the counts differ
+        "boxes" => {
+            let (pa, pb) = (got["presence"].as_array().context("presence")?, want["presence"].as_array().context("presence")?);
+            if pa.len() != pb.len() {
+                bail!("{} presence values where {} were expected", pa.len(), pb.len());
+            }
+            let worst = pa.iter().zip(pb).map(|(a, b)| (a.as_f64().unwrap_or(0.0) - b.as_f64().unwrap_or(0.0)).abs()).fold(0.0, f64::max);
+            Ok((worst, got["count"] != want["count"]))
         }
         other => bail!("answer type `{other}` is not compared"),
     }
@@ -547,4 +577,212 @@ mod tests {
         assert!(s.contains(&89) && s.contains(&99), "the longest of each purpose is taken");
         assert_eq!(sample(&rows, 0).len(), 100);
     }
+}
+
+/// A request's media as the reference dump names it: the pictures' patch rows
+/// back to back and their grids `[1, h, w]`, the videos' likewise `[t, h, w]`.
+fn pixel_view(prep: &Prepared) -> [(Vec<f32>, Vec<i64>); 2] {
+    let mut out = [(Vec::new(), Vec::new()), (Vec::new(), Vec::new())];
+    for v in &prep.visuals {
+        let (px, grid) = &mut out[v.video as usize];
+        for f in &v.frames {
+            px.extend_from_slice(&f.pixels);
+        }
+        grid.extend([v.frames.len() as i64, v.frames[0].grid_h as i64, v.frames[0].grid_w as i64]);
+    }
+    out
+}
+
+/// `gds media`: each request's tokens and pixel tensors against the release's
+/// own processor (`calib/media_ref.py`). Tokens, grids and the pixels of
+/// lossless pictures must be equal; a request whose media include a lossy
+/// picture (JPEG, named so in the request) may differ by `lossy_levels`
+/// 8-bit levels, because two correct JPEG decoders do.
+pub fn media(text: &dyn Text, path: &Path, expect: &Path, expect_pixels: &Path, lossy_levels: f64) -> Result<bool> {
+    let rows = read_jsonl(path)?;
+    let reqs = requests_of(&rows);
+    let expected: HashMap<String, Value> = read_jsonl(expect)?.into_iter().filter_map(|r| Some((r["id"].as_str()?.to_string(), r))).collect();
+    let tensors = SafeTensors::open(expect_pixels)?;
+    let (mut bad, mut refused, mut tokens, mut values, mut slots) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    // per kind (lossless, lossy): requests, differing values, the largest difference in levels
+    let mut stats = [(0usize, 0usize, 0f64); 2];
+    for (id, _, body) in &reqs {
+        let Some(want) = expected.get(id) else {
+            eprintln!("  {id}: not in the reference");
+            bad += 1;
+            continue;
+        };
+        let prep = match text.prepare(body) {
+            Ok(p) => p,
+            Err(Refusal::Failed(e)) => return Err(e.context(format!("request {id}"))),
+            Err(e) => {
+                refused += 1;
+                if want.get("refused").is_none() {
+                    eprintln!("  {id}: taken by the reference, refused here: {}", e.body()["error"]["message"]);
+                    bad += 1;
+                }
+                continue;
+            }
+        };
+        if let Some(why) = want.get("refused") {
+            eprintln!("  {id}: refused by the reference ({why}), taken here");
+            bad += 1;
+            continue;
+        }
+        let sequences: Vec<Value> =
+            prep.sequences.iter().map(|s| json!({"ids": s.ids, "state": s.state_len, "group": s.group, "ends": s.ends, "slots": s.slots})).collect();
+        // every answer position, and what is read at each (a reference written before typed questions has neither)
+        let read: Vec<Value> = prep.slot_readouts.iter().map(|slots| json!(slots.iter().map(|g| &**g).collect::<Vec<_>>())).collect();
+        let same_tokens = want["sequences"].as_array().is_some_and(|w| {
+            w.len() == sequences.len()
+                && w.iter().zip(&sequences).all(|(w, g)| {
+                    // the reference's `ends` is each question's first position; its `slots`, when there, say all of them
+                    let keys: &[&str] = if w["slots"].is_null() { &["ids", "state", "group", "ends"] } else { &["ids", "state", "group", "slots"] };
+                    keys.iter().all(|k| w[*k] == g[*k])
+                })
+        }) && (want["readouts"].is_null() || want["readouts"] == json!(read));
+        slots += prep.sequences.iter().flat_map(|s| &s.slots).map(Vec::len).sum::<usize>();
+        tokens += prep.sequences.iter().map(|s| s.ids.len()).sum::<usize>();
+        if !same_tokens {
+            let (w, g) = (want["sequences"][0]["ids"].as_array().map_or(0, Vec::len), prep.sequences[0].ids.len());
+            eprintln!("  {id}: tokens differ from the reference (first sequence: {g} here, {w} there)");
+            bad += 1;
+            continue;
+        }
+        let lossy = body.to_string().contains(".jpg");
+        let mut worst = 0f64;
+        let mut differing = 0usize;
+        let mut ok = true;
+        for ((px, grid), (pname, gname)) in pixel_view(&prep).iter().zip([("pixel_values", "image_grid_thw"), ("pixel_values_videos", "video_grid_thw")]) {
+            let (pname, gname) = (format!("{id}.{pname}"), format!("{id}.{gname}"));
+            if px.is_empty() != !tensors.has(&pname) {
+                eprintln!("  {id}: {pname} is in one of the two only");
+                ok = false;
+                continue;
+            }
+            if px.is_empty() {
+                continue;
+            }
+            let (gb, _) = tensors.bytes(&gname, "I64")?;
+            let wgrid: Vec<i64> = gb.chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect();
+            let wpx = tensors.f32(&pname)?;
+            if &wgrid != grid || wpx.len() != px.len() {
+                eprintln!("  {id}: grid {grid:?} here, {wgrid:?} in the reference");
+                ok = false;
+                continue;
+            }
+            values += px.len();
+            for (a, b) in px.iter().zip(&wpx) {
+                if a != b {
+                    differing += 1;
+                    worst = worst.max((*a as f64 - *b as f64).abs() * 127.5);
+                }
+            }
+        }
+        let s = &mut stats[lossy as usize];
+        s.0 += 1;
+        s.1 += differing;
+        s.2 = s.2.max(worst);
+        if !ok || worst > if lossy { lossy_levels } else { 0.0 } {
+            if ok {
+                eprintln!("  {id}: {differing} pixel values differ from the reference, by up to {worst:.3} levels");
+            }
+            bad += 1;
+        }
+    }
+    println!("media: {} requests, {refused} refused here as in the reference, {tokens} tokens, {slots} answer positions, {values} pixel values compared", reqs.len());
+    println!("  lossless pictures: {} requests, {} values differ, largest difference {:.3} levels (must be 0)", stats[0].0, stats[0].1, stats[0].2);
+    println!("  lossy pictures:    {} requests, {} values differ, largest difference {:.3} levels (allowed {lossy_levels})", stats[1].0, stats[1].1, stats[1].2);
+    println!("media: {}", if bad == 0 { "PASS" } else { "FAIL" });
+    Ok(bad == 0)
+}
+
+/// `gds vision`: the vision features of each request's media against the
+/// release's float model (`calib/vision_ref.py`), before any language layer.
+/// Per request: the relative error of the whole feature matrix
+/// (|ours - theirs| / |theirs|, Euclidean), the largest absolute difference
+/// and the lowest cosine of any one token's feature row.
+pub fn vision(engine: &Engine, path: &Path, expect: &Path, hold_rel: f64) -> Result<bool> {
+    let rows = read_jsonl(path)?;
+    let reqs = requests_of(&rows);
+    let tensors = SafeTensors::open(expect)?;
+    let model = engine.model.lock().unwrap_or_else(|p| p.into_inner());
+    let (mut done, mut bad, mut tokens) = (0usize, 0usize, 0usize);
+    let (mut worst_rel, mut sum_rel, mut worst_abs, mut worst_cos) = (0f64, 0f64, 0f64, 1f64);
+    let mut seconds = 0f64;
+    for (id, _, body) in &reqs {
+        let prep = match engine.text.prepare(body) {
+            Ok(p) => p,
+            Err(Refusal::Failed(e)) => return Err(e.context(format!("request {id}"))),
+            Err(_) => continue,
+        };
+        if prep.visuals.is_empty() {
+            continue;
+        }
+        let t0 = Instant::now();
+        let Some((n, cols, got)) = model.vision_features(&prep, None)? else {
+            bail!("this model family has no vision features to check");
+        };
+        seconds += t0.elapsed().as_secs_f64();
+        // ours are in media order; the reference keeps pictures and videos apart
+        let patches: usize = prep.visuals.iter().flat_map(|v| &v.frames).map(|f| f.grid_h * f.grid_w).sum();
+        let block = patches / n.max(1);
+        let mut at = 0;
+        let mut ours: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
+        for v in &prep.visuals {
+            let len = v.frames.iter().map(|f| f.grid_h * f.grid_w / block).sum::<usize>() * cols;
+            ours[v.video as usize].extend_from_slice(&got[at..at + len]);
+            at += len;
+        }
+        let (mut num, mut den, mut abs, mut cos) = (0f64, 0f64, 0f64, 1f64);
+        let mut ok = true;
+        for (mine, name) in ours.iter().zip(["image_features", "video_features"]) {
+            let name = format!("{id}.{name}");
+            if mine.is_empty() {
+                continue;
+            }
+            if !tensors.has(&name) {
+                eprintln!("  {id}: {name} is not in the reference");
+                ok = false;
+                continue;
+            }
+            let want = tensors.f32(&name)?;
+            if want.len() != mine.len() {
+                eprintln!("  {id}: {} feature values here, {} in the reference", mine.len(), want.len());
+                ok = false;
+                continue;
+            }
+            for (a, b) in mine.chunks(cols).zip(want.chunks(cols)) {
+                let (mut dot, mut na, mut nb) = (0f64, 0f64, 0f64);
+                for (x, y) in a.iter().zip(b) {
+                    let (x, y) = (*x as f64, *y as f64);
+                    num += (x - y) * (x - y);
+                    den += y * y;
+                    abs = abs.max((x - y).abs());
+                    dot += x * y;
+                    na += x * x;
+                    nb += y * y;
+                }
+                cos = cos.min(dot / (na.sqrt() * nb.sqrt()).max(1e-30));
+            }
+            tokens += mine.len() / cols;
+        }
+        let rel = (num / den.max(1e-30)).sqrt();
+        done += 1;
+        sum_rel += rel;
+        worst_rel = worst_rel.max(rel);
+        worst_abs = worst_abs.max(abs);
+        worst_cos = worst_cos.min(cos);
+        if !ok || !(rel <= hold_rel) {
+            eprintln!("  {id}: relative error {rel:.3e}, largest difference {abs:.3e}, lowest cosine {cos:.6}");
+            bad += 1;
+        }
+    }
+    println!("vision: {done} requests with media, {tokens} feature rows, {:.1} s in the tower", seconds);
+    println!(
+        "  relative error of the features: mean {:.3e}, worst {worst_rel:.3e} (held to {hold_rel:.1e}); largest absolute difference {worst_abs:.3e}; lowest cosine of a row {worst_cos:.7}",
+        sum_rel / done.max(1) as f64
+    );
+    println!("vision: {}", if bad == 0 && done > 0 { "PASS" } else { "FAIL" });
+    Ok(bad == 0 && done > 0)
 }

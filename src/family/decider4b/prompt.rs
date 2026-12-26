@@ -184,8 +184,7 @@ pub fn parse(body: &Value, limits: &Limits) -> Result<(String, Vec<Asked>), Refu
                     return Err(bad(&format!("a score's \"criteria\" lists 2 to {MAX_OPTIONS} levels, lowest first: [\"Can wait\", \"Today\", \"Now\"]")));
                 };
                 let options: Vec<String> = a.iter().map(|x| render(x, 0)).collect();
-                let criteria = a.iter().map(|x| Value::String(render(x, 0))).collect();
-                (Question::Score { instructions: instr.clone(), criteria }, options)
+                (Question::Score { instructions: instr.clone(), criteria: options.clone() }, options)
             }
             _ => return Err(bad(&format!("\"type\" must be one of: {}", crate::contract::SERVED_TYPES))),
         };
@@ -260,7 +259,7 @@ impl<T: Encode> Prompt<T> {
         if expanded > self.limits.expanded {
             return Err(Refusal::TooLong { tokens: expanded, limit: self.limits.expanded });
         }
-        Ok(Packed { sequence: Sequence { first: 0, ids, state_len, group, ends }, options, expanded })
+        Ok(Packed { sequence: Sequence { first: 0, ids, state_len, group, slots: ends.iter().map(|e| vec![*e]).collect(), ends }, options, expanded })
     }
 }
 

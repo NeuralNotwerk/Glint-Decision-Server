@@ -153,11 +153,13 @@ impl Text for DeciderText {
             return Err(Refusal::TooLong { tokens: n, limit: self.max_tokens });
         }
         Ok(Prepared {
+            slot_readouts: Vec::new(),
             temperatures: vec![self.temperature; asked.len()],
             questions: asked.into_iter().map(|a| (a.name, a.question)).collect(),
             readouts: packed.options.iter().map(|o| o.iter().map(|p| vec![*p]).collect()).collect(),
             sequences: vec![packed.sequence],
             input_tokens: n,
+            visuals: Vec::new(),
         })
     }
     fn max_tokens(&self) -> usize {

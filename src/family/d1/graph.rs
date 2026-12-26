@@ -146,6 +146,8 @@ pub struct Model {
     /// Query rows per attention call (stages level).
     pub attention_rows: usize,
     pub level: Level,
+    /// Whether the backend's whole forward takes vision features.
+    graph_features: bool,
     // Declared after the handles they are made from are declared above, but
     // dropped explicitly first (`Drop for Model`).
     blocks: Vec<Block>,
@@ -312,6 +314,7 @@ impl Model {
             linears,
             attention_rows,
             level,
+            graph_features: dev.features()?.flags & crate::backend::FEATURE_GRAPH_FEATURES != 0,
             blocks,
             graph,
         })
@@ -331,7 +334,9 @@ impl Model {
 
     /// One pass. `ids` is the packed sequence, `group` each token's question
     /// (any value on the first `state_len` tokens), `slots` the rows read,
-    /// `tokens` the vocabulary rows scored there. Returns logits
+    /// `tokens` the vocabulary rows scored there. `features`: rows that
+    /// replace the embedding of the tokens at the given positions (a vision
+    /// tower's output for the media placeholders). Returns logits
     /// [slots.len() * tokens.len()].
     #[allow(clippy::too_many_arguments)]
     pub fn forward(
@@ -341,6 +346,7 @@ impl Model {
         group: &[i32],
         slots: &[i32],
         tokens: &[i32],
+        features: Option<(&Buffer, &[i32])>,
         cancel: Option<&AtomicBool>,
         mut trace: Option<Trace>,
     ) -> Result<Vec<f32>> {
@@ -352,12 +358,25 @@ impl Model {
         if self.level != Level::Stages && trace.is_some() {
             bail!("intermediate values can only be traced at the stages level");
         }
-        if let Some(graph) = &self.graph {
-            return dev.graph_run(graph, ids, state_len, group, slots, tokens);
+        if let Some((f, rows)) = features {
+            if f.rows != rows.len() || f.cols != s.hidden || rows.iter().any(|r| *r < 0 || *r as usize >= t) {
+                bail!("forward: {} feature rows of width {} for {} positions", f.rows, f.cols, rows.len());
+            }
         }
-        if self.level == Level::Blocks {
+        if let Some(graph) = &self.graph {
+            match features {
+                None => return dev.graph_run(graph, ids, state_len, group, slots, tokens),
+                Some((f, rows)) if self.graph_features => return dev.graph_run_features(graph, ids, state_len, group, slots, tokens, f, rows),
+                // a backend without the whole forward for features is driven at the block level for these requests
+                Some(_) => {}
+            }
+        }
+        if self.level != Level::Stages {
             let h = dev.buffer(t, s.hidden)?;
             dev.embed(&self.embed, ids, &h)?;
+            if let Some((f, rows)) = features {
+                dev.scatter(f, rows, &h)?;
+            }
             for block in &self.blocks {
                 if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
                     return Err(Cancelled.into());
@@ -390,6 +409,9 @@ impl Model {
         let mut pool = CodesPool::new(dev, t);
 
         dev.embed(&self.embed, ids, &h)?;
+        if let Some((f, rows)) = features {
+            dev.scatter(f, rows, &h)?;
+        }
         for layer in &self.layers {
             check()?;
             dev.rmsnorm(&h, &layer.operator_norm, s.norm_eps, None, &n)?;

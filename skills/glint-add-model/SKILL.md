@@ -58,6 +58,80 @@ Three reference files hold the detail. Read each before the step that uses it:
 - **Record every measurement** with its configuration where it will be found again (the backend's
   README for results, a ledger outside the repository for raw runs).
 
+## Map the code before you change it
+
+Before the first edit, and again before touching any file outside your own family's folder, read
+the call graphs in `docs/codemap/` (listed in `AGENTS.md` at the repository root). They are made by
+[cgg](https://github.com/NeuralNotwerk/cgg), a call-graph generator, and the pre-commit hook keeps
+them current. A map is faster and more reliable than reading files top to bottom, and it shows who
+else calls what you are about to change. For a narrower question, run cgg yourself:
+
+    cgg src -t mermaid --filter 'family::decider4b' -n 1     # one family and its neighbours
+    cgg src -t mermaid --filter 'contract|readout' -n 1      # shared code and everything that calls it
+    cgg src -t mermaid --filter 'engine::' -n 1              # how a request reaches a family and a device
+
+- Use the mermaid output and a narrow `--filter` with `-n 1` (one hop of neighbours). A graph of
+  the whole repository is too large to be useful.
+- Map the existing family closest to the new model first: it is the path your code will follow.
+- Before changing a shared function, map it and read the callers the graph shows. Every one of
+  them belongs to a family that must keep passing its tests.
+- cgg resolves static calls. Calls through the `Family`, `Text` and `Loaded` traits and across the
+  C ABI into a backend library appear as trait methods or not at all; follow those by name.
+
+## Working habits that this job punishes you for skipping
+
+- **Read before you write.** Read the release's own code for a part (renderer, model, read-out)
+  to the end before drafting that part. A draft written from the model card gets rewritten.
+- **Keep the paperwork current.** `docs/<family>.md`, `tokens_ref.py` and `ref.py` are written in
+  steps 1 and 2, before any Rust. They are what the Rust is checked against.
+- **Long jobs run detached, with a log and checkpoints.** A calibration pass, a GPTQ solve or an
+  evaluation takes from minutes to hours. Start it so it survives your own command limits
+  (`setsid nohup <command> > <log> 2>&1 &`), make it write a checkpoint it can resume from, and
+  say in the ledger when it should finish.
+- **Estimate before you start a long job.** Count what it will process and time a small piece
+  first: tokens in the calibration set in THIS model's layout (a model that runs each question as
+  its own full sequence multiplies the state by the number of questions), then tokens per second on
+  three short requests. Write the estimate in the ledger. If it is more than about three hours,
+  shrink the job before starting it, never after: calibration needs coverage, not volume. The
+  second family was calibrated on about 330k tokens; choose a subset of the calibration set to a
+  token budget of that order (shortest requests first, then a spread of lengths and question
+  types, at most a few questions for each long state), and say which requests were used.
+- **Checkpoints must be cheap.** Rewriting many gigabytes of statistics every few requests costs
+  more than the work. Checkpoint on a time interval (every 10 to 15 minutes), and never start the
+  solve from a partial pass.
+- **Wait properly.** While a long job runs, do other work that does not depend on it. When there
+  is none, check once every few minutes with a single command that sleeps and then reads the end
+  of the log (`sleep 280; tail -n 5 <log>`). Do not poll in a tight loop.
+- **Shared code is other families' code.** A change to the request contract, the read-out or a
+  backend library must leave every existing family's tests and golden checks passing. Run them
+  before going on, and say in the family document what you changed outside your own folder.
+- **Calibration and evaluation never share a request.** The tiny fixture may use anything; the
+  real build is calibrated on the calibration set only.
+
+## Keep up with `main`
+
+Other work lands on `main` while a family is being added: new operations in the ABI, new question
+types in the contract, other families. Merge it in; never rebase, never force.
+
+    git add <your paths> && git commit            # your work first, so nothing is lost
+    git merge --no-ff main                        # at the start of every working session, and
+                                                  # before each device backend step
+
+Resolving conflicts:
+
+- **`main` is published; your branch is not.** Where both sides took the same number (an ABI
+  feature bit, an operation bit, a feature level, an enum value), `main` keeps it and yours moves
+  to the next free one, in the header, in `src/backend.rs` and in every backend library.
+- **Keep both sides' additions.** A conflict in a list (feature flags, registry entries, enum
+  variants, match arms) almost always wants both entries.
+- **A type you changed in shared code may have new users on `main`.** After the merge compiles,
+  search for every use of what you changed (`docs/codemap/server-core.mmd`, then `cargo build`)
+  and bring the new users along. Prefer the change that leaves `main`'s types alone: put what only
+  your family needs in your family's own types.
+- After every merge, before anything else: `cargo build --release`, `cargo test --release`, the
+  golden check of each existing family on CPU, and your own tiny fixture. A merge that passes
+  these is committed as its own commit.
+
 ## Step 0: is it a new family or a new build?
 
 A new **build** of an existing family (other bit widths, equalisation, a fine-tune with the same
@@ -149,7 +223,10 @@ The 8-bit integer build comes first and must be accepted before any other type i
 `references/builds.md` has every build type, its conversion commands and where it can run.
 
 `calib/<family>/`, following `calib/decider4b/` (`calibrate.py`, `build.py`, `pack.py`,
-`golden.py`, `evalq.py`). On CPU. Check free memory first and bound the thread count: Hessians
+`golden.py`, `evalq.py`). Most of those scripts are generic. The model-specific unit of work is the
+adapter they all import (`dq.py` there): loading the release, naming each GEMM input and its
+matrices, and the integer forward pass. Write and test that one file first, on the tiny fixture;
+the other scripts then need only their paths and names changed. On CPU. Check free memory first and bound the thread count: Hessians
 for wide inputs are large.
 
 1. `calibrate.py`: one pass of the calibration requests; per GEMM input the Hessian of the
@@ -166,7 +243,14 @@ Judge the build against float32 on the evaluation set: mean, 99th percentile and
 difference, decisions changed, and decisions changed among the answers production acts on.
 
 If the drift is too large, find out where it comes from before changing anything: leave chosen
-inputs' activations or weights float and measure (`ablate.py`). Weights are rarely the cause at
+inputs' activations or weights float and measure (`ablate.py`). Rank causes by what they do to
+the **answers**, never by a per-matrix noise figure: on the second family the input with the
+worst signal-to-noise was fixed (3 dB better) and the answers did not move, because the drift
+came from all the activation quantizers together. The ablation to run first is the cheapest and
+most telling one: integer weights with every activation left float. If that alone is close to
+float32, the weights are fine and no change to one group of inputs will help; only wider
+activations or training with the quantizers in the loop will. Run the ablation before any
+rebuild, and before proposing an ABI change to improve accuracy. Weights are rarely the cause at
 8 bits; accumulated activation noise over a deep trunk usually is. Channel equalisation folded
 into the existing tensors and re-solved (`eq.py`, the `w8a8e` build) cuts it without an ABI
 change. Also measure how often the float32 model itself sits near the decision threshold: a model

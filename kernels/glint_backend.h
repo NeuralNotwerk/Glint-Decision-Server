@@ -531,7 +531,7 @@ int glint_graph_run(glint_device* dev, const glint_graph* graph, const glint_for
 #define GLINT_FEATURE_PRENORM       (1ull << 0) /* every listed block kind accepts norm_out == NULL */
 #define GLINT_FEATURE_BRANCH        (1ull << 1) /* the listed GDN and gated-attention blocks (and a pointer graph) take a branched run context */
 #define GLINT_FEATURE_GRAPH_POINTER (1ull << 2) /* level 3: glint_graph_create_pointer / glint_graph_run_pointer */
-#define GLINT_FEATURE_FULL_ATTENTION (1ull << 3) /* gated-attention blocks accept GLINT_MASK_SET with an empty state and one group: full attention */
+#define GLINT_FEATURE_FULL_ATTENTION (1ull << 4) /* gated-attention blocks accept GLINT_MASK_SET with an empty state and one group: full attention */
 
 typedef struct glint_features {
     uint32_t struct_size;   /* host sets to the sizeof(glint_features) it was built with; the backend
@@ -816,6 +816,138 @@ typedef struct glint_pointer_request {
  *   out = glint_pointer_head(x, head, counts, n_questions)
  * out is host float32 [sum(counts) - n_questions]. */
 int glint_graph_run_pointer(glint_device* dev, const glint_graph* graph, const glint_pointer_request* req, float* out);
+
+/* ======================================================================== */
+/* Feature level 3 (append-only; GLINT_ABI_VERSION stays 1)                  */
+/* ======================================================================== */
+/* Everything above this line is feature levels 1 and 2 and is unchanged.
+ * Level 3 adds what a vision encoder needs, so that a request may carry
+ * pictures and video frames: the d1 family's tower (LFM3-VL: gated depthwise
+ * 2-D convolutions and all-to-all attention over one frame's patches, with a
+ * rotary embedding per axis) and its projector into the language model's
+ * embedding rows. Every operation here is float: nothing of the vision path
+ * is quantized (docs/multimodal.md says why, and what would change that).
+ *
+ * How a backend says it has them: it exports `glint_scatter`. A library that
+ * does not is a level 1 or 2 backend and is used exactly as before: it loads
+ * and serves text, the host never calls a level 3 function on it, and a
+ * request with media is refused on it with the name of what is missing. A
+ * library that does export `glint_scatter` must export every symbol of this
+ * section (one it does not implement fails with -1), reports
+ * GLINT_ABI_FEATURE_LEVEL_3 as its feature_level, and lists what works in
+ * glint_features.ops and .flags.
+ *
+ * GLINT_ABI_FEATURE_LEVEL above stays 2: backends that write that constant
+ * into their report and are rebuilt against this header stay correct.
+ *
+ * What a vision path reuses from the levels below, unchanged: glint_rmsnorm,
+ * glint_linear (Q, K and V stacked into one weight), glint_swiglu,
+ * glint_attention with GLINT_MASK_SET and state_len == T (every row sees
+ * every row) and gate == NULL, glint_add, glint_linear_bias,
+ * glint_buffer_write (the pixel patches, host to device).
+ *
+ * Frames. The host runs a vision encoder one frame at a time: a picture is
+ * one frame, a video one frame per time step. A frame is a grid of
+ * height x width patches whose rows are in MERGE-BLOCK ORDER: with m = merge,
+ * the patch at grid position (y, x) is row
+ *
+ *     ((y / m) * (width / m) + (x / m)) * m * m  +  (y % m) * m  +  (x % m)
+ *
+ * so the m x m patches that the projector merges into one language token are
+ * consecutive rows. height and width are multiples of m.
+ *
+ * Summary of the additions:
+ *   stages    glint_scatter, glint_layernorm, glint_gelu, glint_merge_rows,
+ *             glint_conv2d_gate, glint_attention_prepare_axial
+ *   graph     glint_graph_run_features (SYNC)
+ */
+
+#define GLINT_ABI_FEATURE_LEVEL_2 2u
+#define GLINT_ABI_FEATURE_LEVEL_3 3u
+
+/* Level 1 stage operations a level 3 backend adds (glint_features.ops). */
+#define GLINT_OP_SCATTER         (1ull << 8)  /* glint_scatter */
+#define GLINT_OP_LAYERNORM       (1ull << 9)  /* glint_layernorm */
+#define GLINT_OP_GELU            (1ull << 10) /* glint_gelu */
+#define GLINT_OP_MERGE_ROWS      (1ull << 11) /* glint_merge_rows */
+#define GLINT_OP_CONV2D_GATE     (1ull << 12) /* glint_conv2d_gate */
+#define GLINT_OP_ATTENTION_AXIAL (1ull << 13) /* glint_attention_prepare_axial */
+
+/* glint_features.flags */
+#define GLINT_FEATURE_GRAPH_FEATURES (1ull << 3) /* level 3: glint_graph_run_features */
+
+/* dst[rows[r]] = src[r] for r < n.  src [n, cols], dst [T, cols]; `rows` are
+ * distinct and < T. The other rows of dst are untouched.
+ * (Vision features into the embedding rows of their placeholder tokens.) */
+int glint_scatter(glint_device* dev, const glint_buffer* src, const int32_t* rows, uint64_t n,
+                  glint_buffer* dst);
+
+/* Layer normalisation over each row:
+ *   mean = mean(x[r]);  var = mean((x[r] - mean)^2)
+ *   out[r] = weight * (x[r] - mean) / sqrt(var + eps) + bias
+ * weight, bias [1, cols]. out may alias x. */
+int glint_layernorm(glint_device* dev, const glint_buffer* x, const glint_tensor* weight,
+                    const glint_tensor* bias, float eps, glint_buffer* out);
+
+/* out[r][c] = gelu(x[r][c]),  gelu(v) = v * 0.5 * (1 + erf(v / sqrt(2)))
+ * (the exact form, not the tanh approximation). out may alias x. */
+int glint_gelu(glint_device* dev, const glint_buffer* x, glint_buffer* out);
+
+/* Every `n` consecutive rows as one: out [x.rows / n, x.cols * n], row r of
+ * out being rows r*n .. r*n + n-1 of x back to back. x.rows is a multiple of
+ * n. out must not alias x. */
+int glint_merge_rows(glint_device* dev, const glint_buffer* x, uint32_t n, glint_buffer* out);
+
+/* One frame's patch grid, rows in merge-block order (above). */
+typedef struct glint_grid {
+    uint32_t height; /* patches down */
+    uint32_t width;  /* patches across */
+    uint32_t merge;  /* m: side of a merge block; divides height and width */
+    uint32_t reserved;
+} glint_grid;
+
+/* Gated depthwise 2-D convolution over one frame. bcx [T, 3C], T = height *
+ * width, holds B, C, X (C columns each, in that order, as glint_conv_gate);
+ * kernel [C, K * K], row-major over (i, j), K odd (3).
+ *   g[y][x][c]   = B[y][x][c] * X[y][x][c]
+ *   out[y][x][c] = C[y][x][c] * sum_{i<K, j<K} kernel[c][i * K + j] * g[y + i - K/2][x + j - K/2][c]
+ * with g = 0 outside the grid (zero padding; a correlation, as deep-learning
+ * frameworks define a convolution). [y][x] stands for that patch's row.
+ * out [T, C]; out must not alias bcx. */
+int glint_conv2d_gate(glint_device* dev, const glint_buffer* bcx, const glint_tensor* kernel,
+                      const glint_grid* grid, glint_buffer* out);
+
+/* Attention, step 1, with a rotary embedding per image axis. In place on
+ * qkv, laid out as for glint_attention_prepare:
+ * [Q: heads x head_dim][K: kv_heads x head_dim][V].
+ *   every Q head vector and K head vector is RMS-normalised over head_dim
+ *   with q_norm / k_norm ([1, head_dim]) and `eps` as glint_attention_prepare
+ *   does (a NULL norm: that side is not normalised), then rotated in pairs
+ *   (i, i + head_dim / 2), the first half of the pairs by the row's position
+ *   down the grid, the second half by its position across:
+ *     q = head_dim / 4
+ *     angle[t][i] = pos_y[t] * rope_theta^(-2i / (2q))          i <  q
+ *                 = pos_x[t] * rope_theta^(-2(i - q) / (2q))    q <= i < 2q
+ *     v'[i]                = v[i] * cos - v[i + head_dim/2] * sin
+ *     v'[i + head_dim/2]   = v[i + head_dim/2] * cos + v[i] * sin
+ *   V is left as it is.
+ * head_dim is a multiple of 4. pos_y, pos_x [T]: each row's patch position
+ * (for a frame in merge-block order, the (y, x) of the formula above). */
+int glint_attention_prepare_axial(glint_device* dev, glint_buffer* qkv, const glint_attn_shape* shape,
+                                  const glint_tensor* q_norm, const glint_tensor* k_norm, float eps,
+                                  double rope_theta, const int32_t* pos_y, const int32_t* pos_x);
+
+/* SYNC. glint_graph_run with some embedding rows replaced before the first
+ * block:
+ *   h = embed(ids); glint_scatter(features, rows, n_rows, h); every block in
+ *   order; the read as glint_graph_run.
+ * features [n_rows, d] (the vision features of the request, in placeholder
+ * order), rows the placeholder tokens' positions in ids. For a vocabulary
+ * graph (glint_graph_create). A backend without
+ * GLINT_FEATURE_GRAPH_FEATURES is driven at the block level for requests
+ * with media: embed, scatter, the blocks, gather, norm, head. */
+int glint_graph_run_features(glint_device* dev, const glint_graph* graph, const glint_forward_request* req,
+                             const glint_buffer* features, const int32_t* rows, uint64_t n_rows, float* out);
 
 #ifdef __cplusplus
 }

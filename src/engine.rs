@@ -37,6 +37,10 @@ pub struct Options<'a> {
     /// The family of a file whose manifest predates the field.
     pub family: Option<&'a str>,
     pub level: Option<Level>,
+    /// The vision section, when it is a file of its own.
+    pub vision: Option<&'a Path>,
+    /// What requests may carry as media (count, size, the folder paths are read from).
+    pub media: crate::media::Limits,
 }
 
 impl Engine {
@@ -47,12 +51,21 @@ impl Engine {
         let st = SafeTensors::open(&model_file)?;
         let manifest = Manifest::from_file(&st)?;
         let family = family::of(&manifest, o.family).with_context(|| model_file.display().to_string())?;
-        let src = Source { manifest: Some(&manifest), release: o.release };
+        let src = Source { manifest: Some(&manifest), release: o.release, vision: o.vision };
         let mut text = family.text(&src, o.max_tokens)?;
         let model = family.load(dev, &st, &src, o.level).with_context(|| format!("loading {}", model_file.display()))?;
         if caps.max_rows > 0 {
             text.limit_tokens(caps.max_rows as usize);
         }
+        let media = model.takes_media();
+        if let Some(files) = &o.media.files {
+            files.check().map_err(|e| anyhow::anyhow!("--ffmpeg: {e}"))?;
+        }
+        match &media {
+            Ok(()) => eprintln!("gds: media is served (the vision tower runs in float on the {} backend)", dev.name()),
+            Err(why) => eprintln!("gds: media is not served: {why}"),
+        }
+        text.media(media.map(|()| o.media.clone()));
         let model_name = o.model_name.clone().or_else(|| manifest.model.clone()).unwrap_or_else(|| {
             let stem = model_file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             stem.trim_end_matches(".safetensors").to_string()
@@ -75,13 +88,106 @@ impl Engine {
         })?;
         let mut answers = Map::new();
         for ((name, q), p) in prep.questions.iter().zip(&probabilities) {
-            answers.insert(name.clone(), self.family.answer(q, p));
+            answers.insert(name.clone(), self.text.answer(q, p));
         }
         Ok(json!({
             "model": self.model_name,
             "answers": answers,
             "usage": {"input_tokens": prep.input_tokens, "output_tokens": 0},
         }))
+    }
+
+    /// Most requests one batch call may hold.
+    pub const MAX_BATCH: usize = 64;
+
+    /// `POST /v1/systemone/batch`: `{"requests": [<a systemone body>, ...]}`.
+    /// Each is validated, run and answered on its own, in order; one that is
+    /// refused has its error object in its place and the others still run.
+    pub fn batch(&self, body: &Value, cancel: Option<&AtomicBool>) -> Result<Value, Refusal> {
+        let Some(requests) = body.get("requests").and_then(Value::as_array).filter(|a| !a.is_empty()) else {
+            return Err(Refusal::Invalid("\"requests\" must be a non-empty list of request bodies".into()));
+        };
+        if requests.len() > Self::MAX_BATCH {
+            return Err(Refusal::Invalid(format!("{} requests; a batch holds at most {}", requests.len(), Self::MAX_BATCH)));
+        }
+        let mut responses = Vec::with_capacity(requests.len());
+        let (mut input_tokens, mut refused) = (0u64, 0usize);
+        for r in requests {
+            match self.decide(r, cancel) {
+                Ok(mut v) => {
+                    input_tokens += v["usage"]["input_tokens"].as_u64().unwrap_or(0);
+                    if let Some(o) = v.as_object_mut() {
+                        o.shift_remove("model");
+                    }
+                    responses.push(v);
+                }
+                Err(Refusal::Cancelled) => return Err(Refusal::Cancelled),
+                Err(e) => {
+                    if let Refusal::Failed(err) = &e {
+                        eprintln!("gds: batch request failed: {err:#}");
+                    }
+                    refused += 1;
+                    responses.push(e.body());
+                }
+            }
+        }
+        Ok(json!({
+            "model": self.model_name,
+            "responses": responses,
+            "usage": {"input_tokens": input_tokens, "output_tokens": 0, "requests": requests.len(), "refused": refused},
+        }))
+    }
+
+    /// `POST /v1/tokens`: what a request would cost, without running the
+    /// model: its tokens (media included), its forward passes, and each
+    /// media item as the model's processor sized it. The request is
+    /// validated exactly as `/v1/systemone` validates it.
+    pub fn tokens(&self, body: &Value) -> Result<Value, Refusal> {
+        let prep = self.text.prepare(body)?;
+        let media: Vec<Value> = prep
+            .visuals
+            .iter()
+            .map(|v| {
+                json!({
+                    "type": if v.video { "video" } else { "image" },
+                    "frames": v.frames.len(),
+                    "patch_grid": v.frames.first().map(|f| json!([f.grid_h, f.grid_w])),
+                })
+            })
+            .collect();
+        Ok(json!({
+            "model": self.model_name,
+            "input_tokens": prep.input_tokens,
+            "max_tokens": self.text.max_tokens(),
+            "passes": prep.sequences.iter().map(|s| json!({"tokens": s.ids.len(), "questions": s.slots.len()})).collect::<Vec<_>>(),
+            "questions": prep.questions.len(),
+            "media": media,
+        }))
+    }
+
+    /// `GET /v1/capabilities`: what this server, with this model on this
+    /// device, takes and answers.
+    pub fn capabilities(&self) -> Value {
+        let mut out = json!({
+            "model": self.model_name,
+            "family": self.family.name(),
+            "backend": self.device.name(),
+        });
+        if let (Some(o), Value::Object(c)) = (out.as_object_mut(), self.text.capabilities()) {
+            o.extend(c);
+            o.insert(
+                "endpoints".into(),
+                json!({
+                    "POST /v1/systemone": "one request: a state, its media, named questions",
+                    "POST /v1/systemone/batch": format!("{{\"requests\": [...]}}, at most {}, answered in order", Self::MAX_BATCH),
+                    "POST /v1/tokens": "a request's token count and media sizes, without running the model",
+                    "GET /v1/capabilities": "this object",
+                    "GET /v1/models": "the model's name",
+                    "GET /health": "liveness",
+                }),
+            );
+        }
+        out
     }
 
     /// Validate, run and answer one request body.

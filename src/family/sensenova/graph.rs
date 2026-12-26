@@ -5,7 +5,7 @@
 
 use crate::backend::{
     AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, Mask, Quant, Rows, Tensor, Weight, DTYPE_BF16, DTYPE_F16, DTYPE_F32,
-    BLOCK_FFN, BLOCK_GATED_ATTENTION, BLOCK_GDN, FEATURE_FULL_ATTENTION,
+    BLOCK_FFN, BLOCK_GATED_ATTENTION, BLOCK_GDN, FEATURE_BRANCH, FEATURE_FULL_ATTENTION,
     FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE, OP_GATE, OP_GDN,
 };
 use crate::d1q::{Manifest, SafeTensors};
@@ -141,8 +141,8 @@ fn needs(level: Level) -> Features {
     let blocks = (1 << BLOCK_GDN) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
     match level {
         Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN, block_kinds: 0, flags: 0 },
-        Level::Blocks => Features { level: 2, ops: 0, block_kinds: blocks, flags: FEATURE_PRENORM | FEATURE_FULL_ATTENTION },
-        Level::Graph => Features { level: 2, ops: 0, block_kinds: blocks, flags: FEATURE_PRENORM | FEATURE_FULL_ATTENTION },
+        Level::Blocks => Features { level: 2, ops: 0, block_kinds: blocks, flags: FEATURE_PRENORM | FEATURE_BRANCH | FEATURE_FULL_ATTENTION },
+        Level::Graph => Features { level: 2, ops: 0, block_kinds: blocks, flags: FEATURE_PRENORM | FEATURE_BRANCH | FEATURE_FULL_ATTENTION },
     }
 }
 

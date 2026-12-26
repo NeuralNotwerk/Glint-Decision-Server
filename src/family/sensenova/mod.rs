@@ -39,45 +39,6 @@ impl Family for SenseNova {
         Ok(Box::new(SenseNovaModel { model: Model::load(dev, file, spec, level)? }))
     }
 
-    fn answer(&self, q: &Question, p: &[f64]) -> Value {
-        let n = p.len();
-        let mut best = 0;
-        for i in 1..n {
-            if p[i] > p[best] { best = i; }
-        }
-        match q {
-            Question::Noul { .. } => {
-                let true_index = match q {
-                    Question::Noul { criteria: Some(c), .. } => c.keys().position(|k| k == "true").unwrap_or(1),
-                    _ => 1,
-                };
-                json!({"type": "noul", "noul": p[true_index]})
-            }
-            Question::Choice { criteria, .. } => {
-                let confidence = if n == 1 { 1.0 } else { ((n as f64 * p[best] - 1.0) / (n as f64 - 1.0)).max(0.0) };
-                let mut probabilities = Map::new();
-                for ((name, _), probability) in criteria.iter().zip(p) {
-                    probabilities.insert(name.clone(), json!(probability));
-                }
-                json!({"type": "choice", "choice": criteria[best].0, "probabilities": probabilities, "confidence": confidence})
-            }
-            Question::Score { criteria, .. } => {
-                let score: f64 = p.iter().enumerate().map(|(i, probability)| i as f64 * probability).sum();
-                let center = best as f64;
-                let distance: f64 = p.iter().enumerate().map(|(i, probability)| probability * (i as f64 - center).abs()).sum();
-                let midpoint = (n - 1) as f64 / 2.0;
-                let uniform: f64 = (0..n).map(|i| (i as f64 - midpoint).abs()).sum::<f64>() / n as f64;
-                let confidence = if n == 1 { 1.0 } else { (1.0 - distance / uniform).max(0.0) };
-                let mut probabilities = Map::new();
-                let mut legend = Map::new();
-                for (i, (level, probability)) in criteria.iter().zip(p).enumerate() {
-                    probabilities.insert(i.to_string(), json!(probability));
-                    legend.insert(i.to_string(), level.clone());
-                }
-                json!({"type": "score", "score": score, "legend": legend, "probabilities": probabilities, "confidence": confidence})
-            }
-        }
-    }
 }
 
 pub struct HfTokenizer(tokenizers::Tokenizer);
@@ -140,12 +101,55 @@ impl Text for SenseNovaText {
             questions,
             sequences: packed.sequences,
             readouts: packed.readouts,
+            slot_readouts: Vec::new(),
             temperatures: vec![1.0; n],
             input_tokens: packed.input_tokens,
+            visuals: Vec::new(),
         })
     }
     fn max_tokens(&self) -> usize { self.max_tokens }
     fn limit_tokens(&mut self, n: usize) { self.max_tokens = self.max_tokens.min(n); }
+    fn answer(&self, q: &Question, p: &[f64]) -> Value {
+        let n = p.len();
+        let mut best = 0;
+        for i in 1..n {
+            if p[i] > p[best] { best = i; }
+        }
+        match q {
+            Question::Noul { .. } => {
+                let true_index = match q {
+                    Question::Noul { criteria: Some(c), .. } => c.keys().position(|k| k == "true").unwrap_or(1),
+                    _ => 1,
+                };
+                json!({"type": "noul", "noul": p[true_index]})
+            }
+            Question::Choice { criteria, .. } => {
+                let confidence = if n == 1 { 1.0 } else { ((n as f64 * p[best] - 1.0) / (n as f64 - 1.0)).max(0.0) };
+                let mut probabilities = Map::new();
+                for ((name, _), probability) in criteria.iter().zip(p) {
+                    probabilities.insert(name.clone(), json!(probability));
+                }
+                json!({"type": "choice", "choice": criteria[best].0, "probabilities": probabilities, "confidence": confidence})
+            }
+            Question::Score { criteria, .. } => {
+                let score: f64 = crate::readout::fsum(p.iter().enumerate().map(|(i, probability)| i as f64 * probability));
+                let center = best as f64;
+                let distance: f64 = crate::readout::fsum(p.iter().enumerate().map(|(i, probability)| probability * (i as f64 - center).abs()));
+                let midpoint = (n - 1) as f64 / 2.0;
+                let uniform: f64 = crate::readout::fsum((0..n).map(|i| (i as f64 - midpoint).abs())) / n as f64;
+                let confidence = if n == 1 { 1.0 } else { (1.0 - distance / uniform).max(0.0) };
+                let mut probabilities = Map::new();
+                let mut legend = Map::new();
+                for (i, (level, probability)) in criteria.iter().zip(p).enumerate() {
+                    probabilities.insert(i.to_string(), json!(probability));
+                    let value = serde_json::from_str(level).unwrap_or_else(|_| Value::String(level.clone()));
+                    legend.insert(i.to_string(), value);
+                }
+                json!({"type": "score", "score": score, "legend": legend, "probabilities": probabilities, "confidence": confidence})
+            }
+            _ => crate::readout::answer(q, p),
+        }
+    }
 }
 
 pub struct SenseNovaModel { pub model: Model }

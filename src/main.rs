@@ -26,9 +26,62 @@ struct Release {
     /// The model release's folder: tokenizer.json, config.json, and (when it has them) tokenizer_config.json, calibration.json
     #[arg(long)]
     release: PathBuf,
-    /// Longest input, in tokens; a longer request gets HTTP 400
+    /// Longest input, in tokens (picture tokens included); a longer request gets HTTP 400
     #[arg(long, default_value_t = 32768)]
     max_tokens: usize,
+    #[command(flatten)]
+    media: Media,
+}
+
+/// What a request may carry as media. Pictures come inline (data URLs,
+/// base64); gds never fetches a URL.
+#[derive(Args)]
+struct Media {
+    /// Folder that {"path": ...} media items are read from. Without it, paths are refused
+    #[arg(long)]
+    media_dir: Option<PathBuf>,
+    /// Most media items in one request (a video counts once)
+    #[arg(long, default_value_t = 8)]
+    max_media: usize,
+    /// Most frames in one video
+    #[arg(long, default_value_t = 64)]
+    max_frames: usize,
+    /// Largest picture, in encoded bytes
+    #[arg(long, default_value_t = 16 << 20)]
+    max_media_bytes: usize,
+    /// Largest picture or video frame, in decoded pixels (width x height)
+    #[arg(long, default_value_t = 40_000_000)]
+    max_image_pixels: usize,
+    /// The ffmpeg program (ffprobe beside it), run as a separate process to decode video files. Without it, a video is taken as its frames only
+    #[arg(long)]
+    ffmpeg: Option<PathBuf>,
+    /// Largest video file, in bytes
+    #[arg(long, default_value_t = 32 << 20)]
+    max_video_bytes: usize,
+    /// Longest video file, in seconds
+    #[arg(long, default_value_t = 300.0)]
+    max_video_seconds: f64,
+    /// Longest one decode of a video file may take, in seconds
+    #[arg(long, default_value_t = 60.0)]
+    video_timeout: f64,
+}
+
+impl Media {
+    fn limits(&self) -> glint::media::Limits {
+        glint::media::Limits {
+            max_items: self.max_media,
+            max_frames: self.max_frames,
+            max_bytes: self.max_media_bytes,
+            max_pixels: self.max_image_pixels,
+            dir: self.media_dir.clone(),
+            files: self.ffmpeg.clone().map(|ffmpeg| glint::media::clip::Files {
+                ffmpeg,
+                max_bytes: self.max_video_bytes,
+                max_seconds: self.max_video_seconds,
+                timeout: self.video_timeout,
+            }),
+        }
+    }
 }
 
 #[derive(Args)]
@@ -56,6 +109,9 @@ struct Load {
     /// The model family, for a file whose manifest does not name one
     #[arg(long)]
     family: Option<String>,
+    /// The model's vision section, when the model file has none (calib/vision_pack.py writes it). Without one, media is refused
+    #[arg(long)]
+    vision: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -106,6 +162,38 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Compare the vision features of each request's media with the release's float model
+    Vision {
+        #[command(flatten)]
+        load: Load,
+        #[arg(long)]
+        requests: PathBuf,
+        /// Reference features (calib/vision_ref.py): its .safetensors
+        #[arg(long)]
+        expect: PathBuf,
+        /// Largest relative error of a request's features
+        #[arg(long, default_value_t = 1e-3)]
+        tolerance: f64,
+    },
+    /// Compare each request's tokens and pixel tensors with the release's own processor
+    Media {
+        #[command(flatten)]
+        release: Release,
+        /// The model family whose processor is run
+        #[arg(long, default_value = "d1")]
+        family: String,
+        #[arg(long)]
+        requests: PathBuf,
+        /// Reference dump to compare with (calib/media_ref.py): its .jsonl
+        #[arg(long)]
+        expect: PathBuf,
+        /// The reference dump's pixel tensors (.safetensors)
+        #[arg(long)]
+        expect_pixels: PathBuf,
+        /// Largest difference a pixel value may show, in 8-bit levels, for pictures stored lossy (JPEG); lossless pictures must be equal
+        #[arg(long, default_value_t = 0.0)]
+        lossy_levels: f64,
+    },
     /// Describe a backend's device: precisions, preferred level and build
     Backend {
         #[arg(long, default_value = "cpu")]
@@ -136,6 +224,8 @@ fn load(l: &Load) -> Result<Engine> {
             model_name: l.model_name.clone(),
             family: l.family.as_deref(),
             level: Level::parse(&l.level)?,
+            vision: l.vision.as_deref(),
+            media: l.release.media.limits(),
         },
     )?;
     let level = engine.model.lock().unwrap().level();
@@ -174,8 +264,18 @@ fn run() -> Result<bool> {
             Ok(ok)
         }
         Command::Tokens { release, family, requests, expect, out } => {
-            let text = family::find(&family)?.text(&Source { manifest: None, release: &release.release }, release.max_tokens)?;
+            let mut text = family::find(&family)?.text(&Source { manifest: None, release: &release.release, vision: None }, release.max_tokens)?;
+            text.media(Ok(release.media.limits()));
             glint::check::tokens(text.as_ref(), &requests, expect.as_deref(), out.as_deref())
+        }
+        Command::Vision { load: l, requests, expect, tolerance } => {
+            let engine = load(&l)?;
+            glint::check::vision(&engine, &requests, &expect, tolerance)
+        }
+        Command::Media { release, family, requests, expect, expect_pixels, lossy_levels } => {
+            let mut text = family::find(&family)?.text(&Source { manifest: None, release: &release.release, vision: None }, release.max_tokens)?;
+            text.media(Ok(release.media.limits()));
+            glint::check::media(text.as_ref(), &requests, &expect, &expect_pixels, lossy_levels)
         }
         Command::Backend { backend, backend_dir, backend_opt } => {
             let dev = open(&backend, backend_dir.as_ref(), &backend_opt)?;

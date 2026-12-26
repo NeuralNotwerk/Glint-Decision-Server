@@ -215,8 +215,43 @@ Output-referred signal to noise of the 8-bit quantizer, mean over the layers,
 before and after: residual inputs 36-39 dB to 42-45 dB, `ffn_mid` 34.1 to
 39.4, `attn_out` 35.4 to 36.9, `gdn_out` 34.4 to 35.1. The gated delta net's
 output projection is what remains: its input is uneven per head, and the only
-free factor there is per value channel. A gated norm weight of `[Hv, Dv]`
-in place of `[1, Dv]` would give that freedom and is not in the ABI.
+free factor there is per value channel.
+
+Tried and not adopted: a gated norm weight per value head (`[Hv, Dv]` in
+place of `[1, Dv]`), which gives that input one factor per channel. In the
+Python simulation only (`EQ_PER_HEAD=1 eq.py`, the 24 `out_proj` matrices
+solved again), the noise at those inputs fell as intended, 35.1 to 38.3 dB,
+and the answers barely moved: mean 0.0126 against 0.0131, 99th percentile
+0.051 against 0.056, 19 decisions changed against 18 (same 204 requests,
+against the float model). That is no clear gain, so the ABI was left alone.
+A per-matrix signal-to-noise figure says where the quantizer is coarse, not
+how much that matters at the read-out.
+
+Where the remaining drift comes from (`ablate.py` on `w8a8e`, Python
+simulation, 71 of the evaluation requests, 268 answers, against the float
+model):
+
+| Activations left float at | Mean | 99th pct | Largest | Decisions changed |
+|---|---|---|---|---|
+| nowhere (`w8a8e` as built) | 0.0103 | 0.047 | 0.066 | 8 |
+| the gated delta nets' outputs (24 inputs) | 0.0104 | 0.046 | 0.055 | 7 |
+| the attention outputs (8) | 0.0103 | 0.046 | 0.071 | 5 |
+| the feed-forward middles (32) | 0.0106 | 0.058 | 0.077 | 3 |
+| the residual inputs (64) | 0.0093 | 0.041 | 0.057 | 6 |
+| everywhere (integer weights only) | 0.0046 | 0.028 | 0.034 | 2 |
+
+The 8-bit weights alone leave the model as close to its float form as d1's
+whole 8-bit build is to its own (0.005). The rest is the activation
+quantizers, and it does not belong to any one kind of them: taking the noise
+away from a quarter or half of the inputs changes nothing measurable, taking
+it away from all of them halves the drift. Once any quantizer is in the
+pass, a value near a rounding boundary lands on the other side, that is a
+whole step, and the layers after it carry the difference on; fewer or finer
+quantizers at some inputs do not stop it. So no change that keeps 8-bit
+activations (another equalisation, a float input here or there) is expected
+to move the figures; what would is activations wider than 8 bits at every
+input (two-term codes, twice the integer work and an ABI addition), or
+training with the quantizers in the loop. Neither is done.
 
 ## Results
 

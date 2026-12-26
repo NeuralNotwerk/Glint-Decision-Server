@@ -235,7 +235,10 @@ pub fn parse(body: &Value) -> Result<Vec<Asked>, Refusal> {
                 }
                 let q = Question::Choice {
                     instructions: structured_text(&instructions)?,
-                    criteria: options.iter().map(|(k, v)| (k.clone(), if v.is_null() { None } else { Some(v.clone()) })).collect(),
+                    criteria: options.iter().map(|(k, v)| {
+                        let description = if v.is_null() { None } else { Some(pyjson::dumps_compact(v)) };
+                        (k.clone(), description)
+                    }).collect(),
                 };
                 (q, options)
             }
@@ -250,7 +253,10 @@ pub fn parse(body: &Value) -> Result<Vec<Asked>, Refusal> {
                     }
                     options.push((i.to_string(), v.clone()));
                 }
-                let q = Question::Score { instructions: structured_text(&instructions)?, criteria: a.clone() };
+                let q = Question::Score {
+                    instructions: structured_text(&instructions)?,
+                    criteria: a.iter().map(pyjson::dumps_compact).collect(),
+                };
                 (q, options)
             }
             _ => unreachable!(),
@@ -323,7 +329,14 @@ impl<T: Encode> Prompt<T> {
                 return Err(Refusal::Failed(anyhow!("the release prompt does not end in its read-out token")));
             }
             let group = vec![1; ids.len()];
-            sequences.push(Sequence { first: k, ids: ids.clone(), state_len: 0, group, ends: vec![ids.len() - 1] });
+            sequences.push(Sequence {
+                first: k,
+                ids: ids.clone(),
+                state_len: 0,
+                group,
+                ends: vec![ids.len() - 1],
+                slots: vec![vec![ids.len() - 1]],
+            });
             let selected = a.options.iter().enumerate().map(|(i, _)| {
                 Ok(i as u32)
             }).collect::<Result<Vec<_>, Refusal>>()?;

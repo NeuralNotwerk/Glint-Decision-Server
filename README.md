@@ -13,6 +13,11 @@ for bit, and the CPU backend's answers on 639 real requests sit as close to
 the float model as the Python simulation's. No AMD, NVIDIA, Apple or Vulkan
 backend exists yet. See [State of each part](#state-of-each-part).
 
+d1 is a vision-language model, and on the CPU backend `gds` now serves it
+as one: pictures and video in a request, the `box` and `boxes` questions,
+with the vision tower in float beside the integer language model. See
+[Pictures and video](#pictures-and-video).
+
 ## What a decision model is
 
 A generative model writes an answer one token at a time. A decision model
@@ -38,7 +43,9 @@ it replies with numbers you can threshold, combine and audit.
 
 Question types are `noul` (yes/no), `choice` (one of several named options)
 and `score` (an ordinal scale). Several questions about the same text share
-one pass.
+one pass. A model that reads pictures takes them in the same request, and
+answers where something is (`box`, `boxes`) the same way: as distributions
+read in one pass, with a confidence.
 
 These models are used as gates in front of, or in place of, a large language
 model: routing, verification, filtering, relevance, "is this worth an
@@ -147,6 +154,7 @@ CPU reference and measures its rate on the real device (`kernels/probe/`).
 | Answers, HIP backend | All 639 evaluation requests (3,333 answers) against the Python simulation of the same file: 8-bit build mean 0.0054, 99th percentile 0.030, largest 0.081, 11 decisions changed; mixB 0.0091 / 0.049 / 0.117, 33 changed. Both within the holds. mixA (0.019, 57 changed) and the fully 4-bit build (0.032, 114 changed) are over them. |
 | Answers, CUDA backend | All 639 evaluation requests (3,333 answers) against the Python simulation of the same file: 8-bit build mean 0.0055, 99th percentile 0.032, largest 0.085, 18 decisions changed; mixB 0.0092 / 0.047 / 0.115, 27 changed. Both within the holds. mixA and the fully 4-bit build are over them (328-answer sample: mean 0.019 and 0.033). |
 | Answers, SYCL backend, 8-bit build | 42 evaluation requests: mean 0.0044, largest 0.032 from the Python simulation. Not yet run on the full set. |
+| Pictures and video (`d1`, CPU backend) | Served: PNG and JPEG pictures, video as frames or (with `--ffmpeg`) as a file; `box`, `boxes`, multiple choice and ranged `number` questions. The processor is the release's token for token and pixel for pixel (45 requests, 90 M pixel values, largest difference 0). The vision tower runs in float from the release's own weights: features within 2.7e-5 of the float model's, answers at mean 0.0041 from it on 352 answers (text: 0.0049), 1 decision changed. No device backend implements the vision operations yet (ABI feature level 3); they serve text as before and refuse media. `docs/multimodal.md`. |
 | HTTP server | Serves on both backends; a request whose caller has gone is dropped before or between device calls. One request runs at a time; no scheduling of short against long requests yet. |
 | Model families | Two: `d1` (LiquidAI d1 / LFM3) and `decider4b` (roudone/Decider-4B: a Qwen3.5-4B trunk of gated-delta-net and gated attention layers with a pointer head). The core holds nothing family-specific; a file names its family in its manifest and is refused if this build lacks it. One `gds` binary serves either; one process holds one model, so two models are two processes. |
 | `decider4b`: prompt and tokens | Token for token the release's own code on 1,143 real requests (727k tokens) and 48 synthetic corner cases, including the 95 requests both refuse for the release's size limits. |
@@ -243,23 +251,102 @@ that depend on the backend's float precision; `--tolerance` overrides them.
 The API is the one the llama.cpp server gives for this model: the same request
 and response JSON with `usage`, HTTP 400 with an `error` object for a bad
 request or an over-long input (`--max-tokens`), `GET /health`. Question types
-served: `noul`, `choice`, `score` (both families). Not served: multiple choice, the typed
-reads (`text`, `number`, `date`, `box`, `boxes`) and media.
+served: `noul`, `choice`, `score` (both families); for `d1` also multiple
+choice, a `number` estimated on a `range`, and, with a picture, `box` and
+`boxes`. Not served: the reads from the state (`text`, `number` without a
+range, `date`), audio.
 
+### Endpoints
+
+| Endpoint | |
+|---|---|
+| `POST /v1/systemone` | One request: a `state`, its `media` if any, named `questions`. The route the llama.cpp server gives; unchanged for requests without media. |
+| `POST /v1/systemone/batch` | `{"requests": [<a systemone body>, ...]}`, 64 at most, answered in order: `{"model", "responses": [...], "usage"}`. A refused request has its `error` object in its place; the others still run. |
+| `POST /v1/tokens` | A systemone body in; its token count (media included), forward passes and media sizes out, without running the model. Validates exactly as `/v1/systemone` does. |
+| `GET /v1/capabilities` | What this server takes: the model, family and backend, the question types, whether media is served (and if not, why), the limits, the endpoints. |
+| `GET /v1/models`, `GET /health`, `GET /healthz` | The model's name; liveness. |
+
+### Pictures and video
+
+For a model with a vision tower (`d1`), on a backend with ABI feature level
+3 (today: the CPU backend):
+
+    python3 calib/vision_pack.py <release folder> d1-2b.vision.safetensors
+    gds serve --model <file.d1q.safetensors> --vision d1-2b.vision.safetensors \
+              --release <release folder> --listen <addr:port> --backend cpu \
+              [--media-dir <folder>] [--ffmpeg <path to ffmpeg>]
+
+    POST /v1/systemone
+    {
+      "state": "A shelf in the store room.",
+      "media": [
+        "data:image/png;base64,iVBORw0...",
+        {"type": "image", "path": "shelf/cam3.png"},
+        {"type": "video", "fps": 30, "frames": ["data:image/png;base64,...", "..."]},
+        {"type": "video", "data": "data:video/mp4;base64,AAAAIGZ0eXA..."}
+      ],
+      "questions": {
+        "damaged": {"type": "noul", "instructions": "Is any box damaged?"},
+        "red_one": {"type": "box", "instructions": "The red box."},
+        "all": {"type": "boxes", "instructions": "Every box.", "max": 4}
+      }
+    }
+
+    "red_one": {"type": "box", "box": {"top": 0.212, "bottom": 0.538, "left": 0.1, "right": 0.42},
+                "found": 0.97, "confidence": 0.81}
+
+- The vision weights are the release's own, copied byte for byte by
+  `calib/vision_pack.py` into a file every build of the model shares
+  (`--vision`), or into a copy of a model file (`--into`). Nothing in them is
+  quantized. A server without them serves text and refuses media.
+- Pictures are PNG or JPEG, inline as a `data:` URL or base64. **gds never
+  fetches a URL**: any other scheme is HTTP 400. `{"path": ...}` is taken
+  only with `--media-dir`, and only for files under that folder.
+- A video is its frames with their `fps`, or, with `--ffmpeg`, a file
+  (MP4 / MOV, WebM / Matroska; H.264, HEVC, VP8, VP9, AV1, MPEG-4). gds
+  links no video decoder: it runs the FFmpeg you name as a separate,
+  short-lived process that may open that one file and nothing else, and has
+  only the frames the model samples decoded.
+- Limits (HTTP 400 beyond them): `--max-media` 8 items, `--max-frames` 64,
+  `--max-media-bytes` 16 MiB a picture, `--max-image-pixels` 40 M,
+  `--max-video-bytes` 32 MiB, `--max-video-seconds` 300, `--video-timeout`
+  60 s, and `--max-tokens` for the whole sequence, picture tokens included.
+- `gds media` holds the processor to the release's (tokens and pixels);
+  `gds vision` holds the tower's output to the float model's.
+
+`docs/multimodal.md` has the contract in full, the design, every gate's
+figures, what a device backend must implement, and what is not done.
+
+
+## Converted models
+
+Calibrated `d1q` files for both families, with the small release files `gds` reads beside them and each model's
+own licence:
+
+| Model | Repository | Builds |
+|---|---|---|
+| LiquidAI d1-2B | [NeuralNotwerk/d1-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q) | 8-bit (`w8a8`), mixed 4-bit (`mixB`) |
+| roudone/Decider-4B | [NeuralNotwerk/Decider-4B-Glint-d1q](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q) | equalised 8-bit (`w8a8e`) |
+
+Golden-vector files are not published: they hold a real request. `calib/golden.py` makes one from your own.
 
 ## What is here
 
 | Path | Contents |
 |---|---|
 | `src/` | The host (Rust). A generic core: the HTTP server, the `/v1/systemone` contract, backend loading, `gds check`. Model families under `src/family/` supply the prompt, the layer graph and the answer read; `d1` (LiquidAI d1 / LFM3) and `decider4b` (roudone/Decider-4B). No device or vendor code. |
+| `src/media/` | Media in a request, for every family: sources and limits (inline only, or files under a named folder; nothing is fetched), PNG and JPEG decoding, the two resamplers the releases use, and video files through FFmpeg as a separate process. `src/family/d1/vision.rs` and `tower.rs` are d1's processor and vision tower. |
 | `kernels/glint_backend.h` | The one C ABI between the host and a device backend, with the reasoning for its shape. |
 | `kernels/cpu/` | CPU backend (`libglint_cpu.so`): plain C++, exact integer sums, float32 around them. The device-free oracle, and a supported way to serve: the integer GEMM picks an exact SIMD kernel at run time (AVX2 tested; AVX-512, VNNI and NEON kernels written but never run on such hardware, so each is checked against the scalar kernel when the device opens). |
 | `kernels/sycl/` | Intel SYCL backend (`libglint_sycl.so`): stage and block levels, ABI feature level 2 (conformance only so far). See its README for build, options and measurements. |
 | `kernels/hip/`, `kernels/cuda/`, `kernels/vulkan/` | The AMD, NVIDIA and Vulkan backends, each with its own README (build, options, measurements). |
 | `kernels/probe/` | SYCL ESIMD program that checks `dpas` at every precision against a CPU reference and measures its rate. |
-| `calib/` | The `d1q` integer format and its calibration: GPTQ-solved codes, one scale per weight row, no zero point, Hadamard-rotated activations. No weight is ever rounded. Also `tokens_ref.py` (the release's own token ids, for `gds tokens --expect`) and `edge_requests.py` (synthetic prompt corner cases). `calib/decider4b/` is the same for Decider-4B, with its channel equalisation. |
+| `calib/` | The `d1q` integer format and its calibration: GPTQ-solved codes, one scale per weight row, no zero point, Hadamard-rotated activations. No weight is ever rounded. Also `vision_pack.py` (the vision weights, copied), `media_ref.py` and `vision_ref.py` (the release's own tokens, pixels, features and answers for requests with media), `tokens_ref.py` (the release's own token ids, for `gds tokens --expect`) and `edge_requests.py` (synthetic prompt corner cases). `calib/decider4b/` is the same for Decider-4B, with its channel equalisation. |
 | `skills/` | `glint-add-model`: an agent skill (a `SKILL.md`) with the whole procedure for adding a model or a new family, from reading the release to proving it on every backend. |
+| `AGENTS.md`, `docs/codemap/` | Guidance for coding agents, and call graphs of the project made by [cgg](https://github.com/NeuralNotwerk/cgg) on every commit (`scripts/codemap.sh`, `.githooks/pre-commit`) |
+| `AGENTS.md`, `docs/codemap/` | Guidance for coding agents, and call graphs of the project made by [cgg](https://github.com/NeuralNotwerk/cgg) on every commit (`scripts/codemap.sh`, `.githooks/pre-commit`) |
 | `tests/` | `backend_conformance.rs`: every ABI operation against plain arithmetic on small synthetic tensors, for any backend library. `decider4b_graph.rs`: the decider4b graph on a synthetic container, every level against the stages. `model_file.rs`: the golden check at every level (ignored unless given a model). |
+| `docs/multimodal.md` | Pictures and video: what the multimodal releases take, the request contract, the design, every gate's figures, what a device backend must implement, what is not done. |
 | `docs/` | `decider4b.md`: the second family (model, integer and float parts, ABI needs, calibration, results). Working notes: the calibration ledger, the launch-setting benchmarks and the llama.cpp SYCL review. Not yet tidied for readers outside the original machine. |
 
 
@@ -277,6 +364,10 @@ reads (`text`, `number`, `date`, `box`, `boxes`) and media.
    distance from the float model (wider activations, or a per-head factor in
    the gated delta net's output norm; both are ABI additions).
 6. Metal, ARM CPUs and Rockchip NPUs.
+7. Pictures and video: done for `d1` on the CPU backend. Open: the vision
+   operations (ABI feature level 3) on each card; the reads from the state
+   (`text`, `number`, `date`); a second multimodal family
+   (SenseNova-Decision-4B) on the shared media code.
 
 ## Data
 
