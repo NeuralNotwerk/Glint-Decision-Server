@@ -15,13 +15,18 @@
 //! never produce those five tokens: `<|name|>` in it is rewritten to
 //! `<¦name¦>` before it is tokenized.
 //!
+//! Two releases use this layout with different rules around it ([`Rules`]):
+//! Decider-4B's, above, and jaredpalmer/kev's (`kev/api.py`, `kev/model.py`,
+//! `kev/serve.py`), from which Decider-4B's code was taken before kev changed
+//! how a list of texts is rendered.
+//!
 //! The release runs one causal row per question, state + that question. Here
 //! the request is one branched sequence: the state once, then every
 //! question's branch continuing from the state's end (`Sequence::group`).
 
 use crate::contract::{Question, Refusal};
 use crate::family::Sequence;
-use crate::pyjson::py_str;
+use crate::pyjson::{is_non_finite, py_str};
 use anyhow::{anyhow, Result};
 use serde_json::Value;
 
@@ -29,7 +34,48 @@ use serde_json::Value;
 pub const SPECIAL: [&str; 5] = ["<|fim_prefix|>", "<|fim_middle|>", "<|box_start|>", "<|box_end|>", "<|fim_suffix|>"];
 pub const MAX_OPTIONS: usize = 255;
 
-/// The release server's limits (`vllm-fast-text/server.py`).
+/// Which release's request rules apply: what is refused, and how a list of texts is rendered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rules {
+    /// `jev_runtime` and `vllm-fast-text/server.py`: unknown fields are refused, instructions are required,
+    /// a score has at least two levels, and every list item loses its leading whitespace.
+    Decider,
+    /// `kev/api.py`: unknown fields are ignored, instructions may be left out, a score may have one level,
+    /// nesting past 32 levels is refused, and a text in a list keeps its leading whitespace.
+    Kev,
+}
+
+impl Rules {
+    /// The name `arch.decider.request_rules` carries in a model file. Absent = Decider-4B's.
+    pub fn named(name: Option<&str>) -> Result<Rules> {
+        match name {
+            None | Some("decider4b") => Ok(Rules::Decider),
+            Some("kev") => Ok(Rules::Kev),
+            Some(other) => Err(anyhow!("the model's request rules `{other}` are not known to this gds (it has: decider4b, kev)")),
+        }
+    }
+    fn fewest_levels(self) -> usize {
+        match self {
+            Rules::Decider => 2,
+            Rules::Kev => 1,
+        }
+    }
+}
+
+/// `kev/api.py` `MAX_DEPTH`: container levels inside one value (the state, instructions, a criterion).
+pub const KEV_MAX_DEPTH: usize = 32;
+
+/// Container levels nested inside one value: a scalar 0, `[]` 1, `{"a": [1]}` 2. The JSON parser bounds the recursion.
+fn depth(v: &Value) -> usize {
+    match v {
+        Value::Array(a) => 1 + a.iter().map(depth).max().unwrap_or(0),
+        Value::Object(o) => 1 + o.values().map(depth).max().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// The release server's limits (`vllm-fast-text/server.py`; `kev/model.py` `SERVE_MAX_*`).
+/// `usize::MAX` = the release has no such limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// State tokens, its leading delimiter included.
@@ -59,27 +105,56 @@ fn lstrip(s: &str) -> &str {
     s.trim_start_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
 }
 
+impl Limits {
+    /// What a model file that names these rules and no limits gets.
+    pub fn of(rules: Rules) -> Limits {
+        match rules {
+            Rules::Decider => Limits::default(),
+            Rules::Kev => Limits { state: 65536, row: 65536 + 8192, expanded: usize::MAX, questions: usize::MAX },
+        }
+    }
+}
+
 /// `schema.render`: a JSON value as the text the model reads. Field names are kept as labels.
-pub fn render(v: &Value, indent: usize) -> String {
+pub fn render(v: &Value, indent: usize, rules: Rules) -> String {
     let pad = "  ".repeat(indent);
     match v {
         Value::Null => String::new(),
-        Value::Array(a) => a.iter().map(|x| format!("{pad}- {}", lstrip(&render(x, indent + 1)))).collect::<Vec<_>>().join("\n"),
-        Value::Object(o) => o
+        Value::Array(a) => a
             .iter()
-            .map(|(k, x)| if x.is_object() || x.is_array() { format!("{pad}{k}:\n{}", render(x, indent + 1)) } else { format!("{pad}{k}: {}", render(x, 0)) })
+            .map(|x| match x {
+                Value::String(s) if rules == Rules::Kev => format!("{pad}- {s}"),
+                _ => format!("{pad}- {}", lstrip(&render(x, indent + 1, rules))),
+            })
             .collect::<Vec<_>>()
             .join("\n"),
+        Value::Object(o) => o
+            .iter()
+            .map(|(k, x)| if x.is_object() || x.is_array() { format!("{pad}{k}:\n{}", render(x, indent + 1, rules)) } else { format!("{pad}{k}: {}", render(x, 0, rules)) })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        // a float too large for 64 bits is Python's inf; Decider-4B's rules refuse it (`parse`)
+        Value::Number(n) if is_non_finite(n) => if n.to_string().starts_with('-') { "-inf" } else { "inf" }.into(),
         scalar => py_str(scalar),
     }
 }
 
+/// Whether a value holds a number that Python reads as an infinity.
+fn holds_infinity(v: &Value) -> bool {
+    match v {
+        Value::Array(a) => a.iter().any(holds_infinity),
+        Value::Object(o) => o.values().any(holds_infinity),
+        Value::Number(n) => is_non_finite(n),
+        _ => false,
+    }
+}
+
 /// `schema.option_text`
-fn option_text(name: &str, desc: Option<&Value>) -> String {
+fn option_text(name: &str, desc: Option<&Value>, rules: Rules) -> String {
     match desc {
         None | Some(Value::Null) => name.to_string(),
         Some(Value::String(s)) if s.is_empty() => name.to_string(),
-        Some(d) => format!("{name}: {}", render(d, 0)),
+        Some(d) => format!("{name}: {}", render(d, 0, rules)),
     }
 }
 
@@ -126,7 +201,7 @@ fn invalid<T>(msg: impl Into<String>) -> Result<T, Refusal> {
 }
 
 /// A request body as the rendered state and questions, refusing what the release's server refuses.
-pub fn parse(body: &Value, limits: &Limits) -> Result<(String, Vec<Asked>), Refusal> {
+pub fn parse(body: &Value, limits: &Limits, rules: Rules) -> Result<(String, Vec<Asked>), Refusal> {
     let Some(obj) = body.as_object() else {
         return invalid("the request body must be a JSON object with \"state\" and \"questions\"");
     };
@@ -136,14 +211,25 @@ pub fn parse(body: &Value, limits: &Limits) -> Result<(String, Vec<Asked>), Refu
             "image" if obj[key].is_null() => {}
             "media" if obj[key].is_null() || obj[key].as_array().is_some_and(Vec::is_empty) => {}
             "image" | "media" => return invalid(format!("\"{key}\" is not served by gds: text states only")),
+            _ if rules == Rules::Kev => {}
             other => return invalid(format!("unknown request field \"{other}\"")),
         }
+    }
+    if rules == Rules::Decider && holds_infinity(body) {
+        return invalid("a number in the request is too large for a 64-bit float"); // json.dumps(request, allow_nan=False)
     }
     let Some(state) = obj.get("state") else {
         return invalid("\"state\" is required (it may be text, an object, a list, or null)");
     };
+    let shallow = |v: &Value| rules != Rules::Kev || depth(v) <= KEV_MAX_DEPTH;
+    if !shallow(state) {
+        return invalid(format!("the state is nested deeper than {KEV_MAX_DEPTH} levels"));
+    }
     let Some(questions) = obj.get("questions").and_then(Value::as_object).filter(|m| (1..=limits.questions).contains(&m.len())) else {
-        return invalid(format!("\"questions\" must be an object of 1 to {} questions", limits.questions));
+        return invalid(match limits.questions {
+            usize::MAX => "\"questions\" must be an object of at least one question".to_string(),
+            n => format!("\"questions\" must be an object of 1 to {n} questions"),
+        });
     };
     let mut asked = Vec::with_capacity(questions.len());
     for (name, q) in questions {
@@ -151,14 +237,20 @@ pub fn parse(body: &Value, limits: &Limits) -> Result<(String, Vec<Asked>), Refu
         let Some(o) = q.as_object() else {
             return Err(bad(r#"a question is an object such as {"type": "noul", "instructions": "Is it urgent?"}"#));
         };
-        if let Some(k) = o.keys().find(|k| !matches!(k.as_str(), "type" | "instructions" | "criteria")) {
+        if let Some(k) = o.keys().find(|k| rules == Rules::Decider && !matches!(k.as_str(), "type" | "instructions" | "criteria")) {
             return Err(bad(&format!("unknown question field \"{k}\"")));
         }
-        let Some(instructions) = o.get("instructions") else {
-            return Err(bad("\"instructions\" is required"));
+        let instructions = match o.get("instructions") {
+            Some(i) => i,
+            None if rules == Rules::Kev => &Value::Null,
+            None => return Err(bad("\"instructions\" is required")),
         };
-        let instr = render(instructions, 0);
         let criteria = o.get("criteria");
+        // each criterion is a value of its own: the list or object that holds them is not counted
+        if !shallow(instructions) || criteria.is_some_and(|c| depth(c) > KEV_MAX_DEPTH + 1 && rules == Rules::Kev) {
+            return Err(bad(&format!("instructions or a criterion nested deeper than {KEV_MAX_DEPTH} levels")));
+        }
+        let instr = render(instructions, 0, rules);
         let (question, options) = match o.get("type").and_then(Value::as_str) {
             Some("noul") => {
                 let c = match criteria {
@@ -166,31 +258,31 @@ pub fn parse(body: &Value, limits: &Limits) -> Result<(String, Vec<Asked>), Refu
                     Some(Value::Object(m)) => Some(m),
                     Some(_) => return Err(bad(r#"a noul's "criteria", when given, is {"true": "what yes means", "false": "what no means"}"#)),
                 };
-                if c.is_some_and(|m| m.keys().any(|k| k != "false" && k != "true")) {
+                if rules == Rules::Decider && c.is_some_and(|m| m.keys().any(|k| k != "false" && k != "true")) {
                     return Err(bad("a noul's \"criteria\" keys are \"false\" and/or \"true\""));
                 }
-                let options = vec![option_text("no", c.and_then(|m| m.get("false"))), option_text("yes", c.and_then(|m| m.get("true")))];
+                let options = vec![option_text("no", c.and_then(|m| m.get("false")), rules), option_text("yes", c.and_then(|m| m.get("true")), rules)];
                 (Question::Noul { instructions: instr.clone(), criteria: c.cloned() }, options)
             }
             Some("choice") => {
                 let Some(m) = criteria.and_then(Value::as_object).filter(|m| (1..=MAX_OPTIONS).contains(&m.len())) else {
                     return Err(bad(&format!("a choice's \"criteria\" names 1 to {MAX_OPTIONS} options: {{\"billing\": \"Charges and refunds\", \"shipping\": \"Delivery\"}}")));
                 };
-                let options = m.iter().map(|(k, v)| option_text(k, Some(v))).collect();
+                let options = m.iter().map(|(k, v)| option_text(k, Some(v), rules)).collect();
                 (Question::Choice { instructions: instr.clone(), criteria: m.keys().map(|k| (k.clone(), None)).collect() }, options)
             }
             Some("score") => {
-                let Some(a) = criteria.and_then(Value::as_array).filter(|a| (2..=MAX_OPTIONS).contains(&a.len())) else {
-                    return Err(bad(&format!("a score's \"criteria\" lists 2 to {MAX_OPTIONS} levels, lowest first: [\"Can wait\", \"Today\", \"Now\"]")));
+                let Some(a) = criteria.and_then(Value::as_array).filter(|a| (rules.fewest_levels()..=MAX_OPTIONS).contains(&a.len())) else {
+                    return Err(bad(&format!("a score's \"criteria\" lists {} to {MAX_OPTIONS} levels, lowest first: [\"Can wait\", \"Today\", \"Now\"]", rules.fewest_levels())));
                 };
-                let options: Vec<String> = a.iter().map(|x| render(x, 0)).collect();
+                let options: Vec<String> = a.iter().map(|x| render(x, 0, rules)).collect();
                 (Question::Score { instructions: instr.clone(), criteria: options.clone() }, options)
             }
             _ => return Err(bad(&format!("\"type\" must be one of: {}", crate::contract::SERVED_TYPES))),
         };
         asked.push(Asked { name: name.clone(), question, instructions: instr, options });
     }
-    Ok((render(state, 0), asked))
+    Ok((render(state, 0, rules), asked))
 }
 
 pub struct Prompt<T: Encode> {
@@ -198,6 +290,7 @@ pub struct Prompt<T: Encode> {
     /// Ids of `SPECIAL`.
     ids: [u32; 5],
     pub limits: Limits,
+    pub rules: Rules,
 }
 
 /// A packed request: the one branched sequence, and per question the
@@ -210,12 +303,12 @@ pub struct Packed {
 }
 
 impl<T: Encode> Prompt<T> {
-    pub fn new(tok: T, limits: Limits) -> Result<Self> {
+    pub fn new(tok: T, limits: Limits, rules: Rules) -> Result<Self> {
         let mut ids = [0u32; 5];
         for (slot, name) in ids.iter_mut().zip(SPECIAL) {
             *slot = tok.token_id(name).ok_or_else(|| anyhow!("the tokenizer has no `{name}` token"))?;
         }
-        Ok(Prompt { tok, ids, limits })
+        Ok(Prompt { tok, ids, limits, rules })
     }
 
     fn user(&self, text: &str) -> Result<Vec<u32>, Refusal> {
@@ -282,17 +375,17 @@ mod tests {
     #[test]
     fn render_is_the_releases() {
         // each expectation is schema.render's output under CPython
-        assert_eq!(render(&json!(null), 0), "");
-        assert_eq!(render(&json!("  kept as is "), 0), "  kept as is ");
-        assert_eq!(render(&json!(true), 0), "True");
-        assert_eq!(render(&json!(3), 0), "3");
-        assert_eq!(render(&json!(2.50), 0), "2.5");
-        assert_eq!(render(&json!(1.0), 0), "1.0");
-        assert_eq!(render(&json!({"a": "x", "b": null, "c": false}), 0), "a: x\nb: \nc: False");
-        assert_eq!(render(&json!(["x", "  y", 2]), 0), "- x\n- y\n- 2");
-        assert_eq!(render(&json!({"k": {"n": 1, "m": ["p", {"q": "r", "s": [1]}]}, "z": []}), 0), "k:\n  n: 1\n  m:\n    - p\n    - q: r\n      s:\n        - 1\nz:\n");
-        assert_eq!(render(&json!([["a", "b"], []]), 0), "- - a\n  - b\n- ");
-        assert_eq!(render(&json!(["\u{1f}\u{a0}x"]), 0), "- x");
+        assert_eq!(render(&json!(null), 0, Rules::Decider), "");
+        assert_eq!(render(&json!("  kept as is "), 0, Rules::Decider), "  kept as is ");
+        assert_eq!(render(&json!(true), 0, Rules::Decider), "True");
+        assert_eq!(render(&json!(3), 0, Rules::Decider), "3");
+        assert_eq!(render(&json!(2.50), 0, Rules::Decider), "2.5");
+        assert_eq!(render(&json!(1.0), 0, Rules::Decider), "1.0");
+        assert_eq!(render(&json!({"a": "x", "b": null, "c": false}), 0, Rules::Decider), "a: x\nb: \nc: False");
+        assert_eq!(render(&json!(["x", "  y", 2]), 0, Rules::Decider), "- x\n- y\n- 2");
+        assert_eq!(render(&json!({"k": {"n": 1, "m": ["p", {"q": "r", "s": [1]}]}, "z": []}), 0, Rules::Decider), "k:\n  n: 1\n  m:\n    - p\n    - q: r\n      s:\n        - 1\nz:\n");
+        assert_eq!(render(&json!([["a", "b"], []]), 0, Rules::Decider), "- - a\n  - b\n- ");
+        assert_eq!(render(&json!(["\u{1f}\u{a0}x"]), 0, Rules::Decider), "- x");
     }
 
     #[test]
@@ -313,7 +406,7 @@ mod tests {
             "c": {"type": "choice", "instructions": "C?", "criteria": {"one": null, "two": "second", "three": 3}},
             "d": {"type": "score", "instructions": null, "criteria": ["low", 5]},
         }});
-        let (state, asked) = parse(&body, &Limits::default()).unwrap();
+        let (state, asked) = parse(&body, &Limits::default(), Rules::Decider).unwrap();
         assert_eq!(state, "t: x");
         assert_eq!(asked[0].options, ["no", "yes"]);
         assert_eq!(asked[1].options, ["no", "yes: it is"]);
@@ -326,8 +419,8 @@ mod tests {
     fn refuses_what_the_release_refuses() {
         let l = Limits::default();
         let q = json!({"q": {"type": "noul", "instructions": "x"}});
-        let refused = |body: Value| matches!(parse(&body, &l), Err(Refusal::Invalid(_)));
-        assert!(parse(&json!({"model": "m", "state": null, "questions": q}), &l).is_ok());
+        let refused = |body: Value| matches!(parse(&body, &l, Rules::Decider), Err(Refusal::Invalid(_)));
+        assert!(parse(&json!({"model": "m", "state": null, "questions": q}), &l, Rules::Decider).is_ok());
         assert!(refused(json!({"questions": q})), "no state");
         assert!(refused(json!({"state": "s", "questions": {}})));
         assert!(refused(json!({"state": "s", "questions": q, "extra": 1})));
@@ -344,10 +437,11 @@ mod tests {
 
     #[test]
     fn packs_one_state_and_a_branch_per_question() {
-        let p = Prompt::new(Chars, Limits::default()).unwrap();
+        let p = Prompt::new(Chars, Limits::default(), Rules::Decider).unwrap();
         let (state, asked) = parse(
             &json!({"state": "ab", "questions": {"x": {"type": "noul", "instructions": "q"}, "y": {"type": "choice", "instructions": "", "criteria": {"u": null}}}}),
             &p.limits,
+            p.rules,
         )
         .unwrap();
         let packed = p.pack(&state, &asked).unwrap();
@@ -367,10 +461,10 @@ mod tests {
     #[test]
     fn limits_are_the_release_servers() {
         let l = Limits { state: 4, row: 12, expanded: 20, questions: 16 };
-        let p = Prompt::new(Chars, l).unwrap();
+        let p = Prompt::new(Chars, l, Rules::Decider).unwrap();
         let ask = |state: &str, n: usize, instr: &str| {
             let qs: serde_json::Map<String, Value> = (0..n).map(|i| (format!("q{i}"), json!({"type": "noul", "instructions": instr}))).collect();
-            let (s, a) = parse(&json!({"state": state, "questions": qs}), &l).unwrap();
+            let (s, a) = parse(&json!({"state": state, "questions": qs}), &l, Rules::Decider).unwrap();
             p.pack(&s, &a).map(|x| x.sequence.ids.len())
         };
         // a branch with an empty instruction is 11 tokens: q, (o n o c), (o y e s c), d
@@ -378,5 +472,44 @@ mod tests {
         assert!(matches!(ask("abc", 1, ""), Err(Refusal::TooLong { tokens: 15, limit: 12 })), "state + question over the row limit");
         assert!(matches!(ask("abcd", 1, ""), Err(Refusal::TooLong { tokens: 5, limit: 4 })), "state with its delimiter over the state limit");
         assert!(matches!(ask("", 2, ""), Err(Refusal::TooLong { tokens: 24, limit: 20 })), "the expanded total");
+    }
+
+    #[test]
+    fn kev_rules() {
+        // each expectation is kev/api.py's under CPython
+        let k = Rules::Kev;
+        assert_eq!(render(&json!(["x", "  y", "\tz", ""]), 0, k), "- x\n-   y\n- \tz\n- ");
+        assert_eq!(render(&json!({"a": ["  p", ["  q", {"b": "  r"}]]}), 0, k), "a:\n  -   p\n  - -   q\n    - b:   r");
+        let l = Limits::of(k);
+        let refused = |body: Value| matches!(parse(&body, &l, k), Err(Refusal::Invalid(_)));
+        let q = json!({"q": {"type": "noul", "instructions": "x"}});
+        // taken: unknown fields, no instructions, other noul keys, one level, more than 16 questions
+        let (_, asked) = parse(
+            &json!({"state": "s", "extra": 1, "questions": {
+                "a": {"type": "noul", "multiple": false, "criteria": {"yes": "ignored", "true": "it is"}},
+                "b": {"type": "score", "criteria": ["only"]},
+            }}),
+            &l,
+            k,
+        )
+        .unwrap();
+        assert_eq!((asked[0].instructions.as_str(), &asked[0].options), ("", &vec!["no".to_string(), "yes: it is".to_string()]));
+        assert_eq!(asked[1].options, ["only"]);
+        let many: serde_json::Map<String, Value> = (0..40).map(|i| (format!("q{i}"), q["q"].clone())).collect();
+        assert!(!refused(json!({"state": "s", "questions": many})));
+        // refused: no state, no questions, a picture, too deep
+        assert!(refused(json!({"questions": q})));
+        assert!(refused(json!({"state": "s", "questions": {}})));
+        assert!(refused(json!({"state": "s", "questions": q, "image": "data:"})));
+        assert!(refused(json!({"state": "s", "questions": {"q": {"type": "score", "criteria": []}}})));
+        let nest = |n: usize| (0..n).fold(json!("x"), |v, _| json!([v]));
+        assert!(!refused(json!({"state": nest(32), "questions": q})));
+        assert!(refused(json!({"state": nest(33), "questions": q})));
+        assert!(!refused(json!({"state": "s", "questions": {"q": {"type": "choice", "instructions": nest(32), "criteria": {"a": nest(32)}}}})));
+        assert!(refused(json!({"state": "s", "questions": {"q": {"type": "choice", "criteria": {"a": nest(33)}}}})));
+        assert!(refused(json!({"state": "s", "questions": {"q": {"type": "noul", "instructions": nest(33)}}})));
+        assert_eq!(Rules::named(None).unwrap(), Rules::Decider);
+        assert_eq!(Rules::named(Some("kev")).unwrap(), k);
+        assert!(Rules::named(Some("other")).is_err());
     }
 }

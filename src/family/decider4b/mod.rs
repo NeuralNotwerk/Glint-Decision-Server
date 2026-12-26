@@ -17,6 +17,13 @@
 //! row per question, as the release runs it, on one that does not.
 //! `GLINT_DECIDER4B_ROWS=1` forces the second.
 //!
+//! The family also serves jaredpalmer/kev's adapters on the Qwen3.5 bases
+//! (kev-4b, kev-0.8b), the project Decider-4B's code comes from: the same
+//! trunk, prompt layout and head, with kev's own request rules
+//! (`prompt::Rules`), limits and temperature. Such a release is a LoRA and a
+//! head; `calib/decider4b` merges the LoRA into the base's weights before
+//! anything is quantized, so a model file never holds an adapter.
+//!
 //! The release folder holds `tokenizer/tokenizer.json`,
 //! `backbone/config.json` and `model_manifest.json`. A model file carries
 //! the architecture, the temperature and the request limits in its manifest
@@ -32,7 +39,7 @@ use crate::d1q::SafeTensors;
 use crate::model::{Level, LinearRef, Trace};
 use anyhow::{anyhow, bail, Result};
 use graph::{Model, Spec};
-use prompt::{Encode, Limits, Prompt};
+use prompt::{Encode, Limits, Prompt, Rules};
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
 
@@ -50,10 +57,15 @@ fn arch(src: &Source) -> Result<Value> {
     }
 }
 
-/// (temperature, request limits): the manifest's `arch.decider`, else the release's `model_manifest.json`.
-fn settings(src: &Source, arch: &Value) -> Result<(f64, Limits)> {
+/// (temperature, request limits, request rules): `arch.decider` (of the manifest, or of the folder's
+/// `config.json`), else the release's `model_manifest.json`.
+fn settings(src: &Source, arch: &Value) -> Result<(f64, Limits, Rules)> {
     let d = &arch["decider"];
-    let mut limits = Limits::default();
+    let rules = match &d["request_rules"] {
+        Value::Null => Rules::named(None)?,
+        v => Rules::named(Some(v.as_str().unwrap_or("(not text)")))?,
+    };
+    let mut limits = Limits::of(rules);
     let mut temperature = d["temperature"].as_f64();
     if d.is_object() {
         let n = |k: &str, default: usize| d[k].as_u64().map_or(default, |v| v as usize);
@@ -77,7 +89,7 @@ fn settings(src: &Source, arch: &Value) -> Result<(f64, Limits)> {
     if !(temperature.is_finite() && temperature > 0.0) {
         bail!("the model's temperature must be finite and greater than zero, not {temperature}");
     }
-    Ok((temperature, limits))
+    Ok((temperature, limits, rules))
 }
 
 impl Family for Decider4b {
@@ -103,7 +115,7 @@ impl Family for Decider4b {
     }
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let arch = arch(src)?;
-        let (temperature, _) = settings(src, &arch)?;
+        let (temperature, ..) = settings(src, &arch)?;
         let rows = std::env::var_os("GLINT_DECIDER4B_ROWS").is_some_and(|v| v != "0" && !v.is_empty());
         Ok(Box::new(DeciderModel { model: Model::load(dev, file, Spec::from_config(&arch)?, level, !rows)?, temperature }))
     }
@@ -131,7 +143,7 @@ impl DeciderText {
     pub fn load(src: &Source, max_tokens: usize) -> Result<DeciderText> {
         let arch = arch(src)?;
         Spec::from_config(&arch)?;
-        let (temperature, limits) = settings(src, &arch)?;
+        let (temperature, limits, rules) = settings(src, &arch)?;
         let path = [src.release.join("tokenizer/tokenizer.json"), src.release.join("tokenizer.json")]
             .into_iter()
             .find(|p| p.is_file())
@@ -140,13 +152,13 @@ impl DeciderText {
         // transformers encodes with neither; a tokenizer.json may carry settings from elsewhere
         tok.with_padding(None);
         tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
-        Ok(DeciderText { prompt: Prompt::new(HfTokenizer(tok), limits)?, temperature, max_tokens })
+        Ok(DeciderText { prompt: Prompt::new(HfTokenizer(tok), limits, rules)?, temperature, max_tokens })
     }
 }
 
 impl Text for DeciderText {
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
-        let (state, asked) = prompt::parse(body, &self.prompt.limits)?;
+        let (state, asked) = prompt::parse(body, &self.prompt.limits, self.prompt.rules)?;
         let packed = self.prompt.pack(&state, &asked)?;
         let n = packed.sequence.ids.len();
         if n > self.max_tokens {

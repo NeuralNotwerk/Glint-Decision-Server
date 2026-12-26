@@ -3,6 +3,7 @@ PointerHead) around its backbone under HF transformers (Qwen3_5TextModel), in fu
 integer GEMMs simulated exactly. Shared by every script in this folder. The integer format is ../d1q.py's.
 
 Environment: DQ_BUNDLE = the release's snapshot folder; DQ_WORK = where statistics, builds and outputs go.
+A kev adapter release (a DQ_BUNDLE with a `head.pt`) needs two more: see kev_release.py, which loads and merges it.
 
 One request is a state and Q questions. The release runs Q causal rows, state + branch k. The trunk is causal, so
 the state's hidden values are the same in every row: here the state is run once and each branch continues from its
@@ -16,7 +17,9 @@ import d1q  # noqa: E402  the format: rotation, quantizer, GPTQ
 
 WORK = os.environ.get("DQ_WORK", "/work")
 BUNDLE = os.environ.get("DQ_BUNDLE", "")
-REPO = "roudone/Decider-4B"
+KEV = os.path.isfile(os.path.join(BUNDLE, "head.pt"))
+_repo = [p[8:].replace("--", "/") for p in os.path.normpath(BUNDLE).split(os.sep) if p.startswith("models--")]
+REPO = os.environ.get("DQ_REPO") or (_repo[-1] if _repo else "local")
 REV = os.path.basename(os.path.normpath(BUNDLE))
 EQ = os.environ.get("DQ_EQ", "")   # a file written by eq.py: per GEMM input, a channel scale folded into the float model
 MAX_STATE, MAX_ROW, MAX_EXPANDED, MAX_QUESTIONS = 8192, 12288, 32768, 16   # vllm-fast-text/server.py
@@ -24,6 +27,7 @@ MAX_STATE, MAX_ROW, MAX_EXPANDED, MAX_QUESTIONS = 8192, 12288, 32768, 16   # vll
 
 def runtime():
     """The release's request code (no vLLM import)."""
+    if KEV: import kev_release; return kev_release.runtime()
     p = os.path.join(BUNDLE, "vllm-fast-text")
     if p not in sys.path: sys.path.insert(0, p)
     from jev_runtime import model as jm, schema as js
@@ -31,6 +35,7 @@ def runtime():
 
 
 def tokenizer():
+    if KEV: import kev_release; return kev_release.tokenizer()
     from transformers import AutoTokenizer
     return AutoTokenizer.from_pretrained(os.path.join(BUNDLE, "tokenizer"))
 
@@ -38,6 +43,7 @@ def tokenizer():
 def prepare(tok, request):
     """vllm-fast-text/server.py VLLMFast.prepare, check for check (it cannot be imported without vLLM).
     Returns (packed encoding, state ids, branch rows, per-question metadata). Raises ValueError as the release does."""
+    if KEV: import kev_release; return kev_release.prepare(tok, request)
     jm, js = runtime()
     if not isinstance(request, dict): raise ValueError("Request must be a JSON object")
     unknown = set(request) - {"model", "state", "questions", "image"}
@@ -83,13 +89,19 @@ class Decider:
         jm, _ = runtime()
         if threads: torch.set_num_threads(threads)
         self.tok = tokenizer()
-        self.model = AutoModel.from_pretrained(os.path.join(BUNDLE, "backbone"), dtype=torch.float32).eval()
-        w = load_file(os.path.join(BUNDLE, "pointer_head.safetensors"))
-        self.head = jm.PointerHead(w["q.weight"].shape[1], w["q.weight"].shape[0]).float().eval()
-        self.head.load_state_dict(w, strict=True)
-        man = json.load(open(os.path.join(BUNDLE, "model_manifest.json")))
-        assert not man["option_isolation"] and man["hybrid"]
-        self.temperature = float(man.get("temperature", 1.0))
+        if KEV:
+            import kev_release
+            self.model, self.head, self.temperature = kev_release.load(); self.settings = kev_release.decider()
+        else:
+            self.model = AutoModel.from_pretrained(os.path.join(BUNDLE, "backbone"), dtype=torch.float32).eval()
+            w = load_file(os.path.join(BUNDLE, "pointer_head.safetensors"))
+            self.head = jm.PointerHead(w["q.weight"].shape[1], w["q.weight"].shape[0]).float().eval()
+            self.head.load_state_dict(w, strict=True)
+            man = json.load(open(os.path.join(BUNDLE, "model_manifest.json")))
+            assert not man["option_isolation"] and man["hybrid"]
+            self.temperature = float(man.get("temperature", 1.0))
+            self.settings = {"head_dim": man["head_dim"], "temperature": self.temperature, "option_isolation": man["option_isolation"], "max_state_tokens": MAX_STATE,
+                             "max_row_tokens": MAX_ROW, "max_expanded_tokens": MAX_EXPANDED, "max_questions": MAX_QUESTIONS}     # `arch.decider` of a model file
         c = self.model.config
         HEADS.update(kv=c.num_key_value_heads, per_kv=c.num_attention_heads // c.num_key_value_heads, value=c.linear_num_value_heads, vdim=c.linear_value_head_dim)
         if EQ: equalize(self.model, torch.load(EQ)["d"])
