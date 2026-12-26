@@ -21,6 +21,8 @@
 //   gemm=auto|coop|dot|plain      integer product route
 //   attention=auto|coop|plain
 //   split=N                       outputs per product launch (default 7680)
+//   tiles=auto|4x4|4x2            cooperative-matrix tiles per work group
+//   subgroup=N                    subgroup size for the cooperative-matrix kernels (default: the smallest)
 //   attn_mb=N                     score scratch per attention pass (default 96); sets the queries per pass
 //   pool_mb=N                     idle request memory kept for reuse (default 192)
 //   stage_mb=N                    host staging buffer (default 64)
@@ -46,7 +48,7 @@ namespace {
 thread_local std::string g_open_error;
 
 constexpr uint64_t HBLOCK = 128; // Hadamard block
-constexpr uint32_t PAD = 32;     // rows, outputs and code bytes are padded to this
+constexpr uint32_t PAD = 64;     // rows, outputs and code bytes are padded to this
 constexpr uint64_t SLACK_ROWS = 32;
 
 uint64_t round_up(uint64_t v, uint64_t m) { return (v + m - 1) / m * m; }
@@ -96,6 +98,7 @@ struct glint_device {
     bool attn_coop = false;
     uint32_t cm_sg = 16, cm_m = 8, cm_n = 16, cm_k = 32; // integer tiles
     uint32_t fm_m = 8, fm_n = 16, fm_k = 16;              // float16 tiles
+    uint32_t cm_bm = 4, cm_bn = 2, fm_bm = 4, fm_bn = 2;  // tiles per work group (rows x outputs)
     uint32_t split = 7680;
     uint64_t attn_scratch = 96ull << 20;
     uint64_t pool_cap = 192ull << 20, pool_bytes = 0, stage_bytes = 64ull << 20;
@@ -307,8 +310,8 @@ void op_gemm(Dev* d, const glint_codes* a, const glint_weight* w, const gvk::Buf
                                   static_cast<uint32_t>(w->rows_p)};
         uint64_t gx, gy;
         if (d->gemm == Dev::G_COOP) {
-            gx = on / (d->cm_n * 2);
-            gy = a->rows_p / (d->cm_m * 4);
+            gx = on / (d->cm_n * d->cm_bn);
+            gy = a->rows_p / (d->cm_m * d->cm_bm);
         } else {
             gx = on / 32;
             gy = a->rows_p / 32;
@@ -390,7 +393,7 @@ void op_attention(Dev* d, const glint_buffer* qkv, const glint_buffer* gate, con
     const uint64_t T = qkv->rows;
     const uint32_t D = s->head_dim, H = s->heads, Hk = s->kv_heads;
     const bool window = mask->kind == GLINT_MASK_WINDOW;
-    const bool coop = d->attn_coop && D % (d->fm_n * 2) == 0 && D % d->fm_k == 0 && qkv->cols % 2 == 0;
+    const bool coop = d->attn_coop && D % (d->fm_n * d->fm_bn) == 0 && D % d->fm_k == 0 && qkv->cols % 2 == 0;
     gvk::Bind groups = whole(qkv->b); // unused by the window mask
     if (!window) groups = d->host_array(mask->group, T * 4, 2 * PAD * 4); // the softmax reads whole padded rows of keys
     // values transposed once for the tiled product, padded with zero rows
@@ -428,7 +431,7 @@ void op_attention(Dev* d, const glint_buffer* qkv, const glint_buffer* gate, con
             t0 = t1;
         };
         lap(ST_QK);
-        if (coop) d->run(d->p_qk_cm, {whole(qkv->b), whole(sc)}, push, 40, spanp / (d->fm_n * 2), nqp / (d->fm_m * 4), H);
+        if (coop) d->run(d->p_qk_cm, {whole(qkv->b), whole(sc)}, push, 40, spanp / (d->fm_n * d->fm_bn), nqp / (d->fm_m * d->fm_bm), H);
         else d->run(d->p_qk, {whole(qkv->b), whole(sc)}, push, 40, (span + 15) / 16, (n + 3) / 4, H);
         lap(ST_QK);
         struct {
@@ -440,7 +443,7 @@ void op_attention(Dev* d, const glint_buffer* qkv, const glint_buffer* gate, con
         d->run(d->p_softmax, {whole(sc), groups, whole(pr), whole(inv)}, &sm, sizeof(sm), n, H);
         lap(ST_SOFTMAX);
         const gvk::Bind g = whole(gate ? gate->b : qkv->b);
-        if (coop) d->run(d->p_pv_cm, {whole(vt), whole(pr), g, whole(out->b), whole(inv)}, push, sizeof(push), D / (d->fm_n * 2), nqp / (d->fm_m * 4), H);
+        if (coop) d->run(d->p_pv_cm, {whole(vt), whole(pr), g, whole(out->b), whole(inv)}, push, sizeof(push), D / (d->fm_n * d->fm_bn), nqp / (d->fm_m * d->fm_bm), H);
         else d->run(d->p_pv, {whole(qkv->b), whole(pr), g, whole(out->b), whole(inv)}, push, 48, (D + 15) / 16, (n + 3) / 4, H);
         lap(ST_PV);
         d->give(sc);
@@ -474,10 +477,10 @@ void parse_options(const char* options, gvk::Options* vo, std::map<std::string, 
         if (item.empty()) continue;
         size_t eq = item.find('=');
         std::string key = item.substr(0, eq), val = eq == std::string::npos ? "" : item.substr(eq + 1);
-        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile", "attn_mb"};
+        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile", "attn_mb", "tiles", "subgroup"};
         bool ok = false;
         for (const char* k : known) ok = ok || key == k;
-        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, attn_mb, pool_mb, stage_mb, profile)");
+        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, attn_mb, pool_mb, stage_mb, profile, tiles, subgroup)");
         (*kv)[key] = val;
     }
     if (kv->count("device")) vo->device = std::atoi((*kv)["device"].c_str());
@@ -517,17 +520,26 @@ int glint_open(const char* options, glint_device** out) {
         d->profile = kv.count("profile") && kv["profile"] != "0";
 
         // which integer product
+        // Tiles per work group: 4 x 4 where the driver's tile is 256 outputs or more, else 4 x 2
+        // (the shapes the probe found best on tiles of 16 x 16 and of 8 x 16); tiles=4x4|4x2 overrides.
+        const std::string tiles = kv.count("tiles") ? kv["tiles"] : "auto";
+        if (tiles != "auto" && tiles != "4x4" && tiles != "4x2") throw std::runtime_error("vulkan backend: tiles=" + tiles + " (known: auto, 4x4, 4x2)");
+        auto blocks = [&](uint32_t m, uint32_t n, uint32_t& bm, uint32_t& bn) {
+            const uint32_t want = tiles == "4x4" || (tiles == "auto" && m * n >= 256) ? 4 : 2;
+            if (PAD % (m * 4) != 0 || PAD % (n * want) != 0) return false;
+            bm = 4, bn = want;
+            return true;
+        };
         bool cm_int = false, cm_flt = false;
         for (auto& c : vk.coop) {
             if (c.scope != VK_SCOPE_SUBGROUP_KHR) continue;
             if (c.a == VK_COMPONENT_TYPE_SINT8_KHR && c.b == VK_COMPONENT_TYPE_SINT8_KHR && c.c == VK_COMPONENT_TYPE_SINT32_KHR &&
-                c.result == VK_COMPONENT_TYPE_SINT32_KHR && !c.saturating && !cm_int && c.k % 4 == 0 && PAD % (c.m * 4) == 0 && PAD % (c.n * 2) == 0 &&
-                PAD % c.k == 0) {
+                c.result == VK_COMPONENT_TYPE_SINT32_KHR && !c.saturating && !cm_int && c.k % 4 == 0 && PAD % c.k == 0 && blocks(c.m, c.n, d->cm_bm, d->cm_bn)) {
                 cm_int = true;
                 d->cm_m = c.m, d->cm_n = c.n, d->cm_k = c.k;
             }
             if (c.a == VK_COMPONENT_TYPE_FLOAT16_KHR && c.b == VK_COMPONENT_TYPE_FLOAT16_KHR && c.c == VK_COMPONENT_TYPE_FLOAT32_KHR &&
-                c.result == VK_COMPONENT_TYPE_FLOAT32_KHR && !cm_flt && c.k % 2 == 0 && PAD % (c.m * 4) == 0 && PAD % (c.n * 2) == 0 && PAD % c.k == 0) {
+                c.result == VK_COMPONENT_TYPE_FLOAT32_KHR && !cm_flt && c.k % 2 == 0 && PAD % c.k == 0 && blocks(c.m, c.n, d->fm_bm, d->fm_bn)) {
                 cm_flt = true;
                 d->fm_m = c.m, d->fm_n = c.n, d->fm_k = c.k;
             }
@@ -536,6 +548,7 @@ int glint_open(const char* options, glint_device** out) {
         cm_int = cm_int && can_sg && vk.has_i8;
         cm_flt = cm_flt && can_sg && d->f16;
         d->cm_sg = vk.sgprops.minSubgroupSize;
+        if (kv.count("subgroup")) d->cm_sg = std::min(vk.sgprops.maxSubgroupSize, std::max(vk.sgprops.minSubgroupSize, static_cast<uint32_t>(std::atoi(kv["subgroup"].c_str()))));
         std::string g = kv.count("gemm") ? kv["gemm"] : "auto";
         if (g == "auto") d->gemm = cm_int ? Dev::G_COOP : vk.has_dot ? Dev::G_DOT : Dev::G_PLAIN;
         else if (g == "coop" && cm_int) d->gemm = Dev::G_COOP;
@@ -571,8 +584,8 @@ int glint_open(const char* options, glint_device** out) {
         make(d->p_pv, PICK(attn_pv), 5);
         if (d->gemm == Dev::G_COOP) {
             const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->cm_m}, {2, d->cm_n}, {3, d->cm_k}};
-            make(d->p_gemm, PICK(gemm_cm), 5, spec, d->cm_sg);
-            make(d->p_gemm_i32, SPV(gemm_cm_i32), 3, spec, d->cm_sg);
+            make(d->p_gemm, d->cm_bn == 4 ? PICK(gemm_cm44) : PICK(gemm_cm), 5, spec, d->cm_sg);
+            make(d->p_gemm_i32, d->cm_bn == 4 ? SPV(gemm_cm44_i32) : SPV(gemm_cm_i32), 3, spec, d->cm_sg);
         } else if (d->gemm == Dev::G_DOT) {
             make(d->p_gemm, PICK(gemm_dot), 5);
             make(d->p_gemm_i32, SPV(gemm_dot_i32), 3);
@@ -582,8 +595,8 @@ int glint_open(const char* options, glint_device** out) {
         }
         if (d->attn_coop) {
             const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->fm_m}, {2, d->fm_n}, {3, d->fm_k}};
-            make(d->p_qk_cm, SPV(attn_qk_cm_f16), 2, spec, d->cm_sg);
-            make(d->p_pv_cm, SPV(attn_pv_cm_f16), 5, spec, d->cm_sg);
+            make(d->p_qk_cm, d->fm_bn == 4 ? SPV(attn_qk_cm44_f16) : SPV(attn_qk_cm_f16), 2, spec, d->cm_sg);
+            make(d->p_pv_cm, d->fm_bn == 4 ? SPV(attn_pv_cm44_f16) : SPV(attn_pv_cm_f16), 5, spec, d->cm_sg);
         }
 #undef PICK
         d->stage = vk.make(d->stage_bytes, true);

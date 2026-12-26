@@ -9,8 +9,10 @@ layout(constant_id = 0) const uint LS = 16;
 layout(constant_id = 1) const uint TM = 8;
 layout(constant_id = 2) const uint TN = 16;
 layout(constant_id = 3) const uint TK = 16;
+#ifndef BM
 #define BM 4
 #define BN 2
+#endif
 layout(local_size_x_id = 0) in;
 layout(push_constant) uniform P { uint cols, D, H, rep, q0, j0, nq, span, nqp, spanp; } p;
 layout(binding = 0) readonly buffer X { uint qkv[]; };

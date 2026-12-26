@@ -13,8 +13,10 @@ layout(constant_id = 0) const uint LS = 16;
 layout(constant_id = 1) const uint TM = 8;
 layout(constant_id = 2) const uint TN = 16;
 layout(constant_id = 3) const uint TK = 32;
+#ifndef BM
 #define BM 4
 #define BN 2
+#endif
 layout(local_size_x_id = 0) in;
 // T, O: real rows and outputs; KW: words per row (both operands); O0: first output of this launch;
 // OP: outputs per row of the int32 result (padded)
