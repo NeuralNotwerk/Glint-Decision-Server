@@ -174,6 +174,69 @@ __global__ void attn_prepare_kernel(__half * qkv, int64_t rows, int cols, int H,
     }
 }
 
+// glint_attention_prepare_rope: as above, with the rotation on the first rope_dim elements in
+// pairs (i, i + rope_dim / 2) and a position per row (pos [rows], or null for pos0 + t).
+// inv [rope_dim / 2] are the frequencies as the reference computes them.
+__global__ void attn_prepare_rope_kernel(__half * qkv, int64_t rows, int cols, int H, int Hk, int D, const float * __restrict__ qn, const float * __restrict__ kn, float eps,
+                                         const float * __restrict__ inv, int rope_dim, const int * __restrict__ positions, uint64_t pos0) {
+    const int     lane = threadIdx.x & 31;
+    const int64_t unit = (int64_t) blockIdx.x * (blockDim.x >> 5) + (threadIdx.x >> 5);
+    if (unit >= rows * (H + Hk)) return;
+    const int64_t t = unit / (H + Hk);
+    const int     h = (int) (unit - t * (H + Hk)), half = rope_dim / 2;
+    __half *      v = qkv + t * cols + (int64_t) h * D;
+    const float * w = h < H ? qn : kn;
+    float         ss = 0.0f;
+    for (int k = lane; k < D; k += 32) {
+        const float e = __half2float(v[k]);
+        ss += e * e;
+    }
+    ss = warp_sum(ss);
+    const float r = 1.0f / sqrtf(ss / (float) D + eps), pos = positions ? (float) positions[t] : (float) (pos0 + (uint64_t) t);
+    for (int i = lane; i < D; i += 32) {
+        if (i < half) {
+            const float a = w[i] * (__half2float(v[i]) * r), b = w[i + half] * (__half2float(v[i + half]) * r);
+            float       sn, cs;
+            sincosf(pos * inv[i], &sn, &cs);
+            v[i]        = __float2half_rn(a * cs - b * sn);
+            v[i + half] = __float2half_rn(b * cs + a * sn);
+        } else if (i >= rope_dim) v[i] = __float2half_rn(w[i] * (__half2float(v[i]) * r));
+    }
+}
+
+// out = a + b; out may be a or b.
+__global__ void add_kernel(const __half * a, const __half * b, __half * out, int64_t n) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) out[i] = __float2half_rn(__half2float(a[i]) + __half2float(b[i]));
+}
+// out = x * sigmoid(gate); out may be x.
+__global__ void gate_kernel(const __half * x, const __half * gate, __half * out, int64_t n) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) out[i] = __float2half_rn(__half2float(x[i]) * (1.0f / (1.0f + expf(-__half2float(gate[i])))));
+}
+// y[r][o] += bias[o]
+__global__ void bias_kernel(__half * y, const float * __restrict__ bias, int64_t n, int O) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) y[i] = __float2half_rn(__half2float(y[i]) + bias[i % O]);
+}
+// The projections of a pointer head in fp32, one (row, output) a block:
+// out[r][o] = dot(x[r], w[o]) + b[o], with (w, b) the question set for a row marked 1 in `is_q`
+// and the key set otherwise. Weights are read in fp32 when the tensor has that copy.
+__global__ void pointer_proj_kernel(const __half * __restrict__ x, const int * __restrict__ is_q, const float * wqf, const __half * wqh, const float * __restrict__ bq, const float * wkf,
+                                    const __half * wkh, const float * __restrict__ bk, float * __restrict__ out, int p, int d) {
+    __shared__ float sm[32];
+    const int        r = blockIdx.x / p, o = blockIdx.x - r * p;
+    const bool       q = is_q[r] != 0;
+    const __half *   xr = x + (int64_t) r * d;
+    const float *    wf = (q ? wqf : wkf);
+    const __half *   wh = (q ? wqh : wkh);
+    float            s  = 0.0f;
+    if (wf) for (int k = threadIdx.x; k < d; k += blockDim.x) s += __half2float(xr[k]) * wf[(int64_t) o * d + k];
+    else for (int k = threadIdx.x; k < d; k += blockDim.x) s += __half2float(xr[k]) * __half2float(wh[(int64_t) o * d + k]);
+    s = block_reduce<false>(s, sm);
+    if (threadIdx.x == 0) out[blockIdx.x] = s + (q ? bq : bk)[o];
+}
+
 // qkv [T][heads][D] -> planar [heads][T][D] (heads = query, key and value heads together): every
 // head's vectors contiguous, as the fp16 products want their operands.
 __global__ void attn_pack_kernel(const __half * __restrict__ qkv, __half * __restrict__ pl, int64_t rows, int heads, int D) {
@@ -187,16 +250,17 @@ struct softmax_args {
     float *        s;         // [H][nq][nk]: raw scores Q . K (fp32); overwritten
     __half *       p;         // [H][nq][nk]: gated probabilities out
     const __half * gate;      // [T][H] logits, or null
-    const int *    group;     // [T] (set mask)
+    const int *    group;     // [T] (set and branch masks)
     float          scale;     // 1 / sqrt(head_dim)
     int            H, nq, nk; // heads; query rows q0 .. q0 + nq; key rows k0 .. k0 + nk
     int            q0, k0;
-    int            mask_set;  // else window
+    int            mode;      // the mask: 0 window, 1 set, 2 branch
     unsigned       window;
     int64_t        state_len;
 };
 __device__ __forceinline__ bool sees(const softmax_args & p, int64_t i, int64_t j, int gi) {
-    if (p.mask_set) return i < p.state_len || j < p.state_len || gi == p.group[j];
+    if (p.mode == 1) return i < p.state_len || j < p.state_len || gi == p.group[j];
+    if (p.mode == 2) return j <= i && (j < p.state_len || gi == p.group[j]);
     return j <= i && j + (int64_t) p.window > i;
 }
 // One (head, query) row a block: masked softmax of the scaled scores, times sigmoid(gate).
@@ -207,7 +271,7 @@ __global__ void softmax_kernel(const softmax_args p) {
     const int64_t i = (int64_t) p.q0 + qi;
     float *       row = p.s + ((int64_t) h * p.nq + qi) * p.nk;
     __half *      prow = p.p + ((int64_t) h * p.nq + qi) * p.nk;
-    const int     gi = p.mask_set ? p.group[i] : 0;
+    const int     gi = p.mode ? p.group[i] : 0;
     float         m = -INFINITY;
     for (int k = threadIdx.x; k < p.nk; k += blockDim.x)
         if (sees(p, i, (int64_t) p.k0 + k, gi)) m = fmaxf(m, row[k] * p.scale);

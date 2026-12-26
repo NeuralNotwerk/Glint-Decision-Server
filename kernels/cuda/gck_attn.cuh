@@ -16,6 +16,9 @@
 //                                              product; values read with ldmatrix.trans
 // and at the end O * sigmoid(gate) / l is stored. Exponentials are rounded to fp16 before they
 // are summed, so the normaliser is the sum of what was multiplied.
+//
+// Masks: a causal window, the set mask, and the branch mask (causal, a key after the state seen
+// only by its own branch).
 #pragma once
 
 #include "gck_gemm.cuh"
@@ -25,13 +28,13 @@ namespace gck {
 struct attn_args {
     const __half * qkv;    // [T][(H + 2 Hk) * D], prepared: Q heads, K heads, V heads
     const __half * gate;   // [T][H] logits, or null
-    const int *    group;  // [T] (set mask)
+    const int *    group;  // [T] (set and branch masks)
     __half *       out;    // [T][H * D]
     int64_t        T, cols, state_len;
     int            H, Hk;
     int            q0, nq;    // query rows q0 .. q0 + nq
     int            qtiles;    // CTAs a head
-    int            mask_set;  // else window
+    int            mode;      // the mask: 0 window, 1 set, 2 branch
     unsigned       window;
     float          scale;     // 1 / sqrt(D)
 };
@@ -55,7 +58,7 @@ __global__ void __launch_bounds__(NW * 32) attn_kernel(const attn_args p) {
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, g = lane >> 2, t = lane & 3;
     const int h = blockIdx.x / p.qtiles, qt = blockIdx.x - h * p.qtiles;
     const int64_t i0 = (int64_t) p.q0 + (int64_t) qt * QT, ilast = min((int64_t) p.q0 + p.nq, i0 + QT) - 1;
-    const int64_t kbeg = p.mask_set ? 0 : max((int64_t) 0, i0 + 1 - (int64_t) p.window), kend = p.mask_set ? p.T : ilast + 1;
+    const int64_t kbeg = p.mode ? 0 : max((int64_t) 0, i0 + 1 - (int64_t) p.window), kend = p.mode == 1 ? p.T : ilast + 1;
     const int     stages = (int) ((kend - kbeg + KS - 1) / KS), kvh = h / (p.H / p.Hk);
     const __half * kbase = p.qkv + (int64_t) (p.H + kvh) * D, * vbase = p.qkv + (int64_t) (p.H + p.Hk + kvh) * D;
 
@@ -70,8 +73,8 @@ __global__ void __launch_bounds__(NW * 32) attn_kernel(const attn_args p) {
         qf[ks][2] = *reinterpret_cast<const unsigned *>(qa + 8);
         qf[ks][3] = *reinterpret_cast<const unsigned *>(qb + 8);
     }
-    const bool all0 = p.mask_set && c0 < p.state_len, all1 = p.mask_set && c1 < p.state_len;
-    const int  gi0 = p.mask_set ? p.group[c0] : 0, gi1 = p.mask_set ? p.group[c1] : 0;
+    const bool all0 = p.mode == 1 && c0 < p.state_len, all1 = p.mode == 1 && c1 < p.state_len;
+    const int  gi0 = p.mode ? p.group[c0] : 0, gi1 = p.mode ? p.group[c1] : 0;
 
     float m[2] = { -INFINITY, -INFINITY }, l[2] = { 0.0f, 0.0f }, o[2 * NS][4];
 #pragma unroll
@@ -124,12 +127,13 @@ __global__ void __launch_bounds__(NW * 32) attn_kernel(const attn_args p) {
                     const int64_t j = j0 + 8 * n + 2 * t + e;
                     bool          v0 = false, v1 = false;
                     if (j < kend) {
-                        if (p.mask_set) {
+                        if (p.mode) {
                             v0 = all0 || j < p.state_len; v1 = all1 || j < p.state_len;
                             if (!v0 || !v1) {
                                 const int gj = p.group[j];
                                 v0 = v0 || gi0 == gj; v1 = v1 || gi1 == gj;
                             }
+                            if (p.mode == 2) { v0 = v0 && j <= c0; v1 = v1 && j <= c1; }
                         } else {
                             v0 = j <= c0 && j + (int64_t) p.window > c0; v1 = j <= c1 && j + (int64_t) p.window > c1;
                         }
@@ -192,8 +196,8 @@ __global__ void __launch_bounds__(NW * 32) attn_kernel(const attn_args p) {
     }
 }
 
-template <int NS, int NW> inline cudaError_t attn_launch_as(attn_args p, cudaStream_t stream) {
-    constexpr int KS = 64, ST = 2, SMEM = ST * 2 * KS * NS * 32;
+template <int NS, int NW, int KS = 64> inline cudaError_t attn_launch_as(attn_args p, cudaStream_t stream) {
+    constexpr int ST = 2, SMEM = ST * 2 * KS * NS * 32;
     static bool   once = false;
     if (!once) {
         cudaError_t e = cudaFuncSetAttribute(attn_kernel<NS, NW, KS, ST>, cudaFuncAttributeMaxDynamicSharedMemorySize, SMEM);
@@ -205,15 +209,16 @@ template <int NS, int NW> inline cudaError_t attn_launch_as(attn_args p, cudaStr
     return cudaGetLastError();
 }
 
-// head_dim 32, 64 or 128 (attn_supported); the caller fills everything but qtiles.
-inline bool attn_supported(uint64_t head_dim) { return head_dim == 32 || head_dim == 64 || head_dim == 128; }
+// head_dim 32, 64, 128 or 256 (attn_supported); the caller fills everything but qtiles.
+inline bool attn_supported(uint64_t head_dim) { return head_dim == 32 || head_dim == 64 || head_dim == 128 || head_dim == 256; }
 inline cudaError_t attn_launch(const attn_args & p, int head_dim, int sms, cudaStream_t stream) {
     // 128 query rows a CTA when that still gives every multiprocessor one, else 32
     const bool big = (int64_t) p.H * ((p.nq + 127) / 128) >= (sms > 0 ? sms : 128);
     switch (head_dim) {
         case 32: return big ? attn_launch_as<2, 8>(p, stream) : attn_launch_as<2, 2>(p, stream);
         case 64: return big ? attn_launch_as<4, 8>(p, stream) : attn_launch_as<4, 2>(p, stream);
-        default: return big ? attn_launch_as<8, 8>(p, stream) : attn_launch_as<8, 2>(p, stream);
+        case 128: return big ? attn_launch_as<8, 8>(p, stream) : attn_launch_as<8, 2>(p, stream);
+        default: return big ? attn_launch_as<16, 8, 32>(p, stream) : attn_launch_as<16, 2, 32>(p, stream);  // 32 key rows a stage: two stages fit shared memory
     }
 }
 
