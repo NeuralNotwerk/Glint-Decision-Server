@@ -11,7 +11,8 @@ describe that commit. Read the smallest map that covers what you are about to ch
 
 | Map | What it covers |
 |---|---|
-| `docs/codemap/project.mmd` | The whole project (`src`, `kernels`, `calib`, `tests`), rolled up to fit about 100k tokens. Start here for orientation. |
+| `docs/codemap/interface.md` | The backend interface, one row per function of `kernels/glint_backend.h`: its feature level, the host function that calls it, and the file and line where each of the five backends defines it (empty where one does not). Read this before adding an operation or a backend. |
+| `docs/codemap/project.mmd` | The whole project (`src`, `kernels`, `calib`, `tests`) at function level; cgg coarsens it to modules or files if it ever passes about 100k tokens. Start here for orientation. |
 | `docs/codemap/server.mmd` | The host, every function: HTTP server, request contract, engine, read-out, model files, families, media. |
 | `docs/codemap/server-core.mmd` | The host without the families and the media code: what every family shares. |
 | `docs/codemap/family-d1.mmd` | The d1 family and its direct neighbours. |
@@ -28,12 +29,13 @@ describe that commit. Read the smallest map that covers what you are about to ch
 
 What the maps do not show:
 
-- Calls through the `Family`, `Text` and `Loaded` traits, and calls from the host across the C interface
-  (`kernels/glint_backend.h`) into a backend library. cgg resolves static calls; follow those by name.
+- Calls from the host across the C interface into a backend library: the host looks them up by name at run
+  time. `interface.md` is that boundary, generated from the header and the sources.
+- Calls through the `Family`, `Text` and `Loaded` traits. cgg resolves static calls; follow those by name.
 - Anything cgg could not resolve (macros, generated code, GPU shader entry points). A missing edge is not proof
   that nothing calls a function.
-- `project.mmd` and `gpu.mmd` are rolled up, so their nodes may be files or modules. Use a finer map for
-  function-level detail.
+- The Python map is thin: the scripts in `calib` do their work at module level, so it lists their helpers and
+  little of the flow between them.
 
 For a question the committed maps do not answer, run cgg yourself with a narrow filter and one hop of neighbours:
 
