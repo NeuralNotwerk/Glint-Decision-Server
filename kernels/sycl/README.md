@@ -71,7 +71,18 @@ factor), and the per-row loads could be shared by rows.
 
 Proven for level 2: `backend_conformance` 13 of 13 (also with `w4a4=1`), `decider4b_graph` (stages
 and blocks, branched), `test_level2` against the CPU backend at the shapes above and at every
-register layout. No real model file of the second family has been run yet.
+register layout.
+
+`gds check` on a four-layer random Decider-4B-shaped fixture (calibrated 8-bit), identical at the
+stage and block levels (2026-12-26): 26 of 26 products bit-exact; quantizer codes differ on at most
+0.670% of an input, by one step, steps within 1.9e-4 (golden gate PASS). Inside the pass the share
+of differing codes grows from 0.49% at the first input to 12.7% after the first gated delta net,
+66.7% at the worst input and 34.9% on average over the 16 (the float32 CPU backend: none differ;
+the float16 HIP and CUDA backends: 12.6-13% and 35-36%, the same growth). Its 215 answers against
+the Python simulation: mean 0.0145, 99th percentile 0.112, largest 0.113, 7 decisions changed,
+over the answer holds (0.012 / 0.07 / 2%) where the CPU backend gets 0.0045 / 0.038 / 0.055: a
+random model has no trained margin to absorb half-precision rounding. 70 requests, 18,215 tokens,
+0.3 s of device time. The real calibrated model has not been run yet.
 
     GDS_NAME_PREFIX=<prefix> GDS_ENV="-e GLINT_TEST_BACKEND=/w/build/libglint_sycl.so" GDS_PCI=... \
         ./run.sh conf 120 build/backend_conformance --test-threads=1     # the cargo test binary, copied to build/
