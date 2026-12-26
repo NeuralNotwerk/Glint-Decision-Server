@@ -107,28 +107,33 @@ flowchart LR
   N105["golden.keep.fwd"]
   N106["pack.pack4 @ nemotron/pack.py"]
   N107["pack.unpack4 @ nemotron/pack.py"]
-  N108["tricky.add @ nemotron/tricky.py"]
-  N109["tricky.raw"]
-  N110["tricky.noul @ nemotron/tricky.py"]
-  N111["pack.choose"]
-  N112["pack.pack4 @ calib/pack.py"]
-  N113["pack.unpack4 @ calib/pack.py"]
-  N114["selftest.run"]
-  N115["selftest.f"]
-  N116["spans.spans"]
-  N117["spans.entity_missing"]
-  N118["tokens_ref.Reader.__init__"]
-  N119["typed_stats.note"]
-  N120["v2score.request"]
-  N121["v2score.score"]
-  N122["v2score.score.L"]
-  N123["v2score.score.n"]
-  N124["v2score.requests"]
-  N125["vision_pack.header"]
-  N126["vision_pack.read"]
-  N127["vision_pack.main"]
-  N128["vision_ref.picture"]
-  N129["vision_ref.item"]
+  N108["ranges.see"]
+  N109["ranges.wrap"]
+  N110["ranges.wrap.sdpa"]
+  N111["ranges.wrap.after"]
+  N112["ranges.watch"]
+  N113["tricky.add @ nemotron/tricky.py"]
+  N114["tricky.raw"]
+  N115["tricky.noul @ nemotron/tricky.py"]
+  N116["pack.choose"]
+  N117["pack.pack4 @ calib/pack.py"]
+  N118["pack.unpack4 @ calib/pack.py"]
+  N119["selftest.run"]
+  N120["selftest.f"]
+  N121["spans.spans"]
+  N122["spans.entity_missing"]
+  N123["tokens_ref.Reader.__init__"]
+  N124["typed_stats.note"]
+  N125["v2score.request"]
+  N126["v2score.score"]
+  N127["v2score.score.L"]
+  N128["v2score.score.n"]
+  N129["v2score.requests"]
+  N130["vision_pack.header"]
+  N131["vision_pack.read"]
+  N132["vision_pack.main"]
+  N133["vision_ref.picture"]
+  N134["vision_ref.item"]
   N3 --> N2
   N7 --> N8
   N10 --> N9
@@ -177,11 +182,14 @@ flowchart LR
   N103 --> N101
   N103 --> N100
   N103 --> N99
-  N121 -->|8x| N123
-  N121 -->|13x| N122
-  N127 -->|3x| N125
-  N127 -->|3x| N126
-  N129 -->|2x| N128
+  N109 -->|2x| N108
+  N110 --> N108
+  N112 --> N108
+  N126 -->|8x| N128
+  N126 -->|13x| N127
+  N132 -->|3x| N130
+  N132 -->|3x| N131
+  N134 -->|2x| N133
   N17 -->|?| N13
   N17 -->|?| N34
   N18 -->|?| N12
@@ -204,5 +212,7 @@ flowchart LR
   N89 -->|?| N88
   N105 --> N11
   N105 --> N9
-  N120 --> N116
-  N124 --> N116
+  N108 -->|?| N76
+  N108 -->|?| N134
+  N125 --> N121
+  N129 --> N121

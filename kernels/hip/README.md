@@ -187,6 +187,15 @@ otherwise idle):
 
   178,326 tokens in 24.5 s of device time (the plain build: 25.5 s).
 
+## Attention without Q/K norms (op bit 48, block kind 48)
+
+`glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
+(`docs/nemotron.md`): one block a row computes the row's angles once for all its heads
+(`attn_prepare_table_kernel` in `ghk_float.h`; head_dim at most 512). Stages and blocks, as for
+every family here.
+**Written and compiled, never run on a card.** First run: `cargo test --release --test
+plain_attention` and `--test nemotron_graph` with `GLINT_TEST_BACKEND` set to this library.
+
 ## Pictures and video (ABI feature level 3)
 
 `../glint_vision_gpu.h` (shared with the CUDA backend): the six vision operations and float32

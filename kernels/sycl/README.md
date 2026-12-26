@@ -171,6 +171,14 @@ not clean.
 | time | load 7.5-8.6 s; 178,326 tokens in 34.6 s of device time (the plain build took 90.9 s on the B50) |
 | card memory of the process | 5.6 GiB at peak |
 
+## Attention without Q/K norms (op bit 48, block kind 48)
+
+`glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
+(`docs/nemotron.md`): cos, sin and the query factor of every row are computed on the host and kept while
+the layers of a request ask for the same table (`attn_prepare_table_f` in `gsk_level2.hpp`).
+**Written and compiled, never run on a card.** First run: `cargo test --release --test
+plain_attention` and `--test nemotron_graph` with `GLINT_TEST_BACKEND` set to this library.
+
 ## Pictures and video (ABI feature level 3)
 
 `gsk_vision.hpp`: the six vision operations and float32 buffers (`glint_buffer_alloc_f32`), in

@@ -177,6 +177,14 @@ Same card, the embedding server running beside the checks, so the times are not 
   36% on average, the same growth this float16 backend shows on d1 (0.5% to 57% on average) where
   the answers hold; on a random model there is no trained margin to absorb it.
 
+## Attention without Q/K norms (op bit 48, block kind 48)
+
+`glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
+(`docs/nemotron.md`): one warp a head vector (`attn_prepare_table_kernel` in `gck_ops.cuh`). Stages, blocks
+and the whole forward.
+**Written and compiled, never run on a card.** First run: `cargo test --release --test
+plain_attention` and `--test nemotron_graph` with `GLINT_TEST_BACKEND` set to this library.
+
 ## Pictures and video (ABI feature level 3)
 
 `../glint_vision_gpu.h` (shared with the HIP backend): the six vision operations and float32

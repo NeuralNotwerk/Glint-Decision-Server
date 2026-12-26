@@ -1,0 +1,195 @@
+# The `nemotron` family: nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16
+
+Nemotron-3.5-Decision-8B is a decision model of 8.49 billion parameters on a
+Ministral-3 text trunk whose attention looks both ways. This file records what
+the model is, as read from the release (revision `cb83b363`) and from HF
+transformers 5.23.0 (`modeling_ministral3.py`), how `gds` runs it, and what
+has not been done yet.
+
+**State: the code is in place and proven on the CPU backend with a small
+random model of the release's layout. No calibrated file of the real model
+exists yet, and nothing here has run on a card.**
+
+## Licence
+
+OpenMDW-1.1: use, modification and redistribution without restriction,
+provided the agreement and all copyright and origin notices go with the
+material. A quantized file may be published with the release's `LICENSE` and
+`NOTICE`. The `NOTICE` names two sources: nvidia/Nemotron-Labs-Diffusion-8B
+(NVIDIA Nemotron Open Model License) and
+mistralai/Ministral-3-8B-Instruct-2512-BF16 (Apache-2.0). The first of these
+licences was not read; read it before publishing weights.
+
+## Request to tokens
+
+Every question is one sequence, with the whole state in front of it:
+
+    <|im_start|>system\n(fixed instruction)<|im_end|>\n<|im_start|>user\n
+    {"state": STATE<SPECIAL_101>, "question": INSTRUCTIONS, "options": [{"code": "A", "label": ..., "meaning": ...}, ...]}<|im_end|>\n
+    <|im_start|>assistant\n<think></think><SPECIAL_100>
+
+- One JSON object as Python's `json.dumps` writes it, cut by the token that
+  ends the state. The two halves are tokenized apart.
+- Options are coded `A`, `B`, ... (256 codes, each one token); a `noul` has
+  the two options `false`, `true`, in that order.
+- Caller text cannot write a control token. Wherever one of the tokenizer's
+  1,000 added tokens is spelled out in it, those characters are tokenized by
+  themselves as ordinary text, as transformers' sanitizer does it.
+- Limits: 131,072 tokens a sequence, 512 questions, 256 options.
+
+`gds tokens --family nemotron --expect` holds `src/family/nemotron/prompt.rs`
+to the release's own code (`calib/nemotron/tokens_ref.py`), refusals included:
+1,143 of 1,143 real requests (10,081,100 tokens), 92 of 92 requests of
+`calib/nemotron/tricky.py` (29 of them refused by both) and 29 of 29 other
+corner cases (3 refused by both).
+
+Deliberate differences from the release, because `gds` serves one contract for
+every family: a `score` answer is the median level and its confidence the
+largest probability, as for d1 (the release returns the expected level and
+confidence formulas of its own); an extra `model` field and an empty `media`
+are accepted (the release refuses them).
+
+The release has two more attention layouts, `state_sees_no_questions` and
+`state_sees_all_questions`, which put every question of a request into one
+pass. They change the answers. A file whose `decision.json` asks for one is
+refused.
+
+## The trunk
+
+`Ministral3Model`: width 4096, 34 layers, vocabulary 131,072, feed-forward
+width 14,336, 32 heads of 128 with 8 key/value heads, no biases. A layer is
+
+    h += o(attention(q(n), k(n), v(n))),   n = rmsnorm(h)
+    h += down(silu(gate(n)) * up(n)),      n = rmsnorm(h)
+
+with `rmsnorm(x) = w * x / sqrt(mean(x^2) + 1e-5)` (the weight itself, not an
+offset from one). What sets it apart from the other two families:
+
+- **every token sees every token** (`is_causal` is false in the release);
+- Q and K are not normalised, and the attention has no gate;
+- the 64 rotary frequencies are YaRN's (base 5,000,000, factor 16, original
+  length 16,384). The file carries the release's own float32 table, and
+  loading fails if it is not the one `rope_parameters` describes;
+- after the rotation Q is multiplied by `1 + 0.1 ln(1 + floor(p / 16384))`,
+  `p` the token's position: exactly 1 up to token 16,383;
+- the head is a matrix of its own, not the embedding.
+
+Answers are read from the head's logits of the options' codes at the last
+token, through a softmax (temperature 1.0 in the release).
+
+## What is integer and what is float
+
+Integer GEMMs, seven matrices a layer, 238 in all: `q`, `k`, `v` (one product),
+`o`, `gate` and `up` (one product), `down`. Float: the embedding, the head,
+every RMSNorm, the rotary embedding and the query scale, attention itself.
+
+A model file holds the head's rows for the 256 option codes only, appended to
+the embedding's rows in one table (`float.tokens.weight`;
+`arch.decision.head_tokens` names them in order). The other 130,816 rows are
+never read, which saves 1.07 GB, and the whole forward (`glint_graph_run`),
+which embeds from and reads with one table, serves the model as it is.
+
+Sizes to expect, computed and not measured: 8-bit weights 7.4 GB, the
+embedding 1.08 GB.
+
+## What a backend needs
+
+Two additions to `glint_backend.h`, both optional and listed by
+`glint_get_features`:
+
+| | |
+|---|---|
+| `glint_attention_prepare_table`, op bit 48 | rotation by a table of frequencies, and the query scale; no norms |
+| `GLINT_BLOCK_PLAIN_ATTENTION`, block kind 48 | the attention half of a layer |
+
+The rest was there: `glint_attention` with the set mask, `state_len` equal to
+the rows and no gate is two-way attention, and the feed-forward half is
+`GLINT_BLOCK_FFN` without an output norm. The block refuses any run context
+but one chain with one group id. `gds` refuses the family, naming the missing
+operation, on a backend without them.
+
+| backend | state |
+|---|---|
+| CPU | stages, blocks, whole forward: proven, below |
+| SYCL, HIP | stages and blocks: written and compiled, **never run** |
+| CUDA, Vulkan | stages, blocks, whole forward: written and compiled, **never run** |
+
+`tests/plain_attention.rs` (the operation and the block against plain
+arithmetic) and `tests/nemotron_graph.rs` (the family's graph on a synthetic
+container) take any backend through `GLINT_TEST_BACKEND`.
+
+### Float16
+
+`calib/nemotron/ranges.py` on eight short sequences (at most 188 tokens) of the
+float32 model: the hidden state reaches 2,557, `silu(gate) * up` 1,707, Q and K
+22, unscaled attention scores 355. Float16 ends at 65,504, so nothing is near
+overflow on these. The hidden state's peak appears at layer 3 and stays to the
+end; float16 steps are 2 at that size, and what this costs in accuracy is not
+measured. Long inputs, where the query scale adds up to 21%, are not measured
+either.
+
+## Calibration and conversion
+
+`calib/nemotron/`, all on CPU, with the release's own request code and
+transformers' own layers:
+
+| script | |
+|---|---|
+| `dq.py` | shared: the release's prompt code, the model a layer at a time, the integer simulation |
+| `tokens_ref.py`, `tricky.py` | the release's token ids; corner cases |
+| `ref.py` | float32 answers, streamed; `--release`: the release's own class in bfloat16 |
+| `ranges.py` | how large the values get |
+| `calibrate.py`, `build.py` | activation statistics; GPTQ-solved weights (never rounded) |
+| `pack.py`, `golden.py`, `evalq.py` | the container; golden vectors; the integer build's answers |
+| `tiny.py` | a small random model in the release's layout |
+
+`DQ_BUNDLE` is the release's folder and `DQ_WORK` the work folder. The release
+needs transformers 5.23.0 or newer. For the real model expect 36 GB of
+statistics and hidden states of 16 KB a token held in memory; `build.py --drop`
+removes statistics as they are used.
+
+## Results
+
+Real model, float only: see "Reference" below.
+
+Small random model (`tiny.py`: 3 layers of width 256, query scale from token
+16), CPU backend. These figures say that the parts fit together; they say
+nothing about the real model's accuracy:
+
+| | w8a8 | w4a8 |
+|---|---|---|
+| integer sums, at stages, blocks and graph | 21 of 21 bit-exact | 21 of 21 bit-exact |
+| 147 answers against the Python simulation | mean 0.0034, max 0.0118, 0 decisions changed | mean 0.0035, max 0.0182, 0 changed |
+| stages = blocks = graph, every probability | bit for bit | bit for bit |
+
+The simulation moves by a mean of 0.0031 when its embedding is changed by one
+part in 10^7, so the distance in the second row is the model's own sensitivity
+at quantization boundaries, not an error of either side.
+
+### Reference
+
+`ref.py`, Python 3.12.3, torch 2.11.0, transformers 5.23.0, tokenizers 0.23.3.
+Five short requests, 8 answers, 1,208 tokens: the streamed float32 path against
+the release's own class in bfloat16, mean 0.00006, largest 0.0003, no decision
+changed. That is too few to say anything about accuracy; it says that the
+streamed path runs the release's model. On the small random model, both in
+float32, 147 answers are equal to the last digit.
+
+Peak resident memory was 16.4 GB for the streamed path (the mapped weight files
+count in it) and 16.6 GB for the release's class.
+
+## Not done yet
+
+- No calibration of the real model, so no 8-bit or 4-bit file, no golden check
+  of it, and no accuracy figure.
+- No self-test script (`calib/decider4b/selftest.py` has no counterpart here).
+- No run on any card. No timing on any backend.
+- `Family::answer_holds` has no value measured for this model; d1's apply.
+- No channel equalisation (`calib/decider4b/eq.py` has no counterpart here).
+- Attention costs the square of the length, and the state is run once per
+  question: a two-way trunk cannot share it between questions. Long states with
+  many questions will be slow.
+- The release's two one-pass layouts are refused.
+- Inputs beyond 16,384 tokens, where the query scale starts, are covered by
+  the prompt check, by the operation's test and by the small model (which
+  starts at 16), not by a run of the real model.
