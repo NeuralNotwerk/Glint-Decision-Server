@@ -119,6 +119,19 @@ impl HfTokenizer {
         tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
         Ok(HfTokenizer(tok))
     }
+
+    /// The split transformers 5 gives every `Qwen2Tokenizer`, whatever the file
+    /// says: its pattern has no `\p{M}`, and some releases' files do, which
+    /// tokenizes combining marks (Hindi, Thai, ...) otherwise. For a family
+    /// whose release runs on transformers 5.
+    pub fn split_as_transformers_5(mut self) -> Result<HfTokenizer> {
+        const SPLIT: &str = r#"{"type": "Sequence", "pretokenizers": [
+            {"type": "Split", "pattern": {"Regex": "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"}, "behavior": "Isolated", "invert": false},
+            {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": false}]}"#;
+        let split: tokenizers::PreTokenizerWrapper = serde_json::from_str(SPLIT)?;
+        self.0.with_pre_tokenizer(Some(split));
+        Ok(self)
+    }
 }
 
 impl Encode for HfTokenizer {

@@ -128,7 +128,9 @@ impl Family for Decider {
         spec(&arch)?;
         let s = settings(src, &arch)?;
         let path = src.release.join("tokenizer.json");
-        Ok(Box::new(DeciderText { prompt: Prompt::new(HfTokenizer::from_file(&path)?, s.limits)?, settings: s, max_tokens }))
+        // decider-ai requires transformers 5
+        let tok = HfTokenizer::from_file(&path)?.split_as_transformers_5()?;
+        Ok(Box::new(DeciderText { prompt: Prompt::new(tok, s.limits)?, settings: s, max_tokens }))
     }
     /// Not measured yet: decider4b's, whose trunk this is. To be set from
     /// this family's own runs once a real file exists (`docs/decider.md`).
