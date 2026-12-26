@@ -1,0 +1,152 @@
+flowchart LR
+  N0["calibrate.save @ calib/calibrate.py"]
+  N1["d1q.load"]
+  N2["d1q.lm_layers"]
+  N3["d1q.gemms"]
+  N4["d1q.answer_all"]
+  N5["d1q.read_rows"]
+  N6["d1q.hadamard"]
+  N7["d1q.signs"]
+  N8["d1q.hash_name"]
+  N9["d1q.rotate"]
+  N10["d1q.rotate_weight"]
+  N11["d1q.quant_rows"]
+  N12["d1q.Group.__init__"]
+  N13["d1q.Group.collect"]
+  N14["d1q.Group.flush"]
+  N15["d1q.Group.__call__"]
+  N16["d1q.QLinear.__init__"]
+  N17["d1q.QLinear.forward"]
+  N18["d1q.wrap"]
+  N19["d1q.best_alpha"]
+  N20["d1q.gptq"]
+  N21["d1q.gptq.rel"]
+  N22["ablate.hit"]
+  N23["calibrate.save @ decider4b/calibrate.py"]
+  N24["dq.runtime"]
+  N25["dq.tokenizer"]
+  N26["dq.prepare"]
+  N27["dq.gds_answer"]
+  N28["dq.Decider.__init__"]
+  N29["dq.Decider._pass"]
+  N30["dq.Decider.probabilities"]
+  N31["dq.Decider.answer"]
+  N32["dq.answer_all"]
+  N33["dq.read_rows"]
+  N34["dq.Group.collect"]
+  N35["dq.wrap"]
+  N36["dq.wrap.on_pass"]
+  N37["dq.cache_dir"]
+  N38["dq.cache_path"]
+  N39["dq.choose"]
+  N40["dq.install"]
+  N41["dq.split_q"]
+  N42["dq.container_linears"]
+  N43["dq.gptq"]
+  N44["dq.gptq.rel"]
+  N45["dq.best_alpha"]
+  N46["dq.eq_expand"]
+  N47["dq.eq_shared"]
+  N48["dq.PerHeadGatedNorm.__init__"]
+  N49["dq.PerHeadGatedNorm.forward"]
+  N50["dq.equalize"]
+  N51["dq.equalize.norm_times"]
+  N52["dq.eq_stats"]
+  N53["eq.shared"]
+  N54["golden.fwd @ decider4b/golden.py"]
+  N55["gptq_check.expected"]
+  N56["pack.pack4 @ decider4b/pack.py"]
+  N57["pack.unpack4 @ decider4b/pack.py"]
+  N58["pack.bf"]
+  N59["pack.put"]
+  N60["sample.spaced"]
+  N61["selftest.flat"]
+  N62["selftest.md"]
+  N63["tricky.add"]
+  N64["tricky.noul"]
+  N65["edge_requests.noul"]
+  N66["evalq.choose"]
+  N67["fp8.table"]
+  N68["fp8.nearest"]
+  N69["fp8.decode"]
+  N70["fp8.unrotate_hessian"]
+  N71["fp8.gptq"]
+  N72["fp8.gptq.rel"]
+  N73["golden.fwd @ calib/golden.py"]
+  N74["media_ref.Reader.__init__"]
+  N75["media_ref.picture"]
+  N76["media_ref.item"]
+  N77["media_ref.slot_ids"]
+  N78["pack.choose"]
+  N79["pack.pack4 @ calib/pack.py"]
+  N80["pack.unpack4 @ calib/pack.py"]
+  N81["selftest.run"]
+  N82["selftest.f"]
+  N83["spans.spans"]
+  N84["spans.entity_missing"]
+  N85["tokens_ref.Reader.__init__"]
+  N86["typed_stats.note"]
+  N87["v2score.request"]
+  N88["v2score.score"]
+  N89["v2score.score.L"]
+  N90["v2score.score.n"]
+  N91["v2score.requests"]
+  N92["vision_pack.header"]
+  N93["vision_pack.read"]
+  N94["vision_pack.main"]
+  N95["vision_ref.picture"]
+  N96["vision_ref.item"]
+  N3 --> N2
+  N7 --> N8
+  N10 --> N9
+  N12 --> N7
+  N13 --> N9
+  N13 --> N14
+  N15 --> N9
+  N15 --> N11
+  N17 --> N10
+  N18 --> N2
+  N19 --> N11
+  N20 -->|2x| N21
+  N26 --> N24
+  N28 --> N24
+  N28 --> N25
+  N28 --> N50
+  N30 --> N26
+  N30 -->|3x| N29
+  N31 --> N30
+  N31 --> N27
+  N38 --> N37
+  N40 --> N39
+  N40 --> N38
+  N42 --> N41
+  N43 -->|2x| N44
+  N50 -->|3x| N51
+  N50 -->|2x| N46
+  N52 --> N46
+  N71 -->|3x| N68
+  N71 --> N69
+  N71 -->|2x| N72
+  N76 -->|2x| N75
+  N88 -->|8x| N90
+  N88 -->|13x| N89
+  N94 -->|3x| N92
+  N94 -->|3x| N93
+  N96 -->|2x| N95
+  N17 -->|?| N13
+  N17 -->|?| N34
+  N18 -->|?| N12
+  N18 -->|?| N16
+  N32 -->|?| N31
+  N34 --> N9
+  N35 -->|?| N12
+  N45 --> N11
+  N50 -->|?| N48
+  N53 --> N47
+  N54 --> N9
+  N54 --> N11
+  N54 --> N42
+  N73 --> N9
+  N73 --> N11
+  N87 --> N83
+  N91 --> N83

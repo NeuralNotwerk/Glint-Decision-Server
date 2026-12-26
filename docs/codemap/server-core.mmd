@@ -1,0 +1,489 @@
+%% cgg: <framework-entry> nodes are SYNTHESIZED. No call to them exists
+%% in your source; they represent control entering from a framework.
+%% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
+%% missing entry is not proof that nothing calls in.
+flowchart LR
+  N0["glint_decision_server::backend::Grid::positions"]
+  N1["glint_decision_server::backend::Features::missing"]
+  N2["glint_decision_server::backend::Features::lacks"]
+  N3["glint_decision_server::backend::Pointer&lt;'_&gt;::raw"]
+  N4["glint_decision_server::backend::Caps::runs"]
+  N5["glint_decision_server::backend::Caps::rate"]
+  N6["glint_decision_server::backend::Caps::precision_list"]
+  N7["glint_decision_server::backend::&lt;Inner as Drop&gt;::drop"]
+  N8["glint_decision_server::backend::sym"]
+  N9["glint_decision_server::backend::resolve"]
+  N10["glint_decision_server::backend::Device::open"]
+  N11["glint_decision_server::backend::Device::name"]
+  N12["glint_decision_server::backend::Device::check"]
+  N13["glint_decision_server::backend::Device::caps"]
+  N14["glint_decision_server::backend::Device::features"]
+  N15["glint_decision_server::backend::Device::require"]
+  N16["glint_decision_server::backend::Device::fns2"]
+  N17["glint_decision_server::backend::Device::fns3"]
+  N18["glint_decision_server::backend::Device::sync"]
+  N19["glint_decision_server::backend::Device::tensor"]
+  N20["glint_decision_server::backend::Device::tensor_f32"]
+  N21["glint_decision_server::backend::Device::weight"]
+  N22["glint_decision_server::backend::Device::quant"]
+  N23["glint_decision_server::backend::Device::buffer"]
+  N24["glint_decision_server::backend::Device::codes"]
+  N25["glint_decision_server::backend::Device::embed"]
+  N26["glint_decision_server::backend::Device::rmsnorm"]
+  N27["glint_decision_server::backend::Device::quantize"]
+  N28["glint_decision_server::backend::Device::gemm"]
+  N29["glint_decision_server::backend::Device::gemm_i32"]
+  N30["glint_decision_server::backend::Device::linear"]
+  N31["glint_decision_server::backend::Device::swiglu"]
+  N32["glint_decision_server::backend::Device::conv_gate"]
+  N33["glint_decision_server::backend::Device::attention_prepare"]
+  N34["glint_decision_server::backend::Device::attention"]
+  N35["glint_decision_server::backend::Device::gather"]
+  N36["glint_decision_server::backend::Device::head"]
+  N37["glint_decision_server::backend::Device::add"]
+  N38["glint_decision_server::backend::Device::linear_bias"]
+  N39["glint_decision_server::backend::Device::attention_prepare_rope"]
+  N40["glint_decision_server::backend::Device::gate"]
+  N41["glint_decision_server::backend::Device::gdn"]
+  N42["glint_decision_server::backend::Device::pointer_head"]
+  N43["glint_decision_server::backend::Device::context"]
+  N44["glint_decision_server::backend::Device::block"]
+  N45["glint_decision_server::backend::Device::block_run"]
+  N46["glint_decision_server::backend::Device::block_run_rows"]
+  N47["glint_decision_server::backend::Device::graph_pointer"]
+  N48["glint_decision_server::backend::Device::graph_run_pointer"]
+  N49["glint_decision_server::backend::Device::graph"]
+  N50["glint_decision_server::backend::Device::scatter"]
+  N51["glint_decision_server::backend::Device::layernorm"]
+  N52["glint_decision_server::backend::Device::gelu"]
+  N53["glint_decision_server::backend::Device::merge_rows"]
+  N54["glint_decision_server::backend::Device::conv2d_gate"]
+  N55["glint_decision_server::backend::Device::attention_prepare_axial"]
+  N56["glint_decision_server::backend::Device::h"]
+  N57["glint_decision_server::backend::Device::graph_run_features"]
+  N58["glint_decision_server::backend::Device::graph_run"]
+  N59["glint_decision_server::backend::handle"]
+  N60["glint_decision_server::backend::Buffer::read"]
+  N61["glint_decision_server::backend::Buffer::write"]
+  N62["glint_decision_server::backend::Codes::read"]
+  N63["glint_decision_server::backend::Codes::write"]
+  N64["glint_decision_server::check::Tolerance::for_float_bits"]
+  N65["glint_decision_server::check::Tolerance::with"]
+  N66["glint_decision_server::check::compare_answer"]
+  N67["glint_decision_server::check::f"]
+  N68["glint_decision_server::check::read_jsonl"]
+  N69["glint_decision_server::check::requests_of"]
+  N70["glint_decision_server::check::sample"]
+  N71["glint_decision_server::check::golden"]
+  N72["glint_decision_server::check::trace"]
+  N73["glint_decision_server::check::requests"]
+  N74["glint_decision_server::check::mean"]
+  N75["glint_decision_server::check::judge"]
+  N76["glint_decision_server::check::token_view"]
+  N77["glint_decision_server::check::tokens"]
+  N78["glint_decision_server::check::tests::answers_are_judged_by_sample_statistics"]
+  N79["glint_decision_server::check::tests::answers_compare_by_type"]
+  N80["glint_decision_server::check::tests::sample_covers_every_purpose_and_the_longest"]
+  N81["glint_decision_server::check::pixel_view"]
+  N82["glint_decision_server::check::media"]
+  N83["glint_decision_server::check::vision"]
+  N84["glint_decision_server::contract::&lt;Invalid as std::fmt::Display&gt;::fmt"]
+  N85["glint_decision_server::contract::invalid"]
+  N86["glint_decision_server::contract::round_half_even"]
+  N87["glint_decision_server::contract::is_close"]
+  N88["glint_decision_server::contract::Question::cardinality"]
+  N89["glint_decision_server::contract::Question::typed"]
+  N90["glint_decision_server::contract::Question::grid"]
+  N91["glint_decision_server::contract::Types::served"]
+  N92["glint_decision_server::contract::parse_question"]
+  N93["glint_decision_server::contract::parse_question_of"]
+  N94["glint_decision_server::contract::whole"]
+  N95["glint_decision_server::contract::parse_questions"]
+  N96["glint_decision_server::contract::parse_questions_of"]
+  N97["glint_decision_server::contract::&lt;Refusal as From&lt;Invalid&gt;&gt;::from"]
+  N98["glint_decision_server::contract::Refusal::status"]
+  N99["glint_decision_server::contract::Refusal::body"]
+  N100["glint_decision_server::contract::body_object"]
+  N101["glint_decision_server::contract::parse_body"]
+  N102["glint_decision_server::d1q::parse_header"]
+  N103["glint_decision_server::d1q::SafeTensors::open"]
+  N104["glint_decision_server::d1q::SafeTensors::has"]
+  N105["glint_decision_server::d1q::SafeTensors::entry"]
+  N106["glint_decision_server::d1q::SafeTensors::bytes"]
+  N107["glint_decision_server::d1q::SafeTensors::f32"]
+  N108["glint_decision_server::d1q::SafeTensors::i32"]
+  N109["glint_decision_server::d1q::SafeTensors::i8"]
+  N110["glint_decision_server::d1q::SafeTensors::f16_as_f32"]
+  N111["glint_decision_server::d1q::f16_to_f32"]
+  N112["glint_decision_server::d1q::Manifest::from_file"]
+  N113["glint_decision_server::d1q::Manifest::build_name"]
+  N114["glint_decision_server::d1q::Manifest::cost"]
+  N115["glint_decision_server::d1q::Manifest::pairs"]
+  N116["glint_decision_server::d1q::tests::header_parses_and_checks_ranges"]
+  N117["glint_decision_server::d1q::tests::half_floats"]
+  N118["glint_decision_server::d1q::tests::manifest_pairs"]
+  N119["glint_decision_server::engine::Engine::load"]
+  N120["glint_decision_server::engine::Engine::run"]
+  N121["glint_decision_server::engine::Engine::batch"]
+  N122["glint_decision_server::engine::Engine::tokens"]
+  N123["glint_decision_server::engine::Engine::capabilities"]
+  N124["glint_decision_server::engine::Engine::decide"]
+  N125["glint_decision_server::engine::tests::refusals_have_the_served_error_shape"]
+  N126["glint_decision_server::Media::limits"]
+  N127["glint_decision_server::open"]
+  N128["glint_decision_server::load"]
+  N129["glint_decision_server::run"]
+  N130["glint_decision_server::main"]
+  N131["glint_decision_server::model::&lt;Cancelled as std::fmt::Display&gt;::fmt"]
+  N132["glint_decision_server::model::Level::parse"]
+  N133["glint_decision_server::model::Level::flag"]
+  N134["glint_decision_server::model::choose"]
+  N135["glint_decision_server::pyjson::dumps_indent2"]
+  N136["glint_decision_server::pyjson::newline"]
+  N137["glint_decision_server::pyjson::write_value"]
+  N138["glint_decision_server::pyjson::write_string"]
+  N139["glint_decision_server::pyjson::float_repr"]
+  N140["glint_decision_server::pyjson::py_str"]
+  N141["glint_decision_server::pyjson::tests::floats_as_python_writes_them"]
+  N142["glint_decision_server::pyjson::tests::layout_matches_json_dumps_indent_2"]
+  N143["glint_decision_server::pyjson::tests::escapes_only_what_python_escapes"]
+  N144["glint_decision_server::pyjson::tests::key_order_is_the_request_order"]
+  N145["glint_decision_server::pyjson::tests::scalars_as_str"]
+  N146["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
+  N147["glint_decision_server::readout::bucket"]
+  N148["glint_decision_server::readout::Calibration::load"]
+  N149["glint_decision_server::readout::Calibration::from_json"]
+  N150["glint_decision_server::readout::Calibration::temperature"]
+  N151["glint_decision_server::readout::Calibration::through"]
+  N152["glint_decision_server::readout::Calibration::level"]
+  N153["glint_decision_server::readout::through"]
+  N154["glint_decision_server::readout::fsum"]
+  N155["glint_decision_server::readout::Grid::step"]
+  N156["glint_decision_server::readout::Grid::value"]
+  N157["glint_decision_server::readout::Grid::quantiles"]
+  N158["glint_decision_server::readout::ordered"]
+  N159["glint_decision_server::readout::rectangle"]
+  N160["glint_decision_server::readout::iou"]
+  N161["glint_decision_server::readout::area"]
+  N162["glint_decision_server::readout::samples"]
+  N163["glint_decision_server::readout::inverse"]
+  N164["glint_decision_server::readout::box_confidence"]
+  N165["glint_decision_server::readout::rect_json"]
+  N166["glint_decision_server::readout::read_box"]
+  N167["glint_decision_server::readout::answer_typed"]
+  N168["glint_decision_server::readout::probabilities"]
+  N169["glint_decision_server::readout::argmax"]
+  N170["glint_decision_server::readout::median_level"]
+  N171["glint_decision_server::readout::answer"]
+  N172["glint_decision_server::readout::tests::noul"]
+  N173["glint_decision_server::readout::tests::choice"]
+  N174["glint_decision_server::readout::tests::buckets"]
+  N175["glint_decision_server::readout::tests::temperature_by_bucket_with_default"]
+  N176["glint_decision_server::readout::tests::best_form_then_temperature_then_softmax"]
+  N177["glint_decision_server::readout::tests::logits"]
+  N178["glint_decision_server::readout::tests::answers_have_the_served_shape"]
+  N179["glint_decision_server::readout::tests::typed_answers_equal_the_release"]
+  N180["glint_decision_server::readout::tests::edge"]
+  N181["glint_decision_server::readout::tests::block"]
+  N182["glint_decision_server::server::reply"]
+  N183["glint_decision_server::server::&lt;Abandoned as Drop&gt;::drop"]
+  N184["glint_decision_server::server::run"]
+  N185["glint_decision_server::server::run::closure_at_40"]
+  N186["glint_decision_server::server::systemone"]
+  N187["glint_decision_server::server::batch"]
+  N188["glint_decision_server::server::tokens"]
+  N189["glint_decision_server::server::capabilities"]
+  N190["glint_decision_server::server::health"]
+  N191["glint_decision_server::server::models"]
+  N192["glint_decision_server::server::not_found"]
+  N193["glint_decision_server::server::router"]
+  N194["glint_decision_server::server::serve"]
+  N195["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N196["&lt;framework-entry&gt;::network::axum::post('/v1/systemone') ⟨framework entry callback⟩"]
+  N197["&lt;framework-entry&gt;::network::axum::post('/v1/systemone/batch') ⟨framework entry callback⟩"]
+  N198["&lt;framework-entry&gt;::network::axum::post('/v1/tokens') ⟨framework entry callback⟩"]
+  N199["&lt;framework-entry&gt;::network::axum::get('/v1/capabilities') ⟨framework entry callback⟩"]
+  N200["&lt;framework-entry&gt;::network::axum::get('/health') ⟨framework entry callback⟩"]
+  N201["&lt;framework-entry&gt;::network::axum::get('/healthz') ⟨framework entry callback⟩"]
+  N202["&lt;framework-entry&gt;::network::axum::get('/v1/models') ⟨framework entry callback⟩"]
+  N1 -->|3x| N2
+  N10 -->|55x| N8
+  N13 --> N12
+  N14 --> N12
+  N15 --> N14
+  N15 --> N1
+  N18 --> N12
+  N19 --> N12
+  N20 --> N19
+  N21 --> N12
+  N22 --> N12
+  N23 --> N12
+  N24 --> N12
+  N25 --> N12
+  N26 --> N12
+  N27 --> N12
+  N28 --> N12
+  N29 --> N12
+  N30 --> N12
+  N31 --> N12
+  N32 --> N12
+  N33 --> N12
+  N34 --> N12
+  N35 --> N12
+  N36 --> N12
+  N37 --> N16
+  N37 --> N12
+  N38 --> N16
+  N38 --> N12
+  N39 --> N16
+  N39 --> N12
+  N40 --> N16
+  N40 --> N12
+  N41 --> N16
+  N41 --> N43
+  N41 --> N12
+  N42 --> N16
+  N42 --> N3
+  N42 --> N12
+  N44 --> N12
+  N45 --> N12
+  N46 --> N43
+  N46 --> N12
+  N47 --> N16
+  N47 --> N3
+  N47 --> N12
+  N48 --> N16
+  N48 --> N43
+  N48 --> N12
+  N49 --> N12
+  N50 --> N17
+  N50 --> N12
+  N51 --> N17
+  N51 --> N12
+  N52 --> N17
+  N52 --> N12
+  N53 --> N17
+  N53 --> N12
+  N54 --> N17
+  N54 --> N12
+  N55 --> N17
+  N55 --> N12
+  N55 -->|2x| N56
+  N57 --> N17
+  N57 --> N12
+  N58 --> N12
+  N66 -->|2x| N67
+  N71 --> N66
+  N73 -->|3x| N68
+  N73 --> N69
+  N73 --> N70
+  N73 --> N66
+  N73 -->|2x| N74
+  N73 --> N75
+  N77 -->|2x| N68
+  N77 --> N69
+  N77 --> N76
+  N78 -->|2x| N64
+  N78 -->|4x| N75
+  N78 -->|2x| N65
+  N79 -->|3x| N66
+  N80 -->|2x| N70
+  N82 -->|2x| N68
+  N82 --> N69
+  N82 --> N81
+  N83 --> N68
+  N83 --> N69
+  N88 --> N90
+  N90 --> N86
+  N92 --> N93
+  N93 -->|20x| N85
+  N93 --> N91
+  N94 --> N87
+  N94 --> N86
+  N93 --> N94
+  N95 --> N96
+  N96 --> N85
+  N96 --> N93
+  N101 --> N100
+  N101 --> N95
+  N103 --> N102
+  N106 --> N105
+  N107 --> N106
+  N108 --> N106
+  N109 --> N106
+  N110 --> N106
+  N110 --> N111
+  N113 --> N115
+  N116 -->|3x| N102
+  N117 -->|6x| N111
+  N118 --> N115
+  N121 --> N124
+  N124 --> N120
+  N128 --> N127
+  N129 -->|3x| N128
+  N129 --> N127
+  N130 --> N129
+  N135 --> N137
+  N137 --> N139
+  N137 -->|2x| N138
+  N137 -->|4x| N136
+  N137 -->|2x| N137
+  N140 --> N139
+  N141 --> N139
+  N142 --> N135
+  N143 --> N135
+  N144 --> N135
+  N145 -->|5x| N140
+  N148 --> N149
+  N150 --> N147
+  N151 --> N153
+  N152 --> N153
+  N156 --> N155
+  N157 --> N154
+  N157 --> N156
+  N158 --> N155
+  N159 -->|2x| N158
+  N160 -->|2x| N161
+  N162 -->|4x| N163
+  N164 --> N154
+  N164 --> N162
+  N164 --> N156
+  N164 --> N160
+  N164 --> N159
+  N166 --> N157
+  N166 --> N159
+  N166 --> N164
+  N167 -->|5x| N151
+  N167 -->|2x| N166
+  N167 -->|2x| N165
+  N167 -->|3x| N152
+  N167 --> N157
+  N167 --> N171
+  N171 -->|2x| N169
+  N171 --> N170
+  N174 -->|7x| N147
+  N174 --> N172
+  N174 -->|5x| N173
+  N175 --> N149
+  N175 -->|3x| N150
+  N175 -->|2x| N172
+  N175 --> N173
+  N176 -->|2x| N168
+  N176 --> N177
+  N178 -->|3x| N171
+  N178 --> N172
+  N178 --> N173
+  N179 --> N149
+  N181 --> N180
+  N179 -->|8x| N167
+  N179 -->|8x| N181
+  N179 --> N154
+  N179 -->|2x| N151
+  N179 --> N152
+  N184 -->|4x| N182
+  N184 --> N185
+  N186 --> N184
+  N187 --> N184
+  N188 --> N184
+  N189 --> N182
+  N190 --> N182
+  N191 --> N182
+  N192 --> N182
+  N194 --> N193
+  N60 -->|?| N12
+  N61 -->|?| N12
+  N62 -->|?| N12
+  N63 -->|?| N12
+  N71 --> N103
+  N71 -->|?| N13
+  N71 -->|?| N30
+  N71 --> N104
+  N71 --> N109
+  N71 --> N107
+  N71 -->|?2x| N24
+  N71 -->|?| N29
+  N71 --> N108
+  N71 --> N110
+  N71 -->|?| N23
+  N71 -->|?| N27
+  N71 -->|?2x| N99
+  N71 -->|?| N152
+  N72 --> N109
+  N71 --> N120
+  N73 --> N124
+  N73 -->|?| N99
+  N73 -->|?| N13
+  N77 -->|?| N99
+  N82 --> N103
+  N82 -->|?| N99
+  N82 --> N104
+  N82 --> N106
+  N82 --> N107
+  N83 --> N103
+  N83 --> N104
+  N83 --> N107
+  N114 --> N5
+  N114 -->|?| N6
+  N119 --> N13
+  N119 --> N134
+  N119 -->|2x| N11
+  N119 --> N103
+  N119 --> N112
+  N121 -->|?| N99
+  N123 -->|?| N11
+  N125 -->|?| N98
+  N125 -->|?2x| N99
+  N127 --> N9
+  N127 --> N10
+  N128 -->|?| N13
+  N128 -->|?| N6
+  N128 --> N119
+  N128 --> N132
+  N128 -->|?| N126
+  N128 -->|?| N152
+  N128 -->|?| N113
+  N129 --> N194
+  N129 --> N71
+  N129 -->|?| N65
+  N129 -->|?2x| N13
+  N129 --> N73
+  N129 -->|?2x| N126
+  N129 --> N77
+  N129 --> N83
+  N129 --> N82
+  N134 --> N103
+  N134 --> N112
+  N134 --> N114
+  N134 --> N113
+  N147 --> N88
+  N150 --> N89
+  N167 --> N90
+  N184 -->|2x| N99
+  N186 -->|?| N124
+  N187 -->|?| N121
+  N188 -->|?| N122
+  N189 -->|?| N123
+  N195 -->|entry| N78
+  N195 -->|entry| N79
+  N195 -->|entry| N80
+  N195 -->|entry| N116
+  N195 -->|entry| N117
+  N195 -->|entry| N118
+  N195 -->|entry| N125
+  N195 -->|entry| N141
+  N195 -->|entry| N142
+  N195 -->|entry| N143
+  N195 -->|entry| N144
+  N195 -->|entry| N145
+  N195 -->|entry| N174
+  N195 -->|entry| N175
+  N195 -->|entry| N176
+  N195 -->|entry| N178
+  N195 -->|entry| N179
+  N196 -->|entry| N186
+  N197 -->|entry| N187
+  N198 -->|entry| N188
+  N199 -->|entry| N189
+  N200 -->|entry| N190
+  N201 -->|entry| N190
+  N202 -->|entry| N191

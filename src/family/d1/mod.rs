@@ -95,6 +95,8 @@ pub struct D1Text {
     pub max_tokens: usize,
     /// The typed questions this checkpoint and tokenizer read.
     pub types: Types,
+    /// Most rows the device takes in one call.
+    pub max_rows: usize,
     /// The media processor, when the architecture has a vision tower.
     pub vision: Option<vision::Processor>,
     /// Whether media is taken, and its limits; else why not.
@@ -167,7 +169,7 @@ impl D1Text {
                 }
             }
         }
-        Ok(D1Text { prompt, calibration, max_tokens, vision, types, media: Err("media is not enabled on this server".into()) })
+        Ok(D1Text { prompt, calibration, max_tokens, vision, types, max_rows: usize::MAX, media: Err("media is not enabled on this server".into()) })
     }
 }
 
@@ -186,6 +188,12 @@ impl Text for D1Text {
         } else {
             (Vec::new(), String::new())
         };
+        if let Some(most) = visuals.iter().flat_map(|v| &v.frames).map(|f| f.grid_h * f.grid_w).max().filter(|n| *n > self.max_rows) {
+            return Err(Refusal::Invalid(format!(
+                "a picture or frame of {most} patches after the model's resize; this device takes at most {} rows in one call (send a smaller picture)",
+                self.max_rows
+            )));
+        }
         let qs: Vec<Question> = questions.iter().map(|(_, q)| q.clone()).collect();
         if qs.iter().any(|q| matches!(q, Question::Box { .. } | Question::Boxes { .. })) {
             let n = visuals.iter().filter(|v| !v.video).count();
@@ -209,6 +217,8 @@ impl Text for D1Text {
     }
     fn limit_tokens(&mut self, n: usize) {
         self.max_tokens = self.max_tokens.min(n);
+        // the device's row limit bounds a frame's patches too: the vision tower holds one row a patch
+        self.max_rows = self.max_rows.min(n);
     }
     fn media(&mut self, serve: Result<media::Limits, String>) {
         self.media = serve;

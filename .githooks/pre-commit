@@ -1,0 +1,16 @@
+#!/bin/sh
+# Regenerates docs/codemap/ from the STAGED tree and adds it to the commit.
+# Enable once per clone:  git config core.hooksPath .githooks
+# Without cgg installed the commit goes ahead and the maps are left as they are.
+REPO=$(git rev-parse --show-toplevel) || exit 0
+[ -x "$REPO/scripts/codemap.sh" ] || exit 0
+# The copy is made inside the git folder: cgg drops Rust module paths for a tree under the system temp folder.
+TMP=$(git rev-parse --absolute-git-dir)/codemap-tmp.$$
+rm -rf "$TMP"; mkdir -p "$TMP" || exit 0
+trap 'rm -rf "$TMP"' EXIT
+git checkout-index -a --prefix="$TMP/" || exit 0
+"$REPO/scripts/codemap.sh" "$TMP"
+rc=$?
+if [ $rc -eq 3 ]; then exit 0; fi
+if [ $rc -ne 0 ]; then echo "pre-commit: code maps could not be regenerated; commit stopped" >&2; exit 1; fi
+git add "$REPO/docs/codemap"

@@ -126,34 +126,20 @@ pub fn compare_answer(got: &Value, want: &Value) -> Result<(f64, bool)> {
             let (a, b) = (got["number"].as_f64().context("number")?, want["number"].as_f64().context("number")?);
             Ok((0.0, a != b))
         }
-        // presence, then the edges and the confidence when both drew the box; a flip when one drew it and one did not
+        // A box is judged by its presence, a probability like a noul's; a flip when one drew it and the other did not.
+        // Edges and confidences are not probabilities (a median, and a share of drawn boxes that overlap it): an
+        // unsure box moves far on a small change. `calib/typed_stats.py` reports them.
         "box" => {
-            let f = |v: &Value, k: &str| v[k].as_f64().with_context(|| format!("box {k}"));
-            let mut worst = (f(got, "found")? - f(want, "found")?).abs();
-            if got["box"].is_object() && want["box"].is_object() {
-                worst = worst.max((f(got, "confidence")? - f(want, "confidence")?).abs());
-                for k in ["top", "bottom", "left", "right"] {
-                    worst = worst.max((f(&got["box"], k)? - f(&want["box"], k)?).abs());
-                }
-            }
-            Ok((worst, got["box"].is_null() != want["box"].is_null()))
+            let f = |v: &Value| v["found"].as_f64().context("box found");
+            Ok(((f(got)? - f(want)?).abs(), got["box"].is_null() != want["box"].is_null()))
         }
-        // each block's presence; the boxes pair up when both list as many, in the order given; a flip when the counts differ
+        // each block's presence; a flip when the counts differ
         "boxes" => {
             let (pa, pb) = (got["presence"].as_array().context("presence")?, want["presence"].as_array().context("presence")?);
             if pa.len() != pb.len() {
                 bail!("{} presence values where {} were expected", pa.len(), pb.len());
             }
-            let mut worst = pa.iter().zip(pb).map(|(a, b)| (a.as_f64().unwrap_or(0.0) - b.as_f64().unwrap_or(0.0)).abs()).fold(0.0, f64::max);
-            let (ba, bb) = (got["boxes"].as_array().context("boxes")?, want["boxes"].as_array().context("boxes")?);
-            if ba.len() == bb.len() {
-                for (a, b) in ba.iter().zip(bb) {
-                    for k in ["top", "bottom", "left", "right"] {
-                        worst = worst.max((a["box"][k].as_f64().unwrap_or(0.0) - b["box"][k].as_f64().unwrap_or(0.0)).abs());
-                    }
-                    worst = worst.max((a["confidence"].as_f64().unwrap_or(0.0) - b["confidence"].as_f64().unwrap_or(0.0)).abs());
-                }
-            }
+            let worst = pa.iter().zip(pb).map(|(a, b)| (a.as_f64().unwrap_or(0.0) - b.as_f64().unwrap_or(0.0)).abs()).fold(0.0, f64::max);
             Ok((worst, got["count"] != want["count"]))
         }
         other => bail!("answer type `{other}` is not compared"),
