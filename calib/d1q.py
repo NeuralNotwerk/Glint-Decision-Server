@@ -1,20 +1,31 @@
 """d1-2B on CPU under HF transformers (the release's own code), full precision or with calibrated integer
-GEMMs simulated exactly (integer codes x integer codes, float glue). Shared by every script here."""
+GEMMs simulated exactly (integer codes x integer codes, float glue). Shared by every script here.
+
+Environment (the defaults are d1-2B's): D1_REPO and D1_REV = another d1 release on the same trunk
+(LiquidAI/d1-Omni-2B), or D1_REPO = a release folder (tiny.py's); D1_WORK = where the request sets, statistics,
+builds and outputs are, default /work; D1_THREADS. Outside a container these scripts need no other setup."""
 import json, os, sys, time, math
 import torch, torch.nn as nn, torch.nn.functional as F
 
-REPO, REV = "LiquidAI/d1-2B", "8d1a2371d74692795ed438fef5c425f2978c80f0"
+REPO = os.environ.get("D1_REPO", "LiquidAI/d1-2B")
+REV = os.environ.get("D1_REV", "8d1a2371d74692795ed438fef5c425f2978c80f0" if REPO == "LiquidAI/d1-2B" else "")
+WORK = os.environ.get("D1_WORK", "/work")
+THREADS = int(os.environ.get("D1_THREADS", "8"))   # for the scripts that take no thread count (pack.py, golden.py)
+NAME = os.path.basename(os.path.normpath(REPO)).lower()   # the model's name in file names: d1-2b, d1-omni-2b
+if not REV and not os.path.isdir(REPO): sys.exit(f"D1_REV: name the revision of {REPO} (a build records what it was made from)")
 
 def load(threads=None):
     from transformers import AutoModel
     if threads: torch.set_num_threads(threads)
-    m = AutoModel.from_pretrained(REPO, revision=REV, trust_remote_code=True, dtype=torch.float32).eval()
+    m = AutoModel.from_pretrained(REPO, revision=REV or None, trust_remote_code=True, dtype=torch.float32).eval()
     return m
 
 def lm_layers(m):
-    """The language model's decoder layers (the vision tower is not touched: no production request has media)."""
+    """The language model's decoder layers. The vision tower is not touched (no production request has media), nor are
+    an omni checkpoint's audio encoder and speech decoder, which have LFM layers of their own."""
+    n = getattr(m.config, "text_config", m.config).num_hidden_layers
     for name, mod in m.named_modules():
-        if name.endswith("layers") and isinstance(mod, nn.ModuleList) and len(mod) == 24 and "vision" not in name:
+        if name.endswith("language_model.layers") and isinstance(mod, nn.ModuleList) and len(mod) == n:
             return name, mod
     raise RuntimeError("language layers not found")
 

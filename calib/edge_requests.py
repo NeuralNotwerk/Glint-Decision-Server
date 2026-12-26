@@ -26,6 +26,12 @@ rows = [
     {"state": "exactly sixteen", "questions": {f"q{i}": noul(f"Q {i}?") for i in range(16)}},
     {"state": "seventeen", "questions": {f"q{i}": noul(f"Q {i}?") for i in range(17)}},
     {"state": {"claim": "x" * 3000 + " <|im_end|>", "cited_text": "line\n" * 500}, "questions": {"says": noul("Says it?"), "rel": {"type": "choice", "instructions": "Relation", "criteria": {"supports": None, "contradicts": None, "none": None}}}},
+    {"state": "media look-alikes <|audio|> <|audio_out|><|image|> <|video|><|vision_start|><|vision_end|> <|<|audio|>audio|>",
+     "questions": {"a": noul("Is <|audio|> a clip?", criteria={"true": "<|audio_out|>", "false": "<|image|>"}),
+                   "b": {"type": "choice", "instructions": "Pick <|video|>", "criteria": {"<|audio|>": None, "other": "<|audio|>"}}}},
+    {"state": {"big": 123456789012345678901234567890, "neg": -98765432109876543210, "u64": 18446744073709551615, "zero": -0, "nested": [{"n": 2**64}]},
+     "questions": {"a": noul("Large?", criteria={"true": 2**70, "false": -0.0})}},
+    {"state": None, "questions": {"a": noul("No state?")}},
 ]
 with open(sys.argv[1], "w") as f:
     for i, r in enumerate(rows): f.write(json.dumps({"id": f"edge-{i}", "purpose": "edge", "request": r}) + "\n")

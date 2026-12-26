@@ -273,6 +273,39 @@ fn video(o: &Map<String, Value>, limits: &Limits, what: &str) -> Result<Video, R
     Ok(Video { frames: decoded, fps: number(o, "fps", what)?, timestamps, duration: number(o, "duration", what)? })
 }
 
+/// Whether a media item is audio: by its type, by the key that holds it, or
+/// by its data URL's label.
+fn is_audio(v: &Value) -> bool {
+    let labelled = |v: &Value| v.as_str().is_some_and(|s| s.get(..11).is_some_and(|h| h.eq_ignore_ascii_case("data:audio/")));
+    match v {
+        Value::Object(o) => {
+            o.get("type").and_then(Value::as_str).is_some_and(|t| AUDIO.contains(&t))
+                || AUDIO.iter().any(|k| o.contains_key(*k))
+                || o.values().any(|x| labelled(x) || x.get("url").is_some_and(labelled))
+        }
+        other => labelled(other),
+    }
+}
+
+/// The names an audio clip goes by, as an item's type or key and as a list of its own in a request.
+const AUDIO: [&str; 5] = ["audio", "audios", "audio_url", "input_audio", "sampling_rate"];
+
+/// Refuses a request that carries audio anywhere media may be, naming the
+/// place. No model gds serves reads audio, and an answer that ignored a clip
+/// would look like one that heard it.
+pub fn refuse_audio(body: &Map<String, Value>) -> Result<(), Refusal> {
+    let refuse = |what: String| invalid(format!("{what}: audio is not served by gds; send text, pictures or video"));
+    if let Some(k) = AUDIO.iter().find(|k| named(body.get(**k))) {
+        return refuse(format!("\"{k}\""));
+    }
+    for key in ["media", "images", "videos"] {
+        if let Some(i) = body.get(key).and_then(Value::as_array).and_then(|a| a.iter().position(is_audio)) {
+            return refuse(format!("{key}[{i}]"));
+        }
+    }
+    Ok(())
+}
+
 fn item(v: &Value, kind: Option<&str>, limits: &Limits, what: &str) -> Result<Item, Refusal> {
     let named = v.get("type").and_then(Value::as_str);
     match named.or(kind) {
@@ -287,7 +320,6 @@ fn item(v: &Value, kind: Option<&str>, limits: &Limits, what: &str) -> Result<It
             }
             None => invalid(format!("{what}: a video is an object with its \"frames\", or with a video file as \"data\" or \"path\"")),
         },
-        Some("audio") => invalid(format!("{what}: audio is not served")),
         Some("image" | "image_url") | None => Ok(Item::Image(picture(v, limits, what)?)),
         Some(other) => invalid(format!("{what}: \"type\" {other:?} is not a media type (image, video)")),
     }
@@ -296,6 +328,7 @@ fn item(v: &Value, kind: Option<&str>, limits: &Limits, what: &str) -> Result<It
 /// A request body's media, decoded, in order: `media`, or the items of
 /// `images` then those of `videos`. Empty when the request has none.
 pub fn parse(body: &Map<String, Value>, limits: &Limits) -> Result<Vec<Item>, Refusal> {
+    refuse_audio(body)?;
     let list = |key: &str| -> Result<&[Value], Refusal> {
         match body.get(key) {
             None | Some(Value::Null) => Ok(&[]),
@@ -324,9 +357,17 @@ pub fn parse(body: &Map<String, Value>, limits: &Limits) -> Result<Vec<Item>, Re
     Ok(out)
 }
 
-/// Whether a request body names any media.
+/// Whether a request body names any media, audio (which no model here takes) included.
 pub fn present(body: &Map<String, Value>) -> bool {
-    ["media", "images", "videos"].iter().any(|k| matches!(body.get(*k), Some(Value::Array(a)) if !a.is_empty()) || matches!(body.get(*k), Some(v) if !v.is_null() && !v.is_array()))
+    ["media", "images", "videos"].iter().chain(&AUDIO).any(|k| named(body.get(*k)))
+}
+
+fn named(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(_) => true,
+    }
 }
 
 #[cfg(test)]
@@ -471,6 +512,42 @@ mod tests {
         }
         let small = Limits { files: Some(clip::Files { max_bytes: 16, ..clip::Files::new(PathBuf::from("/nonexistent/ffmpeg")) }), ..Limits::default() };
         assert!(refuse(json!([{"type": "video", "data": b64(&[0u8; 64])}]), &small).contains("one video file"));
+    }
+
+    #[test]
+    fn audio_is_refused_wherever_it_is_put() {
+        let png = b64(&tiny_png());
+        let refuse = |body: Value| {
+            let o = body.as_object().unwrap();
+            assert!(present(o), "{body}");
+            let said = message(parse(o, &Limits::default()));
+            assert!(said.contains("audio is not served"), "{body}: {said}");
+            said
+        };
+        for clip in [
+            json!({"type": "audio", "path": "call.wav"}),
+            json!({"type": "audio", "audio": [0.0, 0.1], "sampling_rate": 16000}),
+            json!({"type": "audio_url", "audio_url": {"url": "https://example.com/a.wav"}}),
+            json!({"type": "input_audio", "input_audio": {"data": "UklGRg==", "format": "wav"}}),
+            json!({"audio": "UklGRg=="}),
+            json!({"type": "image", "data": "data:audio/wav;base64,UklGRg=="}),
+            json!({"url": {"url": "data:audio/wav;base64,UklGRg=="}}),
+            json!("data:audio/wav;base64,UklGRg=="),
+            json!("DATA:Audio/mpeg;base64,UklGRg=="),
+        ] {
+            assert!(refuse(json!({"media": [png, clip]})).starts_with("media[1]"));
+            assert!(refuse(json!({"images": [clip]})).starts_with("images[0]"));
+            assert!(refuse(json!({"videos": [clip]})).starts_with("videos[0]"));
+            assert!(refuse(json!({"audio": clip})).starts_with("\"audio\""));
+        }
+        assert!(refuse(json!({"media": [png], "audios": ["UklGRg=="]})).starts_with("\"audios\""));
+        for none in [json!({}), json!({"audio": null}), json!({"audio": [], "media": []}), json!({"state": {"type": "audio", "audio": "x"}})] {
+            assert!(!present(none.as_object().unwrap()) && refuse_audio(none.as_object().unwrap()).is_ok(), "{none}");
+        }
+        // the word in a picture's path or name is not audio, nor is text that is no data URL
+        for fine in [json!({"type": "image", "path": "audio/data.png"}), json!("d\u{e9}t\u{e9}audio\u{e9}\u{e9}")] {
+            assert!(refuse_audio(json!({"media": [fine]}).as_object().unwrap()).is_ok());
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 """Checks before any long run: the rotated float GEMM reproduces the model, and GPTQ beats its starting point.
 Wrap BEFORE the first forward: the release's engine changes the module tree on its first call."""
-import sys, torch, json; sys.path.insert(0, "/work/scripts"); import d1q
-rows = d1q.read_rows("/work/calib.jsonl"); rows.sort(key=lambda r: r["state_chars"]); r = rows[5]
+import sys, torch, json; import d1q
+rows = d1q.read_rows(f"{d1q.WORK}/calib.jsonl"); rows.sort(key=lambda r: r["state_chars"]); r = rows[5]
 run = lambda m: m.system_one(r["request"]["state"], r["request"]["questions"])["answers"]
 with torch.inference_mode():
     m = d1q.load(int(sys.argv[1])); a = run(m); del m
