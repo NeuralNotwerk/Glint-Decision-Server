@@ -25,6 +25,9 @@ __device__ __forceinline__ float lane_get(float v, uint32_t src_lane) {
     return __builtin_bit_cast(float, __builtin_amdgcn_ds_bpermute((int) (src_lane * 4u), __builtin_bit_cast(int, v)));
 }
 
+// 1 / (1 + e^-x) through the base-2 exponential instruction
+__device__ __forceinline__ float sigmoid(float x) { return 1.0f / (1.0f + __builtin_exp2f(-1.4426950408889634f * x)); }
+
 // Sum of 256 per-thread partials through LDS (every thread gets the same total).
 __device__ __forceinline__ float block_sum(float* s, float mine) {
     s[threadIdx.x] = mine;
@@ -98,23 +101,53 @@ __global__ __launch_bounds__(256) void quantize_kernel(const _Float16* __restric
 }
 
 // ---- RMSNorm (+ residual) ----------------------------------------------------------------------
-// One block a row. O may alias X or R.
+// One block a row; a thread takes 8 columns a step (W8: the width is a multiple of 8) or one.
+// O may alias X or R.
+template <bool W8>
 __global__ __launch_bounds__(256) void rmsnorm_kernel(const _Float16* X, const float* __restrict__ w, float eps, const _Float16* R,
                                                       _Float16* O, uint32_t d) {
     __shared__ float s_ss[256];
     const size_t   base = (size_t) blockIdx.x * d;
     const uint32_t tid = threadIdx.x;
     float ss = 0.0f;
-    for (uint32_t k = tid; k < d; k += 256u) {
-        const float x = (float) X[base + k];
-        ss += x * x;
+    if constexpr (W8) {
+        for (uint32_t k = tid * 8u; k < d; k += 2048u) {
+            h8v x;
+            __builtin_memcpy(&x, X + base + k, 16);
+            float p[8];
+#pragma unroll
+            for (uint32_t j = 0; j < 8u; ++j) { const float v = (float) x[j]; p[j] = v * v; }
+            ss += ((p[0] + p[1]) + (p[2] + p[3])) + ((p[4] + p[5]) + (p[6] + p[7]));
+        }
+    } else {
+        for (uint32_t k = tid; k < d; k += 256u) {
+            const float x = (float) X[base + k];
+            ss += x * x;
+        }
     }
     const float total = block_sum(s_ss, ss);
     const float r = 1.0f / sqrtf(total / (float) d + eps);
-    for (uint32_t k = tid; k < d; k += 256u) {
-        float v = w[k] * ((float) X[base + k] * r);
-        if (R) v += (float) R[base + k];
-        O[base + k] = (_Float16) v;
+    if constexpr (W8) {
+        for (uint32_t k = tid * 8u; k < d; k += 2048u) {
+            h8v x, res, o;
+            __builtin_memcpy(&x, X + base + k, 16);
+            if (R) __builtin_memcpy(&res, R + base + k, 16);
+            const float4 w0 = *(const float4*) (w + k), w1 = *(const float4*) (w + k + 4);
+            const float  ww[8] = { w0.x, w0.y, w0.z, w0.w, w1.x, w1.y, w1.z, w1.w };
+#pragma unroll
+            for (uint32_t j = 0; j < 8u; ++j) {
+                float v = ww[j] * ((float) x[j] * r);
+                if (R) v += (float) res[j];
+                o[j] = (_Float16) v;
+            }
+            __builtin_memcpy(O + base + k, &o, 16);
+        }
+    } else {
+        for (uint32_t k = tid; k < d; k += 256u) {
+            float v = w[k] * ((float) X[base + k] * r);
+            if (R) v += (float) R[base + k];
+            O[base + k] = (_Float16) v;
+        }
     }
 }
 
@@ -124,7 +157,7 @@ __global__ void swiglu_kernel(const _Float16* __restrict__ AB, _Float16* __restr
     if (idx >= (size_t) T * n) return;
     const size_t t = idx / n, k = idx % n;
     const float a = (float) AB[t * 2u * n + k], b = (float) AB[t * 2u * n + n + k];
-    O[idx] = (_Float16) ((a * (1.0f / (1.0f + expf(-a)))) * b);
+    O[idx] = (_Float16) ((a * sigmoid(a)) * b);
 }
 
 // bcx [T][3C] = B, C, X; kernel [C][K] f32; out[t][c] = C * sum_i kernel[c][i] * (B * X)[t - (K-1) + i][c]
@@ -182,13 +215,16 @@ __global__ void head_kernel(const _Float16* __restrict__ X, const _Float16* __re
 }
 
 // ---- attention, step 1: per-head RMSNorm of Q and K, then RoPE ----------------------------------
-// One thread per (row, head) over the H + Hk normalised heads. cs / sn: [T][D / 2].
-__global__ void attn_prepare_kernel(_Float16* qkv, const float* __restrict__ qn, const float* __restrict__ kn, const float* __restrict__ cs,
-                                    const float* __restrict__ sn, float eps, uint32_t T, uint32_t cols, uint32_t H, uint32_t Hk, uint32_t D) {
+// One thread per (row, head) over the H + Hk normalised heads. The first rope_dim elements of a head
+// turn in pairs (i, i + rope_dim / 2) by pos * inv[i]; inv [rope_dim / 2] (0 = no turn). pos is
+// positions[t], or pos0 + t when positions is NULL.
+__global__ void attn_prepare_kernel(_Float16* qkv, const float* __restrict__ qn, const float* __restrict__ kn, const float* __restrict__ inv,
+                                    const int32_t* __restrict__ positions, float pos0, float eps, uint32_t T, uint32_t cols, uint32_t H,
+                                    uint32_t Hk, uint32_t D, uint32_t rope_dim) {
     const size_t idx = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
     const uint32_t nh = H + Hk;
     if (idx >= (size_t) T * nh) return;
-    const uint32_t t = (uint32_t) (idx / nh), h = (uint32_t) (idx % nh), half = D / 2u;
+    const uint32_t t = (uint32_t) (idx / nh), h = (uint32_t) (idx % nh), half = rope_dim / 2u;
     _Float16* v = qkv + (size_t) t * cols + (size_t) h * D;
     const float* w = h < H ? qn : kn;
     float p[4] = { 0, 0, 0, 0 };
@@ -197,12 +233,53 @@ __global__ void attn_prepare_kernel(_Float16* qkv, const float* __restrict__ qn,
         p[k & 3u] += x * x;
     }
     const float r = 1.0f / sqrtf(((p[0] + p[1]) + (p[2] + p[3])) / (float) D + eps);
-    const float* c = cs + (size_t) t * half;
-    const float* s = sn + (size_t) t * half;
+    const float pos = positions ? (float) positions[t] : pos0 + (float) t;
     for (uint32_t i = 0; i < half; ++i) {
         const float a = w[i] * ((float) v[i] * r), b = w[i + half] * ((float) v[i + half] * r);
-        v[i] = (_Float16) (a * c[i] - b * s[i]);
-        v[i + half] = (_Float16) (b * c[i] + a * s[i]);
+        const float ang = pos * inv[i], c = cosf(ang), s = sinf(ang);
+        v[i] = (_Float16) (a * c - b * s);
+        v[i + half] = (_Float16) (b * c + a * s);
+    }
+    for (uint32_t k = rope_dim; k < D; ++k) v[k] = (_Float16) (w[k] * ((float) v[k] * r));
+}
+
+// The same, one block a row, for at most 256 heads and 256 angle pairs: the row's cos / sin are
+// computed once and shared by its heads through LDS (the trigonometry is most of the work).
+__global__ __launch_bounds__(256) void attn_prepare_row_kernel(_Float16* qkv, const float* __restrict__ qn, const float* __restrict__ kn,
+                                                               const float* __restrict__ inv, const int32_t* __restrict__ positions, float pos0,
+                                                               float eps, uint32_t cols, uint32_t H, uint32_t Hk, uint32_t D, uint32_t rope_dim) {
+    __shared__ float s_r[256], s_c[256], s_s[256];
+    const uint32_t t = blockIdx.x, tid = threadIdx.x, nh = H + Hk, half = rope_dim / 2u;
+    _Float16* const row = qkv + (size_t) t * cols;
+    if (tid < nh) {
+        const _Float16* v = row + (size_t) tid * D;
+        float p[4] = { 0, 0, 0, 0 };
+        for (uint32_t k = 0; k < D; ++k) {
+            const float x = (float) v[k];
+            p[k & 3u] += x * x;
+        }
+        s_r[tid] = 1.0f / sqrtf(((p[0] + p[1]) + (p[2] + p[3])) / (float) D + eps);
+    }
+    if (tid < half) {
+        const float ang = (positions ? (float) positions[t] : pos0 + (float) t) * inv[tid];
+        s_c[tid] = cosf(ang);
+        s_s[tid] = sinf(ang);
+    }
+    __syncthreads();
+    for (uint32_t p = tid; p < nh * half; p += 256u) {
+        const uint32_t h = p / half, i = p % half;
+        _Float16* v = row + (size_t) h * D;
+        const float* w = h < H ? qn : kn;
+        const float r = s_r[h];
+        const float a = w[i] * ((float) v[i] * r), b = w[i + half] * ((float) v[i + half] * r);
+        v[i] = (_Float16) (a * s_c[i] - b * s_s[i]);
+        v[i + half] = (_Float16) (b * s_c[i] + a * s_s[i]);
+    }
+    const uint32_t tail = D - rope_dim;
+    for (uint32_t p = tid; p < nh * tail; p += 256u) {
+        const uint32_t h = p / tail, k = rope_dim + p % tail;
+        _Float16* v = row + (size_t) h * D;
+        v[k] = (_Float16) ((h < H ? qn : kn)[k] * ((float) v[k] * s_r[h]));
     }
 }
 
@@ -346,7 +423,7 @@ __global__ __launch_bounds__(256) void attn_kernel(AttnArgs a) {
 
     const float ltot = l + lane_get(l, lane ^ 16u);
     float gs = 1.0f;
-    if (a.gate) gs = 1.0f / (1.0f + expf(-(float) a.gate[(size_t) qi * a.H + head]));
+    if (a.gate) gs = sigmoid((float) a.gate[(size_t) qi * a.H + head]);
     const float fin = ltot > 0.0f ? gs / ltot : 0.0f;
     float fq[8];
 #pragma unroll
@@ -390,7 +467,7 @@ __global__ void attn_scalar_kernel(AttnArgs a) {
             if (ch * 8u + k < a.D) acc[k] += p * (float) v[k];
     }
     float gs = 1.0f;
-    if (a.gate) gs = 1.0f / (1.0f + expf(-(float) a.gate[(size_t) i * a.H + head]));
+    if (a.gate) gs = sigmoid((float) a.gate[(size_t) i * a.H + head]);
     const float fin = l > 0.0f ? gs / l : 0.0f;
     _Float16* o = a.out + (size_t) i * a.H * a.D + (size_t) head * a.D + ch * 8u;
 #pragma unroll

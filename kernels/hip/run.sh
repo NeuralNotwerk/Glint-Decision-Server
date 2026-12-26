@@ -4,6 +4,7 @@
 #   GDS_PCI    PCI address of the card; only /dev/kfd and that card's render node are passed in
 #   GDS_DATA   optional directory mounted read-only at the same path (model files, golden vectors)
 #   GDS_MOUNT  optional extra directory mounted read-only at the same path (e.g. a build tree)
+#   GDS_RW     optional directory mounted read-write at the same path (answers written by gds check)
 #   GDS_ENV    optional extra "-e NAME=VALUE ..." for the container
 #   GDS_TMAX   junction temperature (C) at which the run is stopped (default 85)
 # Output: build/out_<tag>.txt, build/sensors_<tag>.log (time, sclk MHz, W, edge / junction / memory C).
@@ -26,6 +27,7 @@ SP=$!
 MNT=""
 [ -n "${GDS_DATA:-}" ] && MNT="$MNT -v $GDS_DATA:$GDS_DATA:ro"
 [ -n "${GDS_MOUNT:-}" ] && MNT="$MNT -v $GDS_MOUNT:$GDS_MOUNT:ro"
+[ -n "${GDS_RW:-}" ] && MNT="$MNT -v $GDS_RW:$GDS_RW"
 docker run --rm --name $NAME --network bridge --device /dev/kfd --device $R ${GDS_ENV:-} \
   -u "$(id -u):$(id -g)" --group-add "$(stat -c %g $R)" --group-add "$(stat -c %g /dev/kfd)" -e HOME=/tmp $MNT -v "$HERE":/w -w /w \
   --entrypoint timeout "$IMAGE" "$TMO" "$@" > "$HERE/build/out_$TAG.txt" 2>&1

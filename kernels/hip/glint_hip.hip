@@ -49,7 +49,7 @@ struct glint_device {
     std::unordered_map<size_t, std::vector<void*>> pool;
     std::unordered_map<void*, size_t>              pool_size;
     size_t pooled = 0, pool_cap = (size_t) 4096 << 20;
-    struct rope_table { uint64_t T, hd, pos0; double theta; uint32_t angles; float* cs; float* sn; };
+    struct rope_table { uint64_t n, dim; double theta; uint32_t angles; float* inv; };  // angle rates of one RoPE setting
     std::vector<rope_table> rope;
     std::vector<int32_t> group_host; int32_t* group_dev = nullptr; size_t group_cap = 0;
     std::map<std::string, std::pair<double, uint64_t>> times;
@@ -144,17 +144,6 @@ void convert_tensor(uint32_t dtype, const void* data, size_t n, uint16_t* h, flo
         if (f) f[i] = v;
     }
 }
-// cos / sin of every (row, angle) in the reference's float arithmetic
-void rope_tables(uint64_t T, uint64_t hd, uint64_t D, double theta, uint32_t angles, uint64_t pos0, float* cs, float* sn) {
-    std::vector<float> inv(hd, 0.0f);
-    for (uint64_t i = 0; i < angles; ++i) inv[i] = 1.0f / std::pow((float) theta, (float) (2 * i) / (float) D);
-#pragma omp parallel for schedule(static) if (T > 256)
-    for (int64_t t = 0; t < (int64_t) T; ++t)
-        for (uint64_t i = 0; i < hd; ++i) {
-            const float ang = (float) (pos0 + (uint64_t) t) * inv[i];
-            cs[t * hd + i] = std::cos(ang); sn[t * hd + i] = std::sin(ang);
-        }
-}
 uint32_t grid1(size_t n, uint32_t per = 256) { return (uint32_t) ((n + per - 1) / per); }
 }  // namespace
 
@@ -219,7 +208,7 @@ int glint_open(const char* options, glint_device** out) {
 void glint_close(glint_device* dev) {
     if (!dev) return;
     hipDeviceSynchronize();
-    for (auto& r : dev->rope) { hipFree(r.cs); hipFree(r.sn); }
+    for (auto& r : dev->rope) hipFree(r.inv);
     if (dev->group_dev) hipFree(dev->group_dev);
     for (auto& kv : dev->pool)
         for (void* p : kv.second) hipFree(p);
@@ -424,6 +413,32 @@ int glint_codes_write(glint_device* dev, glint_codes* c, const int8_t* codes, co
 }
 
 // ---- stages ----
+}  // extern "C"
+// The angle rates of one RoPE setting, in the reference's float arithmetic, kept on the device for
+// the life of the model (a model has a few settings).
+template <class F> static const float* rope_inv(glint_device* dev, uint64_t n, F rate, double theta, uint32_t angles, uint64_t dim) {
+    for (auto& r : dev->rope)
+        if (r.n == n && r.dim == dim && r.theta == theta && r.angles == angles) return r.inv;
+    std::vector<float> inv(n);
+    for (uint64_t i = 0; i < n; ++i) inv[i] = rate(i);
+    glint_device::rope_table r{ n, dim, theta, angles, (float*) dev->raw(n * 4) };
+    try { dev->up(r.inv, inv.data(), n * 4); } catch (...) { hipFree(r.inv); throw; }
+    dev->rope.push_back(r);
+    return r.inv;
+}
+
+static void prepare_launch(glint_buffer* qkv, const glint_tensor* q_norm, const glint_tensor* k_norm, const float* inv, const int32_t* positions,
+                           float pos0, float eps, uint64_t H, uint64_t Hk, uint64_t D, uint64_t rope_dim) {
+    const uint64_t T = qkv->rows;
+    if (H + Hk <= 256 && rope_dim / 2 <= 256)
+        hipLaunchKernelGGL(attn_prepare_row_kernel, dim3((uint32_t) T), dim3(256), 0, 0, qkv->p, (const float*) q_norm->f, (const float*) k_norm->f, inv,
+                           positions, pos0, eps, (uint32_t) qkv->cols, (uint32_t) H, (uint32_t) Hk, (uint32_t) D, (uint32_t) rope_dim);
+    else
+        hipLaunchKernelGGL(attn_prepare_kernel, dim3(grid1(T * (H + Hk))), dim3(256), 0, 0, qkv->p, (const float*) q_norm->f, (const float*) k_norm->f, inv,
+                           positions, pos0, eps, (uint32_t) T, (uint32_t) qkv->cols, (uint32_t) H, (uint32_t) Hk, (uint32_t) D, (uint32_t) rope_dim);
+}
+
+extern "C" {
 static int rows_from(glint_device* dev, const _Float16* table, uint64_t table_rows, const int32_t* ids, uint64_t n, uint64_t d, _Float16* out,
                      const char* who) {
     for (uint64_t i = 0; i < n; ++i)
@@ -459,8 +474,12 @@ int glint_rmsnorm(glint_device* dev, const glint_buffer* x, const glint_tensor* 
     if (!x->rows) return 0;
     GUARD(dev, {
         prof PF(dev, "rmsnorm");
-        hipLaunchKernelGGL(rmsnorm_kernel, dim3((uint32_t) x->rows), dim3(256), 0, 0, (const _Float16*) x->p, (const float*) weight->f, eps,
-                           residual ? (const _Float16*) residual->p : nullptr, out->p, (uint32_t) x->cols);
+        if (x->cols % 8 == 0)
+            hipLaunchKernelGGL(rmsnorm_kernel<true>, dim3((uint32_t) x->rows), dim3(256), 0, 0, (const _Float16*) x->p, (const float*) weight->f, eps,
+                               residual ? (const _Float16*) residual->p : nullptr, out->p, (uint32_t) x->cols);
+        else
+            hipLaunchKernelGGL(rmsnorm_kernel<false>, dim3((uint32_t) x->rows), dim3(256), 0, 0, (const _Float16*) x->p, (const float*) weight->f, eps,
+                               residual ? (const _Float16*) residual->p : nullptr, out->p, (uint32_t) x->cols);
         return 0;
     })
 }
@@ -572,27 +591,9 @@ int glint_attention_prepare(glint_device* dev, glint_buffer* qkv, const glint_at
     if (!T) return 0;
     GUARD(dev, {
         prof PF(dev, "attn_prepare");
-        // angle tables in the reference's float arithmetic, kept per (rows, theta, angles, start): a
-        // model's layers alternate between a few settings and a request reuses them at every layer
-        const float* cs_d = nullptr; const float* sn_d = nullptr;
-        for (auto& r : dev->rope)
-            if (r.T == T && r.hd == hd && r.theta == rope_theta && r.angles == rope_angles && r.pos0 == pos0) { cs_d = r.cs; sn_d = r.sn; }
-        if (!cs_d) {
-            if (dev->rope.size() >= 4 || (!dev->rope.empty() && dev->rope[0].T != T)) {
-                for (auto& r : dev->rope) { dev->give(r.cs); dev->give(r.sn); }
-                dev->rope.clear();
-            }
-            std::vector<float> cs(T * hd), sn(T * hd);
-            rope_tables(T, hd, D, rope_theta, rope_angles, pos0, cs.data(), sn.data());
-            glint_device::rope_table r{ T, hd, pos0, rope_theta, rope_angles, dev->take<float>(T * hd), nullptr };
-            try { r.sn = dev->take<float>(T * hd); } catch (...) { dev->give(r.cs); throw; }
-            dev->rope.push_back(r);
-            dev->up(r.cs, cs.data(), T * hd * 4);
-            dev->up(r.sn, sn.data(), T * hd * 4);
-            cs_d = r.cs; sn_d = r.sn;
-        }
-        hipLaunchKernelGGL(attn_prepare_kernel, dim3(grid1(T * (H + Hk))), dim3(256), 0, 0, qkv->p, (const float*) q_norm->f, (const float*) k_norm->f,
-                           cs_d, sn_d, eps, (uint32_t) T, (uint32_t) qkv->cols, (uint32_t) H, (uint32_t) Hk, (uint32_t) D);
+        const float* inv = rope_inv(dev, hd, [&](uint64_t i) { return i < rope_angles ? 1.0f / std::pow((float) rope_theta, (float) (2 * i) / (float) D) : 0.0f; },
+                                    rope_theta, rope_angles, D);
+        prepare_launch(qkv, q_norm, k_norm, inv, nullptr, (float) pos0, eps, H, Hk, D, D);
         return 0;
     })
 }

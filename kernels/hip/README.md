@@ -1,0 +1,123 @@
+# Glint HIP backend (AMD RDNA4: Radeon RX 9000 series, Radeon AI PRO R9700)
+
+`libglint_hip.so` implements `../glint_backend.h` at the stage and block levels for gfx12 cards
+(wave32, 128-bit WMMA operands). It refuses to open any other architecture: RDNA3 has neither the
+`16x16x32_iu4` form nor this fragment layout.
+
+| File | What |
+|---|---|
+| `ghk_gemm.h` | s8 x s8 (`v_wmma_i32_16x16x16_iu8`) and s4 x s4 (`v_wmma_i32_16x16x32_iu4`) products: one kernel over bytes, whole-K int32 sums, fp16 scale on store |
+| `ghk_float.h` | quantizer (sign flip, Hadamard-128 inside a wave, rms, round half even, clamp), RMSNorm, SwiGLU, gated conv, RoPE, attention (two fp16 WMMA products with the softmax streamed in registers), head |
+| `glint_hip.hip` | the C ABI: uploads, memory, stages, blocks |
+| `tests/test_hip.cpp` | through the ABI only: random shapes, a d1q file on the golden vectors, product rate, attention against the CPU backend |
+| `tests/bench_f16.hip` | rocBLAS fp16 GEMM at the same shape, for comparison |
+
+## Design (for this hardware only)
+
+- A wave computes a 16 x 16 tile; a lane owns one token and eight consecutive outputs of it. The
+  weight is the A operand, stored at load in **fragment order** (a 16-output x 64-byte unit is one
+  contiguous KiB, 32 bytes a lane) and read from global memory straight into registers one K tile
+  ahead. The activation is the B operand, row-major as the quantizer writes it, staged through LDS
+  64 bytes of K at a time, double buffered, one LDS-only barrier a tile, row pitch 72 bytes.
+- A block is 128 outputs x 128 tokens: 8 waves as 4 x 2, each 2 output tiles x 4 token tiles. The
+  grid is walked in groups of 8 token bands.
+- 4-bit codes stay packed two a byte everywhere. `16x16x32_iu4` reads the same 8 bytes a lane as
+  the 8-bit form and issues at the same rate, so the s4 kernel is the s8 kernel with one builtin
+  changed and moves half the bytes per multiply-accumulate.
+- int32 accumulators run across the whole K (d1q has one scale per output row and one step per
+  token); `float(sum) * (scale * step)` and the fp16 conversion happen once, at the 16-byte store.
+- Attention: scores are K Q^T so the accumulator of the first product is already the A operand of
+  the second (P V); K and V are laid out as WMMA operands once per call; the softmax keeps a running
+  maximum per query and rescales only in the rare block where a maximum rises.
+
+The product kernel's structure follows Radiance's int8 prefill tile (`libr4d/r4d_gemm_8a8_prefill.h`,
+Apache-2.0, Copyright 2026 Deadcode and the radiance contributors): fragment-order weights, the
+4 x 2 wave block, the padded LDS pitch, the LDS-only barrier and the band grouping are its findings.
+What differs is the arithmetic: no scale varies along K here, so nothing is folded inside the loop.
+
+## Build and run (in a ROCm container; no host toolchain)
+
+    ./build.sh                                   # build/libglint_hip.so, build/test_hip, build/bench_f16
+    GDS_PCI=<pci address> ./run.sh t1 120 build/test_hip build/libglint_hip.so random
+    GDS_PCI=... GDS_DATA=<dir> ./run.sh t2 300 build/test_hip build/libglint_hip.so golden <model> <golden>
+    GDS_PCI=... ./run.sh t3 120 build/test_hip build/libglint_hip.so bench
+    GDS_PCI=... GDS_GDS=<gds> GDS_MODEL=<model> GDS_RELEASE=<release dir> GDS_PORT=<port> ./serve.sh d1
+
+`run.sh` passes only `/dev/kfd` and the one card's render node, logs clock, power and temperatures
+(read-only) and stops the run if the junction passes `GDS_TMAX` (85 C).
+
+Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `pci=<text>`, `w4a4=0` (do not list the
+4 x 4 pair), `pool_mb=<n>` (idle request memory kept for reuse, default 4096), `profile=1`
+(per-stage times on stderr, one line per request; every stage then waits for the device).
+
+## Measured on a Radeon AI PRO R9700 (210 W cap, card otherwise idle), 2026-12-25/26
+
+Product rate, 7,680 outputs x K 2,048, x10^12 multiply-accumulates per second, fp16 store included.
+"Sustained" is the mean over 1.5 s of back-to-back products (the card settles at the power cap,
+about 1.8 GHz); "burst" is the best 50 ms batch before the cap bites, which is what a single
+request sees.
+
+| rows | s8 x s8 sustained | s8 burst | s4 x s4 sustained | s4 burst | rocBLAS fp16 sustained |
+|---|---|---|---|---|---|
+| 128 | 67.4 | 74.1 | 102.6 | 108.5 | 37.1 |
+| 1,024 | 76.6 | 95.3 | 136.7 | 170.7 | 18.6 |
+| 4,096 | 76.3 | 98.3 | 138.3 | 185.3 | 47.4 |
+| 12,500 | 76.3 | 100.5 | 137.6 | 184.3 | 41.8 |
+
+Against the bare-instruction ceilings measured on this card model at the same cap
+(`../probe/hip/iprobe.hip`: 140.6 for s8, 281.6 for s4): 54% and 49% sustained. Radiance records
+80 (160 TFLOP/s) for its int8 prefill tile at a 300 W cap. s4 x s4 is 1.8x s8 x s8 in the full
+kernel; the 8-bit integer product is 1.6 to 4x rocBLAS fp16.
+
+Whole requests, d1-2B w8a8, `gds serve`, client wall time, minimum of 3 rounds, the same eight
+evaluation requests sent alternately to this backend and to the live Glint SYCL server on an Arc Pro
+B50 (which was serving production traffic); llama.cpp Q8_0 on the B50 from `../sycl/README.md`:
+
+| input tokens | Glint HIP, R9700 | Glint SYCL, B50 | llama.cpp Q8_0, B50 |
+|---|---|---|---|
+| 109 | 10 ms | 28 ms | 53 ms |
+| 367 | 18 ms | 46 ms | 80 ms |
+| 601 | 25 ms | 70 ms | |
+| 888 | 33 ms | 88 ms | |
+| 1,248 | 44 ms | 137 ms | |
+| 2,346 | 75 ms | 266 ms | 466 ms |
+| 8,021 | 285 ms | 1,495 ms | |
+| 9,288 | 330 ms | 1,882 ms | 2,774 ms |
+
+The whole evaluation set (639 requests, 894,837 tokens) takes 33.5 s of device time with the
+8-bit build, 31.4 s with mixB, 26.1 s with the fully 4-bit build.
+
+Where a request's time goes (`profile=1`, so each stage is waited for; ms):
+
+| input tokens | total | integer products | attention | attention prepare | quantizer | RMSNorm | SwiGLU | conv | other |
+|---|---|---|---|---|---|---|---|---|---|
+| 109 | 24 | 9.6 | 0.8 | 0.6 | 5.1 | 4.4 | 1.7 | 0.8 | 1.0 |
+| 2,346 | 80 | 37.9 | 5.3 | 1.8 | 14.8 | 9.5 | 6.3 | 2.7 | 1.9 |
+| 9,288 | 323 | 137.6 | 57.6 | 6.0 | 53.3 | 28.9 | 24.9 | 11.1 | 3.2 |
+
+The products are 40 to 47% of a request. At long inputs the stages around them are bound by memory
+traffic (each is a separate pass over buffers larger than the cache), so the next gains are fusing
+the quantizer into the stage that feeds it and SwiGLU into the product's store, then attention.
+At short inputs the floor is about 700 kernel launches a request.
+
+## Proven
+
+- Integer sums: 142 of 142 products of the golden vectors bit-exact (60,963,840 sums), random
+  shapes off the tile sizes exact at both widths, and every product of the w4a4, mixA and mixB
+  files exact against a CPU sum on the device's own codes.
+- `backend_conformance`: 8 of 8. `gds check --golden`: PASS (sums 142 of 142; quantizer at most
+  0.56% of an input's codes differ from the golden codes, none by more than one step).
+- `gds check --requests` on all 639 evaluation requests (3,333 answers) against the Python
+  simulation of the same file:
+
+  | build | mean | p99 | max | decisions changed | verdict |
+  |---|---|---|---|---|---|
+  | w8a8 | 0.0054 | 0.030 | 0.081 | 11 (0.33%) | PASS |
+  | mixB | 0.0091 | 0.049 | 0.117 | 33 (0.99%) | PASS |
+  | mixA | 0.0187 | 0.101 | 0.242 | 57 (1.71%) | over the holds |
+  | w4a4 | 0.0323 | 0.178 | 0.426 | 114 (3.42%) | over the holds |
+
+  The CPU backend's figures for w8a8 are 0.0052 / 0.029 / 0.069.
+
+Not yet: level 3; the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
+fp16 step on 0.006% of values (never more).
