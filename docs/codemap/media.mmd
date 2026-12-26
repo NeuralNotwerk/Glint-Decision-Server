@@ -15,243 +15,245 @@ flowchart LR
   N9["glint_decision_server::family::d1::vision::Processor::sampled_video"]
   N10["glint_decision_server::family::d1::vision::tests::a_picture_becomes_merge_ordered_patches"]
   N11["glint_decision_server::family::d1::vision::tests::frame"]
-  N12["glint_decision_server::family::decider4b::settings"]
-  N13["glint_decision_server::media::clip::Files::new"]
-  N14["glint_decision_server::media::clip::Files::ffprobe"]
-  N15["glint_decision_server::media::clip::Files::check"]
-  N16["glint_decision_server::media::clip::Source::path"]
-  N17["glint_decision_server::media::clip::&lt;Source as Drop&gt;::drop"]
-  N18["glint_decision_server::media::clip::container"]
-  N19["glint_decision_server::media::clip::run"]
-  N20["glint_decision_server::media::clip::run::closure_at_127"]
-  N21["glint_decision_server::media::clip::private_dir"]
-  N22["glint_decision_server::media::clip::Clip::from_bytes"]
-  N23["glint_decision_server::media::clip::Clip::failed"]
-  N24["glint_decision_server::media::clip::Clip::from_path"]
-  N25["glint_decision_server::media::clip::Clip::input"]
-  N26["glint_decision_server::media::clip::Clip::input_of"]
-  N27["glint_decision_server::media::clip::Clip::probe"]
-  N28["glint_decision_server::media::clip::Clip::unreadable"]
-  N29["glint_decision_server::media::clip::Clip::int"]
-  N30["glint_decision_server::media::clip::Clip::frames"]
-  N31["glint_decision_server::media::clip::tests::the_container_is_read_from_the_first_bytes"]
-  N32["glint_decision_server::media::clip::tests::a_private_folder_is_new_and_closed"]
-  N33["glint_decision_server::media::clip::tests::a_missing_decoder_is_said_at_startup"]
-  N34["glint_decision_server::media::decode::sniff"]
-  N35["glint_decision_server::media::decode::check_size"]
-  N36["glint_decision_server::media::decode::decode"]
-  N37["glint_decision_server::media::decode::work"]
-  N38["glint_decision_server::media::decode::png"]
-  N39["glint_decision_server::media::decode::bad @ decode.rs:61"]
-  N40["glint_decision_server::media::decode::sample"]
-  N41["glint_decision_server::media::decode::jpeg"]
-  N42["glint_decision_server::media::decode::bad @ decode.rs:147"]
-  N43["glint_decision_server::media::&lt;Limits as Default&gt;::default"]
-  N44["glint_decision_server::media::invalid"]
-  N45["glint_decision_server::media::base64"]
-  N46["glint_decision_server::media::inline"]
-  N47["glint_decision_server::media::has_scheme"]
-  N48["glint_decision_server::media::in_dir"]
-  N49["glint_decision_server::media::refuse"]
-  N50["glint_decision_server::media::from_dir"]
-  N51["glint_decision_server::media::video_file"]
-  N52["glint_decision_server::media::picture"]
-  N53["glint_decision_server::media::remote"]
-  N54["glint_decision_server::media::text"]
-  N55["glint_decision_server::media::number"]
-  N56["glint_decision_server::media::video"]
-  N57["glint_decision_server::media::item"]
-  N58["glint_decision_server::media::parse"]
-  N59["glint_decision_server::media::list"]
-  N60["glint_decision_server::media::present"]
-  N61["glint_decision_server::media::tests::message"]
-  N62["glint_decision_server::media::tests::tiny_png"]
-  N63["glint_decision_server::media::tests::b64"]
-  N64["glint_decision_server::media::tests::base64_is_strict"]
-  N65["glint_decision_server::media::tests::pictures_come_inline"]
-  N66["glint_decision_server::media::tests::nothing_is_fetched_and_paths_need_the_option"]
-  N67["glint_decision_server::media::tests::refuse @ mod.rs:406"]
-  N68["glint_decision_server::media::tests::paths_stay_inside_the_media_folder"]
-  N69["glint_decision_server::media::tests::get"]
-  N70["glint_decision_server::media::tests::video_files_need_the_decoder_and_stay_local"]
-  N71["glint_decision_server::media::tests::refuse @ mod.rs:453"]
-  N72["glint_decision_server::media::tests::limits_are_refusals"]
-  N73["glint_decision_server::media::tests::a_truncated_picture_is_refused_not_fatal"]
-  N74["glint_decision_server::media::resample::Rgb::new"]
-  N75["glint_decision_server::media::resample::pillow_kernel"]
-  N76["glint_decision_server::media::resample::torch_kernel"]
-  N77["glint_decision_server::media::resample::float_coeffs"]
-  N78["glint_decision_server::media::resample::fixed"]
-  N79["glint_decision_server::media::resample::pillow_coeffs"]
-  N80["glint_decision_server::media::resample::torch_coeffs"]
-  N81["glint_decision_server::media::resample::clip8"]
-  N82["glint_decision_server::media::resample::horizontal"]
-  N83["glint_decision_server::media::resample::vertical"]
-  N84["glint_decision_server::media::resample::resize"]
-  N85["glint_decision_server::media::resample::pillow_bicubic"]
-  N86["glint_decision_server::media::resample::torch_bicubic"]
-  N87["glint_decision_server::media::resample::tests::flat"]
-  N88["glint_decision_server::media::resample::tests::a_flat_picture_stays_flat_at_any_size"]
-  N89["glint_decision_server::media::resample::tests::the_same_size_is_a_copy"]
-  N90["glint_decision_server::media::resample::tests::coefficients_sum_to_one_in_fixed_point"]
-  N91["glint_decision_server::media::resample::tests::overshoot_is_clipped_to_eight_bits"]
-  N92["glint_decision_server::media::resample::tests::pattern"]
-  N93["glint_decision_server::media::resample::tests::fnv"]
-  N94["glint_decision_server::media::resample::tests::outputs_are_frozen_against_the_reference_libraries"]
-  N95["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N12["glint_decision_server::family::decider::Settings::from_config"]
+  N13["glint_decision_server::family::decider4b::settings"]
+  N14["glint_decision_server::media::clip::Files::new"]
+  N15["glint_decision_server::media::clip::Files::ffprobe"]
+  N16["glint_decision_server::media::clip::Files::check"]
+  N17["glint_decision_server::media::clip::Source::path"]
+  N18["glint_decision_server::media::clip::&lt;Source as Drop&gt;::drop"]
+  N19["glint_decision_server::media::clip::container"]
+  N20["glint_decision_server::media::clip::run"]
+  N21["glint_decision_server::media::clip::run::closure_at_127"]
+  N22["glint_decision_server::media::clip::private_dir"]
+  N23["glint_decision_server::media::clip::Clip::from_bytes"]
+  N24["glint_decision_server::media::clip::Clip::failed"]
+  N25["glint_decision_server::media::clip::Clip::from_path"]
+  N26["glint_decision_server::media::clip::Clip::input"]
+  N27["glint_decision_server::media::clip::Clip::input_of"]
+  N28["glint_decision_server::media::clip::Clip::probe"]
+  N29["glint_decision_server::media::clip::Clip::unreadable"]
+  N30["glint_decision_server::media::clip::Clip::int"]
+  N31["glint_decision_server::media::clip::Clip::frames"]
+  N32["glint_decision_server::media::clip::tests::the_container_is_read_from_the_first_bytes"]
+  N33["glint_decision_server::media::clip::tests::a_private_folder_is_new_and_closed"]
+  N34["glint_decision_server::media::clip::tests::a_missing_decoder_is_said_at_startup"]
+  N35["glint_decision_server::media::decode::sniff"]
+  N36["glint_decision_server::media::decode::check_size"]
+  N37["glint_decision_server::media::decode::decode"]
+  N38["glint_decision_server::media::decode::work"]
+  N39["glint_decision_server::media::decode::png"]
+  N40["glint_decision_server::media::decode::bad @ decode.rs:61"]
+  N41["glint_decision_server::media::decode::sample"]
+  N42["glint_decision_server::media::decode::jpeg"]
+  N43["glint_decision_server::media::decode::bad @ decode.rs:147"]
+  N44["glint_decision_server::media::&lt;Limits as Default&gt;::default"]
+  N45["glint_decision_server::media::invalid"]
+  N46["glint_decision_server::media::base64"]
+  N47["glint_decision_server::media::inline"]
+  N48["glint_decision_server::media::has_scheme"]
+  N49["glint_decision_server::media::in_dir"]
+  N50["glint_decision_server::media::refuse"]
+  N51["glint_decision_server::media::from_dir"]
+  N52["glint_decision_server::media::video_file"]
+  N53["glint_decision_server::media::picture"]
+  N54["glint_decision_server::media::remote"]
+  N55["glint_decision_server::media::text"]
+  N56["glint_decision_server::media::number"]
+  N57["glint_decision_server::media::video"]
+  N58["glint_decision_server::media::item"]
+  N59["glint_decision_server::media::parse"]
+  N60["glint_decision_server::media::list"]
+  N61["glint_decision_server::media::present"]
+  N62["glint_decision_server::media::tests::message"]
+  N63["glint_decision_server::media::tests::tiny_png"]
+  N64["glint_decision_server::media::tests::b64"]
+  N65["glint_decision_server::media::tests::base64_is_strict"]
+  N66["glint_decision_server::media::tests::pictures_come_inline"]
+  N67["glint_decision_server::media::tests::nothing_is_fetched_and_paths_need_the_option"]
+  N68["glint_decision_server::media::tests::refuse @ mod.rs:406"]
+  N69["glint_decision_server::media::tests::paths_stay_inside_the_media_folder"]
+  N70["glint_decision_server::media::tests::get"]
+  N71["glint_decision_server::media::tests::video_files_need_the_decoder_and_stay_local"]
+  N72["glint_decision_server::media::tests::refuse @ mod.rs:453"]
+  N73["glint_decision_server::media::tests::limits_are_refusals"]
+  N74["glint_decision_server::media::tests::a_truncated_picture_is_refused_not_fatal"]
+  N75["glint_decision_server::media::resample::Rgb::new"]
+  N76["glint_decision_server::media::resample::pillow_kernel"]
+  N77["glint_decision_server::media::resample::torch_kernel"]
+  N78["glint_decision_server::media::resample::float_coeffs"]
+  N79["glint_decision_server::media::resample::fixed"]
+  N80["glint_decision_server::media::resample::pillow_coeffs"]
+  N81["glint_decision_server::media::resample::torch_coeffs"]
+  N82["glint_decision_server::media::resample::clip8"]
+  N83["glint_decision_server::media::resample::horizontal"]
+  N84["glint_decision_server::media::resample::vertical"]
+  N85["glint_decision_server::media::resample::resize"]
+  N86["glint_decision_server::media::resample::pillow_bicubic"]
+  N87["glint_decision_server::media::resample::torch_bicubic"]
+  N88["glint_decision_server::media::resample::tests::flat"]
+  N89["glint_decision_server::media::resample::tests::a_flat_picture_stays_flat_at_any_size"]
+  N90["glint_decision_server::media::resample::tests::the_same_size_is_a_copy"]
+  N91["glint_decision_server::media::resample::tests::coefficients_sum_to_one_in_fixed_point"]
+  N92["glint_decision_server::media::resample::tests::overshoot_is_clipped_to_eight_bits"]
+  N93["glint_decision_server::media::resample::tests::pattern"]
+  N94["glint_decision_server::media::resample::tests::fnv"]
+  N95["glint_decision_server::media::resample::tests::outputs_are_frozen_against_the_reference_libraries"]
+  N96["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N8 --> N9
-  N15 --> N14
-  N19 --> N20
-  N22 --> N18
-  N22 --> N21
-  N22 --> N16
-  N22 --> N27
-  N24 --> N18
-  N24 --> N27
-  N25 --> N26
-  N26 --> N16
-  N27 --> N26
-  N27 --> N16
-  N27 --> N19
-  N27 --> N14
-  N27 --> N28
-  N27 -->|4x| N29
-  N30 --> N25
-  N30 --> N16
-  N30 --> N19
-  N31 -->|6x| N18
-  N32 -->|2x| N21
-  N32 --> N16
-  N33 --> N13
-  N33 --> N15
-  N33 --> N22
-  N36 --> N34
-  N37 --> N38
-  N37 --> N41
-  N38 --> N35
-  N38 -->|4x| N40
-  N41 --> N35
-  N46 -->|5x| N44
-  N46 --> N45
-  N48 -->|2x| N44
-  N49 --> N44
-  N48 --> N47
-  N48 -->|4x| N49
-  N50 --> N48
-  N50 --> N44
-  N51 -->|4x| N44
-  N51 --> N47
-  N51 --> N48
-  N51 --> N46
-  N53 --> N47
-  N53 --> N44
-  N52 -->|3x| N53
-  N52 -->|2x| N46
-  N52 --> N50
-  N52 -->|4x| N44
-  N52 --> N54
-  N55 --> N44
-  N56 -->|5x| N44
-  N56 --> N52
-  N56 -->|2x| N55
-  N57 --> N56
-  N57 -->|2x| N51
-  N57 -->|3x| N44
-  N57 --> N52
-  N59 --> N44
-  N58 -->|3x| N59
-  N58 -->|2x| N44
-  N58 -->|3x| N57
-  N64 -->|5x| N45
-  N64 --> N63
-  N65 --> N43
-  N65 --> N63
-  N65 --> N62
-  N65 -->|2x| N58
-  N66 --> N43
-  N67 --> N61
-  N67 --> N58
-  N66 -->|10x| N67
+  N16 --> N15
+  N20 --> N21
+  N23 --> N19
+  N23 --> N22
+  N23 --> N17
+  N23 --> N28
+  N25 --> N19
+  N25 --> N28
+  N26 --> N27
+  N27 --> N17
+  N28 --> N27
+  N28 --> N17
+  N28 --> N20
+  N28 --> N15
+  N28 --> N29
+  N28 -->|4x| N30
+  N31 --> N26
+  N31 --> N17
+  N31 --> N20
+  N32 -->|6x| N19
+  N33 -->|2x| N22
+  N33 --> N17
+  N34 --> N14
+  N34 --> N16
+  N34 --> N23
+  N37 --> N35
+  N38 --> N39
+  N38 --> N42
+  N39 --> N36
+  N39 -->|4x| N41
+  N42 --> N36
+  N47 -->|5x| N45
+  N47 --> N46
+  N49 -->|2x| N45
+  N50 --> N45
+  N49 --> N48
+  N49 -->|4x| N50
+  N51 --> N49
+  N51 --> N45
+  N52 -->|4x| N45
+  N52 --> N48
+  N52 --> N49
+  N52 --> N47
+  N54 --> N48
+  N54 --> N45
+  N53 -->|3x| N54
+  N53 -->|2x| N47
+  N53 --> N51
+  N53 -->|4x| N45
+  N53 --> N55
+  N56 --> N45
+  N57 -->|5x| N45
+  N57 --> N53
+  N57 -->|2x| N56
+  N58 --> N57
+  N58 -->|2x| N52
+  N58 -->|3x| N45
+  N58 --> N53
+  N60 --> N45
+  N59 -->|3x| N60
+  N59 -->|2x| N45
+  N59 -->|3x| N58
+  N65 -->|5x| N46
+  N65 --> N64
+  N66 --> N44
+  N66 --> N64
   N66 --> N63
-  N68 -->|2x| N62
-  N68 --> N43
-  N69 --> N58
-  N68 -->|3x| N69
-  N68 --> N61
-  N71 --> N61
-  N71 --> N58
-  N70 -->|3x| N43
-  N70 -->|10x| N71
-  N70 -->|4x| N63
-  N70 --> N61
-  N70 --> N58
-  N72 --> N63
+  N66 -->|2x| N59
+  N67 --> N44
+  N68 --> N62
+  N68 --> N59
+  N67 -->|10x| N68
+  N67 --> N64
+  N69 -->|2x| N63
+  N69 --> N44
+  N70 --> N59
+  N69 -->|3x| N70
+  N69 --> N62
   N72 --> N62
-  N72 -->|4x| N43
-  N72 -->|6x| N61
-  N72 -->|6x| N58
-  N73 --> N62
-  N73 -->|2x| N63
-  N73 -->|2x| N61
-  N73 -->|2x| N58
-  N79 --> N77
-  N79 --> N78
-  N80 --> N77
+  N72 --> N59
+  N71 -->|3x| N44
+  N71 -->|10x| N72
+  N71 -->|4x| N64
+  N71 --> N62
+  N71 --> N59
+  N73 --> N64
+  N73 --> N63
+  N73 -->|4x| N44
+  N73 -->|6x| N62
+  N73 -->|6x| N59
+  N74 --> N63
+  N74 -->|2x| N64
+  N74 -->|2x| N62
+  N74 -->|2x| N59
   N80 --> N78
-  N82 --> N81
-  N83 --> N81
+  N80 --> N79
+  N81 --> N78
+  N81 --> N79
+  N83 --> N82
   N84 --> N82
-  N84 --> N83
+  N85 --> N83
   N85 --> N84
-  N86 --> N84
-  N87 --> N74
-  N88 --> N87
-  N89 --> N74
-  N89 --> N85
-  N89 --> N86
-  N90 --> N79
-  N90 -->|2x| N80
-  N91 --> N74
-  N92 --> N74
-  N94 -->|5x| N93
-  N94 -->|2x| N85
-  N94 -->|5x| N92
-  N94 -->|3x| N86
-  N0 -->|?| N15
-  N1 -->|?| N15
-  N2 -->|?| N15
-  N3 -->|?| N15
-  N4 --> N60
-  N5 -->|?| N15
-  N6 --> N60
-  N6 --> N58
-  N7 --> N85
+  N86 --> N85
+  N87 --> N85
+  N88 --> N75
+  N89 --> N88
+  N90 --> N75
+  N90 --> N86
+  N90 --> N87
+  N91 --> N80
+  N91 -->|2x| N81
+  N92 --> N75
+  N93 --> N75
+  N95 -->|5x| N94
+  N95 -->|2x| N86
+  N95 -->|5x| N93
+  N95 -->|3x| N87
+  N0 -->|?| N16
+  N1 -->|?| N16
+  N2 -->|?| N16
+  N3 -->|?| N16
+  N4 --> N61
+  N5 -->|?| N16
+  N6 --> N61
+  N6 --> N59
   N7 --> N86
-  N8 --> N30
-  N9 --> N86
-  N10 --> N74
+  N7 --> N87
+  N8 --> N31
+  N9 --> N87
+  N10 --> N75
   N10 -->|?| N7
-  N11 --> N74
-  N12 -->|?| N43
-  N38 --> N74
-  N41 --> N74
-  N51 --> N24
-  N51 --> N22
-  N52 --> N36
-  N70 -->|2x| N13
-  N95 -->|entry| N10
-  N95 -->|entry| N31
-  N95 -->|entry| N32
-  N95 -->|entry| N33
-  N95 -->|entry| N64
-  N95 -->|entry| N65
-  N95 -->|entry| N66
-  N95 -->|entry| N68
-  N95 -->|entry| N70
-  N95 -->|entry| N72
-  N95 -->|entry| N73
-  N95 -->|entry| N88
-  N95 -->|entry| N89
-  N95 -->|entry| N90
-  N95 -->|entry| N91
-  N95 -->|entry| N94
+  N11 --> N75
+  N12 -->|?| N44
+  N13 -->|?| N44
+  N39 --> N75
+  N42 --> N75
+  N52 --> N25
+  N52 --> N23
+  N53 --> N37
+  N71 -->|2x| N14
+  N96 -->|entry| N10
+  N96 -->|entry| N32
+  N96 -->|entry| N33
+  N96 -->|entry| N34
+  N96 -->|entry| N65
+  N96 -->|entry| N66
+  N96 -->|entry| N67
+  N96 -->|entry| N69
+  N96 -->|entry| N71
+  N96 -->|entry| N73
+  N96 -->|entry| N74
+  N96 -->|entry| N89
+  N96 -->|entry| N90
+  N96 -->|entry| N91
+  N96 -->|entry| N92
+  N96 -->|entry| N95

@@ -111,6 +111,16 @@ impl Family for Decider4b {
 
 pub struct HfTokenizer(tokenizers::Tokenizer);
 
+impl HfTokenizer {
+    pub fn from_file(path: &std::path::Path) -> Result<HfTokenizer> {
+        let mut tok = tokenizers::Tokenizer::from_file(path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
+        // transformers encodes with neither; a tokenizer.json may carry settings from elsewhere
+        tok.with_padding(None);
+        tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
+        Ok(HfTokenizer(tok))
+    }
+}
+
 impl Encode for HfTokenizer {
     fn encode(&self, text: &str) -> Result<Vec<u32>> {
         let enc = self.0.encode(text, false).map_err(|e| anyhow!("tokenizer: {e}"))?;
@@ -136,11 +146,7 @@ impl DeciderText {
             .into_iter()
             .find(|p| p.is_file())
             .ok_or_else(|| anyhow!("no tokenizer/tokenizer.json or tokenizer.json in {}", src.release.display()))?;
-        let mut tok = tokenizers::Tokenizer::from_file(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
-        // transformers encodes with neither; a tokenizer.json may carry settings from elsewhere
-        tok.with_padding(None);
-        tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
-        Ok(DeciderText { prompt: Prompt::new(HfTokenizer(tok), limits)?, temperature, max_tokens })
+        Ok(DeciderText { prompt: Prompt::new(HfTokenizer::from_file(&path)?, limits)?, temperature, max_tokens })
     }
 }
 

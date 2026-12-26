@@ -21,12 +21,18 @@
 //!    ABI feature level 2 (`glint_backend.h`); `docs/decider4b.md` has the
 //!    model, what is integer and what is float, and what a backend
 //!    implements.
+//!  - `decider` (Mapika/decider-2b, -4b, -0.8b: the same Qwen3.5 trunk at each
+//!    model's size, a plain-text prompt, answers read from the vocabulary
+//!    logits of the option labels, a score one yes/no row a level). It needs
+//!    of feature level 2 what decider4b needs, without the pointer head;
+//!    `docs/decider.md` has the model.
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
 //! the server.
 
 pub mod d1;
+pub mod decider;
 pub mod decider4b;
 pub mod load;
 
@@ -181,7 +187,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 2] = [&d1::D1, &decider4b::Decider4b];
+static FAMILIES: [&dyn Family; 3] = [&d1::D1, &decider4b::Decider4b, &decider::Decider];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -231,5 +237,7 @@ mod tests {
         assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider4b", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider4b");
         assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider");
+        assert!(e(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
     }
 }
