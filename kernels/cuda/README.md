@@ -1,0 +1,134 @@
+# Glint CUDA backend (NVIDIA, compute capability 8.0 to 8.9)
+
+`libglint_cuda.so` implements `../glint_backend.h` at all three levels (stages, blocks, whole
+forward), feature level 2 included (gated delta net, gated attention, pre-norm blocks, pointer
+head, branched sequences). Written for and measured on an RTX 4090 (Ada, sm_89). It refuses to
+open a device below compute capability 8.0 (`cp.async`), and never lists the 4-bit x 4-bit pair
+outside 8.x: the integer 4-bit tensor-core form is documented as removed from 9.0.
+
+| File | What |
+|---|---|
+| `gck_gemm.cuh` | s8 x s8 (`mma.sync m16n8k32`) and s4 x s4 (`m16n8k64`) products: one kernel over bytes, whole-K int32 sums, scale and fp16 conversion at the store |
+| `gck_attn.cuh` | attention fused on tensor cores: fp16 operands, fp32 scores, online softmax, values product; set, window and branch masks; heads 32 to 256 wide |
+| `gck_gdn.cuh` | gated delta net: state in registers (four lanes a column), convolution, unit vectors, gated norm |
+| `gck_ops.cuh` | quantizer (sign flip, Hadamard-128 inside a warp, rms, round half even, clamp), RMSNorm, SwiGLU, gated conv, RoPE, softmax for the cuBLAS path, heads |
+| `glint_cuda.cu` | the C ABI: uploads, request memory, stages, blocks, graphs |
+| `tests/test_gemm.cu` | the product kernel alone: random shapes, a d1q file's golden vectors, any file's weights on random codes, rates beside cuBLAS fp16 |
+| `tests/bench_ops.cu` | through the ABI: attention and gated-delta-net times; 256-wide attention against the cuBLAS path; gated delta net against double arithmetic |
+
+## Design (for this hardware only)
+
+- **Product.** A warp computes 16 tokens x 8 outputs per `mma`, 32 bytes of K a step for both
+  widths: 4-bit codes stay packed two a byte everywhere and `m16n8k64` reads the same bytes, so
+  the s4 kernel is the s8 kernel with one instruction changed and half the bytes per
+  multiply-accumulate. Both operands stream from global memory through shared memory with 16-byte
+  `cp.async` copies, two stages in flight, 128-byte swizzle, read by `ldmatrix`. (Ada has no TMA.)
+  Tiles: 128 tokens x 256 outputs (8 warps), 64 x 128 and 32 x 128 for short requests, chosen by
+  how many tiles the request gives the 128 multiprocessors. int32 accumulators run across the
+  whole K; `float(sum) * step * scale` and the fp16 rounding happen once, at the store.
+- **Attention.** Nothing of size T x T is stored. A warp keeps 16 queries in registers; keys and
+  values stream through shared memory; per 16 keys the scores come out of `m16n8k16` in fp32
+  registers, the softmax runs online (running maximum and sum per row), and the accumulator
+  registers of the score product are the A operand of the product with the values. Exponentials
+  are rounded to fp16 before they are summed, so the normaliser is the sum of what was multiplied.
+  (A first version through cuBLAS with fp16 scores cost both accuracy and 5x the time; it remains
+  as `attn=blas` for head widths the fused kernel does not take.)
+- **Gated delta net.** One block a value head; a column of the 128 x 128 state lives in the
+  registers of four neighbouring lanes, in fp32. The rank-one update of a row is folded into the
+  read of the next, so a row is one pass over the column and two shuffles, with no barrier. State
+  enters and leaves through memory: long chains run in ranges of rows, and every branch starts
+  from the end of the state.
+- **Quantizer.** One row a block, a warp per 128-value Hadamard block (four values a lane,
+  butterflies inside the lane then by shuffle), two passes (rms, then round and pack).
+- **Memory.** Request memory is recycled by size class. `tables=host` keeps the token embedding in
+  host memory and uploads only a request's rows. The feed-forward block runs in ranges of rows.
+
+## Build and run
+
+Everything builds and runs in a CUDA toolkit container (`nvidia/cuda:13.2.0-devel-ubuntu24.04`):
+
+    kernels/cuda/build.sh lib                 # build/libglint_cuda.so
+    kernels/cuda/build.sh test_gemm bench_ops
+    kernels/cuda/conf.sh "<backend options>"  # backend_conformance in the container
+    kernels/cuda/run.sh <tag> <seconds> <program> [args]   # logs temperature and power beside the output
+    kernels/cuda/serve.sh <tag> [gds serve options]
+
+Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `tables=host`, `w4a4=0` (do not list
+the 4 x 4 pair), `tile=auto|big|mid|small`, `group=<n>`, `attn=fused|blas`, `attn_mb=<n>`,
+`ffn_rows=<n>`, `gdn_rows=<n>`, `pool_mb=<n>`, `profile=1` (time by stage on stderr per request).
+
+## Measured (RTX 4090 at a 150 W power cap, 2026-12-26)
+
+Product rate at the feed-forward shape (7,680 outputs x 2,048 inputs), x10^12 multiply-accumulates
+a second; the bare instruction issues 178 (s8) and 357 (s4) at this cap:
+
+| Tokens | s8 x s8 | s4 x s4 | cuBLAS fp16 GEMM |
+|---|---|---|---|
+| 128 | 47 (mid tile 52) | 87 (mid tile 95) | 41 |
+| 1,024 | 89 | 161 | 41 |
+| 4,096 | 77 | 134 | 39 |
+| 12,500 | 80 | 134 | 45 |
+
+So the integer kernel is at 45 to 50% of the instruction ceiling (s8) and about 2x cuBLAS fp16 at
+equal power; s4 is 1.7 to 1.8x s8.
+
+d1-2B served by `gds serve`, client wall time in ms, least of 3 rounds, other users of the card
+idle (the same requests as the SYCL table; llama.cpp is Q8_0 on the Arc Pro B50):
+
+| Tokens | CUDA 8-bit | CUDA mixB | SYCL, B50 | llama.cpp, B50 |
+|---|---|---|---|---|
+| 109 | 8.2 | 7.7 | 31.8 | 54.3 |
+| 367 | 14.3 | 12.4 | 45.5 | 79.2 |
+| 888 | 34.8 | 29.2 | 93.2 | 162.3 |
+| 2,346 | 80.3 | 74.2 | 265.9 | 466.0 |
+| 8,021 | 329 | 323 | 1,455 | 2,525 |
+| 9,288 | 419 | 407 | 1,807 | 2,774 |
+
+Device time by stage (8-bit build, `profile=1`, which waits after every stage):
+
+| Tokens | Total ms | Integer product | Attention | Quantizer | Embedding upload | Rest |
+|---|---|---|---|---|---|---|
+| 109 | 8.6 | 56% | 5% | 14% | 2% | 23% |
+| 888 | 30.8 | 61% | 13% | 8% | 5% | 12% |
+| 2,346 | 69.5 | 63% | 12% | 9% | 4% | 12% |
+| 9,288 | 277 | 45% | 26% | 7% | 14% | 9% |
+
+At 9,288 tokens the client sees 419 ms for 277 ms on the device: the rest is the host (prompt,
+tokens, the 76 MB of embedding rows picked on the CPU under `tables=host`).
+
+Whole evaluation set (639 requests, 894,837 tokens, 3,333 answers) through `gds check --requests`
+against the Python simulation of the same file: 40 s of device time (22,000 tokens a second).
+
+| Build | Mean | 99th percentile | Largest | Decisions changed | Holds |
+|---|---|---|---|---|---|
+| 8-bit | 0.0055 | 0.032 | 0.085 | 18 (0.54%) | PASS |
+| mixB | 0.0092 | 0.047 | 0.115 | 27 (0.81%) | PASS |
+| mixA (328-answer sample) | 0.0190 | 0.100 | 0.134 | 4 (1.22%) | over the holds |
+| fully 4-bit (328-answer sample) | 0.0327 | 0.160 | 0.438 | 3 (0.91%) | over the holds |
+
+mixA and the fully 4-bit build miss the holds on every backend that has run them; the 4 x 4
+products themselves are exact.
+
+Feature level 2 at Decider-4B's shapes, on random data, other users of the card active: gated delta
+net (16 key / 32 value heads x 128) 16 ms a layer at 9,288 rows (1.7 us a row), within 3e-4 of
+double arithmetic over 300 rows, one chain and branched; attention with heads 256 wide 12 ms a
+layer at 9,288 rows, causal and branch mask, equal to the cuBLAS path within fp16 rounding.
+
+## Proofs
+
+- `test_gemm random`: 1,040 cases (both widths, shapes off every tile size, four tile choices):
+  int32 sums exact, fused fp16 store equal to the reference, nothing written past a row.
+- `test_gemm golden`: 142 of 142 products of the d1 golden request bit-exact under four tile shapes.
+- `test_gemm codes`: every product of the w4a4, mixA and mixB files exact on random codes.
+- `backend_conformance`: 13 of 13, also with `attn=blas;attn_mb=1;gdn_rows=7;tile=small`.
+- `decider4b_graph`: stages, blocks and graph, each branched and as single chains.
+- `gds check --golden` (d1, 8-bit): PASS; quantizer codes differ on at most 0.56% of an input, by one step.
+
+## Not done
+
+- Decider-4B itself (the calibrated file did not exist yet): only the model-free proofs above.
+- Tuning left on the table: the product kernel sits at half the instruction ceiling; the gated
+  delta net's surrounding kernels (convolution over 8,192 channels in fp32) take most of its time;
+  the host-side embedding pick dominates the client time of long requests under `tables=host`.
+- Other NVIDIA generations are unprobed. sm_90 and later need the 8-bit build (no 4-bit form) and
+  would want TMA in place of `cp.async`.
