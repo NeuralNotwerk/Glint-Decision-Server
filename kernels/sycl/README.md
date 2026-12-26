@@ -87,7 +87,14 @@ random model has no trained margin to absorb half-precision rounding. 70 request
 The real calibrated Decider-4B (8-bit, 32 layers), `gds check --golden` at the stage and block
 levels, identical (2026-12-26): 208 of 208 products bit-exact; quantizer codes differ on at most
 0.400% of an input, by one step, steps within 3.8e-4; golden PASS (the float32 CPU backend: the
-same three figures). Load 9 s. Answer statistics over a request sample: not run yet.
+same three figures). Load 9 s.
+
+Its answers at the block level on 204 real requests (853 answers, 178,326 tokens, 90.9 s of device
+time) against the float32 CPU backend's answers: mean 0.0240, 99th percentile 0.096, largest 0.136,
+30 decisions changed (3.5%). That is over the holds made for d1 (0.012 / 0.07 / 2%) and inside the
+band every backend lands in on this model (mean 0.0247-0.0256, 99th percentile about 0.10, largest
+0.14-0.17, 24-32 changed), which is also the distance between two float32 runs: the model's own
+spread at 8 bits, not this backend's.
 
 Served with `gds serve` at the block level (noul, choice and score questions answered), made-up
 states with three questions, client wall time, best of 6 over two runs, production serving on the
