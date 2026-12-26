@@ -247,6 +247,18 @@ served: `noul`, `choice`, `score` (both families). Not served: multiple choice, 
 reads (`text`, `number`, `date`, `box`, `boxes`) and media.
 
 
+## Converted models
+
+Calibrated `d1q` files for both families, with the small release files `gds` reads beside them and each model's
+own licence:
+
+| Model | Repository | Builds |
+|---|---|---|
+| LiquidAI d1-2B | [NeuralNotwerk/d1-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q) | 8-bit (`w8a8`), mixed 4-bit (`mixB`) |
+| roudone/Decider-4B | [NeuralNotwerk/Decider-4B-Glint-d1q](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q) | equalised 8-bit (`w8a8e`) |
+
+Golden-vector files are not published: they hold a real request. `calib/golden.py` makes one from your own.
+
 ## What is here
 
 | Path | Contents |
