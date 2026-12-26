@@ -676,7 +676,19 @@ missing operation (`GET /v1/capabilities` says so too).
    its bit clear. `glint_graph_run_features` is optional
    (`GLINT_FEATURE_GRAPH_FEATURES`): without it the host drives requests
    with media at the block level.
-2. **The six operations, in the backend's working float precision:**
+2. **Float32 buffers, if its working precision is float16**
+   (`glint_buffer_alloc_f32`, flag `GLINT_FEATURE_BUFFER_F32`). Float16
+   buffers do not hold the tower to 1e-3: section 9.1 has the measurement.
+   The host allocates the tower's buffers with this function when the
+   backend reports the flag and a working precision below 32 bits; the
+   weights stay as the backend keeps them (float16 on a card: that costs
+   nothing measurable). The functions that take such a buffer are listed
+   in the header: read, write, free, `glint_linear`, `glint_linear_bias`,
+   `glint_rmsnorm`, `glint_add`, `glint_swiglu`, `glint_attention` under
+   the set mask without a gate, the six operations below, and
+   `glint_scatter` from a float32 source into the language model's rows.
+   Everything else refuses one with an error.
+3. **The six operations, on buffers of either kind:**
 
    | Operation | Size at d1's largest picture (6,400 patches) | Notes |
    |---|---|---|
@@ -686,7 +698,7 @@ missing operation (`GET /v1/capabilities` says so too).
    | `glint_gelu` | [1600, 4096] | the erf form, not the tanh approximation |
    | `glint_merge_rows` | [6400, 1024] to [1600, 4096] | a reshape where rows are contiguous |
    | `glint_scatter` | up to 1,600 rows of 2,048 into the embedding rows | |
-3. **What it already has is used much harder.** The tower calls the
+4. **What it already has is used much harder.** The tower calls the
    existing float operations at sizes the text path never reaches:
    `glint_linear` with float weights up to [5120, 1024] on 6,400 rows
    (about 12 million multiply-adds a patch a layer, 14 layers, four
@@ -699,30 +711,56 @@ missing operation (`GET /v1/capabilities` says so too).
    feeds it in ranges, as it does for long text. `max_rows` bounds a
    frame's patches as it bounds tokens; gds refuses a larger picture with
    HTTP 400.
-4. **Memory.** The vision weights are 0.38 GB in bfloat16 (0.76 GB if the
+5. **Memory.** The vision weights are 0.38 GB in bfloat16 (0.76 GB if the
    backend widens them to float32), on top of the model. Working buffers at
-   6,400 patches are about 0.4 GB in float32.
-5. **Prove it, in this order** (the skill `glint-add-model` has the
+   6,400 patches are about 0.4 GB in float32; a backend that recycles
+   request memory by size class holds about 1 GB (section 9.2).
+6. **Prove it, in this order** (the skill `glint-add-model` has the
    procedure for an operation on a card):
    `cargo test --release --test backend_conformance` with the backend
    selected (the level-3 cases compare each operation with plain
    arithmetic); then `gds vision --expect` on the card against the
    reference features, held to 1e-3 relative (the CPU backend is at 7e-6 in
-   float32; a float16 backend will sit near 1e-3 and should say what it
-   measures); then `gds check --requests --expect` on requests with media,
+   float32, the cards with float32 buffers at 5e-6 to 1e-5); then `gds check --requests --expect` on requests with media,
    held as text is. The reference files are made once on CPU
    (`calib/vision_ref.py`) and serve every backend.
 
-Per backend, what is specific:
+### 9.1 Float16 buffers do not hold the tower
 
-| Backend | Specific to it |
+Measured on CPU with a scratch copy of the reference backend that rounds
+buffers to float16 after each operation (10 requests; the hold is 1e-3
+relative on the features):
+
+| What is rounded to float16 | Relative error of the features |
 |---|---|
-| SYCL (Intel Arc) | Float GEMMs at these sizes go through its float path, not the integer kernel; the 16 GB B50 holds the vision section beside the model. Level 2 already gave it gated attention, so the axial prepare is a variant of its existing prepare kernel |
-| HIP (Radeon) | The same. Its attention is already chunked for long text; all-to-all over 6,400 rows is the same code with the set mask |
-| CUDA | The same; the float GEMMs are the cheapest of the four here |
-| Vulkan | Six new compute shaders and the two new index patterns (merge-block gather, axial angles). Its float precision decides the `gds vision` figure it reports |
+| every buffer of the tower | mean 4.2e-3, worst 9.0e-3 |
+| the outputs of `glint_add` alone | worst 1.0e-3 to 1.5e-3 |
+| add and the norms | worst up to 3.6e-3 |
+| the linears, SwiGLU, GELU and the convolution | worst 1.2e-3 to 3.3e-3 |
+| attention and its prepare | worst up to 1.6e-3 |
+| the pixel values written to the device, alone | worst up to 8.3e-3 |
+| the weights only (bfloat16 held as float16), buffers float32 | mean 3.5e-6 |
 
-None of this was run on a card: this job had CPU only.
+No single group can stay float16, so the tower's buffers are float32 on
+every backend and its weights are whatever the backend holds (float16 on
+the cards). The language model's buffers are unchanged: the features are
+scattered from float32 into its float16 rows.
+
+### 9.2 What each backend does, and what it measures
+
+Same model (d1-2b w8a8), same 44 requests with media (14,587 feature rows,
+27,433 tokens) and 29 typed requests as section 5, same references.
+`gds check --golden` stays bit-exact on all 142 GEMMs on every backend
+below, at the block and stage levels and with the vision weights loaded;
+the text sample (158 requests, 804 answers) passes its holds.
+
+| Backend, card | Conformance | Features (held to 1e-3) | Media answers, 352 (CPU: 0.0041 / 0.033 / 1) | Typed answers, 171 | Tower, 44 requests (CPU 369 s) | Whole media set (CPU 558 s) | Card memory, peak (text only) |
+|---|---|---|---|---|---|---|---|
+| SYCL, Arc Pro B70 | 16 of 16 | mean 5.0e-6, worst 1.8e-5 | mean 0.0045, largest 0.027, 2 changed | mean 0.0029, largest 0.028, 1 changed | 9.9 s (37x) | 10.9 s (51x) | 3.23 GiB (1.93 GiB) |
+
+| Backend | How it does it |
+|---|---|
+| SYCL (Intel Arc) | `gsk_vision.hpp`. Float32 `glint_linear` as an explicit-register kernel (4 rows by 4 outputs a thread, float16 weights widened in registers), 16 times the rate of one work item a value (option `vision=plain` keeps that form as a reference). All-to-all attention streams its softmax, 4 query rows a thread: nothing of T x T is stored, so `attention_query_rows` stays 0. No whole forward with features: media is driven at the block level |
 
 ## 10. Should the vision tower become integer?
 
@@ -773,8 +811,8 @@ the bottleneck for a real workload, then option 1 or 2 by the user's call.
 
 ## 11. Not done
 
-- Any device backend: level 3 is specified, implemented on CPU and covered
-  by the conformance tests; no card ran it (CPU-only job).
+- `glint_graph_run_features` on the device backends: requests with media
+  are driven at the block level there.
 - `text`, `number` without a range, `date`: the pointer read-out.
 - Audio (d1-2B has no audio encoder; the Omni checkpoints do).
 - The colour conversion of video files against the release's own loader

@@ -137,6 +137,8 @@ pub struct Tower {
     l1: (Tensor, Tensor),
     l2: (Tensor, Tensor),
     attention_rows: usize,
+    /// The tower's buffers are float32 buffers of a backend whose working precision is narrower.
+    f32_buffers: bool,
 }
 
 /// Whether a file carries a vision section.
@@ -220,10 +222,23 @@ impl Tower {
             l1: (p("linear_1.weight", spec.projector_hidden, merged)?, p("linear_1.bias", 1, spec.projector_hidden)?),
             l2: (p("linear_2.weight", spec.out, spec.projector_hidden)?, p("linear_2.bias", 1, spec.out)?),
             attention_rows: if caps.attention_query_rows > 0 { caps.attention_query_rows as usize } else { usize::MAX },
+            f32_buffers: caps.float_bits < 32 && dev.features()?.flags & FEATURE_BUFFER_F32 != 0,
             spec,
         };
         dev.sync().context("uploading the vision tower")?;
         Ok(tower)
+    }
+
+    /// The float precision the tower's buffers are held in on this backend.
+    pub fn float_bits(&self) -> u32 {
+        if self.f32_buffers { 32 } else { self.dev.caps().map_or(0, |c| c.float_bits) }
+    }
+
+    /// A buffer of the tower: float32 where the backend has them. In float16
+    /// buffers the features land 1e-3 to 9e-3 from the float model
+    /// (docs/multimodal.md, section 9).
+    fn buffer(&self, rows: usize, cols: usize) -> Result<Buffer> {
+        if self.f32_buffers { self.dev.buffer_f32(rows, cols) } else { self.dev.buffer(rows, cols) }
     }
 
     /// One frame through the tower: its hidden states [patches, hidden], before the projector.
@@ -245,15 +260,15 @@ impl Tower {
         let shape = AttnShape { heads: s.heads as u32, kv_heads: s.kv_heads as u32, head_dim: hd as u32, reserved: 0 };
         let everyone = vec![0i32; t];
 
-        let h = dev.buffer(t, d)?;
+        let h = self.buffer(t, d)?;
         {
-            let px = dev.buffer(t, s.patch_dim)?;
+            let px = self.buffer(t, s.patch_dim)?;
             px.write(&frame.pixels)?;
             dev.linear(&px, &self.patchifier, &h)?;
         }
         dev.rmsnorm(&h, &self.embedding_norm, s.norm_eps, None, &h)?;
-        let (n, y, y2) = (dev.buffer(t, d)?, dev.buffer(t, d)?, dev.buffer(t, d)?);
-        let (ab, mid) = (dev.buffer(t, 2 * inter)?, dev.buffer(t, inter)?);
+        let (n, y, y2) = (self.buffer(t, d)?, self.buffer(t, d)?, self.buffer(t, d)?);
+        let (ab, mid) = (self.buffer(t, 2 * inter)?, self.buffer(t, inter)?);
         let mut bcx: Option<Buffer> = None;
         let mut qkv: Option<Buffer> = None;
         for layer in &self.layers {
@@ -262,7 +277,7 @@ impl Tower {
             match &layer.op {
                 Op::Conv { in_proj, kernel, out_proj } => {
                     if bcx.is_none() {
-                        bcx = Some(dev.buffer(t, 3 * d)?);
+                        bcx = Some(self.buffer(t, 3 * d)?);
                     }
                     let bcx = bcx.as_ref().unwrap();
                     dev.linear(&n, in_proj, bcx)?;
@@ -271,7 +286,7 @@ impl Tower {
                 }
                 Op::Attention { qkv: w, q_norm, k_norm, out_proj } => {
                     if qkv.is_none() {
-                        qkv = Some(dev.buffer(t, (s.heads + 2 * s.kv_heads) * hd)?);
+                        qkv = Some(self.buffer(t, (s.heads + 2 * s.kv_heads) * hd)?);
                     }
                     let qkv = qkv.as_ref().unwrap();
                     dev.linear(&n, w, qkv)?;
@@ -304,12 +319,12 @@ impl Tower {
         let (dev, s) = (&self.dev, &self.spec);
         let block = s.merge * s.merge;
         dev.layernorm(h, &self.ln_weight, &self.ln_bias, s.projector_eps, h)?;
-        let merged = dev.buffer(h.rows / block, s.hidden * block)?;
+        let merged = self.buffer(h.rows / block, s.hidden * block)?;
         dev.merge_rows(h, block, &merged)?;
-        let p = dev.buffer(merged.rows, s.projector_hidden)?;
+        let p = self.buffer(merged.rows, s.projector_hidden)?;
         dev.linear_bias(&merged, &self.l1.0, &self.l1.1, &p)?;
         dev.gelu(&p, &p)?;
-        let out = dev.buffer(merged.rows, s.out)?;
+        let out = self.buffer(merged.rows, s.out)?;
         dev.linear_bias(&p, &self.l2.0, &self.l2.1, &out)?;
         Ok(out)
     }
@@ -318,7 +333,7 @@ impl Tower {
     pub fn features<'a>(&self, frames: impl Iterator<Item = &'a Frame> + Clone, cancel: Option<&AtomicBool>) -> Result<Buffer> {
         let block = self.spec.merge * self.spec.merge;
         let total: usize = frames.clone().map(|f| f.grid_h * f.grid_w / block).sum();
-        let all = self.dev.buffer(total, self.spec.out)?;
+        let all = self.buffer(total, self.spec.out)?;
         let mut at = 0i32;
         for frame in frames {
             let f = self.project(&self.encode(frame, cancel)?)?;

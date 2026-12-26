@@ -57,6 +57,8 @@ pub const FEATURE_PRENORM: u64 = 1 << 0;
 pub const FEATURE_BRANCH: u64 = 1 << 1;
 pub const FEATURE_GRAPH_POINTER: u64 = 1 << 2;
 pub const FEATURE_GRAPH_FEATURES: u64 = 1 << 3;
+/// Level 3, optional: float32 buffers on a backend whose working precision is narrower (`glint_buffer_alloc_f32`).
+pub const FEATURE_BUFFER_F32: u64 = 1 << 4;
 
 /// `glint_grid`: one frame's patch grid, rows in merge-block order.
 #[repr(C)]
@@ -136,7 +138,8 @@ impl Features {
             (BLOCK_GDN, "the gated-delta-net block (GLINT_BLOCK_GDN)"),
             (BLOCK_GATED_ATTENTION, "the gated attention block (GLINT_BLOCK_GATED_ATTENTION)"),
         ];
-        const FLAGS: [(u64, &str); 4] = [
+        const FLAGS: [(u64, &str); 5] = [
+            (FEATURE_BUFFER_F32, "float32 buffers (GLINT_FEATURE_BUFFER_F32)"),
             (FEATURE_GRAPH_FEATURES, "the whole forward with vision features (GLINT_FEATURE_GRAPH_FEATURES)"),
             (FEATURE_PRENORM, "pre-norm blocks (GLINT_FEATURE_PRENORM)"),
             (FEATURE_BRANCH, "branched sequences in blocks (GLINT_FEATURE_BRANCH)"),
@@ -533,6 +536,8 @@ struct Fns3 {
     conv2d_gate: unsafe extern "C" fn(Dev, H, H, *const Grid, H) -> i32,
     attention_prepare_axial: unsafe extern "C" fn(Dev, H, *const AttnShape, H, H, f32, f64, *const i32, *const i32) -> i32,
     graph_run_features: unsafe extern "C" fn(Dev, H, *const RawRequest, H, *const i32, u64, *mut f32) -> i32,
+    /// Optional, looked up on its own: buffers held in float32 whatever the working precision.
+    buffer_alloc_f32: Option<unsafe extern "C" fn(Dev, u64, u64, *mut H) -> i32>,
 }
 
 struct Inner {
@@ -677,6 +682,7 @@ impl Device {
                     conv2d_gate: sym!(lib, "glint_conv2d_gate"),
                     attention_prepare_axial: sym!(lib, "glint_attention_prepare_axial"),
                     graph_run_features: sym!(lib, "glint_graph_run_features"),
+                    buffer_alloc_f32: lib.get::<unsafe extern "C" fn(Dev, u64, u64, *mut H) -> i32>(b"glint_buffer_alloc_f32\0").ok().map(|f| *f),
                 })
             } else {
                 None
@@ -739,6 +745,9 @@ impl Device {
             // a library without the level 3 symbols has none of level 3, whatever it reports
             raw.ops &= (1 << 8) - 1;
             raw.flags &= !FEATURE_GRAPH_FEATURES;
+        }
+        if !self.0.fns3.as_ref().is_some_and(|f| f.buffer_alloc_f32.is_some()) {
+            raw.flags &= !FEATURE_BUFFER_F32;
         }
         Ok(Features { level: raw.feature_level, ops: raw.ops, block_kinds: raw.block_kinds, flags: raw.flags })
     }
@@ -814,6 +823,17 @@ impl Device {
     pub fn buffer(&self, rows: usize, cols: usize) -> Result<Buffer> {
         let mut h: H = std::ptr::null_mut();
         self.check("buffer_alloc", unsafe { (self.0.fns.buffer_alloc)(self.0.dev, rows as u64, cols as u64, &mut h) })?;
+        Ok(Buffer { dev: self.clone(), h, rows, cols })
+    }
+
+    /// A buffer held in float32 whatever the backend's working precision
+    /// (`GLINT_FEATURE_BUFFER_F32`): what a vision tower runs in.
+    pub fn buffer_f32(&self, rows: usize, cols: usize) -> Result<Buffer> {
+        let Some(alloc) = self.0.fns3.as_ref().and_then(|f| f.buffer_alloc_f32) else {
+            bail!("backend `{}` has no float32 buffers (glint_buffer_alloc_f32)", self.0.name);
+        };
+        let mut h: H = std::ptr::null_mut();
+        self.check("buffer_alloc_f32", unsafe { alloc(self.0.dev, rows as u64, cols as u64, &mut h) })?;
         Ok(Buffer { dev: self.clone(), h, rows, cols })
     }
 

@@ -364,6 +364,10 @@ int glint_buffer_alloc(glint_device* dev, uint64_t rows, uint64_t cols, glint_bu
     GUARD_END(dev)
 }
 void glint_buffer_free(glint_device*, glint_buffer* b) { delete b; }
+// Every buffer of this backend is float32 already.
+int glint_buffer_alloc_f32(glint_device* dev, uint64_t rows, uint64_t cols, glint_buffer** out) {
+    return glint_buffer_alloc(dev, rows, cols, out);
+}
 
 int glint_codes_alloc(glint_device* dev, uint64_t rows, uint64_t cols, uint32_t bits, glint_codes** out) {
     if (!dev || !out) return fail(dev, "glint_codes_alloc: NULL argument");
@@ -740,11 +744,12 @@ int glint_get_features(glint_device* dev, glint_features* f) {
                GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) |
                        (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION);
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_GRAPH_FEATURES;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_GRAPH_FEATURES |
+                 GLINT_FEATURE_BUFFER_F32;
     if (dev->report == 3) { // "report=level2"
         mine.feature_level = GLINT_ABI_FEATURE_LEVEL_2;
         mine.ops &= (1ull << 8) - 1;
-        mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_GRAPH_FEATURES);
+        mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_GRAPH_FEATURES | GLINT_FEATURE_BUFFER_F32);
     } else if (dev->report == 1) { // "report=chains"
         mine.ops &= ~static_cast<uint64_t>(GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH);
         mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_BRANCH);

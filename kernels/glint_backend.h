@@ -859,6 +859,8 @@ int glint_graph_run_pointer(glint_device* dev, const glint_graph* graph, const g
  *   stages    glint_scatter, glint_layernorm, glint_gelu, glint_merge_rows,
  *             glint_conv2d_gate, glint_attention_prepare_axial
  *   graph     glint_graph_run_features (SYNC)
+ *   buffers   glint_buffer_alloc_f32 (optional, looked up on its own; at the
+ *             end of this section)
  */
 
 #define GLINT_ABI_FEATURE_LEVEL_2 2u
@@ -947,6 +949,42 @@ int glint_attention_prepare_axial(glint_device* dev, glint_buffer* qkv, const gl
  * with media: embed, scatter, the blocks, gather, norm, head. */
 int glint_graph_run_features(glint_device* dev, const glint_graph* graph, const glint_forward_request* req,
                              const glint_buffer* features, const int32_t* rows, uint64_t n_rows, float* out);
+
+/* ------------------------------------------------------------------------ */
+/* Float32 buffers (level 3, optional: GLINT_FEATURE_BUFFER_F32)            */
+/* ------------------------------------------------------------------------ */
+/* A buffer held in float32 whatever the device's working precision
+ * (glint_caps.float_bits). It exists because a vision tower does not survive
+ * float16 buffers: measured on d1's tower (docs/multimodal.md, section 9),
+ * rounding any one group of its buffers to float16 puts the features 1e-3 to
+ * 9e-3 from the float model, where float32 buffers are at 7e-6. Constants
+ * (glint_tensor) stay as the backend holds them: bfloat16 weights are exact
+ * in float16.
+ *
+ * `glint_buffer_alloc_f32` is looked up on its own: a level 3 library
+ * without it runs the vision path in its working precision, as before. A
+ * backend whose working precision already is float32 exports it as
+ * glint_buffer_alloc. A backend that exports it sets
+ * GLINT_FEATURE_BUFFER_F32 and takes float32 buffers in exactly these
+ * operations, computing in float32 from input to output:
+ *
+ *   glint_buffer_free, glint_buffer_read, glint_buffer_write
+ *   glint_linear, glint_linear_bias, glint_rmsnorm (and its residual),
+ *   glint_add, glint_swiglu
+ *   glint_attention with GLINT_MASK_SET and gate == NULL
+ *   glint_layernorm, glint_gelu, glint_merge_rows, glint_conv2d_gate,
+ *   glint_attention_prepare_axial
+ *   glint_scatter: src float32 into a dst of either kind (the features into
+ *     the language model's embedding rows, converted to its precision)
+ *   glint_graph_run_features: `features` of either kind
+ *
+ * Every buffer of one call is of one kind, glint_scatter's dst excepted. A
+ * mixed call, or a float32 buffer given to any other function, fails with -1
+ * and an error text; it is never read as the other kind. */
+#define GLINT_FEATURE_BUFFER_F32 (1ull << 4) /* level 3: glint_buffer_alloc_f32 and the operations listed above */
+
+/* glint_buffer_alloc, the buffer held in float32. Contents undefined. */
+int glint_buffer_alloc_f32(glint_device* dev, uint64_t rows, uint64_t cols, glint_buffer** out);
 
 #ifdef __cplusplus
 }

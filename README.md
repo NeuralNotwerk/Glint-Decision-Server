@@ -13,7 +13,7 @@ for bit, and the CPU backend's answers on 639 real requests sit as close to
 the float model as the Python simulation's. No AMD, NVIDIA, Apple or Vulkan
 backend exists yet. See [State of each part](#state-of-each-part).
 
-d1 is a vision-language model, and on the CPU backend `gds` now serves it
+d1 is a vision-language model, and `gds` now serves it
 as one: pictures and video in a request, the `box` and `boxes` questions,
 with the vision tower in float beside the integer language model. See
 [Pictures and video](#pictures-and-video).
@@ -154,7 +154,7 @@ CPU reference and measures its rate on the real device (`kernels/probe/`).
 | Answers, HIP backend | All 639 evaluation requests (3,333 answers) against the Python simulation of the same file: 8-bit build mean 0.0054, 99th percentile 0.030, largest 0.081, 11 decisions changed; mixB 0.0091 / 0.049 / 0.117, 33 changed. Both within the holds. mixA (0.019, 57 changed) and the fully 4-bit build (0.032, 114 changed) are over them. |
 | Answers, CUDA backend | All 639 evaluation requests (3,333 answers) against the Python simulation of the same file: 8-bit build mean 0.0055, 99th percentile 0.032, largest 0.085, 18 decisions changed; mixB 0.0092 / 0.047 / 0.115, 27 changed. Both within the holds. mixA and the fully 4-bit build are over them (328-answer sample: mean 0.019 and 0.033). |
 | Answers, SYCL backend, 8-bit build | 42 evaluation requests: mean 0.0044, largest 0.032 from the Python simulation. Not yet run on the full set. |
-| Pictures and video (`d1`, CPU backend) | Served: PNG and JPEG pictures, video as frames or (with `--ffmpeg`) as a file; `box`, `boxes`, multiple choice and ranged `number` questions. The processor is the release's token for token and pixel for pixel (45 requests, 90 M pixel values, largest difference 0). The vision tower runs in float from the release's own weights: features within 2.7e-5 of the float model's, answers at mean 0.0041 from it on 352 answers (text: 0.0049), 1 decision changed. No device backend implements the vision operations yet (ABI feature level 3); they serve text as before and refuse media. `docs/multimodal.md`. |
+| Pictures and video (`d1`) | Served: PNG and JPEG pictures, video as frames or (with `--ffmpeg`) as a file; `box`, `boxes`, multiple choice and ranged `number` questions. The processor is the release's token for token and pixel for pixel (45 requests, 90 M pixel values, largest difference 0). The vision tower runs in float from the release's own weights: features within 2.7e-5 of the float model's, answers at mean 0.0041 from it on 352 answers (text: 0.0049), 1 decision changed. On the cards the tower runs in float32 buffers (float16 ones do not hold it to the float model): SYCL on an Arc Pro B70 does the 44 media requests in 10.9 s against 558 s on CPU, features within 1.8e-5, answers at mean 0.0045. `docs/multimodal.md` section 9 has each backend's figures. |
 | HTTP server | Serves on both backends; a request whose caller has gone is dropped before or between device calls. One request runs at a time; no scheduling of short against long requests yet. |
 | Model families | Two: `d1` (LiquidAI d1 / LFM3) and `decider4b` (roudone/Decider-4B: a Qwen3.5-4B trunk of gated-delta-net and gated attention layers with a pointer head). The core holds nothing family-specific; a file names its family in its manifest and is refused if this build lacks it. One `gds` binary serves either; one process holds one model, so two models are two processes. |
 | `decider4b`: prompt and tokens | Token for token the release's own code on 1,143 real requests (727k tokens) and 48 synthetic corner cases, including the 95 requests both refuse for the release's size limits. |
@@ -364,8 +364,8 @@ Golden-vector files are not published: they hold a real request. `calib/golden.p
    distance from the float model (wider activations, or a per-head factor in
    the gated delta net's output norm; both are ABI additions).
 6. Metal, ARM CPUs and Rockchip NPUs.
-7. Pictures and video: done for `d1` on the CPU backend. Open: the vision
-   operations (ABI feature level 3) on each card; the reads from the state
+7. Pictures and video: done for `d1` on the CPU backend and on the cards
+   (`docs/multimodal.md` section 9). Open: the reads from the state
    (`text`, `number`, `date`); a second multimodal family
    (SenseNova-Decision-4B) on the shared media code.
 

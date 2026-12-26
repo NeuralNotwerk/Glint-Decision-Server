@@ -171,7 +171,29 @@ not clean.
 | time | load 7.5-8.6 s; 178,326 tokens in 34.6 s of device time (the plain build took 90.9 s on the B50) |
 | card memory of the process | 5.6 GiB at peak |
 
+## Pictures and video (ABI feature level 3)
+
+`gsk_vision.hpp`: the six vision operations and float32 buffers (`glint_buffer_alloc_f32`), in
+which the host runs d1's vision tower; float16 buffers do not hold it to the float model
+(`docs/multimodal.md` section 9.1). `glint_linear`, `glint_linear_bias`, `glint_rmsnorm`,
+`glint_add`, `glint_swiglu` and set-mask `glint_attention` take float32 buffers; every other
+function refuses one. The float32 product is an explicit-register kernel (option `vision=plain`
+runs it one work item a value: the reference, 16 times slower). No whole forward with features.
+
+On the Arc Pro B70, d1-2b w8a8, 44 requests with media (14,587 feature rows, 27,433 tokens):
+
+| | |
+|---|---|
+| features against the float model (held to 1e-3 relative) | mean 5.0e-6, worst 1.8e-5 |
+| answers against the float model, 352 | mean 0.0045, 99th percentile 0.022, largest 0.027, 2 decisions changed |
+| time in the tower | 9.9 s (CPU backend, 10 threads: 369 s) |
+| the whole set | 10.9 s of device time (CPU: 558 s) |
+| card memory of the process | 3.23 GiB at peak with pictures of 6,400 patches; 2.18 GiB loaded; 1.93 GiB for text alone |
+
+Text is where it was: the golden check is bit-exact on 142 of 142 products with the vision weights
+loaded.
+
 Proven: the integer sums are bit-exact on all 142 products of the golden vectors (and for the
 4 x 4 and mixed builds against a CPU reference); the host's conformance tests pass. Not yet:
-level 3 is not implemented, and
+the whole-graph level is not implemented, and
 `gds check --golden` reports the single golden answer 0.012 away where it holds 0.01.
