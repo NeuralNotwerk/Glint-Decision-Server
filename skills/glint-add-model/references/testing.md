@@ -51,6 +51,11 @@ Passing means every integer sum of the golden request is bit for bit the simulat
 quantizer's codes differ only at ties (a fraction of a percent, by one step). Anything else is a
 bug; there is no tolerance to adjust. Run it at each level the backend has.
 
+The integer sums are the gate. The check also compares each GEMM input's codes between the run
+and the golden file; in a deep model that comparison is only meaningful for the first few layers,
+because float differences between two correct runs decorrelate the codes after that. Do not read
+a late-layer code difference as a failure when the sums pass.
+
 `tests/model_file.rs` does the same at every level from `cargo test` when given a model:
 
     GLINT_TEST_MODEL=<file> GLINT_TEST_RELEASE=<folder> ... cargo test --release --test model_file -- --ignored

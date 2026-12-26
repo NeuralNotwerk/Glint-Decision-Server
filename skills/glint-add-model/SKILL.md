@@ -83,7 +83,10 @@ Work from the release's own code, not its model card.
 4. **The read-out.** Where an answer is read (which positions) and how (vocabulary logits of
    chosen tokens, a pointer head, something else), the temperature, how a `score` or `noul`
    becomes a number.
-5. **Question types.** Which of `noul`, `choice`, `score` it serves, and what else it offers
+5. **Limits against real traffic.** Run the release's own limits (state length, questions,
+   options) over the real requests of each job the model is meant for, and count the refusals. A
+   model that refuses most of a job's requests cannot take that job, whatever its accuracy.
+6. **Question types.** Which of `noul`, `choice`, `score` it serves, and what else it offers
    that gds does not serve yet (say so in the document; do not half-implement).
 
 Write the findings into `docs/<family>.md` as you go, using `docs/decider4b.md`'s headings.
