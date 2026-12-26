@@ -158,16 +158,17 @@ impl Refusal {
 /// A request's questions, by name, in the order asked.
 pub type Named = Vec<(String, Question)>;
 
+/// A request body as an object, or the refusal.
+pub fn body_object(body: &Value) -> Result<&Map<String, Value>, Refusal> {
+    body.as_object().ok_or_else(|| Refusal::Invalid("the request body must be a JSON object with \"state\" and \"questions\"".into()))
+}
+
 /// The parts of a request body every family reads the same way: the state
-/// and the questions. Media is not served.
+/// and the questions. For a family that reads text only: media is refused.
 pub fn parse_body(body: &Value) -> Result<(&Value, Named), Refusal> {
-    let Some(obj) = body.as_object() else {
-        return Err(Refusal::Invalid("the request body must be a JSON object with \"state\" and \"questions\"".into()));
-    };
-    match obj.get("media") {
-        None | Some(Value::Null) => {}
-        Some(Value::Array(a)) if a.is_empty() => {}
-        Some(_) => return Err(Refusal::Invalid("\"media\" is not served by gds: text states only".into())),
+    let obj = body_object(body)?;
+    if crate::media::present(obj) {
+        return Err(Refusal::Invalid("media is not served for this model: text states only".into()));
     }
     let questions = parse_questions(obj.get("questions"))?;
     Ok((obj.get("state").unwrap_or(&Value::Null), questions))

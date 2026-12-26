@@ -31,7 +31,7 @@ fn golden_file_passes_at_every_level() {
         let family = std::env::var("GLINT_TEST_FAMILY").ok();
         let (files, release) = ([env("GLINT_TEST_MODEL")], env("GLINT_TEST_RELEASE"));
         let engine =
-            Engine::load(&dev, &Options { model_files: &files, release: &release, max_tokens: 32768, model_name: None, family: family.as_deref(), level: Some(level) }).unwrap();
+            Engine::load(&dev, &Options { model_files: &files, release: &release, max_tokens: 32768, model_name: None, family: family.as_deref(), level: Some(level), media: Default::default() }).unwrap();
         let report = glint::check::golden(&engine, &env("GLINT_TEST_GOLDEN")).unwrap();
         assert_eq!(report.gemm_mismatches, 0, "{level:?}: integer sums must be bit-exact");
         assert!(report.passed, "{level:?}: golden check failed");

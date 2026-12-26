@@ -54,6 +54,27 @@ pub struct Sequence {
     pub ends: Vec<usize>,
 }
 
+/// One grid of patches for a vision encoder: a picture, or the frames of a
+/// video that share one time step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Frame {
+    /// Patches down and across.
+    pub grid_h: usize,
+    pub grid_w: usize,
+    /// One row a patch, `grid_h * grid_w` rows, in the order and with the
+    /// values the family's processor gives them.
+    pub pixels: Vec<f32>,
+}
+
+/// One media item of a request as the family's processor hands it to the
+/// vision encoder. Its features take the place of its placeholder tokens in
+/// every sequence of the request, in order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Visual {
+    pub video: bool,
+    pub frames: Vec<Frame>,
+}
+
 /// A request ready for the device.
 pub struct Prepared {
     pub questions: Vec<(String, Question)>,
@@ -65,6 +86,8 @@ pub struct Prepared {
     /// Per question, the calibration temperature of its answer.
     pub temperatures: Vec<f64>,
     pub input_tokens: usize,
+    /// The request's media, in order; empty for a text request.
+    pub visuals: Vec<Visual>,
 }
 
 /// Where a family reads its settings: the model file's manifest when there
@@ -97,6 +120,11 @@ pub trait Text: Send + Sync {
     fn max_tokens(&self) -> usize;
     /// Lower the longest input taken (a device's row limit).
     fn limit_tokens(&mut self, n: usize);
+    /// Whether requests may carry media, and within what limits: `Err` says
+    /// why not (the model file has no vision weights, the backend lacks an
+    /// operation). A family that reads text only ignores this and refuses
+    /// media itself.
+    fn media(&mut self, _serve: Result<crate::media::Limits, String>) {}
 }
 
 /// A family's model on a device.
@@ -109,6 +137,11 @@ pub trait Loaded: Send {
     /// it, and its input's quantizer. For the golden check.
     fn linear(&self, name: &str) -> Option<(&Weight, LinearRef, &Quant)>;
     fn linear_names(&self) -> Vec<String>;
+    /// Whether this model on this device answers requests with media; `Err`
+    /// says what is missing.
+    fn takes_media(&self) -> Result<(), String> {
+        Err("this model reads text only".into())
+    }
 }
 
 pub trait Family: Sync {

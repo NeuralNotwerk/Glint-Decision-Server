@@ -38,6 +38,8 @@ pub struct Options<'a> {
     /// The family of a file whose manifest predates the field.
     pub family: Option<&'a str>,
     pub level: Option<Level>,
+    /// What requests may carry as media (count, size, the folder paths are read from).
+    pub media: crate::media::Limits,
 }
 
 impl Engine {
@@ -54,6 +56,7 @@ impl Engine {
         if caps.max_rows > 0 {
             text.limit_tokens(caps.max_rows as usize);
         }
+        text.media(model.takes_media().map(|()| o.media.clone()));
         let model_name = o.model_name.clone().or_else(|| manifest.model.clone()).unwrap_or_else(|| {
             let stem = model_file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             stem.trim_end_matches(".safetensors").to_string()

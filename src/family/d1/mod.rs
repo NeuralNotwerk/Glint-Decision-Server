@@ -17,10 +17,12 @@
 
 pub mod graph;
 pub mod prompt;
+pub mod vision;
 
 use super::{Family, Loaded, Prepared, Source, Text};
 use crate::backend::{Device, Quant, Weight};
-use crate::contract::{parse_body, Question, Refusal};
+use crate::contract::{body_object, parse_questions, Question, Refusal};
+use crate::media;
 use crate::d1q::SafeTensors;
 use crate::model::{Level, LinearRef, Trace};
 use crate::readout::{probabilities, Calibration};
@@ -62,6 +64,10 @@ pub struct D1Text {
     pub prompt: Prompt<HfTokenizer>,
     pub calibration: Calibration,
     pub max_tokens: usize,
+    /// The media processor, when the architecture has a vision tower.
+    pub vision: Option<vision::Processor>,
+    /// Whether media is taken, and its limits; else why not.
+    pub media: Result<media::Limits, String>,
 }
 
 impl D1Text {
@@ -107,28 +113,62 @@ impl D1Text {
             }
         };
         let prompt = Prompt::new(HfTokenizer(tok), &specials, &bos, &spec.lead, spec.codes, spec.set_size)?;
-        Ok(D1Text { prompt, calibration, max_tokens })
+        let processor = if release.join("processor_config.json").is_file() { Some(src.read("processor_config.json")?) } else { None };
+        let arch = src.arch()?;
+        let vision = match vision::Processor::from_config(&arch, processor.as_ref()) {
+            Ok(v) => v,
+            // a text-only deployment may keep a release folder without the processor's settings
+            Err(e) if processor.is_none() => {
+                eprintln!("gds: media is off: {e:#}");
+                None
+            }
+            Err(e) => return Err(e),
+        };
+        if let Some(v) = &vision {
+            // the markup is text: each placeholder must be the one token the model was trained on
+            for (text, id) in [(&v.image_token, v.image_token_id), (&v.video_token, v.video_token_id)] {
+                if prompt.enc.encode(text)? != [id] {
+                    anyhow::bail!("the tokenizer does not write {text} as token {id}, the placeholder the architecture names");
+                }
+            }
+        }
+        Ok(D1Text { prompt, calibration, max_tokens, vision, media: Err("media is not enabled on this server".into()) })
     }
 }
 
 impl Text for D1Text {
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
-        let (state, questions) = parse_body(body)?;
+        let obj = body_object(body)?;
+        let questions = parse_questions(obj.get("questions"))?;
+        let state = obj.get("state").unwrap_or(&Value::Null);
+        let (visuals, markup) = if media::present(obj) {
+            let Some(processor) = &self.vision else {
+                return Err(Refusal::Invalid("media is not served for this model: it has no vision tower".into()));
+            };
+            let limits = self.media.as_ref().map_err(|why| Refusal::Invalid(why.clone()))?;
+            let items = media::parse(obj, limits)?;
+            processor.process(&items).map_err(Refusal::Invalid)?
+        } else {
+            (Vec::new(), String::new())
+        };
         let qs: Vec<Question> = questions.iter().map(|(_, q)| q.clone()).collect();
-        let sequences = self.prompt.sequences(state, &qs).map_err(Refusal::Failed)?;
+        let sequences = self.prompt.sequences(state, &markup, &qs).map_err(Refusal::Failed)?;
         let readouts = qs.iter().map(|q| self.prompt.readout_groups(q)).collect::<Result<Vec<_>>>().map_err(Refusal::Failed)?;
         let temperatures = qs.iter().map(|q| self.calibration.temperature(q)).collect();
         let input_tokens = sequences.iter().map(|s| s.ids.len()).sum();
         if let Some(longest) = sequences.iter().map(|s| s.ids.len()).max().filter(|n| *n > self.max_tokens) {
             return Err(Refusal::TooLong { tokens: longest, limit: self.max_tokens });
         }
-        Ok(Prepared { questions, sequences, readouts, temperatures, input_tokens })
+        Ok(Prepared { questions, sequences, readouts, temperatures, input_tokens, visuals })
     }
     fn max_tokens(&self) -> usize {
         self.max_tokens
     }
     fn limit_tokens(&mut self, n: usize) {
         self.max_tokens = self.max_tokens.min(n);
+    }
+    fn media(&mut self, serve: Result<media::Limits, String>) {
+        self.media = serve;
     }
 }
 

@@ -282,14 +282,17 @@ impl<E: Encode> Prompt<E> {
         }
     }
 
-    /// Everything before the first question (no system turn).
-    pub fn prefix_text(&self, state: &Value) -> String {
+    /// Everything before the first question (no system turn): the media's
+    /// markup at the head of the user turn (`media`, written by the family's
+    /// processor, not caller text), then the state. With no state (null) the
+    /// question follows the media directly.
+    pub fn prefix_text(&self, state: &Value, media: &str) -> String {
         let body = if state.is_null() {
             String::new()
         } else {
             format!("{}\n{}", self.plain(&Self::state_block(state)), Self::header(state))
         };
-        format!("{}{IM_START}user\n{body}", self.bos)
+        format!("{}{IM_START}user\n{media}{body}", self.bos)
     }
 
     /// A question and the assistant header, up to the answer slot.
@@ -301,8 +304,8 @@ impl<E: Encode> Prompt<E> {
     /// state, `[state][q1]..[qN]`, each ending at its own answer slot. The
     /// first question is tokenized with the state, as its lone prompt is;
     /// each further one on its own, behind the question header.
-    pub fn sequences(&self, state: &Value, questions: &[Question]) -> anyhow::Result<Vec<Sequence>> {
-        let prefix = self.prefix_text(state);
+    pub fn sequences(&self, state: &Value, media: &str, questions: &[Question]) -> anyhow::Result<Vec<Sequence>> {
+        let prefix = self.prefix_text(state, media);
         let header = Self::header(state);
         let suffixes: Vec<String> = questions.iter().map(|q| self.suffix_text(q)).collect::<anyhow::Result<_>>()?;
         let mut out = Vec::new();
@@ -416,9 +419,12 @@ pub(crate) mod tests {
     #[test]
     fn prefix_and_suffix_text() {
         let p = toy(16);
-        assert_eq!(p.prefix_text(&json!("The sky is blue.")), "<s><|im_start|>user\nThe sky is blue.\n\n\nQUESTION:\n");
-        assert_eq!(p.prefix_text(&json!({"a": 1})), "<s><|im_start|>user\n{\n  \"a\": 1\n}\n\n\nQUESTION:\n");
-        assert_eq!(p.prefix_text(&Value::Null), "<s><|im_start|>user\n");
+        assert_eq!(p.prefix_text(&json!("The sky is blue."), ""), "<s><|im_start|>user\nThe sky is blue.\n\n\nQUESTION:\n");
+        assert_eq!(p.prefix_text(&json!({"a": 1}), ""), "<s><|im_start|>user\n{\n  \"a\": 1\n}\n\n\nQUESTION:\n");
+        assert_eq!(p.prefix_text(&Value::Null, ""), "<s><|im_start|>user\n");
+        // media head the user turn, as written: their markup is the processor's, not caller text
+        assert_eq!(p.prefix_text(&json!("S"), "<image>"), "<s><|im_start|>user\n<image>S\n\n\nQUESTION:\n");
+        assert_eq!(p.prefix_text(&Value::Null, "<image>"), "<s><|im_start|>user\n<image>");
         assert_eq!(p.suffix_text(&noul("Blue?")).unwrap(), "Blue?\n\nReply with yes or no only.<|im_end|>\n<|im_start|>assistant\n<think></think>");
     }
 
@@ -426,10 +432,10 @@ pub(crate) mod tests {
     fn a_set_packs_questions_after_the_state() {
         let p = toy(2);
         let qs = [noul("One?"), noul("Two?"), noul("Three?")];
-        let seqs = p.sequences(&json!("S"), &qs).unwrap();
+        let seqs = p.sequences(&json!("S"), "", &qs).unwrap();
         assert_eq!(seqs.len(), 2, "set size 2 puts the third question in its own pass");
         let s = &seqs[0];
-        let prefix = p.enc.encode(&p.prefix_text(&json!("S"))).unwrap();
+        let prefix = p.enc.encode(&p.prefix_text(&json!("S"), "")).unwrap();
         let q1 = p.enc.encode(&p.suffix_text(&qs[0]).unwrap()).unwrap();
         let q2 = p.enc.encode(&format!("QUESTION:\n{}", p.suffix_text(&qs[1]).unwrap())).unwrap();
         assert_eq!(s.state_len, prefix.len());

@@ -255,3 +255,62 @@ has five, `boxes` five a block. Typed slots are read raw (temperature 1)
 and their probabilities go through the release's calibration tables
 (`calibration.json`: `found:box`, `box`, `found:boxes`, `boxes`), as
 `api.answer` does.
+
+## 4. The processor in the host: what was reproduced and how it is proven
+
+`src/media/` (shared) and `src/family/d1/vision.rs` (d1's processor).
+
+A picture goes through, in the release's order:
+
+1. decode to 8-bit RGB as Pillow's `Image.open(...).convert("RGB")` does:
+   grey replicated, palettes looked up, alpha dropped without blending,
+   16-bit colour cut to its high byte, 16-bit grey clipped at 255;
+2. `media.cap_pixels`: over 1,638,400 pixels, Pillow's bicubic resize
+   (22-bit fixed-point coefficients) down to that many;
+3. `smart_resize`: height and width to multiples of 32 with 65,536 to
+   16,777,216 pixels (Python's `round`: halves to the even neighbour);
+4. torchvision's bicubic resize with antialiasing on the 8-bit tensor
+   (16-bit fixed-point coefficients whose precision depends on the largest
+   coefficient of the pass);
+5. `(x - 127.5) / 127.5` in float32, patches of 16 x 16 as
+   `[channel][time][y][x]` with the picture repeated over time, rows in
+   merge-block order;
+6. the markup `<|vision_start|>` + one `<|image|>` per four patches +
+   `<|vision_end|>` at the head of the user turn.
+
+A video's frames are sampled (`numpy.linspace(...).round()`, 2 per second of
+the clip, 4 to 768), sized together, padded to an even count with the last
+frame, paired; each pair is written as `<T seconds>` (the mean of its two
+frame times, one decimal) and its `<|video|>` tokens, the whole between one
+more `<|vision_start|>` and `<|vision_end|>`.
+
+**One fact about the reference itself.** torchvision resizes an 8-bit
+tensor in integers only on a processor with AVX2; elsewhere it resizes in
+float32 and rounds, and the two differ by one level in some pixels. So the
+release's "own" pixels depend on the machine that runs it. gds reproduces
+the AVX2 path (every x86 server of the last ten years), on any machine.
+
+**The gate.** `calib/media_ref.py` runs the release's own reader and
+processor (no model) over a request file and writes every sequence's tokens
+and the pixel tensors; `gds media --expect ... --expect-pixels ...` compares.
+Reference: torch 2.16.0, torchvision 0.29.2, transformers 5.19.0, Pillow
+13.0.0, AVX2.
+
+| | |
+|---|---|
+| Requests | 47: 39 single pictures, 2 with several pictures or none of state, 1 with 20 questions (two sequences), 5 videos (9, 7, 5, 2 frames; 0.5 to 30 fps), 1 video and picture together |
+| Pictures | synthetic (gradients, hard edges, one-pixel stripes, noise): 1 x 1, 5 x 7, 31 x 33, 100 x 100, sizes that need no resize, 1280 x 1280, 1281 x 1279, 1920 x 1080, 4000 x 3000 (capped), 2000 x 12, 10 x 1990, 64 x 12800, 1024 x 31; PNG grey at 1, 2, 4, 8 and 16 bits, palette, palette with transparency, grey with alpha, RGBA, 16-bit RGB and RGBA; JPEG 4:2:0, 4:2:2, 4:4:4, progressive, grey, odd-sized; and `examples/assets/parcels.jpg` of the SenseNova release (a photograph) |
+| Refused by both | 2: a 3000 x 10 picture (aspect ratio 300), a video of one frame |
+| Token ids, state lengths, groups, answer positions | equal in all 45, 19,667 tokens |
+| Pixel values | equal in all 45, 90,015,744 values, **largest difference 0** |
+
+So no resampling tolerance is needed: lossless pictures are exact. The
+seven JPEG files were exact too, but that is a measurement, not a guarantee:
+Pillow decodes JPEG with libjpeg-turbo and gds with `zune-jpeg`, and the
+JPEG standard lets two decoders differ by a level in the inverse transform
+and the chroma upsampling. `gds media --lossy-levels` is the hold for that
+case (default 0). Callers who need the reference's exact pixels send PNG.
+
+Not reproduced: PNG files with a colour profile or gamma chunk are read as
+their stored values (Pillow does the same); CMYK JPEGs are refused; EXIF
+orientation is not applied (Pillow does not apply it either on `open`).

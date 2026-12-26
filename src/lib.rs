@@ -8,6 +8,7 @@ pub mod contract;
 pub mod d1q;
 pub mod engine;
 pub mod family;
+pub mod media;
 pub mod model;
 pub mod pyjson;
 pub mod readout;

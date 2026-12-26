@@ -11,7 +11,7 @@
 
 use crate::d1q::SafeTensors;
 use crate::engine::{Engine, Refusal};
-use crate::family::Text;
+use crate::family::{Prepared, Text};
 use crate::model::Level;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
@@ -547,4 +547,113 @@ mod tests {
         assert!(s.contains(&89) && s.contains(&99), "the longest of each purpose is taken");
         assert_eq!(sample(&rows, 0).len(), 100);
     }
+}
+
+/// A request's media as the reference dump names it: the pictures' patch rows
+/// back to back and their grids `[1, h, w]`, the videos' likewise `[t, h, w]`.
+fn pixel_view(prep: &Prepared) -> [(Vec<f32>, Vec<i64>); 2] {
+    let mut out = [(Vec::new(), Vec::new()), (Vec::new(), Vec::new())];
+    for v in &prep.visuals {
+        let (px, grid) = &mut out[v.video as usize];
+        for f in &v.frames {
+            px.extend_from_slice(&f.pixels);
+        }
+        grid.extend([v.frames.len() as i64, v.frames[0].grid_h as i64, v.frames[0].grid_w as i64]);
+    }
+    out
+}
+
+/// `gds media`: each request's tokens and pixel tensors against the release's
+/// own processor (`calib/media_ref.py`). Tokens, grids and the pixels of
+/// lossless pictures must be equal; a request whose media include a lossy
+/// picture (JPEG, named so in the request) may differ by `lossy_levels`
+/// 8-bit levels, because two correct JPEG decoders do.
+pub fn media(text: &dyn Text, path: &Path, expect: &Path, expect_pixels: &Path, lossy_levels: f64) -> Result<bool> {
+    let rows = read_jsonl(path)?;
+    let reqs = requests_of(&rows);
+    let expected: HashMap<String, Value> = read_jsonl(expect)?.into_iter().filter_map(|r| Some((r["id"].as_str()?.to_string(), r))).collect();
+    let tensors = SafeTensors::open(expect_pixels)?;
+    let (mut bad, mut refused, mut tokens, mut values) = (0usize, 0usize, 0usize, 0usize);
+    // per kind (lossless, lossy): requests, differing values, the largest difference in levels
+    let mut stats = [(0usize, 0usize, 0f64); 2];
+    for (id, _, body) in &reqs {
+        let Some(want) = expected.get(id) else {
+            eprintln!("  {id}: not in the reference");
+            bad += 1;
+            continue;
+        };
+        let prep = match text.prepare(body) {
+            Ok(p) => p,
+            Err(Refusal::Failed(e)) => return Err(e.context(format!("request {id}"))),
+            Err(e) => {
+                refused += 1;
+                if want.get("refused").is_none() {
+                    eprintln!("  {id}: taken by the reference, refused here: {}", e.body()["error"]["message"]);
+                    bad += 1;
+                }
+                continue;
+            }
+        };
+        if let Some(why) = want.get("refused") {
+            eprintln!("  {id}: refused by the reference ({why}), taken here");
+            bad += 1;
+            continue;
+        }
+        let sequences: Vec<Value> = prep.sequences.iter().map(|s| json!({"ids": s.ids, "state": s.state_len, "group": s.group, "ends": s.ends})).collect();
+        let same_tokens = want["sequences"].as_array().is_some_and(|w| {
+            w.len() == sequences.len() && w.iter().zip(&sequences).all(|(w, g)| ["ids", "state", "group", "ends"].iter().all(|k| w[*k] == g[*k]))
+        });
+        tokens += prep.sequences.iter().map(|s| s.ids.len()).sum::<usize>();
+        if !same_tokens {
+            let (w, g) = (want["sequences"][0]["ids"].as_array().map_or(0, Vec::len), prep.sequences[0].ids.len());
+            eprintln!("  {id}: tokens differ from the reference (first sequence: {g} here, {w} there)");
+            bad += 1;
+            continue;
+        }
+        let lossy = body.to_string().contains(".jpg");
+        let mut worst = 0f64;
+        let mut differing = 0usize;
+        let mut ok = true;
+        for ((px, grid), (pname, gname)) in pixel_view(&prep).iter().zip([("pixel_values", "image_grid_thw"), ("pixel_values_videos", "video_grid_thw")]) {
+            let (pname, gname) = (format!("{id}.{pname}"), format!("{id}.{gname}"));
+            if px.is_empty() != !tensors.has(&pname) {
+                eprintln!("  {id}: {pname} is in one of the two only");
+                ok = false;
+                continue;
+            }
+            if px.is_empty() {
+                continue;
+            }
+            let (gb, _) = tensors.bytes(&gname, "I64")?;
+            let wgrid: Vec<i64> = gb.chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect();
+            let wpx = tensors.f32(&pname)?;
+            if &wgrid != grid || wpx.len() != px.len() {
+                eprintln!("  {id}: grid {grid:?} here, {wgrid:?} in the reference");
+                ok = false;
+                continue;
+            }
+            values += px.len();
+            for (a, b) in px.iter().zip(&wpx) {
+                if a != b {
+                    differing += 1;
+                    worst = worst.max((*a as f64 - *b as f64).abs() * 127.5);
+                }
+            }
+        }
+        let s = &mut stats[lossy as usize];
+        s.0 += 1;
+        s.1 += differing;
+        s.2 = s.2.max(worst);
+        if !ok || worst > if lossy { lossy_levels } else { 0.0 } {
+            if ok {
+                eprintln!("  {id}: {differing} pixel values differ from the reference, by up to {worst:.3} levels");
+            }
+            bad += 1;
+        }
+    }
+    println!("media: {} requests, {refused} refused here as in the reference, {tokens} tokens, {values} pixel values compared", reqs.len());
+    println!("  lossless pictures: {} requests, {} values differ, largest difference {:.3} levels (must be 0)", stats[0].0, stats[0].1, stats[0].2);
+    println!("  lossy pictures:    {} requests, {} values differ, largest difference {:.3} levels (allowed {lossy_levels})", stats[1].0, stats[1].1, stats[1].2);
+    println!("media: {}", if bad == 0 { "PASS" } else { "FAIL" });
+    Ok(bad == 0)
 }

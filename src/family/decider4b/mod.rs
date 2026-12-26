@@ -158,6 +158,7 @@ impl Text for DeciderText {
             readouts: packed.options.iter().map(|o| o.iter().map(|p| vec![*p]).collect()).collect(),
             sequences: vec![packed.sequence],
             input_tokens: n,
+            visuals: Vec::new(),
         })
     }
     fn max_tokens(&self) -> usize {
