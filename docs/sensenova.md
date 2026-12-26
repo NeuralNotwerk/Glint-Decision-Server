@@ -1,7 +1,10 @@
 # The `sensenova` family: sensenova/SenseNova-Decision-4B
 
-SenseNova-Decision-4B is a structured, text-only decision model released under
-Apache-2.0. Its `LICENSE`, `NOTICE`, `licenses/Qwen-Apache-2.0.txt` and
+SenseNova-Decision-4B is a decision model released under Apache-2.0. The release
+takes text, pictures and video and answers typed questions; **this family serves
+its structured text requests only** (`noul`, `choice`, `score`). Pictures, video
+and the two localization heads (boxes, time spans) are not ported; see "Not
+served". Its `LICENSE`, `NOTICE`, `licenses/Qwen-Apache-2.0.txt` and
 `licenses/FLA-MIT.txt` must be retained with a quantized or redistributed
 model. The base text model is Qwen3.5-4B, also Apache-2.0. The release's
 `model.safetensors` SHA-256 was checked against its recorded value before
@@ -9,9 +12,9 @@ calibration.
 
 This is a new family, not another build of `decider4b`: its structured prompt,
 independent non-causal question sequences and separate classification head
-differ from the existing families. This document records the release behavior
-and the implementation. Real-model measurements are still in progress; the
-private raw runs are in the work ledger, not in this repository.
+differ from the existing families. This document records the release behavior,
+the implementation and the measurements of the calibrated 8-bit build on the
+CPU backend and on every device backend.
 
 ## Request to tokens
 
@@ -80,8 +83,13 @@ position, not by tokenizer ID.
 <tokens_ref dump>` compares ids, sequence layout, read-out positions and
 refusals with the release's own processor. The real 204-request gate passed
 204/204 requests (598,039 tokens), and the synthetic edge gate passed 14/14
-requests (17,190 tokens, two matching refusals). Those gates are recorded in
-the private ledger.
+requests (17,190 tokens, two matching refusals).
+
+Numbers are written as the release's Python writes them: an integer of any
+size keeps its digits, `-0` is `0`, `1E2` is `100.0`. A float that reads as
+infinity (`1e400`) is refused, as the release refuses it. The host parses JSON
+numbers with their digits kept (`serde_json`'s `arbitrary_precision`) for this;
+`src/pyjson.rs` has the cases, each checked against CPython.
 
 ## The trunk
 
@@ -157,14 +165,22 @@ key. GDN continues to receive a causal chain. Blocks and whole-graph runs use
 `state_len = t`, the ABI single-chain sentinel for GDN, while full-attention
 blocks still receive group IDs.
 
-`GLINT_FEATURE_FULL_ATTENTION` (`1 << 4`) was appended without changing an
-existing symbol or bit. `main` owns bit 3 for its vision feature; the branch's
-first checkpoint used bit 3 before the merge, and the merge moved SenseNova's
-flag to the next free bit. A backend that does not implement it must not be asked
-to load this family at the corresponding block/graph level. The CPU backend
-implements the operation first and has a plain-arithmetic conformance case.
-SYCL, HIP, CUDA and Vulkan changes are present but their device results are not
-yet measured.
+`GLINT_FEATURE_FULL_ATTENTION` (`1 << 5`) was appended without changing an
+existing symbol or bit (`tests/abi_constants.rs` holds every flag to its own
+bit and the host's constants to the header's). A gated-attention block created
+with `mask_kind == GLINT_MASK_SET` is full attention over one complete chain:
+its run context must have `state_len == rows` and one group id for every row,
+and every backend refuses any other context instead of reading it as this
+case. The family does not need `GLINT_FEATURE_BRANCH`: every question is its
+own chain, and it loads on a backend that reports single chains only (tested
+with the CPU backend's `report=chains`). A backend without the flag refuses
+the family at the block and graph levels, naming the flag.
+
+All five backends implement it. `tests/backend_conformance.rs` holds the block
+to its stages, tells it apart from causal attention at the backend's own first
+precision, and checks the three refusals; it passes on the CPU backend and on
+SYCL (Arc Pro B70), HIP (Radeon AI PRO R9700), CUDA (RTX 4090) and Vulkan (all
+three cards).
 
 The separate embedding and classification head are uploaded as one table. Head
 row `i` is addressed as `vocab + i`, allowing the existing graph read to select
@@ -177,41 +193,151 @@ question execution, raw answer formatting, GEMM grouping, GPTQ, activation-step
 search, calibration, packing, golden vectors, exact integer evaluation, float32
 reference answers, release token dumps, and a tiny release fixture.
 
-The full real calibration set is 504 requests / 2,320 questions / 3,345,859
-tokens in this family's one-sequence-per-question layout. A bounded calibration
-set of 161 requests / 401 questions / 345,467 tokens was selected from that set
-only, with every production purpose and long states capped to three questions.
-The evaluation sets are separate and private. The bounded real calibration pass
-is running; its statistics, GPTQ codes, packed file, golden vectors and
-evaluation answers are not yet complete.
+One sequence per question makes this family's token cost a multiple of the
+other families' on the same requests: our 504 calibration requests (2,320
+questions) are 3,345,859 tokens here, about 29 hours of one float32 pass on
+16 CPU threads. The calibration set was therefore bounded by a rule:
 
-The tiny end-to-end pipeline passed: calibration, GPTQ, pack read-back, golden
-checks at stages/blocks/graph, and evaluation. Those tiny results are fixture
-checks, not real-model accuracy results.
+- a request over 20,000 tokens keeps its first three questions;
+- start with the shortest request of every purpose and the two longest
+  requests;
+- then add requests shortest first, at most 100 of the most common purpose and
+  20 of any other, while the total stays within 360,000 tokens.
 
-## Results and verification status
+That gave 161 requests, 401 questions, 345,467 tokens (7 purposes). The pass
+took 6,516 s on 16 threads with a peak of 50.7 GiB; each GEMM input kept a
+Hessian over 102,446 token rows (up to 256 rows drawn from every sequence).
+All 200 matrices were then solved by GPTQ in 887 s (no weight was rounded) and
+packed into a 6.13 GB container: 208 integer linears (the query projection is
+stored as query rows and gate rows), with the embedding, the classification
+head and the norm weights in float32 and the remaining float tensors in
+bfloat16.
 
-Completed:
+A solve records the calibration pass it was made from (the request file's hash
+and the pass's final checkpoint). `build.py` solves again, and `pack.py`
+refuses, when that differs from the statistics on disk; a new pass marks the
+old one incomplete before it starts.
 
-- Release licence and notices read; model checksum matched.
-- Real and synthetic token gates passed as recorded above.
-- Synthetic SenseNova graph test passes on CPU at stages, blocks and graph.
-- The merged tree passes `cargo build --release` and `cargo test --release`:
-  59 library tests, 15 backend-conformance tests, and both family graph tests.
-- Existing-family CPU golden checks pass at stages, blocks and graph: d1 142/142
-  GEMMs and decider4b 208/208. The SenseNova tiny fixture passes 26/26 at all
-  three levels.
-- Tiny end-to-end pipeline passed on CPU, including exact-integer evaluation and
-  pack read-back. Those tiny results are fixture checks, not real-model accuracy
-  results.
+The reference model is the release's own `DecisionModel` in float32 (the
+checkpoint's bfloat16 values are exact in float32), run with transformers 5.7.0
+and torch 2.11.0; the release pins transformers 5.13.1, which was not
+installed. The release's token ids, compared by `gds tokens --expect`, come
+from the same environment.
 
-Not yet completed:
+The evaluation requests share no request and no state with the calibration
+file. The same token cost applies, so the held-out set was also selected by a
+rule, from 639 held-out requests: a state over 4,000 characters keeps its
+first three questions; purposes take turns, each offering its requests in the
+order of the SHA-256 of their ids; a short part takes requests of at most
+2,500 tokens up to 110,000 tokens, a long part requests of 2,501 to 15,000
+tokens up to another 110,000. That is 106 requests, 399 answers (333 `noul`,
+66 `choice`), 219,395 tokens. Our production traffic has no `score` question,
+so none is in either set; `score` is covered by the token checks, by the
+synthetic requests below and by a served request, not by this evaluation.
 
-- Bounded real calibration, GPTQ build, pack read-back, real golden check and
-  real evaluation.
-- Real float32 reference answers and family-specific answer holds.
-- Real model load and served `noul`, `choice` and `score` requests.
-- Device-backend conformance, graph, golden, evaluation and timing matrix.
-- Final documentation updates and commit.
+## Results
 
-No device result is claimed until its run is recorded.
+Measured on 2026-12-26 with the calibrated 8-bit build (`w8a8`, 6.13 GB). The
+cards serve other things: the Arc Pro B70 had a second decision server on it,
+the RTX 4090 an embedding server; the Radeon cards are capped at 210 W. The
+host was busy with other CPU work, so CPU times are upper bounds.
+
+**Tokens.** Identical to the release's own processor on 204 real requests
+(598,039 tokens), 14 synthetic corner cases (two refused by both), 4 requests
+with integers beyond 64 bits, `-0` and a float that reads as infinity (refused
+by both), and 12 synthetic `score` requests.
+
+**Integer sums.** A golden request (541 tokens): 208 of 208 products bit for
+bit the Python simulation's, and at most 0.38% of a quantizer's codes one step
+away, at every level each backend has:
+
+| Backend | Card | Levels |
+|---|---|---|
+| CPU | | stages, blocks, graph |
+| SYCL | Arc Pro B70 | stages, blocks |
+| HIP | Radeon AI PRO R9700 | stages, blocks |
+| CUDA | RTX 4090 | stages, blocks, graph |
+| Vulkan | B70, R9700, RTX 4090 | stages, blocks, graph |
+
+The golden check feeds each product the golden file's input, so it does not
+see the attention mask; that is the conformance test's job (above) and shows
+in the answers (below). d1 (142 of 142) and decider4b (208 of 208) pass the
+same check on every backend and card after the change.
+
+**Answers.** 106 held-out requests, 399 answers, against the release's model
+in float32:
+
+| Run | Mean difference | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|
+| CPU | 0.0101 | 0.061 | 0.092 | 3 (0.8%) |
+| SYCL, Arc Pro B70 | 0.0106 | 0.065 | 0.112 | 5 (1.3%) |
+| HIP, R9700 | 0.0105 | 0.071 | 0.092 | 10 (2.5%) |
+| CUDA, RTX 4090 | 0.0108 | 0.058 | 0.113 | 4 (1.0%) |
+| Vulkan, B70 | 0.0099 | 0.062 | 0.082 | 6 (1.5%) |
+| Vulkan, R9700 | 0.0101 | 0.075 | 0.100 | 6 (1.5%) |
+| Vulkan, RTX 4090 | 0.0104 | 0.063 | 0.080 | 8 (2.0%) |
+
+Any two of these runs are further from each other than either is from
+float32: mean 0.012 to 0.014, 99th percentile up to 0.096, largest 0.16, 1.0
+to 3.0% of decisions. So the distance from float32 is not an error of one
+backend or of the weight solve. It is what 128 eight-bit activation quantizers
+in a 32-layer trunk do to a float difference in the last bit: after about
+twenty layers most codes of two correct runs differ, and the answers land
+within about 0.01 of the float model on either side. Decider-4B, the same
+trunk, shows the same (`docs/decider4b.md`); this build is closer to its float
+model than that one (0.010 against 0.013 with equalisation), so no equalised
+build was made. At a 0.5 threshold 1 to 3% of decisions change; 9 of the float
+model's 333 yes/no answers here are within 0.05 of 0.5. Use thresholds away
+from 0.5 where a decision is costly.
+
+The exact Python simulation of the integer build was run on 10 of the short
+requests only (19 answers; it is slow): mean 0.0080 from the CPU backend,
+0.0051 from float32, no decision changed.
+
+`Family::answer_holds` is twice the largest distance between two runs: mean
+0.03, 99th percentile 0.19, largest 0.32, 7% of decisions. Every run above
+is inside those holds against float32; `gds check --requests --expect` was run
+for the CPU backend and passes, the card rows were compared from their saved
+answers.
+
+`score`: our traffic has none, so 12 synthetic requests (24 `score` and 12
+`choice` questions, 8,488 tokens) were answered on the CPU backend: mean 0.0088
+from float32, largest 0.060, no modal level or choice changed. They were not
+run on the cards; the read-out arithmetic there is the same host code.
+
+**Speed.** Device time for the 106 requests (219,395 tokens), one request at a
+time; a request's questions run one after another:
+
+| | CUDA, RTX 4090 | HIP, R9700 | SYCL, B70 | Vulkan, 4090 / B70 / R9700 | CPU |
+|---|---|---|---|---|---|
+| 106 requests | 27.3 s | 32.4 s | 39.0 s | 71.6 / 76.6 / 80.0 s | 5,017 s (10 threads, busy host) |
+| Tokens a second | 8,030 | 6,760 | 5,620 | 3,070 / 2,860 / 2,740 | 44 |
+| Median request under 1,500 tokens | 132 ms | 142 ms | 176 ms | 331 / 336 / 357 ms | 17.9 s |
+
+The float32 model in PyTorch on 20 CPU threads took 5,823 s for the same
+requests. Load time is 10 to 15 s; the CPU backend peaks at 12.1 GiB of
+memory. Card memory was not recorded.
+
+**Served.** `gds serve` on the CPU backend answered one request holding a
+`noul`, a `choice` and a `score` question, and refused a state holding `1e400`
+with HTTP 400. No card has served this model over HTTP yet, and it is not
+deployed anywhere.
+
+## Not served, not done
+
+- **Pictures and video.** The release reads images and video frames through a
+  vision tower. Nothing of that is ported; a request with media is refused.
+- **`box` and `temporal_grounding`.** The two localization heads and their
+  quality heads are not ported.
+- **The `decisive` profile** and the release's other answer profiles. `gds`
+  serves the release's default (`raw`).
+- **The release's pinned transformers (5.13.1)** was not installed; the
+  reference ran on 5.7.0.
+- **The full evaluation set.** The 106 requests are a rule-selected part of
+  639 held-out requests. The Python simulation covered 10 requests.
+- **`score` on real requests and on cards**, as said above.
+- **Other builds.** Only the calibrated 8-bit build was made: no 4-bit, mixed,
+  equalised or 8-bit float build.
+- **Shared-state runs.** Each question repeats the state. The model's full
+  attention sees the whole sequence, so a shared state cannot be reused
+  across questions as the other families do.

@@ -34,9 +34,9 @@ impl Family for SenseNova {
     }
 
     /// Two correct runs of the 8-bit file (any two of the CPU backend and the six
-    /// backend and card pairs, 106 held-out requests) sit up to mean 0.015, 99th
-    /// percentile 0.096, largest 0.16 apart, with up to 3.6% of decisions changed,
-    /// whatever their float width; each is about 0.011 from the float32 model.
+    /// backend and card pairs, 106 held-out requests) sit up to mean 0.014, 99th
+    /// percentile 0.096, largest 0.16 apart, with up to 3.0% of decisions changed,
+    /// whatever their float width; each is about 0.010 from the float32 model.
     /// The holds are twice that distance (`docs/sensenova.md`, "Results").
     fn answer_holds(&self, _float_bits: u32) -> crate::check::Tolerance {
         crate::check::Tolerance { mean: 0.03, p99: 0.19, max: 0.32, flips: 0.07 }

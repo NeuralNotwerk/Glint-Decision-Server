@@ -24,8 +24,9 @@
 //!  - `sensenova` (SenseNova-Decision-4B: structured text requests, a Qwen3.5
 //!    trunk with non-causal full attention and causal gated-delta-net
 //!    recurrence, and a separate classification head). It needs the appended
-//!    full-attention feature; `docs/sensenova.md` records the model and the
-//!    verification status.
+//!    full-attention feature (bit 5) and no branching; it serves the
+//!    release's text requests only. `docs/sensenova.md` has the model, the
+//!    results on every backend, and what is not served.
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to

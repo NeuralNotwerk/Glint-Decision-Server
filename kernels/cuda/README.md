@@ -177,6 +177,18 @@ Same card, the embedding server running beside the checks, so the times are not 
   36% on average, the same growth this float16 backend shows on d1 (0.5% to 57% on average) where
   the answers hold; on a random model there is no trained margin to absorb it.
 
+## SenseNova-Decision-4B (`sensenova`, calibrated 8-bit build, 2026-12-26)
+
+Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created with the set mask
+attends over the whole chain, and is refused for any run context but one chain with one group.
+On an RTX 4090 (150 W cap, an embedding server on the same card): `backend_conformance` 16 of 16 (the full-attention block held to its stages, told
+apart from causal attention at this backend's own precision, and its three refusals),
+`sensenova_graph` passes, and the real golden request is bit-exact on 208 of 208 products at
+the stage, block and whole-forward levels. The 106 held-out requests (399 answers, 219,395 tokens, one request at a time) took
+27.3 s of device time, 8,030 tokens a second, median 132 ms for a request under 1,500 tokens;
+against the release's float32 model the answers are at mean 0.0108, 99th percentile 0.058, largest 0.113, 4 decisions changed. `docs/sensenova.md` has every backend's row and why two correct runs differ by as much.
+d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
+
 ## Pictures and video (ABI feature level 3)
 
 `../glint_vision_gpu.h` (shared with the HIP backend): the six vision operations and float32

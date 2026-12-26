@@ -171,6 +171,18 @@ not clean.
 | time | load 7.5-8.6 s; 178,326 tokens in 34.6 s of device time (the plain build took 90.9 s on the B50) |
 | card memory of the process | 5.6 GiB at peak |
 
+## SenseNova-Decision-4B (`sensenova`, calibrated 8-bit build, 2026-12-26)
+
+Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created with the set mask
+attends over the whole chain, and is refused for any run context but one chain with one group.
+On an Arc Pro B70 (a production decision server on the same card): `backend_conformance` 16 of 16 (the full-attention block held to its stages, told
+apart from causal attention at this backend's own precision, and its three refusals),
+`sensenova_graph` passes, and the real golden request is bit-exact on 208 of 208 products at
+the stage and block levels. The 106 held-out requests (399 answers, 219,395 tokens, one request at a time) took
+39.0 s of device time, 5,620 tokens a second, median 176 ms for a request under 1,500 tokens;
+against the release's float32 model the answers are at mean 0.0106, 99th percentile 0.065, largest 0.112, 5 decisions changed. The whole-forward level is not implemented on this backend. `docs/sensenova.md` has every backend's row and why two correct runs differ by as much.
+d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
+
 ## Pictures and video (ABI feature level 3)
 
 `gsk_vision.hpp`: the six vision operations and float32 buffers (`glint_buffer_alloc_f32`), in
