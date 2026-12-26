@@ -163,6 +163,12 @@ float16, no rotation and no activation codes:
   against the Hessian of its input, taking its nearest-value step on the E4M3 grid; one scale
   per output row puts the row's largest magnitude between 224 and 448 (16 candidates, error
   weighted by the Hessian diagonal). No byte is rounded outside the GPTQ loop.
+- **Accuracy** (CPU, the 639 evaluation requests / 3,333 answers against the float32 model,
+  same script and table as the integer builds): mean 0.0055, p99 0.033, max 0.081; 17 of 2,960
+  noul answers cross 0.5, 2 of 373 choices change, 2 of 449 gates flip; claim-score AUC 0.9356.
+  The 8-bit integer build on the same set: 0.0049 / 0.029 / 0.059, 10, 1, 1, 0.9374. Weight
+  error after GPTQ (relative output error) is 8e-5 median against 1e-5 for int8: E4M3 has 3
+  mantissa bits. So FP8 weights are slightly behind int8 here and much slower to multiply.
 - **Kernel** (`shaders/gemm_f8.comp`): the bytes stay E4M3 on the card and are decoded in the
   shader. With a float16 cooperative matrix, each K step decodes the group's weight tiles into
   shared memory and loads the second operand from there; otherwise a scalar form.
