@@ -20,7 +20,12 @@
 //!    option's position against the question's decide position). It needs
 //!    ABI feature level 2 (`glint_backend.h`); `docs/decider4b.md` has the
 //!    model, what is integer and what is float, and what a backend
-//!    implements.
+//!    implements;
+//!  - `laya` (convaiinnovations/laya: a bidirectional ModernBERT encoder and
+//!    two transformer layers with biases as its decision head, answers read
+//!    by a small scorer at one marker token per option). Nothing is shared
+//!    between questions: each is a sequence of its own. It needs the
+//!    ABI's encoder section; `docs/laya.md`.
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
@@ -28,6 +33,7 @@
 
 pub mod d1;
 pub mod decider4b;
+pub mod laya;
 pub mod load;
 
 use crate::backend::{Device, Quant, Weight};
@@ -181,7 +187,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 2] = [&d1::D1, &decider4b::Decider4b];
+static FAMILIES: [&dyn Family; 3] = [&d1::D1, &decider4b::Decider4b, &laya::Laya];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -231,5 +237,6 @@ mod tests {
         assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider4b", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider4b");
         assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "laya", "arch": {"model_type": "modernbert"}"#), None).unwrap().name(), "laya");
     }
 }

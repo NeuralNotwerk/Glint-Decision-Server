@@ -4,6 +4,7 @@
 //! not a string has to reach the tokenizer byte for byte as Python would have
 //! written it: key order as given, `", "`-free item separators, Python's float
 //! formatting (`1e-05`, `1e+16`, `1.0`), and only the escapes Python makes.
+//! `dumps` is the same call without `indent`: one line, `", "` and `": "`.
 
 use serde_json::Value;
 use std::fmt::Write;
@@ -12,6 +13,41 @@ pub fn dumps_indent2(v: &Value) -> String {
     let mut out = String::new();
     write_value(&mut out, v, 0);
     out
+}
+
+/// `json.dumps(value, ensure_ascii=False)`
+pub fn dumps(v: &Value) -> String {
+    let mut out = String::new();
+    write_line(&mut out, v);
+    out
+}
+
+fn write_line(out: &mut String, v: &Value) {
+    match v {
+        Value::Array(a) => {
+            out.push('[');
+            for (i, item) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_line(out, item);
+            }
+            out.push(']');
+        }
+        Value::Object(o) => {
+            out.push('{');
+            for (i, (k, item)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_string(out, k);
+                out.push_str(": ");
+                write_line(out, item);
+            }
+            out.push('}');
+        }
+        scalar => write_value(out, scalar, 0),
+    }
 }
 
 fn newline(out: &mut String, level: usize) {
@@ -206,6 +242,12 @@ mod tests {
         let v: Value = serde_json::from_str(r#"{"claim":"a \"b\"\nc","n":3,"x":1.50,"ok":true,"none":null,"list":[1,[],{}],"nested":{"k":["é","日本"]}}"#).unwrap();
         let want = "{\n  \"claim\": \"a \\\"b\\\"\\nc\",\n  \"n\": 3,\n  \"x\": 1.5,\n  \"ok\": true,\n  \"none\": null,\n  \"list\": [\n    1,\n    [],\n    {}\n  ],\n  \"nested\": {\n    \"k\": [\n      \"é\",\n      \"日本\"\n    ]\n  }\n}";
         assert_eq!(dumps_indent2(&v), want);
+    }
+
+    #[test]
+    fn one_line_matches_json_dumps() {
+        let v: Value = serde_json::from_str(r#"{"a":[1,2.50,"x\ny",[],{}],"é":{"b":null,"c":true}}"#).unwrap();
+        assert_eq!(dumps(&v), "{\"a\": [1, 2.5, \"x\\ny\", [], {}], \"é\": {\"b\": null, \"c\": true}}");
     }
 
     #[test]
