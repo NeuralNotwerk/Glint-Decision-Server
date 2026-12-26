@@ -58,7 +58,7 @@ flowchart LR
   N56["pack.pack4 @ decider4b/pack.py"]
   N57["pack.unpack4 @ decider4b/pack.py"]
   N58["pack.bf"]
-  N59["pack.put"]
+  N59["pack.put @ decider4b/pack.py"]
   N60["sample.spaced"]
   N61["selftest.flat"]
   N62["selftest.md"]
@@ -73,43 +73,47 @@ flowchart LR
   N71["fp8.gptq"]
   N72["fp8.gptq.rel"]
   N73["golden.fwd @ calib/golden.py"]
-  N74["dq.Group.collect @ intern/dq.py"]
-  N75["dq.release"]
-  N76["dq.tokenizer @ intern/dq.py"]
-  N77["dq.gds_refuses"]
-  N78["dq.Text.__init__"]
-  N79["dq.Text.encode"]
-  N80["dq.gds_answer @ intern/dq.py"]
-  N81["dq.Decider.__init__ @ intern/dq.py"]
-  N82["dq.Decider.answer @ intern/dq.py"]
-  N83["dq.arch"]
-  N84["tricky.add @ intern/tricky.py"]
-  N85["tricky.noul @ intern/tricky.py"]
-  N86["tricky.choice"]
-  N87["tricky.score"]
-  N88["media_ref.Reader.__init__"]
-  N89["media_ref.picture"]
-  N90["media_ref.item"]
-  N91["media_ref.slot_ids"]
-  N92["pack.choose"]
-  N93["pack.pack4 @ calib/pack.py"]
-  N94["pack.unpack4 @ calib/pack.py"]
-  N95["selftest.run"]
-  N96["selftest.f"]
-  N97["spans.spans"]
-  N98["spans.entity_missing"]
-  N99["tokens_ref.Reader.__init__"]
-  N100["typed_stats.note"]
-  N101["v2score.request"]
-  N102["v2score.score"]
-  N103["v2score.score.L"]
-  N104["v2score.score.n"]
-  N105["v2score.requests"]
-  N106["vision_pack.header"]
-  N107["vision_pack.read"]
-  N108["vision_pack.main"]
-  N109["vision_ref.picture"]
-  N110["vision_ref.item"]
+  N74["calibrate.save @ intern/calibrate.py"]
+  N75["dq.Group.collect @ intern/dq.py"]
+  N76["dq.release"]
+  N77["dq.tokenizer @ intern/dq.py"]
+  N78["dq.gds_refuses"]
+  N79["dq.Text.__init__"]
+  N80["dq.Text.encode"]
+  N81["dq.gds_answer @ intern/dq.py"]
+  N82["dq.Decider.__init__ @ intern/dq.py"]
+  N83["dq.Decider.answer @ intern/dq.py"]
+  N84["dq.arch"]
+  N85["pack.pack4 @ intern/pack.py"]
+  N86["pack.unpack4 @ intern/pack.py"]
+  N87["pack.put @ intern/pack.py"]
+  N88["tricky.add @ intern/tricky.py"]
+  N89["tricky.noul @ intern/tricky.py"]
+  N90["tricky.choice"]
+  N91["tricky.score"]
+  N92["media_ref.Reader.__init__"]
+  N93["media_ref.picture"]
+  N94["media_ref.item"]
+  N95["media_ref.slot_ids"]
+  N96["pack.choose"]
+  N97["pack.pack4 @ calib/pack.py"]
+  N98["pack.unpack4 @ calib/pack.py"]
+  N99["selftest.run"]
+  N100["selftest.f"]
+  N101["spans.spans"]
+  N102["spans.entity_missing"]
+  N103["tokens_ref.Reader.__init__"]
+  N104["typed_stats.note"]
+  N105["v2score.request"]
+  N106["v2score.score"]
+  N107["v2score.score.L"]
+  N108["v2score.score.n"]
+  N109["v2score.requests"]
+  N110["vision_pack.header"]
+  N111["vision_pack.read"]
+  N112["vision_pack.main"]
+  N113["vision_ref.picture"]
+  N114["vision_ref.item"]
   N3 --> N2
   N7 --> N8
   N10 --> N9
@@ -141,25 +145,25 @@ flowchart LR
   N71 -->|3x| N68
   N71 --> N69
   N71 -->|2x| N72
-  N78 --> N75
-  N78 --> N76
+  N79 --> N76
   N79 --> N77
-  N82 --> N79
-  N82 --> N80
-  N83 --> N75
-  N90 -->|2x| N89
-  N102 -->|8x| N104
-  N102 -->|13x| N103
-  N108 -->|3x| N106
-  N108 -->|3x| N107
-  N110 -->|2x| N109
+  N80 --> N78
+  N83 --> N80
+  N83 --> N81
+  N84 --> N76
+  N94 -->|2x| N93
+  N106 -->|8x| N108
+  N106 -->|13x| N107
+  N112 -->|3x| N110
+  N112 -->|3x| N111
+  N114 -->|2x| N113
   N17 -->|?| N13
   N17 -->|?| N34
-  N17 -->|?| N74
+  N17 -->|?| N75
   N18 -->|?| N12
   N18 -->|?| N16
   N32 -->|?| N31
-  N32 -->|?| N82
+  N32 -->|?| N83
   N34 --> N9
   N35 -->|?| N12
   N45 --> N11
@@ -170,8 +174,8 @@ flowchart LR
   N54 --> N42
   N73 --> N9
   N73 --> N11
-  N74 --> N9
-  N81 --> N78
-  N81 -->|?| N50
-  N101 --> N97
-  N105 --> N97
+  N75 --> N9
+  N82 --> N79
+  N82 -->|?| N50
+  N105 --> N101
+  N109 --> N101
