@@ -29,6 +29,7 @@ both conv conv.comp
 both headnorm headnorm.comp
 both rope rope.comp
 both softmax softmax.comp
+both vt vt.comp
 both attn_qk attn_qk.comp
 both attn_pv attn_pv.comp
 both gemm_cm gemm_cm.comp

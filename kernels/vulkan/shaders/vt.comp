@@ -1,0 +1,13 @@
+// Values transposed for the cooperative-matrix product: vt[g][c][j] = V[j][g][c], zero from
+// row T up to the padded row length, so that one output dimension's keys are contiguous.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols, D, voff, T, tp; } p; // voff: first V column of qkv
+layout(binding = 0) readonly buffer X { FT qkv[]; };
+layout(binding = 1) writeonly buffer O { FT vt[]; };
+void main() {
+    const uint j = gl_GlobalInvocationID.x, gc = gl_GlobalInvocationID.y;
+    if (j >= p.tp) return;
+    vt[gc * p.tp + j] = j < p.T ? qkv[j * p.cols + p.voff + gc] : FT(0.0);
+}

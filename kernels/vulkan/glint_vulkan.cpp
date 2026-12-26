@@ -21,6 +21,7 @@
 //   gemm=auto|coop|dot|plain      integer product route
 //   attention=auto|coop|plain
 //   split=N                       outputs per product launch (default 7680)
+//   attn_mb=N                     score scratch per attention pass (default 96); sets the queries per pass
 //   pool_mb=N                     idle request memory kept for reuse (default 192)
 //   stage_mb=N                    host staging buffer (default 64)
 //   profile=1                     wait after every stage and print per-stage times at each answer read
@@ -56,8 +57,8 @@ struct Spv {
 };
 #define SPV(name) Spv{spv_##name, sizeof(spv_##name)}
 
-enum Stage { ST_EMBED, ST_NORM, ST_QUANT, ST_GEMM, ST_LINEAR, ST_SWIGLU, ST_CONV, ST_PREPARE, ST_ATTN, ST_HEAD, ST_COUNT };
-const char* const stage_names[ST_COUNT] = {"embed/gather", "rmsnorm", "quantize", "product", "linear", "swiglu", "conv", "attn-prepare", "attention", "head"};
+enum Stage { ST_EMBED, ST_NORM, ST_QUANT, ST_GEMM, ST_LINEAR, ST_SWIGLU, ST_CONV, ST_PREPARE, ST_ATTN, ST_HEAD, ST_QK, ST_SOFTMAX, ST_PV, ST_COUNT };
+const char* const stage_names[ST_COUNT] = {"embed/gather", "rmsnorm", "quantize", "product", "linear", "swiglu", "conv", "attn-prepare", "attention", "head", "(scores", "softmax", "values)"};
 
 } // namespace
 
@@ -96,13 +97,14 @@ struct glint_device {
     uint32_t cm_sg = 16, cm_m = 8, cm_n = 16, cm_k = 32; // integer tiles
     uint32_t fm_m = 8, fm_n = 16, fm_k = 16;              // float16 tiles
     uint32_t split = 7680;
+    uint64_t attn_scratch = 96ull << 20;
     uint64_t pool_cap = 192ull << 20, pool_bytes = 0, stage_bytes = 64ull << 20;
     bool profile = false;
     double prof[ST_COUNT] = {0};
     double prof_t0 = 0;
 
     gvk::Pipe p_rows, p_rmsnorm, p_rowstep, p_quant, p_gemm, p_gemm_i32, p_linear, p_head, p_swiglu, p_conv, p_headnorm, p_rope, p_qk, p_pv, p_qk_cm,
-        p_pv_cm, p_softmax;
+        p_pv_cm, p_softmax, p_vt;
     std::vector<gvk::Pipe*> pipes;
 
     std::multimap<VkDeviceSize, gvk::Buf> pool; // idle request buffers by size
@@ -138,12 +140,12 @@ struct glint_device {
             return vk.make(bytes, false);
         }
     }
+    // Back to the pool whatever its size: a request reuses its own buffers many times before
+    // the next sync, and anything set aside for destruction would pile up until then.
     void give(gvk::Buf& b) {
         if (!b.buf) return;
-        if (pool_bytes + b.size <= pool_cap) {
-            pool_bytes += b.size;
-            pool.emplace(b.size, b);
-        } else garbage.push_back(b);
+        pool_bytes += b.size;
+        pool.emplace(b.size, b);
         b = gvk::Buf{};
     }
     void retire(gvk::Buf& b) { // model memory: never pooled
@@ -155,11 +157,18 @@ struct glint_device {
         vk.wait_all();
         for (auto& b : garbage) vk.destroy(b);
         garbage.clear();
+        while (pool_bytes > pool_cap && !pool.empty()) { // idle memory beyond the cap goes back, largest first
+            auto it = std::prev(pool.end());
+            pool_bytes -= it->second.size;
+            vk.destroy(it->second);
+            pool.erase(it);
+        }
         arena_off = 0;
     }
     // A small host array (ids, groups) placed where a shader can read it until the next sync.
-    gvk::Bind host_array(const void* data, VkDeviceSize bytes) {
-        const VkDeviceSize need = round_up(std::max<VkDeviceSize>(bytes, 4), arena_align);
+    // `slack` more bytes are kept readable after it (their contents are unspecified).
+    gvk::Bind host_array(const void* data, VkDeviceSize bytes, VkDeviceSize slack = 0) {
+        const VkDeviceSize need = round_up(std::max<VkDeviceSize>(bytes + slack, 4), arena_align);
         if (need > arena.size) throw std::runtime_error("vulkan backend: index array larger than the host arena");
         if (arena_off + need > arena.size) sync();
         std::memcpy(static_cast<char*>(arena.map) + arena_off, data, bytes);
@@ -383,39 +392,62 @@ void op_attention(Dev* d, const glint_buffer* qkv, const glint_buffer* gate, con
     const bool window = mask->kind == GLINT_MASK_WINDOW;
     const bool coop = d->attn_coop && D % (d->fm_n * 2) == 0 && D % d->fm_k == 0 && qkv->cols % 2 == 0;
     gvk::Bind groups = whole(qkv->b); // unused by the window mask
-    if (!window) groups = d->host_array(mask->group, T * 4);
+    if (!window) groups = d->host_array(mask->group, T * 4, 2 * PAD * 4); // the softmax reads whole padded rows of keys
+    // values transposed once for the tiled product, padded with zero rows
+    const uint64_t tp = round_up(T, PAD) + PAD;
+    gvk::Buf vt;
+    if (coop) {
+        vt = d->take(static_cast<uint64_t>(Hk) * D * tp * d->fbytes);
+        const uint32_t pv[5] = {static_cast<uint32_t>(qkv->cols), D, (H + Hk) * D, static_cast<uint32_t>(T), static_cast<uint32_t>(tp)};
+        d->run(d->p_vt, {whole(qkv->b), whole(vt)}, pv, sizeof(pv), (tp + 63) / 64, static_cast<uint64_t>(Hk) * D);
+    }
     // queries per pass: bounded so the score scratch stays small whatever T is
     uint64_t chunk;
     if (window) chunk = std::max<uint64_t>(PAD, round_up(mask->window, PAD) / 4 / PAD * PAD);
     else {
         const uint64_t per_query = static_cast<uint64_t>(H) * round_up(T, PAD) * (4 + d->fbytes);
-        chunk = std::max<uint64_t>(PAD, (96ull << 20) / per_query / PAD * PAD);
+        chunk = std::max<uint64_t>(PAD, d->attn_scratch / per_query / PAD * PAD);
     }
     for (uint64_t c0 = q0; c0 < q0 + nq; c0 += chunk) {
         const uint64_t n = std::min(chunk, q0 + nq - c0);
         uint64_t j0 = 0, j1 = T;
         if (window) {
-            j0 = c0 + 1 > mask->window ? c0 + 1 - mask->window : 0;
+            j0 = (c0 + 1 > mask->window ? c0 + 1 - mask->window : 0) / PAD * PAD; // whole tiles; the mask drops the extra keys
             j1 = c0 + n;
         }
         const uint64_t span = j1 - j0, spanp = round_up(span, PAD), nqp = round_up(n, PAD);
-        gvk::Buf sc = d->take(H * nqp * spanp * 4), pr = d->take(H * nqp * spanp * d->fbytes);
-        const uint32_t push[12] = {static_cast<uint32_t>(qkv->cols), D, H, H / Hk, static_cast<uint32_t>(c0), static_cast<uint32_t>(j0), static_cast<uint32_t>(n),
-                                   static_cast<uint32_t>(span), static_cast<uint32_t>(nqp), static_cast<uint32_t>(spanp), gate ? 1u : 0u, Hk};
+        gvk::Buf sc = d->take(H * nqp * spanp * 4), pr = d->take(H * nqp * spanp * d->fbytes), inv = d->take(H * nqp * 4);
+        const uint32_t push[13] = {static_cast<uint32_t>(qkv->cols), D, H, H / Hk, static_cast<uint32_t>(c0), static_cast<uint32_t>(j0), static_cast<uint32_t>(n),
+                                   static_cast<uint32_t>(span), static_cast<uint32_t>(nqp), static_cast<uint32_t>(spanp), gate ? 1u : 0u, Hk, static_cast<uint32_t>(tp)};
+        double t0 = 0;
+        auto lap = [&](Stage st) { // profile only: the parts of attention, also counted in its total
+            if (!d->profile) return;
+            d->vk.wait_all();
+            const double t1 = gvk::now();
+            if (t0 > 0) d->prof[st] += t1 - t0;
+            t0 = t1;
+        };
+        lap(ST_QK);
         if (coop) d->run(d->p_qk_cm, {whole(qkv->b), whole(sc)}, push, 40, spanp / (d->fm_n * 2), nqp / (d->fm_m * 4), H);
         else d->run(d->p_qk, {whole(qkv->b), whole(sc)}, push, 40, (span + 15) / 16, (n + 3) / 4, H);
+        lap(ST_QK);
         struct {
             uint32_t q0, j0, span, nqp, spanp, kind, window, state_len;
-            float scale;
+            float scale, pscale;
         } sm = {static_cast<uint32_t>(c0), static_cast<uint32_t>(j0), static_cast<uint32_t>(span), static_cast<uint32_t>(nqp), static_cast<uint32_t>(spanp),
-                mask->kind, mask->window, static_cast<uint32_t>(std::min<uint64_t>(mask->state_len, 0xffffffffu)), 1.0f / std::sqrt(static_cast<float>(D))};
-        d->run(d->p_softmax, {whole(sc), groups, whole(pr)}, &sm, sizeof(sm), n, H);
+                mask->kind, mask->window, static_cast<uint32_t>(std::min<uint64_t>(mask->state_len, 0xffffffffu)), 1.0f / std::sqrt(static_cast<float>(D)),
+                d->f16 ? 4096.0f : 1.0f};
+        d->run(d->p_softmax, {whole(sc), groups, whole(pr), whole(inv)}, &sm, sizeof(sm), n, H);
+        lap(ST_SOFTMAX);
         const gvk::Bind g = whole(gate ? gate->b : qkv->b);
-        if (coop) d->run(d->p_pv_cm, {whole(qkv->b), whole(pr), g, whole(out->b)}, push, sizeof(push), D / (d->fm_n * 2), nqp / (d->fm_m * 4), H);
-        else d->run(d->p_pv, {whole(qkv->b), whole(pr), g, whole(out->b)}, push, sizeof(push), (D + 15) / 16, (n + 3) / 4, H);
+        if (coop) d->run(d->p_pv_cm, {whole(vt), whole(pr), g, whole(out->b), whole(inv)}, push, sizeof(push), D / (d->fm_n * 2), nqp / (d->fm_m * 4), H);
+        else d->run(d->p_pv, {whole(qkv->b), whole(pr), g, whole(out->b), whole(inv)}, push, 48, (D + 15) / 16, (n + 3) / 4, H);
+        lap(ST_PV);
         d->give(sc);
         d->give(pr);
+        d->give(inv);
     }
+    d->give(vt);
 }
 
 void op_head(Dev* d, const glint_buffer* x, const glint_tensor* table, const int32_t* tokens, uint64_t n_tokens, float* out) {
@@ -442,10 +474,10 @@ void parse_options(const char* options, gvk::Options* vo, std::map<std::string, 
         if (item.empty()) continue;
         size_t eq = item.find('=');
         std::string key = item.substr(0, eq), val = eq == std::string::npos ? "" : item.substr(eq + 1);
-        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile"};
+        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile", "attn_mb"};
         bool ok = false;
         for (const char* k : known) ok = ok || key == k;
-        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, pool_mb, stage_mb, profile)");
+        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, attn_mb, pool_mb, stage_mb, profile)");
         (*kv)[key] = val;
     }
     if (kv->count("device")) vo->device = std::atoi((*kv)["device"].c_str());
@@ -481,6 +513,7 @@ int glint_open(const char* options, glint_device** out) {
         if (kv.count("split")) d->split = std::max(32, std::atoi(kv["split"].c_str()));
         if (kv.count("pool_mb")) d->pool_cap = static_cast<uint64_t>(std::max(0, std::atoi(kv["pool_mb"].c_str()))) << 20;
         if (kv.count("stage_mb")) d->stage_bytes = static_cast<uint64_t>(std::max(1, std::atoi(kv["stage_mb"].c_str()))) << 20;
+        if (kv.count("attn_mb")) d->attn_scratch = static_cast<uint64_t>(std::max(1, std::atoi(kv["attn_mb"].c_str()))) << 20;
         d->profile = kv.count("profile") && kv["profile"] != "0";
 
         // which integer product
@@ -532,9 +565,10 @@ int glint_open(const char* options, glint_device** out) {
         make(d->p_conv, PICK(conv), 3);
         make(d->p_headnorm, PICK(headnorm), 2);
         make(d->p_rope, PICK(rope), 5);
-        make(d->p_softmax, PICK(softmax), 3);
+        make(d->p_softmax, PICK(softmax), 4);
+        make(d->p_vt, PICK(vt), 2);
         make(d->p_qk, PICK(attn_qk), 2);
-        make(d->p_pv, PICK(attn_pv), 4);
+        make(d->p_pv, PICK(attn_pv), 5);
         if (d->gemm == Dev::G_COOP) {
             const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->cm_m}, {2, d->cm_n}, {3, d->cm_k}};
             make(d->p_gemm, PICK(gemm_cm), 5, spec, d->cm_sg);
@@ -549,7 +583,7 @@ int glint_open(const char* options, glint_device** out) {
         if (d->attn_coop) {
             const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->fm_m}, {2, d->fm_n}, {3, d->fm_k}};
             make(d->p_qk_cm, SPV(attn_qk_cm_f16), 2, spec, d->cm_sg);
-            make(d->p_pv_cm, SPV(attn_pv_cm_f16), 4, spec, d->cm_sg);
+            make(d->p_pv_cm, SPV(attn_pv_cm_f16), 5, spec, d->cm_sg);
         }
 #undef PICK
         d->stage = vk.make(d->stage_bytes, true);
@@ -991,7 +1025,7 @@ int glint_head(glint_device* dev, const glint_buffer* x, const glint_tensor* tab
     if (dev->profile) {
         dev->prof[ST_HEAD] += gvk::now() - dev->prof_t0;
         double total = 0;
-        for (double v : dev->prof) total += v;
+        for (int i = 0; i <= ST_HEAD; i++) total += dev->prof[i];
         std::fprintf(stderr, "glint-vulkan profile: %llu rows, %.1f ms:", static_cast<unsigned long long>(x->rows), total * 1e3);
         for (int i = 0; i < ST_COUNT; i++) {
             std::fprintf(stderr, " %s %.1f", stage_names[i], dev->prof[i] * 1e3);
