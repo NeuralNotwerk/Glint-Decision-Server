@@ -187,5 +187,29 @@ otherwise idle):
 
   178,326 tokens in 24.5 s of device time (the plain build: 25.5 s).
 
-Not yet: level 3; the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
+## Pictures and video (ABI feature level 3)
+
+`../glint_vision_gpu.h` (shared with the CUDA backend): the six vision operations and float32
+buffers (`glint_buffer_alloc_f32`), in which the host runs d1's vision tower; float16 buffers do
+not hold it to the float model (`docs/multimodal.md` section 9.1). `glint_linear`,
+`glint_linear_bias`, `glint_rmsnorm`, `glint_add`, `glint_swiglu` and set-mask `glint_attention`
+take float32 buffers; every other function refuses one. The float32 product is a tiled kernel;
+attention is that product twice a head around a softmax kernel, its scores in request memory
+(at most 256 MiB at a time). `profile=1` prints the stages run after the last head when the device
+closes, so a tower alone is profiled too.
+
+On the R9700, d1-2b w8a8, 44 requests with media (14,587 feature rows, 27,433 tokens):
+
+| | |
+|---|---|
+| features against the float model (held to 1e-3 relative) | mean 8.3e-6, worst 1.9e-5 |
+| answers against the float model, 352 | mean 0.0040, 99th percentile 0.024, largest 0.035, 1 decision changed |
+| time in the tower | 10.2 s (CPU backend, 10 threads: 369 s) |
+| the whole set | 12.0 s of device time (CPU: 558 s) |
+| card memory of the process | 3.47 GiB at peak over the set; the text sample with its long prompts peaks higher, at 4.88 GiB |
+
+Text is where it was: the golden check is bit-exact on 142 of 142 products with the vision weights
+loaded.
+
+Not yet: the whole forward (with or without features); the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
 fp16 step on 0.006% of values (never more).
