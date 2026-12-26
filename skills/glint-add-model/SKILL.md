@@ -108,6 +108,30 @@ else calls what you are about to change. For a narrower question, run cgg yourse
 - **Calibration and evaluation never share a request.** The tiny fixture may use anything; the
   real build is calibrated on the calibration set only.
 
+## Keep up with `main`
+
+Other work lands on `main` while a family is being added: new operations in the ABI, new question
+types in the contract, other families. Merge it in; never rebase, never force.
+
+    git add <your paths> && git commit            # your work first, so nothing is lost
+    git merge --no-ff main                        # at the start of every working session, and
+                                                  # before each device backend step
+
+Resolving conflicts:
+
+- **`main` is published; your branch is not.** Where both sides took the same number (an ABI
+  feature bit, an operation bit, a feature level, an enum value), `main` keeps it and yours moves
+  to the next free one, in the header, in `src/backend.rs` and in every backend library.
+- **Keep both sides' additions.** A conflict in a list (feature flags, registry entries, enum
+  variants, match arms) almost always wants both entries.
+- **A type you changed in shared code may have new users on `main`.** After the merge compiles,
+  search for every use of what you changed (`docs/codemap/server-core.mmd`, then `cargo build`)
+  and bring the new users along. Prefer the change that leaves `main`'s types alone: put what only
+  your family needs in your family's own types.
+- After every merge, before anything else: `cargo build --release`, `cargo test --release`, the
+  golden check of each existing family on CPU, and your own tiny fixture. A merge that passes
+  these is committed as its own commit.
+
 ## Step 0: is it a new family or a new build?
 
 A new **build** of an existing family (other bit widths, equalisation, a fine-tune with the same
