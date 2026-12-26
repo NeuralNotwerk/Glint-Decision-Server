@@ -1,0 +1,117 @@
+# Test procedure
+
+Run the tests in this order. Each one is cheaper than the next and catches a different mistake.
+Do not skip ahead: a failure found late costs a card window.
+
+| # | Test | Needs | Catches |
+|---|---|---|---|
+| 1 | `cargo test --release` | nothing | host logic, the CPU backend's operations, the family's graph on a synthetic container |
+| 2 | `gds tokens --expect` | the release | any prompt difference from the release's own code |
+| 3 | `backend_conformance` on the device | a card | a wrong operation in a backend |
+| 4 | the family's graph test on the device | a card | a block or graph level that disagrees with the stages |
+| 5 | `gds check --golden`, tiny fixture | a card, the tiny files | wiring, at every level, in a minute |
+| 6 | `gds check --golden`, real file | a card, the model | any integer sum or quantizer difference on the real shapes |
+| 7 | `gds check --requests --expect` | a card, the evaluation set | answer drift: float precision, order, a subtle float bug |
+| 8 | served timing | a card | speed, memory, behaviour as a server |
+
+## 1. Model-free tests
+
+    cargo build --release
+    make -C kernels/cpu
+    cargo test --release
+
+`tests/backend_conformance.rs` holds every ABI operation to plain arithmetic on small synthetic
+tensors. `tests/<family>_graph.rs` runs the family's graph on a synthetic container, every level
+against the stages level.
+
+## 2. Tokens
+
+    gds tokens --family <family> --release <folder> --requests <requests.jsonl> \
+               --expect <dump from calib/<family>/tokens_ref.py>
+
+Real requests plus the synthetic corner cases. Ids, state length, question groups, answer
+positions and refusals must all match.
+
+## 3 and 4. A device backend against plain arithmetic
+
+Inside the backend's container (CUDA has `conf.sh` for this):
+
+    GLINT_TEST_BACKEND=<path to libglint_x.so> [GLINT_TEST_BACKEND_OPT="k=v;k=v"] \
+        cargo test --release --test backend_conformance
+    GLINT_TEST_BACKEND=<...> cargo test --release --test <family>_graph
+
+Run conformance again with the 4-bit pair listed first (`w4a4=1`) on a backend that has it.
+
+## 5 and 6. The golden check (the hard gate)
+
+    gds check --backend <name> --backend-dir <dir> [--backend-opt "..."] \
+              --model <file> --release <folder> --golden <golden file> [--level stages|blocks|graph]
+
+Passing means every integer sum of the golden request is bit for bit the simulation's, and the
+quantizer's codes differ only at ties (a fraction of a percent, by one step). Anything else is a
+bug; there is no tolerance to adjust. Run it at each level the backend has.
+
+`tests/model_file.rs` does the same at every level from `cargo test` when given a model:
+
+    GLINT_TEST_MODEL=<file> GLINT_TEST_RELEASE=<folder> ... cargo test --release --test model_file -- --ignored
+
+## 7. Answers over the evaluation set
+
+    gds check --backend <name> ... --model <file> --release <folder> \
+              --requests <evaluation requests.jsonl> --expect <answers.jsonl> --out <answers.jsonl>
+
+- Run the whole set, not a sample, before claiming a backend. `--sample N` is for a quick look.
+- `--expect` the build's own integer simulation (the backend should match it closely), then
+  again the float32 answers (how far the build is from the model). `--out` keeps the answers, so
+  the second comparison reuses them and needs no card.
+- It reports mean, 99th percentile and largest difference, and decisions changed, against the
+  family's holds. Read the largest differences by hand once: a single answer far out is a bug
+  until explained.
+- Compare backends with each other too. Two backends on one card that disagree more than either
+  does with the simulation point at one of them.
+
+## 8. As a server
+
+    <backend>/serve.sh ...          # or gds serve --model ... --release ... --listen <addr:port>
+
+- One request of each question type; an over-long request (HTTP 400 with an `error` object); a
+  request whose caller disconnects.
+- Timing over a fixed set of real requests from the shortest to the longest inputs, the minimum
+  of several rounds, as the client sees it. Compare builds by serving each twice, alternating.
+  No short synthetic prompts.
+- Card memory at rest and at the longest request.
+- Write down what else was using the card. A timing taken beside another service is not clean.
+
+## The matrix to fill in
+
+Per build that passed on CPU, per backend, per card:
+
+| | golden | answers vs simulation | answers vs float32 | timing |
+|---|---|---|---|---|
+| CPU | | | | |
+| SYCL, each Intel card | | | | |
+| HIP, each AMD card | | | | |
+| CUDA, each NVIDIA card | | | | |
+| Vulkan, one card of each vendor | | | | |
+
+A cell is either a result or a stated reason it is empty.
+
+## Working on cards that serve production
+
+- Prepare everything first: binaries built, command lines dry, files in place.
+- One job on a card at a time. Hold a card for minutes.
+- Stop only what the owner agreed to, restart it yourself, and confirm it serves again.
+- Leave power, fan and clock settings alone. Never reset, unbind or hot-remove a device.
+- Watch the kernel log for device errors during and after a run; stop on the first one.
+- Remove test containers when done.
+
+## When something fails
+
+| Symptom | Look at |
+|---|---|
+| Golden fails at stages | the operation itself: run conformance, then compare that stage's output with the CPU backend's |
+| Golden passes at stages, fails at blocks or graph | the fused path: scratch reuse, the order of norm and residual, a mask restart |
+| Golden passes, answers drift evenly | float precision; try the backend's float32 option where it has one |
+| Golden passes, a few answers far out | long inputs or many options: an overflow, a buffer limit, a branch restart |
+| Everything passes on CPU and fails on every device the same way | the build or the expected answers, not the kernels |
+| A build fails accuracy on every backend including CPU | the build. Record it as failed |

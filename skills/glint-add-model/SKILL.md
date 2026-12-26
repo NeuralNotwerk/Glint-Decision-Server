@@ -6,10 +6,12 @@ description: >
   Covers the whole job in order: read the release and its licence, decide whether it fits an
   existing model family or needs a new one, port the prompt token for token, build the layer graph
   on the backend ABI (extending the ABI append-only when the model needs an operation no backend
-  has), calibrate the 8-bit integer build (never rounded), prove it bit for bit on the CPU backend
-  and then on every device backend, set the family's answer holds, document and commit. Use when
-  asked to "add a model to glint", "support <model> in gds", "port <decision model> to glint", "add
-  a model family", or to make a new build (bit widths, equalisation) of a family gds already has.
+  has), develop each new operation on every supported architecture (CPU, Intel SYCL, AMD HIP,
+  NVIDIA CUDA, Vulkan), convert the weights to each build type (calibrated 8-bit, equalised 8-bit,
+  mixed and full 4-bit, 8-bit float; never rounded), and run the test procedure that proves each
+  build on each backend and card. Use when asked to "add a model to glint", "support <model> in
+  gds", "port <decision model> to glint", "add a model family", to convert a model to another build
+  type, to bring a family up on another backend, or to test a build across the backends.
 ---
 
 # Adding a model to Glint
@@ -29,6 +31,14 @@ writing anything:
 
 `docs/decider4b.md` is the record of the second family being added and is the template for the
 document this job ends with.
+
+Three reference files hold the detail. Read each before the step that uses it:
+
+| File | Read before |
+|---|---|
+| `references/backends.md` | step 4 (an operation no backend has) and step 8: what each architecture is, how to build, run and extend it |
+| `references/builds.md` | step 5: every build type, how to convert to it, which backend can run it |
+| `references/testing.md` | steps 6 to 8: every test, its command, what passing means, and the order to run them |
 
 ## Rules that hold throughout
 
@@ -123,13 +133,17 @@ All on CPU, outside the repository:
    - Implement it in `kernels/cpu/glint_cpu.cpp`.
    - Add a case to `tests/backend_conformance.rs` holding it to plain arithmetic on small
      synthetic tensors. This is what every device backend will be held to.
-   - Then each device backend, each written for its own hardware. Until a backend has it, `gds`
-     must refuse the family there with the missing piece named.
+   - Then each device backend, each written for its own hardware, following that backend's
+     section of `references/backends.md`. Until a backend has it, `gds` must refuse the family
+     there with the missing piece named.
 4. **Three levels.** Drive the backend at stages first. Blocks and the whole graph are faster and
    optional per backend; each must give the stages' answers. Add `tests/<family>_graph.rs` on the
    tiny fixture, every level against the stages level, as `tests/decider4b_graph.rs` does.
 
-## Step 5: calibrate the 8-bit build
+## Step 5: convert the weights
+
+The 8-bit integer build comes first and must be accepted before any other type is attempted.
+`references/builds.md` has every build type, its conversion commands and where it can run.
 
 `calib/<family>/`, following `calib/decider4b/` (`calibrate.py`, `build.py`, `pack.py`,
 `golden.py`, `evalq.py`). On CPU. Check free memory first and bound the thread count: Hessians
@@ -156,9 +170,9 @@ change. Also measure how often the float32 model itself sits near the decision t
 that is undecided on many prompts will change decisions under any 8-bit build, and no arithmetic
 fixes that.
 
-Narrower builds (mixed 4-bit, full 4-bit) come after the 8-bit build is accepted, each calibrated
-the same way and each judged on the whole evaluation set. A build that fails accuracy is recorded
-as failed, not shipped.
+The other types (equalised 8-bit, mixed 4-bit, full 4-bit, 8-bit float) come after the 8-bit
+build is accepted, each calibrated, each judged on the whole evaluation set. A build that fails
+accuracy is recorded as failed, not shipped.
 
 ## Step 6: prove it on the CPU backend
 
@@ -181,7 +195,8 @@ twice it. Do not inherit another family's holds, and do not loosen holds to make
 
 ## Step 8: every device backend
 
-Per backend, per card, one job on a card at a time:
+`references/testing.md` has the full procedure and the matrix to fill in. Per backend, per card,
+one job on a card at a time:
 
 1. `backend_conformance` and the family's graph test (no model needed).
 2. `gds check --golden` with the tiny fixture, then with the real file.
@@ -214,6 +229,9 @@ hot-remove a device. Take a production service down only with the owner's agreem
 - [ ] `gds tokens --expect` passes on real and corner-case requests.
 - [ ] `cargo test --release` passes, including the new conformance cases and the graph test.
 - [ ] Every code solved by GPTQ; pack read-back matches.
+- [ ] Every new operation implemented on CPU, SYCL, HIP, CUDA and Vulkan, or the backend's README
+      says it is missing and `gds` refuses the family there.
+- [ ] Every build type attempted is recorded with its verdict, passed or failed.
 - [ ] `gds check --golden` passes on CPU at every level, and on every backend and card claimed.
 - [ ] Whole evaluation set judged against float32 and against the Python simulation on each.
 - [ ] Family holds set from this family's own measured distance.
