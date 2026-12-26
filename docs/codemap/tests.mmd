@@ -85,23 +85,39 @@ flowchart LR
   N79["glint_decision_server::tests::decider4b_graph::by_rows"]
   N80["glint_decision_server::tests::model_file::env"]
   N81["glint_decision_server::tests::model_file::golden_file_passes_at_every_level"]
-  N82["glint_decision_server::tests::plain_attention::library"]
-  N83["glint_decision_server::tests::plain_attention::device"]
-  N84["glint_decision_server::tests::plain_attention::Rng::next"]
-  N85["glint_decision_server::tests::plain_attention::Rng::floats"]
-  N86["glint_decision_server::tests::plain_attention::Rng::weight"]
-  N87["glint_decision_server::tests::plain_attention::Rng::quant"]
-  N88["glint_decision_server::tests::plain_attention::tol"]
-  N89["glint_decision_server::tests::plain_attention::assert_close"]
-  N90["glint_decision_server::tests::plain_attention::table"]
-  N91["glint_decision_server::tests::plain_attention::ref_prepare"]
-  N92["glint_decision_server::tests::plain_attention::rotation_by_table_and_the_query_scale"]
-  N93["glint_decision_server::tests::plain_attention::plain_attention_block_and_graph_equal_their_stages"]
-  N94["glint_decision_server::tests::plain_attention::quantize"]
-  N95["glint_decision_server::tests::plain_attention::a_backend_without_them_is_refused_by_name"]
-  N96["glint_decision_server::tests::plain_attention::e"]
-  N97["glint_decision_server::tests::plain_attention::device_with"]
-  N98["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N82["glint_decision_server::tests::nemotron_graph::library"]
+  N83["glint_decision_server::tests::nemotron_graph::options"]
+  N84["glint_decision_server::tests::nemotron_graph::Rng::next"]
+  N85["glint_decision_server::tests::nemotron_graph::Rng::unit"]
+  N86["glint_decision_server::tests::nemotron_graph::File::put"]
+  N87["glint_decision_server::tests::nemotron_graph::File::floats"]
+  N88["glint_decision_server::tests::nemotron_graph::File::write"]
+  N89["glint_decision_server::tests::nemotron_graph::arch"]
+  N90["glint_decision_server::tests::nemotron_graph::write_model"]
+  N91["glint_decision_server::tests::nemotron_graph::group"]
+  N92["glint_decision_server::tests::nemotron_graph::linear"]
+  N93["glint_decision_server::tests::nemotron_graph::l"]
+  N94["glint_decision_server::tests::nemotron_graph::model_file"]
+  N95["glint_decision_server::tests::nemotron_graph::close"]
+  N96["glint_decision_server::tests::nemotron_graph::every_level_agrees_and_reads_both_ways"]
+  N97["glint_decision_server::tests::nemotron_graph::spec"]
+  N98["glint_decision_server::tests::plain_attention::library"]
+  N99["glint_decision_server::tests::plain_attention::device"]
+  N100["glint_decision_server::tests::plain_attention::Rng::next"]
+  N101["glint_decision_server::tests::plain_attention::Rng::floats"]
+  N102["glint_decision_server::tests::plain_attention::Rng::weight"]
+  N103["glint_decision_server::tests::plain_attention::Rng::quant"]
+  N104["glint_decision_server::tests::plain_attention::tol"]
+  N105["glint_decision_server::tests::plain_attention::assert_close"]
+  N106["glint_decision_server::tests::plain_attention::table"]
+  N107["glint_decision_server::tests::plain_attention::ref_prepare"]
+  N108["glint_decision_server::tests::plain_attention::rotation_by_table_and_the_query_scale"]
+  N109["glint_decision_server::tests::plain_attention::plain_attention_block_and_graph_equal_their_stages"]
+  N110["glint_decision_server::tests::plain_attention::quantize"]
+  N111["glint_decision_server::tests::plain_attention::a_backend_without_them_is_refused_by_name"]
+  N112["glint_decision_server::tests::plain_attention::e"]
+  N113["glint_decision_server::tests::plain_attention::device_with"]
+  N114["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N3 --> N2
   N4 --> N3
@@ -242,28 +258,47 @@ flowchart LR
   N77 -->|2x| N79
   N77 -->|3x| N76
   N81 -->|3x| N80
-  N83 --> N82
   N85 --> N84
-  N86 --> N84
-  N87 --> N84
-  N92 --> N83
-  N92 -->|?| N85
-  N92 -->|8x| N90
-  N92 --> N91
-  N92 -->|3x| N89
-  N92 -->|2x| N88
-  N93 --> N83
-  N93 -->|?2x| N85
-  N93 -->|?4x| N87
-  N93 -->|?4x| N86
-  N93 --> N90
-  N93 -->|4x| N94
-  N93 --> N88
-  N93 -->|3x| N89
-  N95 -->|2x| N96
-  N95 --> N97
-  N97 --> N83
-  N97 --> N82
+  N87 --> N85
+  N87 --> N86
+  N91 -->|?| N84
+  N92 -->|?| N84
+  N90 -->|4x| N87
+  N90 -->|2x| N89
+  N90 --> N86
+  N90 -->|4x| N91
+  N90 -->|18x| N93
+  N90 -->|7x| N92
+  N90 --> N88
+  N94 --> N90
+  N96 -->|2x| N94
+  N97 --> N89
+  N96 -->|3x| N82
+  N96 -->|3x| N83
+  N96 -->|5x| N97
+  N96 --> N95
+  N99 --> N98
+  N101 --> N100
+  N102 --> N100
+  N103 --> N100
+  N108 --> N99
+  N108 -->|?| N101
+  N108 -->|8x| N106
+  N108 --> N107
+  N108 -->|3x| N105
+  N108 -->|2x| N104
+  N109 --> N99
+  N109 -->|?2x| N101
+  N109 -->|?4x| N103
+  N109 -->|?4x| N102
+  N109 --> N106
+  N109 -->|4x| N110
+  N109 --> N104
+  N109 -->|3x| N105
+  N111 -->|2x| N112
+  N111 --> N113
+  N113 --> N99
+  N113 --> N98
   N17 -->|?2x| N27
   N17 -->|?2x| N47
   N18 -->|?| N27
@@ -283,24 +318,27 @@ flowchart LR
   N52 -->|?| N30
   N72 -->|?| N67
   N73 -->|?2x| N67
-  N98 -->|entry| N16
-  N98 -->|entry| N17
-  N98 -->|entry| N18
-  N98 -->|entry| N19
-  N98 -->|entry| N20
-  N98 -->|entry| N22
-  N98 -->|entry| N26
-  N98 -->|entry| N38
-  N98 -->|entry| N39
-  N98 -->|entry| N41
-  N98 -->|entry| N43
-  N98 -->|entry| N46
-  N98 -->|entry| N55
-  N98 -->|entry| N56
-  N98 -->|entry| N57
-  N98 -->|entry| N62
-  N98 -->|entry| N77
-  N98 -->|entry| N81
-  N98 -->|entry| N92
-  N98 -->|entry| N93
-  N98 -->|entry| N95
+  N91 -->|?| N86
+  N92 -->|?2x| N86
+  N114 -->|entry| N16
+  N114 -->|entry| N17
+  N114 -->|entry| N18
+  N114 -->|entry| N19
+  N114 -->|entry| N20
+  N114 -->|entry| N22
+  N114 -->|entry| N26
+  N114 -->|entry| N38
+  N114 -->|entry| N39
+  N114 -->|entry| N41
+  N114 -->|entry| N43
+  N114 -->|entry| N46
+  N114 -->|entry| N55
+  N114 -->|entry| N56
+  N114 -->|entry| N57
+  N114 -->|entry| N62
+  N114 -->|entry| N77
+  N114 -->|entry| N81
+  N114 -->|entry| N96
+  N114 -->|entry| N108
+  N114 -->|entry| N109
+  N114 -->|entry| N111

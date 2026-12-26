@@ -283,6 +283,33 @@ __global__ __launch_bounds__(256) void attn_prepare_row_kernel(_Float16* qkv, co
     }
 }
 
+// Attention, step 1, without norms (glint_attention_prepare_table): one block a row, for at most 256
+// pairs. The first `half` threads compute the row's cos / sin once for all its heads; every Q and K
+// head vector is rotated in pairs (i, i + half), and Q scaled by 1 + beta ln(1 + floor(p / span)).
+// p is positions[t], or pos0 + t when positions is NULL; angles are float32.
+__global__ __launch_bounds__(256) void attn_prepare_table_kernel(_Float16* qkv, const float* __restrict__ inv, const int32_t* __restrict__ positions,
+                                                                 uint32_t pos0, float span, float beta, uint32_t cols, uint32_t H, uint32_t Hk,
+                                                                 uint32_t half) {
+    __shared__ float s_c[256], s_s[256];
+    const uint32_t t = blockIdx.x, tid = threadIdx.x;
+    const float pos = positions ? (float) positions[t] : (float) (pos0 + t);
+    if (tid < half) {
+        const float ang = pos * inv[tid];
+        s_c[tid] = cosf(ang);
+        s_s[tid] = sinf(ang);
+    }
+    __syncthreads();
+    const float qs = span > 0.0f ? 1.0f + beta * logf(1.0f + floorf(pos / span)) : 1.0f;
+    _Float16* const row = qkv + (size_t) t * cols;
+    for (uint32_t p = tid; p < (H + Hk) * half; p += 256u) {
+        const uint32_t h = p / half, i = p % half;
+        _Float16* v = row + (size_t) h * 2u * half;
+        const float f = h < H ? qs : 1.0f, a = (float) v[i], b = (float) v[i + half];
+        v[i] = (_Float16) ((a * s_c[i] - b * s_s[i]) * f);
+        v[i + half] = (_Float16) ((b * s_c[i] + a * s_s[i]) * f);
+    }
+}
+
 // ---- attention, step 2 -------------------------------------------------------------------------
 // K and V of every key/value head, laid out per block of 16 keys as WMMA operands:
 //   kf[g][kb][s][lane][8] = K[g][key kb*16 + (lane & 15)][dim s*16 + (lane >> 4)*8 + j]    (an A operand)

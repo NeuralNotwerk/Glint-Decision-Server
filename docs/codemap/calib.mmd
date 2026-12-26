@@ -77,51 +77,58 @@ flowchart LR
   N75["media_ref.picture"]
   N76["media_ref.item"]
   N77["media_ref.slot_ids"]
-  N78["dq.release"]
-  N79["dq.tokenizer @ nemotron/dq.py"]
-  N80["dq.settings"]
-  N81["dq.prepare @ nemotron/dq.py"]
-  N82["dq.gds_answer @ nemotron/dq.py"]
-  N83["dq.Weights.__init__"]
-  N84["dq.Weights.__call__"]
-  N85["dq.Weights.rows"]
-  N86["dq.Decider.__init__ @ nemotron/dq.py"]
-  N87["dq.Decider.layer"]
-  N88["dq.Decider.run"]
-  N89["dq.Decider.answers"]
-  N90["dq.batches_of"]
-  N91["dq.tokens_of"]
-  N92["dq.tokens_of.f"]
-  N93["dq.answer_all @ nemotron/dq.py"]
-  N94["dq.read_rows @ nemotron/dq.py"]
-  N95["dq.wrap_layer"]
-  N96["dq.fresh"]
-  N97["dq.cache_path @ nemotron/dq.py"]
-  N98["dq.choose @ nemotron/dq.py"]
-  N99["dq.integer"]
-  N100["dq.integer.wrap"]
-  N101["tricky.add @ nemotron/tricky.py"]
-  N102["tricky.raw"]
-  N103["tricky.noul @ nemotron/tricky.py"]
-  N104["pack.choose"]
-  N105["pack.pack4 @ calib/pack.py"]
-  N106["pack.unpack4 @ calib/pack.py"]
-  N107["selftest.run"]
-  N108["selftest.f"]
-  N109["spans.spans"]
-  N110["spans.entity_missing"]
-  N111["tokens_ref.Reader.__init__"]
-  N112["typed_stats.note"]
-  N113["v2score.request"]
-  N114["v2score.score"]
-  N115["v2score.score.L"]
-  N116["v2score.score.n"]
-  N117["v2score.requests"]
-  N118["vision_pack.header"]
-  N119["vision_pack.read"]
-  N120["vision_pack.main"]
-  N121["vision_ref.picture"]
-  N122["vision_ref.item"]
+  N78["calibrate.save_meta"]
+  N79["calibrate.wrap"]
+  N80["calibrate.wrap.after"]
+  N81["dq.release"]
+  N82["dq.tokenizer @ nemotron/dq.py"]
+  N83["dq.settings"]
+  N84["dq.prepare @ nemotron/dq.py"]
+  N85["dq.gds_answer @ nemotron/dq.py"]
+  N86["dq.Weights.__init__"]
+  N87["dq.Weights.__call__"]
+  N88["dq.Weights.rows"]
+  N89["dq.Decider.__init__ @ nemotron/dq.py"]
+  N90["dq.Decider.layer"]
+  N91["dq.Decider.run"]
+  N92["dq.Decider.answers"]
+  N93["dq.batches_of"]
+  N94["dq.tokens_of"]
+  N95["dq.tokens_of.f"]
+  N96["dq.answer_all @ nemotron/dq.py"]
+  N97["dq.read_rows @ nemotron/dq.py"]
+  N98["dq.wrap_layer"]
+  N99["dq.fresh"]
+  N100["dq.cache_path @ nemotron/dq.py"]
+  N101["dq.choose @ nemotron/dq.py"]
+  N102["dq.integer"]
+  N103["dq.integer.wrap"]
+  N104["golden.keep"]
+  N105["golden.keep.fwd"]
+  N106["pack.pack4 @ nemotron/pack.py"]
+  N107["pack.unpack4 @ nemotron/pack.py"]
+  N108["tricky.add @ nemotron/tricky.py"]
+  N109["tricky.raw"]
+  N110["tricky.noul @ nemotron/tricky.py"]
+  N111["pack.choose"]
+  N112["pack.pack4 @ calib/pack.py"]
+  N113["pack.unpack4 @ calib/pack.py"]
+  N114["selftest.run"]
+  N115["selftest.f"]
+  N116["spans.spans"]
+  N117["spans.entity_missing"]
+  N118["tokens_ref.Reader.__init__"]
+  N119["typed_stats.note"]
+  N120["v2score.request"]
+  N121["v2score.score"]
+  N122["v2score.score.L"]
+  N123["v2score.score.n"]
+  N124["v2score.requests"]
+  N125["vision_pack.header"]
+  N126["vision_pack.read"]
+  N127["vision_pack.main"]
+  N128["vision_ref.picture"]
+  N129["vision_ref.item"]
   N3 --> N2
   N7 --> N8
   N10 --> N9
@@ -155,25 +162,26 @@ flowchart LR
   N71 -->|2x| N72
   N76 -->|2x| N75
   N80 --> N78
-  N81 --> N78
-  N86 --> N79
-  N86 --> N80
-  N88 --> N87
-  N89 --> N81
-  N89 --> N88
+  N83 --> N81
+  N84 --> N81
   N89 --> N82
-  N92 --> N81
-  N93 --> N90
-  N93 --> N91
-  N100 --> N95
-  N100 --> N98
-  N100 --> N97
-  N100 --> N96
-  N114 -->|8x| N116
-  N114 -->|13x| N115
-  N120 -->|3x| N118
-  N120 -->|3x| N119
-  N122 -->|2x| N121
+  N89 --> N83
+  N91 --> N90
+  N92 --> N84
+  N92 --> N91
+  N92 --> N85
+  N95 --> N84
+  N96 --> N93
+  N96 --> N94
+  N103 --> N98
+  N103 --> N101
+  N103 --> N100
+  N103 --> N99
+  N121 -->|8x| N123
+  N121 -->|13x| N122
+  N127 -->|3x| N125
+  N127 -->|3x| N126
+  N129 -->|2x| N128
   N17 -->|?| N13
   N17 -->|?| N34
   N18 -->|?| N12
@@ -189,8 +197,12 @@ flowchart LR
   N54 --> N42
   N73 --> N9
   N73 --> N11
-  N93 -->|?| N89
-  N86 -->|?| N83
-  N86 -->|?| N85
-  N113 --> N109
-  N117 --> N109
+  N79 --> N98
+  N79 --> N99
+  N96 -->|?| N92
+  N89 -->|?| N86
+  N89 -->|?| N88
+  N105 --> N11
+  N105 --> N9
+  N120 --> N116
+  N124 --> N116

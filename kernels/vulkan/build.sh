@@ -39,6 +39,7 @@ both vt vt.comp
 both ew ew.comp
 both linear_bias linear.comp -DBIAS
 both rope2 rope2.comp
+both rope3 rope3.comp
 # feature level 3 (the vision path): the six stages, and the products of float32 request buffers (the
 # other stages take such buffers through their _f32 forms and the float32 copies of small tensors)
 both scatter scatter.comp

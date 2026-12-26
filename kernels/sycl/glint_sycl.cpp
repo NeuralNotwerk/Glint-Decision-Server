@@ -99,6 +99,9 @@ struct glint_device {
     // feature level 2: RoPE tables by explicit positions, and the last branched sequence's chain
     struct rope2_table { uint64_t T, hr; double theta; std::vector<int32_t> pos; float * cs, * sn; };
     std::vector<rope2_table> rope2;
+    // glint_attention_prepare_table: cos / sin per row and pair, and the query scale per row
+    struct rope3_table { std::vector<float> inv; uint32_t span; double beta; std::vector<int32_t> pos; float * cs, * sn, * qs; };
+    std::vector<rope3_table> rope3;
     std::vector<int32_t> seq_pred, seq_flags; int32_t * pred_dev = nullptr, * flags_dev = nullptr;
     // feature level 3: the per-axis rotary tables of the current frame
     struct axial_table { uint64_t T, hd; double theta; std::vector<int32_t> py, px; float * cs, * sn; };
@@ -233,6 +236,7 @@ int glint_open(const char * options, glint_device ** out) {
 void glint_close(glint_device * dev) {
     if (!dev) return;
     try { dev->q.wait(); } catch (...) {}
+    for (auto & r : dev->rope3) { dev->disown(r.cs); dev->disown(r.sn); dev->disown(r.qs); }
     for (auto & r : dev->rope) { dev->disown(r.cs); dev->disown(r.sn); }
     for (auto & r : dev->rope2) { dev->disown(r.cs); dev->disown(r.sn); }
     for (auto & r : dev->axial) { dev->disown(r.cs); dev->disown(r.sn); }
@@ -839,9 +843,9 @@ int glint_get_features(glint_device * dev, glint_features * f) {
     mine.feature_level = GLINT_ABI_FEATURE_LEVEL_3;
     mine.ops = GLINT_OP_ADD | GLINT_OP_LINEAR_BIAS | GLINT_OP_ATTENTION_ROPE | GLINT_OP_GATE | GLINT_OP_GDN | GLINT_OP_POINTER_HEAD | GLINT_OP_MASK_BRANCH |
                GLINT_OP_GDN_BRANCH | GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE |
-               GLINT_OP_ATTENTION_AXIAL;
+               GLINT_OP_ATTENTION_AXIAL | GLINT_OP_ATTENTION_TABLE;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) |
-                       (1ull << GLINT_BLOCK_GATED_ATTENTION);
+                       (1ull << GLINT_BLOCK_GATED_ATTENTION) | (1ull << GLINT_BLOCK_PLAIN_ATTENTION);
     // no graph level, so neither whole forward (pointer head, vision features)
     mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_BUFFER_F32;
     memcpy(f, &mine, mine.struct_size);
@@ -1175,11 +1179,63 @@ int glint_graph_run_features(glint_device * dev, const glint_graph *, const glin
     NOT_YET(dev, "glint_graph_run_features");
 }
 
+// ---- attention without Q/K norms: the rotary embedding by a table of frequencies ----
+int glint_attention_prepare_table(glint_device * dev, glint_buffer * qkv, const glint_attn_shape * s, const glint_rope_table * rope, const int32_t * positions) {
+    if (!dev || !qkv || !s || !rope || !rope->inv_freq) return fail(dev, "glint_attention_prepare_table: NULL argument");
+    NO_F32(dev, "glint_attention_prepare_table", qkv);
+    const uint64_t D = s->head_dim, H = s->heads, Hk = s->kv_heads, hd = D / 2, T = qkv->rows;
+    if (!D || qkv->cols != (H + 2 * Hk) * D) return fail(dev, "glint_attention_prepare_table: qkv must be [T, (heads + 2 kv_heads) * head_dim]");
+    if (D % 2 || rope->pairs != hd) return fail(dev, "glint_attention_prepare_table: the table must hold head_dim / 2 frequencies");
+    std::vector<int32_t> pos(T);
+    for (uint64_t t = 0; t < T; ++t) {
+        pos[t] = positions ? positions[t] : (int32_t) t;
+        if (pos[t] < 0) return fail(dev, "glint_attention_prepare_table: a position is negative");
+    }
+    if (!T) return 0;
+    GUARD(dev, {
+        prof PF(dev, "attn_prepare");
+        // tables in float32 as the reference model forms them, kept while the layers of a request ask for the same one
+        const std::vector<float> inv(rope->inv_freq, rope->inv_freq + hd);
+        const glint_device::rope3_table * use = nullptr;
+        for (auto & r : dev->rope3)
+            if (r.span == rope->scale_span && r.beta == rope->scale_beta && r.inv == inv && r.pos == pos) use = &r;
+        if (!use) {
+            prof PT(dev, "rope_tables");
+            for (auto & r : dev->rope3) { dev->disown(r.cs); dev->disown(r.sn); dev->disown(r.qs); }
+            dev->rope3.clear();
+            std::vector<float> cs(T * hd), sn(T * hd), qs(T, 1.0f);
+            for (uint64_t t = 0; t < T; ++t) {
+                const float p = (float) pos[t];
+                if (rope->scale_span) qs[t] = 1.0f + (float) rope->scale_beta * std::log(1.0f + std::floor(p / (float) rope->scale_span));
+                for (uint64_t i = 0; i < hd; ++i) { const float ang = p * inv[i]; cs[t * hd + i] = std::cos(ang); sn[t * hd + i] = std::sin(ang); }
+            }
+            dev->rope3.push_back({ inv, rope->scale_span, rope->scale_beta, pos, nullptr, nullptr, nullptr });
+            auto & r = dev->rope3.back();
+            try { r.cs = dev->own<float>(T * hd); r.sn = dev->own<float>(T * hd); r.qs = dev->own<float>(T); }
+            catch (...) { for (float * p : { r.cs, r.sn, r.qs }) if (p) dev->disown(p); dev->rope3.pop_back(); throw; }
+            dev->q.memcpy(r.cs, cs.data(), T * hd * 4);
+            dev->q.memcpy(r.qs, qs.data(), T * 4);
+            dev->q.memcpy(r.sn, sn.data(), T * hd * 4).wait_and_throw();
+            use = &r;
+        }
+        attn_prepare_table_f(dev->q, qkv->p, T, qkv->cols, H, Hk, D, use->cs, use->sn, use->qs);
+        return 0;
+    })
+}
+// One chain with one group id for every row: the only context a block with full attention takes.
+static bool one_chain(const glint_run_context * ctx, uint64_t T) {
+    if (ctx->state_len != T || !ctx->group) return false;
+    for (uint64_t t = 1; t < T; ++t)
+        if (ctx->group[t] != ctx->group[0]) return false;
+    return true;
+}
+
 // ---- level 2: blocks, as the stage operations in the order the header writes them ----
 struct glint_block {
     uint32_t kind;
     glint_conv_block conv; glint_attention_block attn; glint_ffn_block ffn;
     glint_gdn_block gdn; glint_gated_attention_block gattn;
+    glint_plain_attention_block pattn; std::vector<float> inv_freq;  // what pattn.rope points at
 };
 int glint_block_create(glint_device * dev, uint32_t kind, const void * desc, glint_block ** out) {
     if (!dev || !desc || !out) return fail(dev, "glint_block_create: NULL argument");
@@ -1204,6 +1260,16 @@ int glint_block_create(glint_device * dev, uint32_t kind, const void * desc, gli
             delete b;
             return fail(dev, "glint_block_create: a NULL handle or an unknown mask kind in the gated-attention block");
         }
+    } else if (kind == GLINT_BLOCK_PLAIN_ATTENTION) {
+        b->pattn = *(const glint_plain_attention_block *) desc;
+        auto & c = b->pattn;
+        if (!(c.norm_in && c.q_in && c.w_qkv && c.q_out && c.w_o && c.rope.inv_freq) || c.mask_kind != GLINT_MASK_SET || c.shape.head_dim % 2 ||
+            c.rope.pairs != c.shape.head_dim / 2) {
+            delete b;
+            return fail(dev, "glint_block_create: a plain attention block takes GLINT_MASK_SET and head_dim / 2 rotary frequencies");
+        }
+        b->inv_freq.assign(c.rope.inv_freq, c.rope.inv_freq + c.rope.pairs);
+        c.rope.inv_freq = b->inv_freq.data();
     } else { delete b; return fail(dev, "glint_block_create: unknown block kind"); }
     *out = b;
     return 0;
@@ -1272,6 +1338,20 @@ int glint_block_run(glint_device * dev, const glint_block * block, const glint_r
             glint_buffer * y = s.buf(T, (uint64_t) c.shape.heads * c.shape.head_dim);
             must(dev, glint_attention(dev, qkv, nullptr, &c.shape, &mask, 0, T, y));
             must(dev, glint_gate(dev, y, gate, y));
+            must(dev, glint_gemm(dev, s.quant(y, c.q_out), c.w_o, n));
+            residual(c.norm_out, c.eps);
+        } else if (block->kind == GLINT_BLOCK_PLAIN_ATTENTION) {
+            const auto & c = block->pattn;
+            if (!one_chain(ctx, T)) throw std::runtime_error("glint_block_run: a full-attention block takes one chain (state_len == rows) with one group id for every row");
+            must(dev, glint_rmsnorm(dev, h, c.norm_in, c.eps, nullptr, n));
+            glint_buffer * qkv = s.buf(T, c.w_qkv->rows);
+            must(dev, glint_gemm(dev, s.quant(n, c.q_in), c.w_qkv, qkv));
+            std::vector<int32_t> pos(T);
+            for (uint64_t t = 0; t < T; ++t) pos[t] = (int32_t) (ctx->pos0 + t);
+            must(dev, glint_attention_prepare_table(dev, qkv, &c.shape, &c.rope, pos.data()));
+            glint_mask     mask{ GLINT_MASK_SET, 0, T, ctx->group };
+            glint_buffer * y = s.buf(T, (uint64_t) c.shape.heads * c.shape.head_dim);
+            must(dev, glint_attention(dev, qkv, nullptr, &c.shape, &mask, 0, T, y));
             must(dev, glint_gemm(dev, s.quant(y, c.q_out), c.w_o, n));
             residual(c.norm_out, c.eps);
         } else if (block->kind == GLINT_BLOCK_CONV) {
