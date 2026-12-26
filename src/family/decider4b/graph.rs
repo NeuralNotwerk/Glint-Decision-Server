@@ -340,7 +340,7 @@ impl Model {
                         norm_in: &l.mixer_norm,
                         q_in: &quants[*q_in].1,
                         w_qkv: &weights[*w_qkv],
-                        w_gate: &weights[*w_gate],
+                        w_gate: Some(&weights[*w_gate]),
                         q_norm,
                         k_norm,
                         q_out: &quants[*q_out].1,
