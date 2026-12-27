@@ -230,3 +230,23 @@ integer sums and the graph test are what judge a backend here.
 - The sibling releases: read, not converted or run.
 - The number of questions in a request has no limit of its own, only the
   server's limit on the body.
+
+## Builds: strands
+
+Written by `scripts/builds_matrix.py` from `docs/results/strands.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:strands -->
+Evaluated on 699 answers of held-out real requests. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA) | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0050 / 0.020 / 0.032, 4 changed; 176 tokens/s | **runs cleanly** (Arc Pro B70); 0.0049 / 0.023 / 0.033, 5 changed; 11,892 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0048 / 0.021 / 0.033, 3 changed; 13,076 tokens/s | **runs cleanly** (RTX 4090); 0.0050 / 0.022 / 0.027, 5 changed; 18,789 tokens/s | **runs cleanly** (Arc Pro B70); 0.0048 / 0.022 / 0.032, 3 changed; 5,917 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0048 / 0.021 / 0.032, 6 changed; 5,267 tokens/s | **runs cleanly** (RTX 4090); 0.0051 / 0.021 / 0.035, 9 changed; 6,534 tokens/s | not built, not tested |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built, not tested |
+| mixed int4 / int8 | not built | not built | not built | not built | not built | not built | not built | not built, not tested |
+| w4a4 | not built | not built | not built | not built | not built | not built | not built | not built, not tested |
+| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built, not tested |
+| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built, not tested |
+| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built, not tested |
+| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built, not tested |
+| nvfp4 | not built | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built, not tested |
+<!-- /builds:strands -->

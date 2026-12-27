@@ -209,3 +209,11 @@ together, and nothing about the accuracy of a real build.
 - The real model on any card. The small model passes on every one (`docs/qwen35.md`).
 - Speed: nothing is measured.
 - Pictures, which the release serves.
+
+## Builds: H2O-Lightning-4B
+
+Written by `scripts/builds_matrix.py` from `docs/results/h2o.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:h2o -->
+No build yet: its real model is not calibrated yet.
+<!-- /builds:h2o -->

@@ -184,3 +184,11 @@ the siblings' shape without any file.
   releases themselves not loaded.
 - Images. The Qwen3.5 vision tower is not implemented.
 - The release pins torch 2.9.1; the references here used 2.11.0.
+
+## Builds: Intern-Decision-4B
+
+Written by `scripts/builds_matrix.py` from `docs/results/intern.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:intern -->
+No build yet: its real model is not calibrated yet.
+<!-- /builds:intern -->
