@@ -120,7 +120,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not built | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; w4a4: not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -156,7 +156,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not built | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4: outside limits (mean 0.032, 3.4% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -192,7 +192,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not built | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4: outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -228,7 +228,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not built | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4: outside limits (mean 0.033, 0.1% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -264,7 +264,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not built | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; w4a4: not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
@@ -300,7 +300,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not built | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; w4a4: not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -336,7 +336,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not built | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; w4a4: not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |

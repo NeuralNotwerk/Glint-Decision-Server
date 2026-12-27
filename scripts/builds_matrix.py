@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "docs/results"
 
 ROWS = {
-    "w8a8": "w8a8", "w8a8e": "w8a8e (equalised)", "w4a8": "w4a8", "w8a4-mix": "mixed int4 / int8", "w4a4": "w4a4", "fp8": "fp8", "mxfp8": "mxfp8",
+    "w8a8": "w8a8", "w8a8e": "w8a8e (equalised)", "w4a8": "w4a8", "w8a4-mix": "mixed int4 / int8", "mixA": "mixed, more at int4", "w4a4": "w4a4", "fp8": "fp8", "mxfp8": "mxfp8",
     "mxfp4": "mxfp4", "mxfp4-fp8": "mxfp4 + fp8", "nvfp4": "nvfp4, weights and activations (native on NVIDIA Blackwell only)",
 }
 COLUMNS = {
@@ -37,7 +37,7 @@ COLUMNS = {
 
 # The support matrix. A format of it and the builds that count, the one to use first.
 FORMATS = {
-    "int8": ("w8a8e", "w8a8"), "int4 x int8": ("w4a8",), "int4 x int4": ("w8a4-mix", "w4a4"), "FP8": ("fp8",), "MXFP8": ("mxfp8",),
+    "int8": ("w8a8e", "w8a8"), "int4 x int8": ("w4a8",), "int4 x int4": ("w8a4-mix", "mixA", "w4a4"), "FP8": ("fp8",), "MXFP8": ("mxfp8",),
     "MXFP4": ("mxfp4-fp8", "mxfp4"), "NVFP4": ("nvfp4",),
 }
 # Per hardware, per format: (what the hardware does with it, how far Glint's kernel is). "native": a matrix instruction takes
@@ -88,7 +88,9 @@ def state(d, col, rows, kernel):
         here = [r for r in runs if r["column"] == col or (col == "vulkan" and r["column"].startswith("vulkan"))]
         verdicts, failed = {r["verdict"] for r in here}, [r for r in here if r["verdict"] == "fails"]
         if failed:
-            word = outside(d, max(failed, key=lambda r: r["mean"]))
+            # its distance from the float model, wherever that was measured, not from its own simulation
+            direct = [r for r in failed if r["against"] == "float32"]
+            word = outside(d, max(direct, key=lambda r: r["mean"]) if direct else build.get("simulation") or max(failed, key=lambda r: r["mean"]))
         elif verdicts & {"clean", "slow"}:
             word = "proven"
         elif verdicts:
@@ -176,6 +178,8 @@ def table(d):
     if rows:
         out += ["| Build | " + " | ".join(COLUMNS.values()) + " |", "|---" * (len(COLUMNS) + 1) + "|"]
         for row in rows:
+            if row == "mixA" and row not in d["builds"]:  # one model has it
+                continue
             out.append("| " + " | ".join([build_cell(d, row)] + [cell(d, row, c) for c in COLUMNS]) + " |")
     return "\n".join(out).rstrip() + "\n"
 
@@ -189,7 +193,7 @@ def files(d):
         if not b or "file" not in b:
             continue
         runs = [r for r in d["runs"] if r["build"] == row and r["against"] == "float32"]
-        judge = next((r for r in runs if r["column"] == "cpu"), runs[0] if runs else None)
+        judge = next((r for r in runs if r["column"] == "cpu"), b.get("simulation") or (runs[0] if runs else None))
         accuracy = f"{figures(judge)}{'; **outside our limits**' if b.get('fails') else ''}" if judge else "not judged against float32"
         cells = []
         for c in COLUMNS:
