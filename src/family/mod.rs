@@ -89,6 +89,7 @@ pub mod pplx;
 pub mod qwen35;
 pub mod sensenova;
 pub mod strands;
+pub mod vision;
 
 use crate::backend::{Device, Quant, Weight};
 use crate::check::Tolerance;

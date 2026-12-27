@@ -10,7 +10,7 @@
 //! (`sound`); a question may be one (`spoken`).
 //!
 //! What a family does with them (its processor's sizes, patches, spectrogram
-//! and placeholder tokens) is the family's; see `family::d1::vision` and
+//! and placeholder tokens) is the family's; see `family::vision` and
 //! `family::d1::mel`.
 
 pub mod clip;

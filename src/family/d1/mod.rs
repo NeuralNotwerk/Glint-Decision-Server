@@ -25,8 +25,8 @@ pub mod graph;
 pub mod mel;
 pub mod prompt;
 pub mod tower;
-pub mod vision;
 
+use super::{load, vision};
 use super::{Family, Kind, Loaded, Prepared, Source, Text, Visual};
 use crate::backend::{Buffer, Device, Quant, Weight};
 use crate::contract::{body_object, parse_questions_of, Question, Refusal, Types};
@@ -265,7 +265,7 @@ impl D1Text {
         for (i, item) in items.iter().enumerate() {
             let (v, m) = match (item, &self.vision) {
                 (media::Item::Audio(s), _) => clip(s),
-                (other, Some(p)) => p.item(other, limits.max_frames),
+                (other, Some(p)) => p.item(other, limits.max_frames).map(|(v, m)| (v, vision::joined(&m))),
                 (_, None) => Err("pictures and video are not served for this model: it has no vision tower".to_string()),
             }
             .map_err(|e| Refusal::Invalid(format!("media[{i}]: {e}")))?;
@@ -424,7 +424,7 @@ impl D1Model {
     fn joined(&self, features: &[Buffer], pick: impl Fn(usize) -> bool) -> Result<Option<Buffer>> {
         let picked: Vec<&Buffer> = features.iter().enumerate().filter(|(i, _)| pick(*i)).map(|(_, f)| f).collect();
         let Some(first) = picked.first() else { return Ok(None) };
-        let all = tower::buffer(&self.model.dev, picked.iter().map(|f| f.rows).sum(), first.cols)?;
+        let all = load::buffer(&self.model.dev, picked.iter().map(|f| f.rows).sum(), first.cols)?;
         let mut at = 0i32;
         for f in picked {
             let rows: Vec<i32> = (at..at + f.rows as i32).collect();

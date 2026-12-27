@@ -1,6 +1,6 @@
 //! What families share when they put a d1q container on a device.
 
-use crate::backend::{Buffer, Codes, Device, Quant, Tensor, Weight, DTYPE_BF16, DTYPE_F32};
+use crate::backend::{Buffer, Codes, Device, Quant, Tensor, Weight, DTYPE_BF16, DTYPE_F32, FEATURE_BUFFER_F32};
 use crate::d1q::{Manifest, SafeTensors};
 use crate::model::{LinearRef, Trace};
 use anyhow::{anyhow, bail, Result};
@@ -31,6 +31,45 @@ impl<'a> CodesPool<'a> {
         }
         Ok(codes)
     }
+}
+
+/// Tensors of one input stacked by rows into one weight on the device: a copy
+/// of the file's bytes, in the file's precision.
+pub fn float(dev: &Device, st: &SafeTensors, names: &[String], rows: usize, cols: usize) -> Result<Tensor> {
+    let mut code = None;
+    let mut bytes: Vec<u8> = Vec::new();
+    for name in names {
+        let (c, b) = raw(st, name)?;
+        if code.is_some_and(|k| k != c) {
+            bail!("{names:?} differ in precision; cannot stack them");
+        }
+        code = Some(c);
+        bytes.extend_from_slice(b);
+    }
+    let code = code.ok_or_else(|| anyhow!("no tensor named"))?;
+    let width = if code == DTYPE_F32 { 4 } else { 2 };
+    if bytes.len() != rows * cols * width {
+        bail!("{names:?}: {} values, expected {rows} x {cols}", bytes.len() / width);
+    }
+    dev.tensor(code, &bytes, rows, cols)
+}
+
+/// A float tensor's type for the backend and its bytes.
+pub fn raw<'a>(st: &'a SafeTensors, name: &str) -> Result<(u32, &'a [u8])> {
+    let dtype = st.entry(name)?.dtype.clone();
+    let code = match dtype.as_str() {
+        "BF16" => DTYPE_BF16,
+        "F32" => DTYPE_F32,
+        other => bail!("{name}: float tensors are BF16 or F32, not {other}"),
+    };
+    Ok((code, st.bytes(name, &dtype)?.0))
+}
+
+/// A buffer of a media encoder: float32 where the backend has them. In float16
+/// buffers the features land 1e-3 to 9e-3 from the float model
+/// (docs/multimodal.md, section 9).
+pub fn buffer(dev: &Device, rows: usize, cols: usize) -> Result<Buffer> {
+    if dev.caps()?.float_bits < 32 && dev.features()?.flags & FEATURE_BUFFER_F32 != 0 { dev.buffer_f32(rows, cols) } else { dev.buffer(rows, cols) }
 }
 
 /// Uploads a d1q container's tensors: float tensors by name, quantizers by
