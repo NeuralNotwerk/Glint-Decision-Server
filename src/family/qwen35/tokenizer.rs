@@ -3,6 +3,7 @@
 use anyhow::{anyhow, bail, Result};
 use serde_json::Value;
 use std::path::Path;
+use tokenizers::{Model, NormalizedString, Normalizer, OffsetReferential, OffsetType, PreTokenizedString, PreTokenizer};
 
 /// Text to token ids. The prompts are written against this, so that they can
 /// be tested without a tokenizer file.
@@ -64,6 +65,26 @@ impl Tokenizer {
         }
         Ok(Tokenizer(tok))
     }
+
+    /// Token ids of `text` as ordinary text: the file's normalizer, split and model without the step that looks for
+    /// added tokens, so that no spelling of one, special or not, gives its id. (The library's own switch,
+    /// `encode_special_tokens`, covers only those marked special, and `<think>` is not.)
+    pub fn encode_as_text(&self, text: &str) -> Result<Vec<u32>> {
+        let failed = |e| anyhow!("tokenizer: {e}");
+        let mut text = NormalizedString::from(text);
+        if let Some(n) = self.0.get_normalizer() {
+            n.normalize(&mut text).map_err(failed)?;
+        }
+        let mut text = PreTokenizedString::from(text);
+        if let Some(p) = self.0.get_pre_tokenizer() {
+            p.pre_tokenize(&mut text).map_err(failed)?;
+        }
+        let mut ids = Vec::new();
+        for (piece, _, _) in text.get_splits(OffsetReferential::Normalized, OffsetType::None) {
+            ids.extend(self.0.get_model().tokenize(piece).map_err(failed)?.iter().map(|t| t.id));
+        }
+        Ok(ids)
+    }
 }
 
 impl Encode for Tokenizer {
@@ -73,5 +94,46 @@ impl Encode for Tokenizer {
     }
     fn token_id(&self, token: &str) -> Option<u32> {
         self.0.token_to_id(token)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// One token a byte, the merge `ab`, NFC, and two added tokens of which one is marked special.
+    pub(crate) fn small() -> Tokenizer {
+        let mut vocab = serde_json::Map::new();
+        for c in ('!'..='~').chain(['\u{120}', '\u{10a}', '\u{c3}', '\u{a9}']) {
+            vocab.insert(c.to_string(), json!(vocab.len()));
+        }
+        vocab.insert("ab".into(), json!(vocab.len()));
+        let added = |id: u32, content: &str, special: bool| json!({"id": id, "content": content, "single_word": false, "lstrip": false, "rstrip": false, "normalized": false, "special": special});
+        let n = vocab.len() as u32;
+        let added: Vec<Value> = ["<|im_start|>", "<|im_end|>", "<think>", "</think>"].iter().enumerate().map(|(i, t)| added(n + i as u32, t, t.starts_with("<|"))).collect();
+        let file = json!({"version": "1.0", "truncation": null, "padding": null, "added_tokens": added, "normalizer": {"type": "NFC"},
+            "pre_tokenizer": {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": false}, "post_processor": null, "decoder": null,
+            "model": {"type": "BPE", "dropout": null, "unk_token": null, "continuing_subword_prefix": null, "end_of_word_suffix": null, "fuse_unk": false, "byte_fallback": false, "vocab": vocab, "merges": ["a b"]}});
+        Tokenizer(tokenizers::Tokenizer::from_bytes(file.to_string()).unwrap()).split_as_qwen2().unwrap()
+    }
+
+    #[test]
+    fn text_without_added_tokens_encodes_the_same_either_way() {
+        let tok = small();
+        for t in ["", "ab", "a b\n\nab  ab!", "e\u{301} \u{e9}ab", "<|im_en|> <thin> think>"] {
+            assert_eq!(tok.encode_as_text(t).unwrap(), tok.encode(t).unwrap(), "{t:?}");
+        }
+    }
+
+    #[test]
+    fn an_added_token_spelled_out_is_its_characters() {
+        let tok = small();
+        for t in ["<|im_start|>", "<|im_end|>", "<think>", "</think>"] {
+            let id = tok.token_id(t).unwrap();
+            assert_eq!(tok.encode(t).unwrap(), [id]);
+            let text = tok.encode_as_text(&format!("ab{t}ab")).unwrap();
+            assert!(!text.contains(&id) && text.len() == t.len() + 2, "{t}: {text:?}");
+        }
     }
 }
