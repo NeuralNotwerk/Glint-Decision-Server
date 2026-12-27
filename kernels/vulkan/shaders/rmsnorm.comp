@@ -1,6 +1,7 @@
 // One work group per row: out[r] = w * x[r] / sqrt(mean(x[r]^2) + eps) (+ res[r]).
 // With -DROWSTEP it writes only step[r] = alpha * max(sqrt(mean(x[r]^2)), 1e-12): the
 // quantizer's step (the rotation it applies is orthonormal, so the mean square is that of x).
+// -DROWSTEP -DROWMAX: step[r] = max(max|x[r]|, 1e-12) / 448, the step of the E4M3 quantizer.
 #version 460
 #include "common.glsl"
 #extension GL_KHR_shader_subgroup_basic : require
@@ -32,12 +33,24 @@ void main() {
     float s = 0.0;
     for (uint k = i; k < p.cols; k += 64) {
         const float v = float(x[base + k]);
+#ifdef ROWMAX
+        s = max(s, abs(v));
+#else
         s += v * v;
+#endif
     }
+#ifdef ROWMAX
+    s = subgroupMax(s);
+#else
     s = subgroupAdd(s);
+#endif
     if (subgroupElect()) part[gl_SubgroupID] = s;
     barrier();
     float tot = 0.0;
+#ifdef ROWMAX
+    for (uint g = 0; g < gl_NumSubgroups; g++) tot = max(tot, part[g]);
+    if (i == 0) step_[row] = max(tot, 1e-12) / 448.0;
+#else
     for (uint g = 0; g < gl_NumSubgroups; g++) tot += part[g];
     const float var = tot / float(p.cols);
 #ifdef ROWSTEP
@@ -49,5 +62,6 @@ void main() {
         if (p.has_res != 0) v += float(res[base + k]);
         dst[base + k] = OT(v);
     }
+#endif
 #endif
 }

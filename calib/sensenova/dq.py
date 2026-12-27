@@ -9,7 +9,7 @@ import json, math, os, sys, time, types
 import torch, torch.nn as nn
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import d1q  # noqa: E402
+import d1q, formats  # noqa: E402
 
 WORK = os.environ.get("DQ_WORK", "/work")
 BUNDLE = os.environ.get("DQ_BUNDLE", "")
@@ -171,12 +171,10 @@ class Group(d1q.Group):
             self._left -= 1
             if self._left <= 0: self._last = None
             return xr
-        xr = d1q.rotate(x, self.s)
         self._last_codes = self._last_step = None
         if self.mode == "quant" and self.bits:
-            codes, step = d1q.quant_rows(xr, self.alpha, self.bits)
-            self._last_codes, self._last_step = codes, step
-            xr = codes * step
+            _, step, codes = formats.encode(self, x); self._last_codes, self._last_step = codes, step; xr = codes * step
+        else: xr = x if self.plain else d1q.rotate(x, self.s)
         self._left = self.fan - 1
         self._last = (x, xr) if self._left > 0 else None
         return xr
@@ -227,18 +225,13 @@ def choose(cfg, gname):
 
 def install(q, groups, cfg, keep_codes=False, exact=False):
     for gname, g in groups.items():
-        w, a = choose(cfg, gname); g.mode, g.bits, g._last = "quant", a, None
-        alpha = None
+        w, a = choose(cfg, gname); alpha = None; first = True
         for ql in [x for x in q.values() if x.group is g]:
             c = torch.load(cache_path(ql.name, w, a))
-            if alpha is None: alpha = c["alpha"]
+            if first: alpha, first = c["alpha"], False
             assert c["alpha"] == alpha, f"inconsistent activation step in {gname}"
-            if exact or keep_codes:
-                ql.codes, ql.scale = c["codes"], c["scale"]
-            if not exact:
-                ql.qweight = c["codes"].float() * c["scale"][:, None]
-            ql.lin = None
-        g.alpha = alpha
+            formats.install(ql, w, a, c, keep_codes)
+            if exact and not formats.is_float(w): ql.codes, ql.scale, ql.qweight = c["codes"], c["scale"], None
 
 
 def split_q(rows, heads=16, head_dim=256):

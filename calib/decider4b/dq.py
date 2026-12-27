@@ -13,7 +13,7 @@ import copy, json, math, os, sys, time
 import torch, torch.nn as nn
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import d1q  # noqa: E402  the format: rotation, quantizer, GPTQ
+import d1q, formats  # noqa: E402  the format: rotation, quantizer, GPTQ
 
 WORK = os.environ.get("DQ_WORK", "/work")
 BUNDLE = os.environ.get("DQ_BUNDLE", "")
@@ -210,7 +210,7 @@ def cache_path(name, w, a): return os.path.join(cache_dir(), f"{name}.w{w}a{a}.p
 
 
 def choose(cfg, gname):
-    """(weight bits, activation bits) of a GEMM input under a configuration {"default": [w, a], "overrides": [[regex, [w, a]], ...]}."""
+    """[weights, activations] of a GEMM input (bits, or a float format's name with "e4m3") under a configuration {"default": [w, a], "overrides": [[regex, [w, a]], ...]}."""
     import re
     w, a = cfg["default"]
     for pat, wa in cfg.get("overrides", []):
@@ -219,14 +219,11 @@ def choose(cfg, gname):
 
 
 def install(q, groups, cfg, keep_codes=False):
-    """Put a configuration's calibrated integer weights into the wrapped model (exact simulation: values on the
-    integer grid, in the rotated basis). The float weights are dropped to save memory."""
+    """Put a configuration's calibrated weights into the wrapped model (../formats.py: exactly the values the codes
+    stand for). The float weights are dropped to save memory."""
     for gname, g in groups.items():
-        w, a = choose(cfg, gname); g.mode, g.bits, g._last = "quant", a, None
-        for ql in [x for x in q.values() if x.group is g]:
-            c = torch.load(cache_path(ql.name, w, a))
-            ql.qweight = c["codes"].float() * c["scale"][:, None]; ql.lin = None; g.alpha = c["alpha"]
-            if keep_codes: ql.codes, ql.scale = c["codes"], c["scale"]
+        w, a = choose(cfg, gname)
+        for ql in [x for x in q.values() if x.group is g]: formats.install(ql, w, a, torch.load(cache_path(ql.name, w, a)), keep_codes)
 
 
 # The attention query projection (8192 x 2560) yields, per head, 256 query values then 256 gate values. In the

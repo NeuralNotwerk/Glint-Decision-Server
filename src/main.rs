@@ -274,7 +274,7 @@ fn run() -> Result<bool> {
             let mut ok = true;
             if let Some(g) = golden {
                 let report = glint::check::golden(&engine, &g)?;
-                println!("golden: {}  (judged on (a) exact integer sums, (b) the quantizer and the prompt length)", if report.passed { "PASS" } else { "FAIL" });
+                println!("golden: {}  (judged on (a) every GEMM: exact integer sums, float outputs within a tolerance, (b) the quantizer and the prompt length)", if report.passed { "PASS" } else { "FAIL" });
                 ok &= report.passed;
             }
             if let Some(r) = requests {

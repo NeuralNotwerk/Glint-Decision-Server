@@ -60,6 +60,9 @@ inline float fp16_value(uint16_t h) {
     return float_of(bits_of(m) | (static_cast<uint32_t>(h & 0x8000) << 16));
 }
 
+// The E4M3 byte of an fp16 that holds an E4M3 value; unlike e4m3_code it keeps the sign of a zero.
+inline uint8_t e4m3_of_fp16(uint16_t h) { return static_cast<uint8_t>(e4m3_code(fp16_value(h)) | ((h >> 8) & 0x80)); }
+
 // Value of a code of element grid `element` (GLINT_ELEMENT_*); false for a NaN or infinity.
 inline bool element_value(uint32_t element, uint8_t c, float* v) {
     if (element == GLINT_ELEMENT_E4M3) {

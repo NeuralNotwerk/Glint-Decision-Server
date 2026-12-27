@@ -9,6 +9,11 @@
 //   columns = 16 outputs   (the "B" operand, K' x 16, 512 bytes, laid out in 32-bit units: dword
 //                           (k / E) * 16 + n holds elements k..k+E-1 of column n, E = 4 or 8)
 //
+// Float codes (../glint_backend.h, "Float codes") run through the same kernel as fp16 x fp16: Xe2's
+// matrix engine converts 8-bit floats and does not multiply them, so both operands are held as the
+// fp16 values of their codes, which every format fits exactly (../glint_float8.h). K' is 16, the
+// operand bytes are the same, and the accumulators are float32.
+//
 // Layouts the kernel reads (both written once: weights at load, activations by the quantize kernel):
 //   packed activations  Ap[tile ti][K-step d][256 bytes]      ti = t / 8,  d = k / K'
 //   packed weights      Wp[tile tj][K-step d][512 bytes]      tj = o / 16
@@ -48,7 +53,11 @@ inline constexpr int BB = 512;  // bytes of one weight operand
 inline constexpr int NR = RC * NW;
 
 // reduction elements per instruction
-constexpr int kstep(int bits) { return bits == 8 ? 32 : bits == 4 ? 64 : bits == 16 ? 16 : 0; }
+inline constexpr int E4M3 = 0x108;  // the `bits` of float codes (GLINT_CODES_E4M3), held as fp16
+constexpr int kstep(int bits) { return bits == 8 ? 32 : bits == 4 ? 64 : bits == 16 || bits == E4M3 ? 16 : 0; }
+
+template <PT OP> struct acc_of { using type = int; using operand = uint8_t; };
+template <> struct acc_of<PT::fp16> { using type = float; using operand = sycl::half; };
 
 struct gemm_shape {
     uint32_t ti;  // activation tiles (padded T / 8)
@@ -74,11 +83,20 @@ template <int BYTES> ESIMD_INLINE void prefetch_op(const uint8_t * p) SYCL_ESIMD
                                                                                    es::cache_hint_L2<es::cache_hint::cached> });
 }
 
-// Integer product. OP = operand precision of both sides (PT::s8 or PT::s4).
+// One 8 x 16 tile step: acc += A * B.
+template <PT OP, class T> ESIMD_INLINE es::simd<T, NR> tile_step(es::simd<T, NR> acc, es::simd<uint8_t, BB> b, es::simd<uint8_t, AB> a) SYCL_ESIMD_FUNCTION {
+    if constexpr (OP == PT::fp16) {
+        es::simd<sycl::half, BB / 2> bh = b.template bit_cast_view<sycl::half>();
+        es::simd<sycl::half, AB / 2> ah = a.template bit_cast_view<sycl::half>();
+        return xmx::dpas<SD, RC, float, float, sycl::half, sycl::half>(acc, bh, ah);
+    } else return xmx::dpas<SD, RC, int, int, uint8_t, uint8_t, OP, OP>(acc, b, a);
+}
+
+// The product. OP = operand precision of both sides (PT::s8, PT::s4, or PT::fp16 for float codes).
 // LIVE_A: keep the MA activation operands in registers and load weight operands one at a time
 // (registers 8*MA*NB + 4*MA + 8); otherwise keep the NB weight operands (8*MA*NB + 8*NB + 4).
 // GRF: registers per hardware thread, 128 or 256 (256 halves the threads per execution unit).
-// OUT i32: y is int32 [Tpad x O]. OUT f16: y is fp16 [Tpad x O] = float(sum) * (scale[o] * step[t]).
+// OUT i32: y is the sums as they are, int32 (float32 with fp16 operands) [Tpad x O]. OUT f16: y is fp16 [Tpad x O] = float(sum) * (scale[o] * step[t]).
 // Nothing in the kernel may touch the stack: one spilled accumulator costs 4-5x (measured).
 template <PT OP, int MA, int NB, bool LIVE_A, out_kind OUT, int GRF = 128>
 sycl::event gemm_int(sycl::queue & q, gemm_shape s, gemm_sched sc, const uint8_t * a, const uint8_t * w, void * y,
@@ -99,7 +117,8 @@ sycl::event gemm_int(sycl::queue & q, gemm_shape s, gemm_sched sc, const uint8_t
         const uint8_t * ap = a + (size_t) ti0 * s.ks * AB;
         const uint8_t * wp = w + (size_t) tj0 * s.ks * BB;
         const size_t    astr = (size_t) s.ks * AB, wstr = (size_t) s.ks * BB;
-        es::simd<int, NR> acc[MA][NB];
+        using acc_t = typename acc_of<OP>::type;
+        es::simd<acc_t, NR> acc[MA][NB];
 #pragma unroll
         for (int i = 0; i < MA; ++i)
 #pragma unroll
@@ -124,7 +143,7 @@ sycl::event gemm_int(sycl::queue & q, gemm_shape s, gemm_sched sc, const uint8_t
                     B.copy_from(wp + j * wstr + (size_t) d * BB, es::overaligned_tag<64>{});
 #pragma unroll
                     for (int i = 0; i < MA; ++i)
-                        acc[i][j] = xmx::dpas<SD, RC, int, int, uint8_t, uint8_t, OP, OP>(acc[i][j], B, A[i]);
+                        acc[i][j] = tile_step<OP, acc_t>(acc[i][j], B, A[i]);
                 }
             } else {
                 es::simd<uint8_t, BB> B[NB];
@@ -136,19 +155,19 @@ sycl::event gemm_int(sycl::queue & q, gemm_shape s, gemm_sched sc, const uint8_t
                     A.copy_from(ap + i * astr + (size_t) d * AB, es::overaligned_tag<64>{});
 #pragma unroll
                     for (int j = 0; j < NB; ++j)
-                        acc[i][j] = xmx::dpas<SD, RC, int, int, uint8_t, uint8_t, OP, OP>(acc[i][j], B[j], A);
+                        acc[i][j] = tile_step<OP, acc_t>(acc[i][j], B[j], A);
                 }
             }
         }
         if constexpr (OUT == out_kind::i32) {
-            int * yp = (int *) y;
+            acc_t * yp = (acc_t *) y;
 #pragma unroll
             for (int i = 0; i < MA; ++i)
 #pragma unroll
                 for (int j = 0; j < NB; ++j)
 #pragma unroll
                     for (int r = 0; r < RC; ++r) {
-                        es::simd<int, NW> row = acc[i][j].template select<NW, 1>(r * NW);
+                        es::simd<acc_t, NW> row = acc[i][j].template select<NW, 1>(r * NW);
                         row.copy_to(yp + (size_t) ((ti0 + i) * RC + r) * s.o + (size_t) (tj0 + j) * NW,
                                     es::overaligned_tag<64>{});
                     }
@@ -164,7 +183,7 @@ sycl::event gemm_int(sycl::queue & q, gemm_shape s, gemm_sched sc, const uint8_t
                     scv.copy_from(scale + (size_t) (tj0 + j) * NW);
 #pragma unroll
                     for (int r = 0; r < RC; ++r) {
-                        es::simd<int, NW>   row = acc[i][j].template select<NW, 1>(r * NW);
+                        es::simd<acc_t, NW> row = acc[i][j].template select<NW, 1>(r * NW);
                         es::simd<float, NW> f   = es::convert<float>(row);
                         // (float) sum * (scale * step): the product of the two factors is formed first
                         f = f * (scv * (float) st[r]);
@@ -286,6 +305,20 @@ inline void pack_weight(const int8_t * codes, size_t O, size_t K, int bits, uint
             }
         }
     }
+}
+
+// The same two layouts from fp16 values (float codes): 16 halves a row of A, pairs of halves in B.
+inline void pack_act_half(const uint16_t * v, size_t rows, size_t K, size_t tiles, uint8_t * out) {
+    const size_t ks = K / 16;
+    std::memset(out, 0, tiles * ks * AB);
+    for (size_t t = 0; t < rows; ++t)
+        for (size_t d = 0; d < ks; ++d) std::memcpy(out + ((t / RC) * ks + d) * AB + (t % RC) * 32, v + t * K + d * 16, 32);
+}
+inline void pack_weight_half(const uint16_t * v, size_t O, size_t K, uint8_t * out) {
+    const size_t ks = K / 16;
+    for (size_t o = 0; o < O; ++o)
+        for (size_t d = 0; d < ks; ++d)
+            for (size_t kq = 0; kq < 8; ++kq) std::memcpy(out + ((o / NW) * ks + d) * BB + (kq * NW + o % NW) * 4, v + o * K + d * 16 + kq * 2, 4);
 }
 
 }  // namespace gsk

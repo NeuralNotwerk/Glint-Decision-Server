@@ -28,6 +28,9 @@ one rmsnorm_ow rmsnorm.comp -DF16 -DOW
 one ew_aw ew.comp -DF16 -DAW
 one round16 round16.comp
 both quant quant.comp
+both rowmax rmsnorm.comp -DROWSTEP -DROWMAX
+both quant_e4m3 quant_e4m3.comp
+both quant_half quant_e4m3.comp -DHALF
 both linear linear.comp
 both head linear.comp -DHEAD
 both swiglu swiglu.comp
@@ -70,14 +73,15 @@ both gemm_dot gemm_dot.comp
 one gemm_dot_i32 gemm_dot.comp -DI32
 both gemm_plain gemm_dot.comp -DPLAIN
 one gemm_plain_i32 gemm_dot.comp -DPLAIN -DI32
-both gemm_f8_plain gemm_f8.comp -DPLAIN
-one gemm_f8_cm_f16 gemm_f8.comp -DF16
-one gemm_f8_cm44_f16 gemm_f8.comp -DF16 -DBM=4 -DBN=4
+both gemm_half gemm_dot.comp -DHALF
+both gemm_cm_half gemm_cm.comp -DHALF
+both gemm_cm44_half gemm_cm.comp -DHALF -DBM=4 -DBN=4
+both gemm_cm_e4m3 gemm_cm.comp -DE4M3
+both gemm_cm44_e4m3 gemm_cm.comp -DE4M3 -DBM=4 -DBN=4
 one attn_qk_cm_f16 attn_qk_cm.comp -DF16
 one attn_pv_cm_f16 attn_pv_cm.comp -DF16
 one attn_qk_cm44_f16 attn_qk_cm.comp -DF16 -DBM=4 -DBN=4
 one attn_pv_cm44_f16 attn_pv_cm.comp -DF16 -DBM=4 -DBN=4
 g++ -O2 -std=c++17 -fopenmp -fPIC -shared -Wall -Wno-unknown-pragmas -fvisibility=default -Ibuild/spv glint_vulkan.cpp -o build/libglint_vulkan.so -lvulkan
-g++ -O2 -std=c++17 -fopenmp -Wall -I.. -fopenmp test/fp8_test.cpp -o build/fp8_test -ldl
 g++ -O2 -std=c++17 -fopenmp -Wall -I.. test/gdn_time.cpp -o build/gdn_time -ldl
 echo built libglint_vulkan.so'
