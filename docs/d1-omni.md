@@ -67,6 +67,93 @@ So the graph, the prompt and the read-out needed no change. `gds` needed: the
 architecture's name, the omni arithmetic for a pair's time
 (`Processor::omni_times`), and an honest refusal of audio.
 
+## Audio: what it takes
+
+Read from the release's own code (`media.py`, `runner.py`, `prompt.py`,
+`feature_extraction_lfm3_omni.py`, `processing_lfm3_omni.py`,
+`modeling_lfm3_omni.py`, `lfm3.py`) and transformers 5.19's `lfm2` before
+anything was written.
+
+### The path, end to end
+
+1. **Reading.** A clip is 16-bit PCM WAV (`int16 / 32768`), a NumPy file, or a
+   decoded waveform with its rate; other formats go to transformers'
+   `load_audio` (torchcodec or librosa). Channels are averaged in float32.
+2. **Resampling** to 16 kHz by the release's own function: a Hann-windowed
+   sinc over 6 zero crossings, cut at 0.99 of the lower Nyquist, one filter an
+   output phase (torchaudio's default, written out). A stock resampler would
+   give other samples, so this is reproduced and not taken from a library.
+3. **Log-mel.** The clip is padded on the right to whole windows (at least 400
+   samples, then a multiple of 160 more; no centring). Window: periodic Hann,
+   400. Transform 400, hop 160: 100 frames a second. Power, 128 Slaney-scaled,
+   Slaney-normalised mel bands from 0 to 8 kHz, `max(log10, -12)`,
+   `(x + 4) / 4`. No per-clip normalisation.
+4. **Downsampler.** The mel plane as a picture of one channel: three 3 x 3
+   convolutions of stride 2 and padding 1 (the first from 1 to 256 channels,
+   the other two depthwise, each followed by a 1 x 1 convolution), SiLU after
+   each pair, then the 16 x 256 values of a time step through one linear to
+   768. Eight frames become one token: 12.5 tokens a second.
+5. **Encoder.** 17 LFM2 layers of width 768, pre-norm: 10 gated causal
+   convolutions of length 3 and 7 attention layers (8 heads, 4 key/value heads
+   of 96, RMS-normalised Q and K, rotary with theta 1e6), each with a SwiGLU of
+   1,792; RMS norm at the end. Attention is causal within a window of 32
+   tokens, so nothing needs memory beyond the clip's length.
+6. **Projector.** LayerNorm, linear to 2,048, exact GELU, linear.
+7. **In the prompt.** `<|vision_start|>`, one `<|audio|>` a token,
+   `<|vision_end|>`: at the head of the user turn, in order with the pictures
+   and videos, for a clip in `media`; in the place of the question's text for a
+   spoken question. The features replace the placeholders' embedding rows, as
+   a picture's do. The language model and the read-out do not change.
+
+**Spoken questions**: yes. Any question's `instructions` may be a clip, beside
+audio, pictures or text in the state. **Length**: the release sets none; the
+prompt does (128,000 positions; 5 minutes are 3,750 tokens). The card warns
+that long spoken passages lose much of their accuracy.
+
+**Speech output** is out of scope and its tensors stay out of every file:
+`<|audio_out|>` stands for speech frames the model wrote or is given as codes,
+`codebook_embedding` (1 tensor) embeds those codes, and `depth_decoder` (64)
+predicts them. The decision code uses none of the three. So 176 of the 241
+audio tensors are needed: `audio_encoder` 170 and `audio_projector` 6.
+
+### Libraries
+
+Looked up on crates.io on 2026-12-27:
+
+| Crate | Licence | Downloads (all, last 90 days) | For | Needed |
+|---|---|---|---|---|
+| `rustfft` 6.4.1 | MIT OR Apache-2.0 | 45.7 M, 15.9 M | the transform (brings 6 crates) | no: one fixed size of 400, 40 lines |
+| `realfft` 3.5.1 | MIT | 25.4 M, 8.0 M | the same, real input | no |
+| `hound` 3.5.1 | Apache-2.0 | 27.6 M, 8.2 M | WAV; last release 2023 | no: a WAV header is a short list of chunks |
+| `rubato` 5.1.1 | MIT OR Apache-2.0 | 20.0 M, 8.1 M | resampling | no: it would not give the release's samples |
+| `symphonia` 0.6.1 | **MPL-2.0** | 29.2 M, 14.3 M | MP3, FLAC, AAC, Ogg | no: not a permissive licence, and `--ffmpeg` already decodes them in a process that is not the server |
+
+**No new crate.** The mel filterbank, the transform, the resampler and the
+WAV reader are written here, each held to the release's numbers.
+
+### Backend operations
+
+| Step | Operation | |
+|---|---|---|
+| first convolution | `glint_linear_bias` over the nine values under the kernel, which the host lays out | there |
+| depthwise strided convolutions | `glint_conv2d_depthwise` | **new** (operation bit 19) |
+| SiLU | `glint_silu` | **new** (operation bit 20) |
+| 1 x 1 convolutions, both projector linears, `lin_out` | `glint_linear_bias` | there |
+| 16 bands of a time step into one row | `glint_merge_rows` | there |
+| norms, linears, SwiGLU, adds, LayerNorm, GELU, scatter | as for pictures | there |
+| causal gated convolution | `glint_conv_gate`, on float32 buffers | the operation is there, the **float32 form is new** (feature bit 10) |
+| rotary embedding, Q and K norms | `glint_attention_prepare`, on float32 buffers | the same bit |
+| windowed causal attention | `glint_attention` with `GLINT_MASK_WINDOW`, on float32 buffers | the same bit |
+
+No new block kind, mask kind or feature level, and nothing integer.
+
+### Decision
+
+Within the rule set for this work (at most about four permissively licensed
+crates and a few operations of the kind the vision path added): no crate, two
+operations, and one flag for three existing operations in float32. So audio
+is implemented.
+
 ## Audio is refused
 
 The release takes audio in two places: as an item of `media`, and as a
