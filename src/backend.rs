@@ -57,6 +57,8 @@ pub const OP_ATTENTION_AXES: u64 = 1 << 22;
 pub const FEATURE_FLOAT_CODES: u64 = 1 << 11;
 /// E4M3 activation codes, where the integer ones pass their bits.
 pub const CODES_E4M3: u32 = 0x108;
+/// NVFP4 activation codes: E2M1 with an E4M3 scale per 16 inputs.
+pub const CODES_NVFP4: u32 = 0x204;
 pub const ELEMENT_E4M3: u32 = 1;
 pub const ELEMENT_E5M2: u32 = 2;
 pub const ELEMENT_E2M1: u32 = 3;
@@ -503,6 +505,30 @@ pub struct FloatSupport {
     pub relative_rate: f32,
 }
 
+impl FloatSupport {
+    /// The pair's name: the weight format, and the activations where they are not E4M3 ("nvfp4 x nvfp4").
+    pub fn name(&self) -> String {
+        match self.activation {
+            CODES_E4M3 => self.format.name(),
+            a => format!("{} x {}", self.format.name(), codes_name(a)),
+        }
+    }
+}
+
+/// The name of an activation code type, as a manifest's `act_kind` gives it.
+pub fn codes_name(bits: u32) -> &'static str {
+    match bits {
+        CODES_E4M3 => "e4m3",
+        CODES_NVFP4 => "nvfp4",
+        _ => "integer",
+    }
+}
+
+/// Bytes of one row of activation codes as `Codes::read` and `write` have them: NVFP4's block scales follow the codes.
+pub fn codes_width(cols: usize, bits: u32) -> usize {
+    if bits == CODES_NVFP4 { cols + cols.div_ceil(16) } else { cols }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Precision {
@@ -565,12 +591,13 @@ impl Caps {
             .find(|p| p.weight_bits as u32 == weight_bits && p.activation_bits as u32 == activation_bits)
             .map(|p| if p.relative_rate > 0.0 { p.relative_rate as f64 } else { 1.0 })
     }
-    /// Relative rate of a float weight format with E4M3 activations; None when the device does not load it.
+    /// Relative rate of a float weight format with activations of code type `activation` (`CODES_*`); None when the
+    /// device does not multiply the two.
     /// One that nobody has measured on the card counts as slow: a build with a known rate is served before it.
-    pub fn float_rate(&self, format: &FloatFormat) -> Option<f64> {
+    pub fn float_rate(&self, format: &FloatFormat, activation: u32) -> Option<f64> {
         self.floats
             .iter()
-            .find(|f| f.format == *format && f.activation == CODES_E4M3)
+            .find(|f| f.format == *format && f.activation == activation)
             .map(|f| if f.relative_rate > 0.0 { f.relative_rate as f64 } else { 0.01 })
     }
     pub fn precision_list(&self) -> String {
@@ -578,7 +605,7 @@ impl Caps {
             .precisions
             .iter()
             .map(|p| format!("w{}a{}", p.weight_bits, p.activation_bits))
-            .chain(self.floats.iter().map(|f| f.format.name()))
+            .chain(self.floats.iter().map(FloatSupport::name))
             .collect();
         v.join(", ")
     }
@@ -1279,14 +1306,14 @@ impl Device {
         Ok(Weight { dev: self.clone(), h, rows, cols, bits: CODES_E4M3 })
     }
 
-    /// The quantizer to E4M3 codes: no rotation, no signs, nothing calibrated.
-    pub fn quant_float(&self, cols: usize) -> Result<Quant> {
+    /// The quantizer to float codes (`CODES_E4M3`, `CODES_NVFP4`): no rotation, no signs, nothing calibrated.
+    pub fn quant_float(&self, cols: usize, codes: u32) -> Result<Quant> {
         if self.0.float.is_none() {
-            bail!("backend `{}` has no float codes (GLINT_CODES_E4M3)", self.0.name);
+            bail!("backend `{}` has no float codes", self.0.name);
         }
         let mut h: H = std::ptr::null_mut();
-        self.check("quant_upload", unsafe { (self.0.fns.quant_upload)(self.0.dev, std::ptr::null(), cols as u64, 0.0, CODES_E4M3, &mut h) })?;
-        Ok(Quant { dev: self.clone(), h, cols, bits: CODES_E4M3 })
+        self.check("quant_upload", unsafe { (self.0.fns.quant_upload)(self.0.dev, std::ptr::null(), cols as u64, 0.0, codes, &mut h) })?;
+        Ok(Quant { dev: self.clone(), h, cols, bits: codes })
     }
 
     // ------------------------------------------------------------ buffers
@@ -2059,16 +2086,16 @@ impl Buffer {
 }
 
 impl Codes {
-    /// Debug / check: (codes [rows * cols], steps [rows]).
+    /// Debug / check: (codes [rows * codes_width], steps [rows]).
     pub fn read(&self) -> Result<(Vec<i8>, Vec<f32>)> {
-        let mut codes = vec![0i8; self.rows * self.cols];
+        let mut codes = vec![0i8; self.rows * codes_width(self.cols, self.bits)];
         let mut step = vec![0f32; self.rows];
         let d = &self.dev;
         d.check("codes_read", unsafe { (d.0.fns.codes_read)(d.0.dev, self.h, codes.as_mut_ptr(), step.as_mut_ptr()) })?;
         Ok((codes, step))
     }
     pub fn write(&self, codes: &[i8], step: &[f32]) -> Result<()> {
-        if codes.len() != self.rows * self.cols || step.len() != self.rows {
+        if codes.len() != self.rows * codes_width(self.cols, self.bits) || step.len() != self.rows {
             bail!("codes write: wrong sizes for [{}, {}]", self.rows, self.cols);
         }
         let d = &self.dev;

@@ -8,6 +8,8 @@
 // The inline functions compile for host and device: define GLF_FN before the include to add a device attribute.
 #pragma once
 
+#include "glint_backend.h"
+
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -20,7 +22,7 @@
 
 namespace glf {
 
-constexpr float E4M3_MAX = 448.0f;
+constexpr float E4M3_MAX = 448.0f, E2M1_MAX = 6.0f;
 
 GLF_FN uint32_t bits_of(float f) {
     uint32_t u;
@@ -53,6 +55,29 @@ GLF_FN uint8_t e4m3_code(float v) {
         c = bits_of(float_of(a) + 0x1p14f) & 0xFu;
     }
     return static_cast<uint8_t>(c ? c | ((u >> 24) & 0x80u) : 0u);
+}
+
+// The E2M1 nibble nearest to v: ties to the even code, |v| limited to 6, zero always 0x0.
+GLF_FN uint8_t e2m1_code(float v) {
+    const uint32_t u = bits_of(v);
+    uint32_t a = u & 0x7FFFFFFFu;
+    if (a > 0x40C00000u) a = 0x40C00000u; // 6 (a NaN lands here too)
+    uint32_t c;
+    if (a >= 0x3F800000u) c = ((a + 0x1FFFFFu + ((a >> 22) & 1u)) >> 22) - (126u << 1); // 1, the smallest normal
+    else c = bits_of(float_of(a) + 0x1p22f) & 0x7u;                                       // multiples of a half
+    return static_cast<uint8_t>(c ? c | ((u >> 28) & 0x8u) : 0u);
+}
+GLF_FN float e2m1_value(uint8_t c) {
+    const float m = float_of(static_cast<uint32_t>(c & 7) << 22) * 0x1p126f;
+    return float_of(bits_of(m) | (static_cast<uint32_t>(c & 8) << 28));
+}
+
+// NVFP4 activations: the step of a row whose largest magnitude is `top`, and the scale byte of a block with `m`.
+constexpr uint32_t NVFP4_BLOCK = 16;
+GLF_FN float nvfp4_step(float top) { return (top > 1e-12f ? top : 1e-12f) / (E4M3_MAX * E2M1_MAX); }
+GLF_FN uint8_t nvfp4_block(float m, float step) {
+    const uint8_t c = e4m3_code(m / step / E2M1_MAX);
+    return c ? c : static_cast<uint8_t>(1);
 }
 
 inline float fp16_value(uint16_t h) {
@@ -173,6 +198,7 @@ constexpr glint_float_format FP8{GLINT_ELEMENT_E4M3, GLINT_SCALE_NONE, 0, 0}, FP
     NVFP4{GLINT_ELEMENT_E2M1, GLINT_SCALE_E4M3, 16, 0};
 
 // glint_get_float_formats for a backend given its table.
+// (an entry: the weight format and the activation codes it is multiplied with)
 inline void list_formats(const std::vector<glint_float_support>& mine, glint_float_support* list, uint32_t cap, uint32_t* n) {
     *n = static_cast<uint32_t>(mine.size());
     for (uint32_t i = 0; i < cap && i < *n; i++) list[i] = mine[i];

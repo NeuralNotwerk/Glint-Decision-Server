@@ -3,7 +3,7 @@
 //! The file is memory-mapped; tensors are handed to the backend straight from
 //! the map, in the file's own layout.
 
-use crate::backend::{FloatFormat, ELEMENT_E2M1, ELEMENT_E4M3, ELEMENT_E5M2, SCALE_E4M3, SCALE_E8M0, SCALE_NONE};
+use crate::backend::{codes_name, FloatFormat, CODES_E4M3, CODES_NVFP4, ELEMENT_E2M1, ELEMENT_E4M3, ELEMENT_E5M2, SCALE_E4M3, SCALE_E8M0, SCALE_NONE};
 use anyhow::{anyhow, bail, Context, Result};
 use memmap2::Mmap;
 use serde::Deserialize;
@@ -191,12 +191,24 @@ impl WeightKind {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Group {
     pub act_bits: u32,
-    /// "e4m3": float codes with a step per row, no rotation (`alpha` unused, no `signs`). Absent: integers.
+    /// "e4m3" or "nvfp4": float codes with a step per row, no rotation (`alpha` unused, no `signs`). Absent: integers.
     #[serde(default)]
     pub act_kind: Option<String>,
     #[serde(default)]
     pub alpha: f64,
     pub width: usize,
+}
+
+impl Group {
+    /// The float code type of this input (`CODES_*`); None: integers.
+    pub fn float_codes(&self) -> Result<Option<u32>> {
+        Ok(match self.act_kind.as_deref() {
+            None => None,
+            Some("e4m3") => Some(CODES_E4M3),
+            Some("nvfp4") => Some(CODES_NVFP4),
+            Some(other) => bail!("act_kind `{other}` is not supported (e4m3, nvfp4)"),
+        })
+    }
 }
 
 /// One weight GEMM in the manifest.
@@ -252,9 +264,7 @@ impl Manifest {
             bail!("d1q format `{}` is not supported (this gds reads d1q-1 and d1q-2)", self.format);
         }
         for (name, g) in &self.groups {
-            if !matches!(g.act_kind.as_deref(), None | Some("e4m3")) {
-                bail!("GEMM input {name}: act_kind `{}` is not supported (e4m3)", g.act_kind.as_deref().unwrap_or_default());
-            }
+            g.float_codes().with_context(|| format!("GEMM input {name}"))?;
         }
         for (name, l) in &self.linears {
             let float = self.groups.get(&l.input).is_some_and(|g| g.act_kind.is_some());
@@ -271,13 +281,19 @@ impl Manifest {
         Ok(())
     }
 
+    /// nvfp4 by itself is NVIDIA's format, on both sides; its weights with FP8 activations are "nvfp4-fp8".
+    fn float_name(&self, weights: &str, input: &str) -> String {
+        let nvfp4 = self.groups.get(input).is_some_and(|g| g.act_kind.as_deref() == Some("nvfp4"));
+        if weights == "nvfp4" && !nvfp4 { "nvfp4-fp8".into() } else { weights.into() }
+    }
+
     /// The build's name: as recorded, else w<bits>a<bits> when the whole file is one pair, else "mixed".
     pub fn build_name(&self) -> String {
         if let Some(b) = &self.build {
             return b.clone();
         }
         let kinds: BTreeSet<String> =
-            self.linears.values().map(|l| l.weight_kind.as_ref().and_then(|k| k.format().ok()).map_or(String::new(), |f| f.name())).collect();
+            self.linears.values().map(|l| l.weight_kind.as_ref().and_then(|k| k.format().ok()).map_or(String::new(), |f| self.float_name(&f.name(), &l.input))).collect();
         if kinds.len() == 1 && !kinds.contains("") {
             return kinds.into_iter().next().unwrap_or_default();
         }
@@ -301,8 +317,15 @@ impl Manifest {
             let g = self.groups.get(&l.input).ok_or_else(|| format!("linear {name}: input {} is not in the manifest", l.input))?;
             if let Some(k) = &l.weight_kind {
                 let f = k.format().map_err(|e| format!("linear {name}: {e}"))?;
-                let Some(rate) = caps.float_rate(&f) else {
-                    return Err(format!("it has {} weights, which {backend} ({}) does not run (it runs: {})", f.name(), caps.device_name, caps.precision_list()));
+                let act = g.float_codes().map_err(|e| format!("{}: {e}", l.input))?.unwrap_or_default();
+                let Some(rate) = caps.float_rate(&f, act) else {
+                    return Err(format!(
+                        "it has {} weights x {} activations, which {backend} ({}) does not run (it runs: {})",
+                        f.name(),
+                        codes_name(act),
+                        caps.device_name,
+                        caps.precision_list()
+                    ));
                 };
                 cost += (l.shape[0] * l.shape[1]) as f64 / rate;
                 continue;
@@ -372,7 +395,9 @@ mod tests {
         let act = r#""act_kind":"e4m3","#;
         assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e4m3"},"#).unwrap(), "fp8");
         assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e2m1","block":32,"block_scale":"e8m0"},"#).unwrap(), "mxfp4");
-        assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e2m1","block":16,"block_scale":"e4m3"},"#).unwrap(), "nvfp4");
+        assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e2m1","block":16,"block_scale":"e4m3"},"#).unwrap(), "nvfp4-fp8");
+        assert_eq!(parse("d1q-2", r#""act_kind":"nvfp4","#, r#""weight_kind":{"element":"e2m1","block":16,"block_scale":"e4m3"},"#).unwrap(), "nvfp4");
+        assert!(parse("d1q-2", r#""act_kind":"fp3","#, r#""weight_kind":{"element":"e4m3"},"#).unwrap_err().contains("fp3"));
         assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e4m3","block":32,"block_scale":"e8m0"},"#).unwrap(), "mxfp8");
         assert_eq!(parse("d1q-1", "", "").unwrap(), "w8a8");
         assert!(parse("d1q-1", act, r#""weight_kind":{"element":"e4m3"},"#).unwrap_err().contains("d1q-2"));

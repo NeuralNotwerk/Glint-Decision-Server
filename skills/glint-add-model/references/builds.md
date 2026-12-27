@@ -18,7 +18,7 @@ calibration pass.
 | `mixB` | 4-bit x 4-bit on the matrices that tolerate it, 8-bit elsewhere | passes for `d1` (32 of 142 matrices: feed-forward and convolution of the last layers); a few percent faster overall | CPU, SYCL, HIP, CUDA. Not Vulkan |
 | `mixA` | 4-bit on more matrices | fails accuracy for `d1` on every backend | as `mixB` |
 | `w4a4` | 4-bit x 4-bit everywhere | fails accuracy for `d1`; needs training with the quantizer in the loop, which is not built | as `mixB` |
-| `fp8`, `mxfp8`, `mxfp4`, `nvfp4` | small-float weights with E4M3 activations: one format, by element grid and block scale | solver, container and kernels exist; see the listing for which builds exist and pass | `docs/builds-matrix.md` |
+| `fp8`, `mxfp8`, `mxfp4`, `nvfp4` | small-float weights with E4M3 activations (`nvfp4`: with NVFP4 activations): one format, by element grid and block scale | solver, container and kernels exist; see the listing for which builds exist and pass | `docs/builds-matrix.md` |
 
 `docs/builds-matrix.md` is the listing of every build on every backend. It is written by
 `scripts/builds_matrix.py` from `docs/results/<model>.json`: add a run there, never to a table.
@@ -73,10 +73,14 @@ measure). Equalisation does nothing for a weight problem.
 
 ## Small floats: `fp8`, `mxfp8`, `mxfp4`, `nvfp4`, and mixes
 
+NVFP4 is native on NVIDIA Blackwell only. On every card here it is decoded or not offered: never list it as native. Try laya first:
+its `fp8` changed 25 of 545 decisions and its `mxfp4` 55, where `w8a8` changed 11 (`docs/laya.md`).
+
 Every family's `build.py` takes a format's name in place of the weight bits, and `e4m3` for the activations. The statistics
 are the ones kept from `calibrate.py`, so nothing is calibrated twice:
 
-    build.py THREADS fp8 e4m3 [NAME_REGEX]     # also mxfp8, mxfp4, nvfp4
+    build.py THREADS fp8 e4m3 [NAME_REGEX]     # also mxfp8, mxfp4
+    build.py THREADS nvfp4 nvfp4 [NAME_REGEX]  # NVIDIA's NVFP4: both sides, as its hardware needs
     pack.py CONFIGS.json <name>                # {"fp8": {"default": ["fp8", "e4m3"]},
                                                #  "mxfp4-fp8": {"default": ["fp8", "e4m3"], "overrides": [["ffn_mid", ["mxfp4", "e4m3"]]]}}
     golden.py, evalq.py                        # as for integers

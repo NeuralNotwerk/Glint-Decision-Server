@@ -144,8 +144,8 @@ impl<'a> Loader<'a> {
 
     pub fn quant(&mut self, group: &str) -> Result<usize> {
         let g = self.manifest.groups.get(group).ok_or_else(|| anyhow!("GEMM input `{group}` is not in the manifest"))?;
-        if g.act_kind.is_some() {
-            let q = self.dev.quant_float(g.width)?;
+        if let Some(codes) = g.float_codes()? {
+            let q = self.dev.quant_float(g.width, codes)?;
             self.quants.push((group.to_string(), q));
             return Ok(self.quants.len() - 1);
         }

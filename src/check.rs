@@ -249,11 +249,13 @@ fn golden_codes<'a>(g: &'a SafeTensors, name: &str, float: bool) -> Result<&'a [
     Ok(unsafe { std::slice::from_raw_parts(b.as_ptr().cast(), b.len()) })
 }
 
-fn ordinal(code: i8, float: bool) -> i32 {
-    match float {
-        false => code as i32,
-        true if code < 0 => -(code as i32 & 0x7f),
-        true => code as i32,
+/// `scale`: the byte is an NVFP4 block scale, not a code.
+fn ordinal(code: i8, bits: u32, scale: bool) -> i32 {
+    use crate::backend::{CODES_E4M3, CODES_NVFP4};
+    match bits {
+        CODES_NVFP4 if !scale && code & 8 != 0 => -(code as i32 & 7),
+        CODES_E4M3 if code < 0 => -(code as i32 & 0x7f),
+        _ => code as i32,
     }
 }
 
@@ -270,14 +272,15 @@ pub fn golden(engine: &Engine, path: &Path) -> Result<GoldenReport> {
     let mut done: HashSet<usize> = HashSet::new();
     for name in &names {
         let (weight, lin, quant) = model.linear(name).expect("listed linear");
-        let float = quant.bits == crate::backend::CODES_E4M3;
+        let float = matches!(quant.bits, crate::backend::CODES_E4M3 | crate::backend::CODES_NVFP4);
         if !g.has(&format!("{name}.{}", if float { "y" } else { "acc" })) {
             bail!("golden file has no vectors for {name}");
         }
         let codes = golden_codes(&g, name, float)?;
         let step = g.f32(&format!("{name}.step"))?;
         let rows = step.len();
-        let cols = codes.len() / rows;
+        let cols = weight.cols;
+        let width = crate::backend::codes_width(cols, quant.bits);
         let buf = dev.codes(rows, cols, quant.bits)?;
         buf.write(codes, &step)?;
         // the linears stacked into one weight share their input: one GEMM answers all of them
@@ -333,8 +336,9 @@ pub fn golden(engine: &Engine, path: &Path) -> Result<GoldenReport> {
             let (got, got_step) = out.read()?;
             let mut diff = 0usize;
             let mut worst = 0i32;
-            for (a, b) in got.iter().zip(codes) {
-                let d = (ordinal(*a, float) - ordinal(*b, float)).abs();
+            for (i, (a, b)) in got.iter().zip(codes).enumerate() {
+                let scale = i % width >= cols;
+                let d = (ordinal(*a, quant.bits, scale) - ordinal(*b, quant.bits, scale)).abs();
                 if d != 0 {
                     diff += 1;
                     worst = worst.max(d);

@@ -89,19 +89,19 @@ fn as_bytes(v: &[i8]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), v.len()) }
 }
 
-/// What a GEMM multiplies: a pair of integer widths, or a float weight format with E4M3 codes.
+/// What a GEMM multiplies: a pair of integer widths, or a float weight format and an activation code type.
 #[derive(Clone, Copy, Debug)]
 enum Pair {
     Int(u32, u32),
-    Float(FloatFormat),
+    Float(FloatFormat, u32),
 }
 
-/// The backend's first integer pair and two float formats: one without block scales and one with.
+/// The backend's first integer pair and up to three float ones: without block scales, with them, and NVFP4 on both sides.
 fn pairs(dev: &Device) -> Vec<Pair> {
     let caps = dev.caps().unwrap();
     let p = caps.precisions[0];
     let mut out = vec![Pair::Int(p.weight_bits as u32, p.activation_bits as u32)];
-    out.extend(caps.floats.iter().filter(|f| matches!(f.format.name().as_str(), "fp8" | "mxfp4")).map(|f| Pair::Float(f.format)));
+    out.extend(caps.floats.iter().filter(|f| matches!(f.name().as_str(), "fp8" | "mxfp4" | "nvfp4 x nvfp4")).map(|f| Pair::Float(f.format, f.activation)));
     out
 }
 
@@ -110,7 +110,7 @@ impl Pair {
         match self {
             Pair::Int(4, _) => dev.weight(4, &pack4(&rng.codes(o * i, 4), o, i), o, i, scale).unwrap(),
             Pair::Int(..) => dev.weight(8, as_bytes(&rng.codes(o * i, 8)), o, i, scale).unwrap(),
-            Pair::Float(f) => {
+            Pair::Float(f, _) => {
                 let (codes, blocks) = float_codes(rng, f, o, i);
                 // about the magnitude of random 8-bit integers
                 let up = if f.element == ELEMENT_E2M1 { 8.0 } else { 1.0 };
@@ -121,7 +121,7 @@ impl Pair {
     fn quant(&self, dev: &Device, rng: &mut Rng, n: usize) -> Quant {
         match self {
             Pair::Int(_, ab) => dev.quant(&rng.signs(n), if *ab == 8 { 0.031 } else { 0.335 }, *ab).unwrap(),
-            Pair::Float(_) => dev.quant_float(n).unwrap(),
+            Pair::Float(_, act) => dev.quant_float(n, *act).unwrap(),
         }
     }
 }
@@ -336,15 +336,36 @@ fn float_formats_are_reported_with_their_feature_flag() {
     let (caps, f) = (dev.caps().unwrap(), dev.features().unwrap());
     assert_eq!(!caps.floats.is_empty(), f.flags & FEATURE_FLOAT_CODES != 0, "the flag, and at least one format");
     for s in &caps.floats {
-        assert_eq!(s.activation, CODES_E4M3);
+        assert!(matches!(s.activation, CODES_E4M3 | CODES_NVFP4));
         assert!((1..=3).contains(&s.format.element) && s.format.scale_type <= SCALE_E4M3 && s.format.reserved == 0);
         assert_eq!(s.format.scale_type == SCALE_NONE, s.format.block == 0);
         assert!(matches!(s.weight_bits, 4 | 8 | 16 | 32) && s.relative_rate >= 0.0);
-        println!("{} native {} held in {} bits, rate {}", s.format.name(), s.native, s.weight_bits, s.relative_rate);
+        println!("{} native {} held in {} bits, rate {}", s.name(), s.native, s.weight_bits, s.relative_rate);
     }
     if std::env::var_os("GLINT_TEST_BACKEND").is_none() {
-        assert_eq!(caps.floats.iter().map(|s| s.format.name()).collect::<Vec<_>>(), ["fp8", "e5m2", "fp4", "mxfp8", "mxfp4", "nvfp4"]);
+        assert_eq!(caps.floats.iter().map(|s| s.name()).collect::<Vec<_>>(), ["fp8", "e5m2", "fp4", "mxfp8", "mxfp4", "nvfp4", "nvfp4 x nvfp4"]);
     }
+}
+
+/// Random activation codes as `Codes::write` takes them, the first row at the largest value, and what they stand for.
+fn activation_codes(rng: &mut Rng, kind: u32, t: usize, d: usize) -> (Vec<i8>, Vec<f64>) {
+    let (w, mut codes, mut values) = (codes_width(d, kind), Vec::new(), Vec::new());
+    for r in 0..t {
+        let row: Vec<u8> = (0..w)
+            .map(|i| {
+                let c = (rng.next() % 256) as u8;
+                match kind {
+                    CODES_NVFP4 if i < d => if r == 0 { 7 } else { c & 0xf },
+                    CODES_NVFP4 => if r == 0 { 0x7e } else { 1 + c % 0x7e },
+                    _ if r == 0 => 0x7e,
+                    _ => if c & 0x7f == 0x7f { c - 1 } else { c },
+                }
+            })
+            .collect();
+        values.extend((0..d).map(|k| if kind == CODES_NVFP4 { small_float(row[k], 2, 1, 1) * e4m3(row[d + k / 16]) } else { e4m3(row[k]) }));
+        codes.extend(row.iter().map(|c| *c as i8));
+    }
+    (codes, values)
 }
 
 /// Every float format against the same sum in float64. The error allowed is what float32 partial sums can make of the
@@ -365,14 +386,13 @@ fn float_sums_match_exact_arithmetic_in_every_format() {
             let (codes, blocks) = float_codes(&mut rng, f, o, d);
             let scale: Vec<f32> = (0..o).map(|i| (0.001 + i as f32 * 1e-4) * if i % 2 == 0 { 1.0 } else { -0.5 }).collect();
             let step: Vec<f32> = (0..t).map(|i| 1e-4 + i as f32 * 1e-6).collect();
-            let mut ac: Vec<i8> = rng.codes(t * d, 8).iter().map(|c| if c & 0x7f == 0x7f { c - 1 } else { *c }).collect();
-            ac[..d].fill(0x7e); // a row of the largest value
+            let (ac, av) = activation_codes(&mut rng, s.activation, t, d);
             // every quantized width is a multiple of 128 (glint_backend.h): a backend may refuse another, not get it wrong
             let w = match dev.weight_float(f, &codes, &blocks, o, d, &scale) {
                 Err(_) if d % 128 != 0 => continue,
                 w => w.unwrap(),
             };
-            let a = dev.codes(t, d, CODES_E4M3).unwrap();
+            let a = dev.codes(t, d, s.activation).unwrap();
             a.write(&ac, &step).unwrap();
             let (back, back_step) = a.read().unwrap();
             assert_eq!((back, back_step), (ac.clone(), step.clone()), "codes round-trip");
@@ -385,15 +405,15 @@ fn float_sums_match_exact_arithmetic_in_every_format() {
             for r in 0..t {
                 for c in 0..o {
                     let k = step[r] as f64 * scale[c] as f64;
-                    let terms = (0..d).map(|i| e4m3(ac[r * d + i] as u8) * v[c * d + i]);
+                    let terms = (0..d).map(|i| av[r * d + i] * v[c * d + i]);
                     let (sum, size) = terms.fold((0f64, 0f64), |(s, z), x| (s + x, z + x.abs()));
                     let off = (got[r * o + c] as f64 - sum * k).abs();
                     let allowed = 2e-6 * size * k.abs() + round * (sum * k).abs() + 1e-7;
                     worst = worst.max(off / allowed);
-                    assert!(off <= allowed, "{} [{t}, {o}, {d}] row {r} col {c}: got {}, want {}, allowed {allowed}", f.name(), got[r * o + c], sum * k);
+                    assert!(off <= allowed, "{} [{t}, {o}, {d}] row {r} col {c}: got {}, want {}, allowed {allowed}", s.name(), got[r * o + c], sum * k);
                 }
             }
-            println!("{:<6} [{t}, {o}, {d}]: worst error {worst:.3} of the allowed", f.name());
+            println!("{:<13} [{t}, {o}, {d}]: worst error {worst:.3} of the allowed", s.name());
         }
     }
 }
@@ -412,7 +432,7 @@ fn float_quantizer_takes_the_nearest_value() {
     x[..d].fill(0.0);
     x[d + 5] = -37.5; // one value far above its row
     x[2 * d] = -0.0;
-    let q = dev.quant_float(d).unwrap();
+    let q = dev.quant_float(d, CODES_E4M3).unwrap();
     let xb = dev.buffer(t, d).unwrap();
     xb.write(&x).unwrap();
     let out = dev.codes(t, d, CODES_E4M3).unwrap();
@@ -443,6 +463,47 @@ fn float_quantizer_takes_the_nearest_value() {
     assert!(subnormal > 20, "{subnormal} subnormal codes");
 }
 
+/// NVFP4 activations: the step, every block's scale and every code are the nearest ones the header defines.
+#[test]
+fn float_nvfp4_quantizer_takes_the_nearest_scales_and_values() {
+    let dev = device();
+    let caps = dev.caps().unwrap();
+    if caps.flags & CAP_STAGES == 0 || !caps.floats.iter().any(|f| f.activation == CODES_NVFP4) {
+        return;
+    }
+    let (t, d, w) = (7, 384, 384 + 24);
+    let mut rng = Rng(23);
+    // each block its own magnitude, over 13 octaves
+    let mut x: Vec<f32> = (0..t * d / 16).flat_map(|_| { let m = 2f32.powi(-((rng.next() % 14) as i32)); (0..16).map(|_| rng.unit() * m).collect::<Vec<_>>() }).collect();
+    x[..d].fill(0.0);
+    x[d..d + 16].fill(0.0); // a block of zeros in a row that has others
+    x[2 * d + 5] = -37.5;
+    let (xb, out) = (dev.buffer(t, d).unwrap(), dev.codes(t, d, CODES_NVFP4).unwrap());
+    xb.write(&x).unwrap();
+    dev.quantize(&xb, &dev.quant_float(d, CODES_NVFP4).unwrap(), &out).unwrap();
+    let (codes, step) = out.read().unwrap();
+    let grid: Vec<f64> = (0..8u8).map(|c| small_float(c, 2, 1, 1)).collect();
+    let near = if caps.float_bits >= 32 { 1e-5 } else { 2e-2 };
+    for r in 0..t {
+        let (row, c) = (&x[r * d..(r + 1) * d], &codes[r * w..(r + 1) * w]);
+        let want = row.iter().fold(1e-12f64, |m, v| m.max(v.abs() as f64)) / 2688.0;
+        assert!(r == 0 || ((step[r] as f64 - want) / want).abs() < near, "step of row {r}");
+        for b in 0..d / 16 {
+            let block = &row[b * 16..(b + 1) * 16];
+            let (s, ideal) = (e4m3(c[d + b] as u8), block.iter().fold(0f64, |m, v| m.max(v.abs() as f64)) / want / 6.0);
+            let best = (1..127u8).map(|c| (e4m3(c) - ideal).abs()).fold(f64::MAX, f64::min);
+            assert!((s - ideal).abs() <= best + near * ideal + 1e-9, "row {r} block {b}: scale {s} for {ideal}");
+            for (k, v) in block.iter().enumerate() {
+                let (code, v) = (c[b * 16 + k] as u8, *v as f64 / want / s);
+                assert!(code < 16 && code != 8 && (code & 7 == 0 || (code & 8 != 0) == (v < 0.0)), "row {r} block {b}: code {code:#x} for {v}");
+                let best = grid.iter().map(|g| (g - v.abs()).abs()).fold(f64::MAX, f64::min);
+                assert!((small_float(code & 7, 2, 1, 1) - v.abs()).abs() <= best + near * v.abs() + 1e-9, "row {r} block {b}: {v} became code {code}");
+            }
+        }
+    }
+    assert!(codes[..d].iter().all(|c| *c == 0), "a zero row quantizes to zeros");
+}
+
 #[test]
 fn float_codes_are_refused_where_they_do_not_belong() {
     let dev = device();
@@ -469,7 +530,7 @@ fn float_codes_are_refused_where_they_do_not_belong() {
     assert!(dev.gemm_i32(&fa, &fw).is_err(), "float codes have no integer sums");
     let xb = dev.buffer(1, 128).unwrap();
     xb.write(&[1.0; 128]).unwrap();
-    assert!(dev.quantize(&xb, &dev.quant_float(128).unwrap(), &ia).is_err() && dev.quantize(&xb, &dev.quant(&[1; 128], 0.03, 8).unwrap(), &fa).is_err());
+    assert!(dev.quantize(&xb, &dev.quant_float(128, CODES_E4M3).unwrap(), &ia).is_err() && dev.quantize(&xb, &dev.quant(&[1; 128], 0.03, 8).unwrap(), &fa).is_err());
 }
 
 /// The CPU backend's SIMD kernels: each one this processor has must give the
