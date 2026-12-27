@@ -170,3 +170,11 @@ model is converted.
 - `locate`, and version 4's isolated mode. A list in the state
   that looks like picture parts is JSON text, as in the release; only
   `images` holds pictures there.
+
+## Builds: pplx-decider-flash-v1.3
+
+Written by `scripts/builds_matrix.py` from `docs/results/pplx-v1.3.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:pplx-v1.3 -->
+No build yet: its real model is not calibrated yet.
+<!-- /builds:pplx-v1.3 -->

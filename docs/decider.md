@@ -228,3 +228,23 @@ at 3.185 for that.
 - Served over HTTP from a card: the cards have run it through `gds check`.
 - The 4B and 0.8B: neither loaded nor their tokens checked.
 - `independent: false`, the chat and schema-first layouts.
+
+## Builds: decider
+
+Written by `scripts/builds_matrix.py` from `docs/results/decider.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:decider -->
+Evaluated on 251 answers of held-out real requests, at the calibrated temperature 3.185; decisions changed at either temperature. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA) | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0059 / 0.036 / 0.042, 4 changed; 229 tokens/s | **runs cleanly** (Arc Pro B70); 0.0057 / 0.028 / 0.039, 2 changed; 11,262 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0057 / 0.031 / 0.041, 1 changed; 12,663 tokens/s | **runs cleanly** (RTX 4090); 0.0060 / 0.037 / 0.061, 1 changed; 18,827 tokens/s | **runs cleanly** (Arc Pro B70); 0.0058 / 0.026 / 0.041, 3 changed; 5,590 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0056 / 0.028 / 0.056, 0 changed; 5,233 tokens/s | **runs cleanly** (RTX 4090); 0.0056 / 0.027 / 0.043, 1 changed; 6,275 tokens/s | not built, not tested |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built, not tested |
+| mixed int4 / int8 | not built | not built | not built | not built | not built | not built | not built | not built, not tested |
+| w4a4 | not built | not built | not built | not built | not built | not built | not built | not built, not tested |
+| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built, not tested |
+| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built, not tested |
+| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built, not tested |
+| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built, not tested |
+| nvfp4 | not built | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built, not tested |
+<!-- /builds:decider -->

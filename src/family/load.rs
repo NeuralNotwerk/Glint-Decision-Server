@@ -1,9 +1,9 @@
 //! What families share when they put a d1q container on a device.
 
 use crate::backend::{Buffer, Codes, Device, Quant, Tensor, Weight, DTYPE_BF16, DTYPE_F32, FEATURE_BUFFER_F32};
-use crate::d1q::{Manifest, SafeTensors};
+use crate::d1q::{Manifest, SafeTensors, WeightKind};
 use crate::model::{LinearRef, Trace};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use std::collections::HashMap;
 
 /// One request's code buffers, one per quantizer shape.
@@ -144,6 +144,11 @@ impl<'a> Loader<'a> {
 
     pub fn quant(&mut self, group: &str) -> Result<usize> {
         let g = self.manifest.groups.get(group).ok_or_else(|| anyhow!("GEMM input `{group}` is not in the manifest"))?;
+        if g.act_kind.is_some() {
+            let q = self.dev.quant_float(g.width)?;
+            self.quants.push((group.to_string(), q));
+            return Ok(self.quants.len() - 1);
+        }
         let signs = self.st.i8(&format!("{group}.signs"))?;
         if signs.len() != g.width {
             bail!("{group}.signs: {} values, expected {}", signs.len(), g.width);
@@ -157,6 +162,7 @@ impl<'a> Loader<'a> {
     pub fn weight(&mut self, names: &[String], quant: usize) -> Result<usize> {
         let group = &self.quants[quant].0;
         let mut bits = 0;
+        let mut kind: Option<&WeightKind> = None;
         let mut cols = 0;
         let mut rows = 0;
         for n in names {
@@ -164,22 +170,32 @@ impl<'a> Loader<'a> {
             if &l.input != group {
                 bail!("linear {n} reads {}, expected {group}", l.input);
             }
-            if bits != 0 && (bits != l.weight_bits || cols != l.shape[1]) {
-                bail!("linears {names:?} read one input but differ in width or bits; cannot stack them");
+            if bits != 0 && (bits != l.weight_bits || cols != l.shape[1] || kind != l.weight_kind.as_ref()) {
+                bail!("linears {names:?} read one input but differ in width, bits or kind; cannot stack them");
             }
+            kind = l.weight_kind.as_ref();
             bits = l.weight_bits;
             cols = l.shape[1];
             rows += l.shape[0];
         }
-        let dtype = if bits == 4 { "U8" } else { "I8" };
+        let float = kind.map(WeightKind::format).transpose()?;
+        let dtype = if bits == 4 || float.is_some() { "U8" } else { "I8" };
         let index = self.weights.len();
         let mut codes: Vec<u8> = Vec::new();
+        let mut block_scales: Vec<u8> = Vec::new();
         let mut scale: Vec<f32> = Vec::with_capacity(rows);
         let mut row0 = 0;
         for n in names {
             let l = &self.manifest.linears[n];
             let (bytes, _) = self.st.bytes(&format!("{n}.codes"), dtype)?;
-            let stride = if bits == 4 { cols.div_ceil(2) } else { cols };
+            let stride = match &float {
+                Some(f) => f.stride(cols),
+                None if bits == 4 => cols.div_ceil(2),
+                None => cols,
+            };
+            if float.is_some_and(|f| f.block != 0) {
+                block_scales.extend_from_slice(self.st.bytes(&format!("{n}.block_scale"), "U8")?.0);
+            }
             if bytes.len() != l.shape[0] * stride {
                 bail!("{n}.codes: {} bytes for {:?} at {bits} bits", bytes.len(), l.shape);
             }
@@ -194,11 +210,10 @@ impl<'a> Loader<'a> {
             self.linears.insert(n.clone(), LinearRef { weight: index, row0, rows: l.shape[0], quant });
             row0 += l.shape[0];
         }
-        let w = if names.len() > 1 {
-            self.dev.weight(bits, &codes, rows, cols, &scale)?
-        } else {
-            let (bytes, _) = self.st.bytes(&format!("{}.codes", names[0]), dtype)?;
-            self.dev.weight(bits, bytes, rows, cols, &scale)?
+        let bytes = if names.len() > 1 { &codes[..] } else { self.st.bytes(&format!("{}.codes", names[0]), dtype)?.0 };
+        let w = match &float {
+            Some(f) => self.dev.weight_float(f, bytes, &block_scales, rows, cols, &scale).with_context(|| format!("linears {names:?}"))?,
+            None => self.dev.weight(bits, bytes, rows, cols, &scale)?,
         };
         self.weights.push(w);
         Ok(index)

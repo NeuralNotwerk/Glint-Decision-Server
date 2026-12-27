@@ -302,7 +302,7 @@ fn run() -> Result<bool> {
             let mut ok = true;
             if let Some(g) = golden {
                 let report = glint::check::golden(&engine, &g)?;
-                println!("golden: {}  (judged on (a) exact integer sums, (b) the quantizer and the prompt length)", if report.passed { "PASS" } else { "FAIL" });
+                println!("golden: {}  (judged on (a) every GEMM: exact integer sums, float outputs within a tolerance, (b) the quantizer and the prompt length)", if report.passed { "PASS" } else { "FAIL" });
                 ok &= report.passed;
             }
             if let Some(r) = requests {
@@ -347,6 +347,15 @@ fn run() -> Result<bool> {
             println!("float precision:  {} bits", c.float_bits);
             for p in &c.precisions {
                 println!("native pair:      {}-bit weights x {}-bit activations, relative rate {}", p.weight_bits, p.activation_bits, p.relative_rate);
+            }
+            for f in &c.floats {
+                println!(
+                    "float format:     {} weights x E4M3 activations, {}, {} bits per weight on the device, relative rate {}",
+                    f.format.name(),
+                    if f.native != 0 { "multiplied as E4M3" } else { "multiplied as a wider float" },
+                    f.weight_bits,
+                    if f.relative_rate > 0.0 { f.relative_rate.to_string() } else { "not measured".into() }
+                );
             }
             println!("preferred level:  {}", ["?", "stages", "blocks", "graph"][c.preferred_level.min(3) as usize]);
             println!("preferred build:  {}", if c.preferred_build.is_empty() { "(none)" } else { &c.preferred_build });

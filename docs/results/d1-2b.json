@@ -1,0 +1,196 @@
+{
+ "model": "d1-2B",
+ "release": "LiquidAI/d1-2B",
+ "family": "d1",
+ "doc": "README.md",
+ "evaluation": "639 held-out real requests, 3,333 answers",
+ "reference": "the Python integer simulation (its own distance from the float32 release is the build's)",
+ "builds": {
+  "w8a8": {
+   "simulation": {
+    "mean": 0.0049,
+    "p99": 0.0286,
+    "max": 0.059,
+    "changed": 11,
+    "gates": "1 of 449"
+   },
+   "source": "docs/int4-ledger.md"
+  },
+  "w8a4-mix": {
+   "label": "mixB: layers 16-23 (convolution and feed-forward) at 4 x 4",
+   "simulation": {
+    "mean": 0.0117,
+    "p99": 0.055,
+    "max": 0.118,
+    "changed": 26,
+    "gates": "6 of 449"
+   },
+   "source": "docs/int4-ledger.md"
+  },
+  "w4a4": {
+   "simulation": {
+    "mean": 0.0771,
+    "p99": 0.5789,
+    "max": 0.928,
+    "changed": 266,
+    "gates": "50 of 449"
+   },
+   "fails": true,
+   "source": "docs/int4-ledger.md"
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 16 threads",
+   "verdict": "slow",
+   "against": "simulation",
+   "mean": 0.0052,
+   "p99": 0.029,
+   "max": 0.069,
+   "speed": "253 tokens/s",
+   "source": "README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B50 and B70",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0044,
+   "p99": null,
+   "max": 0.032,
+   "speed": "B50 33 / 266 / 1,800 ms, B70 18 / 124 / 1,100 ms at 109 / 2,346 / 9,288 tokens",
+   "note": "42 requests",
+   "source": "kernels/sycl/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0054,
+   "p99": 0.03,
+   "max": 0.081,
+   "changed": 11,
+   "speed": "10 / 75 / 330 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/hip/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0055,
+   "p99": 0.032,
+   "max": 0.085,
+   "changed": 18,
+   "speed": "8 / 80 / 419 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/cuda/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B50",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0056,
+   "p99": 0.029,
+   "max": 0.083,
+   "changed": 16,
+   "speed": "33 / 432 / 2,400 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/vulkan/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0056,
+   "p99": 0.031,
+   "max": 0.112,
+   "changed": 13,
+   "speed": "16 / 158 / 818 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/vulkan/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0056,
+   "p99": 0.032,
+   "max": 0.078,
+   "changed": 12,
+   "speed": "29 / 210 / 1,286 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/vulkan/README.md"
+  },
+  {
+   "build": "w8a4-mix",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0091,
+   "p99": 0.046,
+   "max": 0.119,
+   "changed": 28,
+   "speed": "18 / 117 / 1,093 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/sycl/README.md"
+  },
+  {
+   "build": "w8a4-mix",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0091,
+   "p99": 0.049,
+   "max": 0.117,
+   "changed": 33,
+   "speed": "31.4 s for the 639 requests (w8a8: 33.5 s)",
+   "source": "kernels/hip/README.md"
+  },
+  {
+   "build": "w8a4-mix",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0092,
+   "p99": 0.047,
+   "max": 0.115,
+   "changed": 27,
+   "speed": "7.7 / 74 / 407 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/cuda/README.md"
+  },
+  {
+   "build": "w4a4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "simulation",
+   "mean": 0.0303,
+   "p99": 0.238,
+   "max": 0.286,
+   "changed": 4,
+   "note": "50 requests, 232 answers",
+   "source": "kernels/sycl/README.md"
+  },
+  {
+   "build": "w4a4",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "runs",
+   "against": "simulation",
+   "speed": "26.1 s for the 639 requests",
+   "note": "the build itself fails accuracy",
+   "source": "kernels/hip/README.md"
+  }
+ ]
+}

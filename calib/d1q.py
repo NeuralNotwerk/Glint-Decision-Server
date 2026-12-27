@@ -99,6 +99,7 @@ class Group:
         self.s = signs(name, d)
         self.bits, self.alpha = None, None      # None = float activations (rotated GEMM in float)
         self.mode = "off"                       # off | collect | quant
+        self.plain = False                      # quant mode in the model's own basis: float codes (formats.py)
         self.H = None; self.n = 0; self.samples = []; self.buf = []; self.nbuf = 0
         self._last = None; self.fan = 0; self._left = 0; self._seen = None
     def collect(self, x):
@@ -121,17 +122,17 @@ class Group:
             xr = self._last[1]; self._left -= 1
             if self._left <= 0: self._last = None
             return xr
-        xr = rotate(x, self.s)
         if self.mode == "quant" and self.bits:
-            codes, step = quant_rows(xr, self.alpha, self.bits)
-            xr = codes * step
+            from formats import encode
+            _, step, codes = encode(self, x); xr = codes * step
+        else: xr = x if self.plain else rotate(x, self.s)
         self._left = self.fan - 1
         self._last = (x, xr) if self._left > 0 else None
         return xr
 
 class QLinear(nn.Module):
-    """A language-model linear as an integer GEMM. `weight` holds codes * row scale in the rotated basis (values on
-    the integer grid); with group.mode == 'off' the original float linear runs, and with 'rotated' the float weight on
+    """A language-model linear as a GEMM of codes. `qweight` holds the values they stand for (integers: codes * row scale
+    in the rotated basis; floats: formats.weight, in the model's own); with group.mode == 'off' the original float linear runs, and with 'rotated' the float weight on
     the rotated input, which must reproduce it."""
     def __init__(self, lin, group, name):
         super().__init__()
@@ -144,7 +145,7 @@ class QLinear(nn.Module):
             if g._seen != id(x): g.collect(x); g._seen = id(x)
             return self.lin(x)
         xr = g(x)
-        if self.qweight is None: return F.linear(xr, rotate_weight(self.lin.weight, g.s))
+        if self.qweight is None: return F.linear(xr, self.lin.weight if g.plain else rotate_weight(self.lin.weight, g.s))
         return F.linear(xr, self.qweight)
 
 GROUP_OF = {"conv.in_proj": "conv_in", "conv.out_proj": "conv_out", "feed_forward.w1": "ffn_in", "feed_forward.w3": "ffn_in",

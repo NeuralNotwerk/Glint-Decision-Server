@@ -1,0 +1,30 @@
+// Float codes: the E4M3 value nearest to x / step (the step is rmsnorm.comp's -DROWMAX form), ties to
+// the even code, magnitudes limited to 448, zero always the byte 0x00. No rotation.
+//   default   E4M3 bytes, four a word
+//   -DHALF    the same values as float16, two a word (every E4M3 value is exact in float16)
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols, kw; } p; // kw: words per code row
+layout(binding = 0) readonly buffer X { FV4 x4[]; };
+layout(binding = 1) readonly buffer S { float step_[]; };
+layout(binding = 2) writeonly buffer C { uint codes[]; };
+void main() {
+    const uint q = gl_GlobalInvocationID.x, row = gl_GlobalInvocationID.y;
+    if (q >= p.cols / 4) return;
+    const vec4 v = vec4(x4[row * (p.cols / 4) + q]) / step_[row];
+    const uvec4 u = floatBitsToUint(v), a = min(u & 0x7fffffffu, uvec4(0x43e00000u)); // 448
+    const uvec4 normal = ((a + 0x7ffffu + ((a >> 20) & 1u)) >> 20) - (120u << 3);
+    const uvec4 sub = uvec4(roundEven(uintBitsToFloat(a) * 512.0)); // below 2^-6: multiples of 2^-9
+    const uvec4 c = mix(sub, normal, greaterThanEqual(a, uvec4(0x3c800000u)));
+    const uvec4 sign = mix(uvec4(0), u & 0x80000000u, notEqual(c, uvec4(0)));
+#ifdef HALF
+    const vec4 m = mix(vec4(c) * 0.001953125, uintBitsToFloat((c + (120u << 3)) << 20), greaterThanEqual(c, uvec4(8)));
+    const vec4 f = uintBitsToFloat(floatBitsToUint(m) | sign);
+    codes[row * p.kw + q * 2] = packHalf2x16(f.xy);
+    codes[row * p.kw + q * 2 + 1] = packHalf2x16(f.zw);
+#else
+    const uvec4 b = c | (sign >> 24);
+    codes[row * p.kw + q] = b.x | (b.y << 8) | (b.z << 16) | (b.w << 24);
+#endif
+}

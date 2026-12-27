@@ -1,0 +1,105 @@
+{
+ "model": "strands",
+ "family": "strands",
+ "doc": "docs/strands.md",
+ "evaluation": "699 answers of held-out real requests",
+ "reference": "the release in float32",
+ "builds": {
+  "w8a8": {
+   "source": "docs/strands.md"
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 16 threads",
+   "verdict": "slow",
+   "against": "float32",
+   "mean": 0.005,
+   "p99": 0.02,
+   "max": 0.032,
+   "changed": 4,
+   "speed": "176 tokens/s",
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0049,
+   "p99": 0.023,
+   "max": 0.033,
+   "changed": 5,
+   "speed": "11,892 tokens/s",
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0048,
+   "p99": 0.021,
+   "max": 0.033,
+   "changed": 3,
+   "speed": "13,076 tokens/s",
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.005,
+   "p99": 0.022,
+   "max": 0.027,
+   "changed": 5,
+   "speed": "18,789 tokens/s",
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0048,
+   "p99": 0.022,
+   "max": 0.032,
+   "changed": 3,
+   "speed": "5,917 tokens/s",
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0048,
+   "p99": 0.021,
+   "max": 0.032,
+   "changed": 6,
+   "speed": "5,267 tokens/s",
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0051,
+   "p99": 0.021,
+   "max": 0.035,
+   "changed": 9,
+   "speed": "6,534 tokens/s",
+   "source": "docs/strands.md"
+  }
+ ]
+}

@@ -216,3 +216,11 @@ together, and nothing about the accuracy of a real build.
 - Speed: nothing is measured.
 - Pictures on a real 8-bit file: the tower and prompts are checked against the
   release, the whole path on a small model.
+
+## Builds: H2O-Lightning-4B
+
+Written by `scripts/builds_matrix.py` from `docs/results/h2o.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:h2o -->
+No build yet: its real model is not calibrated yet.
+<!-- /builds:h2o -->

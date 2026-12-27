@@ -205,6 +205,14 @@ Run on an Arc Pro B70, 2026-12-26: `backend_conformance` 21 of 21, `plain_attent
 `nemotron_graph` at stages and blocks, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
+## Float codes (fp8, mxfp8, mxfp4, nvfp4): never run on a card
+
+`GLINT_FEATURE_FLOAT_CODES`. Xe2's `dpas` takes no 8-bit or 4-bit float, so both operands are held as float16, where every value
+of every format is exact: the weight is widened once at upload (`../glint_float8.h`), the activations by the E4M3 quantizer
+(`quantize_e4m3`, `gsk_quant.hpp`). The product is the integer kernel's tiling with `PT::fp16` and float32 sums. It loads all six
+formats, at 16 bits a weight on the card. Expect the float16 rate, 1/1.7 to 1/1.9 of int8 on this hardware. Compiled just in
+time as shipped, and ahead of time for bmg-g21 as a check: the float product compiles without spilling registers.
+
 ## Pictures and video (ABI feature level 3)
 
 `gsk_vision.hpp`: the six vision operations and float32 buffers (`glint_buffer_alloc_f32`), in

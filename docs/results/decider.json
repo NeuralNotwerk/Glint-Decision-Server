@@ -1,0 +1,105 @@
+{
+ "model": "decider",
+ "family": "decider",
+ "doc": "docs/decider.md",
+ "evaluation": "251 answers of held-out real requests, at the calibrated temperature 3.185; decisions changed at either temperature",
+ "reference": "the release in float32",
+ "builds": {
+  "w8a8": {
+   "source": "docs/decider.md"
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 16 threads",
+   "verdict": "slow",
+   "against": "float32",
+   "mean": 0.0059,
+   "p99": 0.036,
+   "max": 0.042,
+   "changed": 4,
+   "speed": "229 tokens/s",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0057,
+   "p99": 0.028,
+   "max": 0.039,
+   "changed": 2,
+   "speed": "11,262 tokens/s",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0057,
+   "p99": 0.031,
+   "max": 0.041,
+   "changed": 1,
+   "speed": "12,663 tokens/s",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.006,
+   "p99": 0.037,
+   "max": 0.061,
+   "changed": 1,
+   "speed": "18,827 tokens/s",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0058,
+   "p99": 0.026,
+   "max": 0.041,
+   "changed": 3,
+   "speed": "5,590 tokens/s",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0056,
+   "p99": 0.028,
+   "max": 0.056,
+   "changed": 0,
+   "speed": "5,233 tokens/s",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0056,
+   "p99": 0.027,
+   "max": 0.043,
+   "changed": 1,
+   "speed": "6,275 tokens/s",
+   "source": "docs/decider.md"
+  }
+ ]
+}

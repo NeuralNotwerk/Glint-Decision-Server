@@ -204,3 +204,11 @@ count in it) and 16.6 GB for the release's class.
 - Inputs beyond 16,384 tokens, where the query scale starts, are covered by
   the prompt check, by the operation's test and by the small model (which
   starts at 16), not by a run of the real model.
+
+## Builds: Nemotron-3.5-Decision-8B
+
+Written by `scripts/builds_matrix.py` from `docs/results/nemotron.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:nemotron -->
+No build yet: its real model is not calibrated yet.
+<!-- /builds:nemotron -->
