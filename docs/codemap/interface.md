@@ -6,8 +6,9 @@ The host (`src/backend.rs`) loads one backend library at run time and looks up e
 `kernels/glint_backend.h` by name, so no call graph shows this boundary. One row per interface function:
 
 - **Header**: line of the declaration in `kernels/glint_backend.h`, and its section there.
-- **Level**: the feature level whose table the host resolves it into (`Fns`, `Fns2`, `Fns3`). Level 1 is
-  required of every library; a library without level 2 or 3 still loads and serves what it has.
+- **Level**: the feature level whose table the host resolves it into (`Fns`, `Fns2`, `Fns3`, `FnsEncoder`).
+  Level 1 is required of every library; a library without the later ones still loads and serves what it has.
+  `optional`: looked up by itself or with the few functions of its section, at no feature level.
 - **Host**: the functions in `src/backend.rs` that call it (`name:line`). Find their callers in
   `server.mmd`.
 - **Backend columns**: `file:line` of the definition under `kernels/<backend>/`. Empty means the
@@ -126,61 +127,61 @@ The host (`src/backend.rs`) loads one backend library at run time and looks up e
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_buffer_alloc_f32` | 988 |  |  | `glint_cpu.cpp:449` | `glint_sycl.cpp:420` | `glint_hip.hip:390` | `glint_cuda.cu:918` | `glint_vulkan.cpp:1320` | `glint_metal.mm:702` |
+| `glint_buffer_alloc_f32` | 988 | optional | `buffer_f32:1329` | `glint_cpu.cpp:449` | `glint_sycl.cpp:420` | `glint_hip.hip:390` | `glint_cuda.cu:918` | `glint_vulkan.cpp:1320` | `glint_metal.mm:702` |
 
 ## A pointer graph with a layer norm in front of its head
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_graph_create_pointer_layernorm` | 1007 |  |  | `glint_cpu.cpp:1491` | `glint_sycl.cpp:1527` | `glint_hip.hip:1494` | `glint_cuda.cu:1751` | `glint_vulkan.cpp:2268` | `glint_metal.mm:1608` |
+| `glint_graph_create_pointer_layernorm` | 1007 | optional | `graph_pointer:1812` | `glint_cpu.cpp:1491` | `glint_sycl.cpp:1527` | `glint_hip.hip:1494` | `glint_cuda.cu:1751` | `glint_vulkan.cpp:2268` | `glint_metal.mm:1608` |
 
 ## A whole forward that also returns hidden states from between the blocks
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_graph_run_taps` | 1036 |  |  | `glint_cpu.cpp:1512` |  |  | `glint_cuda.cu:1775` | `glint_vulkan.cpp:2044` | `glint_metal.mm:1629` |
+| `glint_graph_run_taps` | 1036 | optional | `graph_run_taps:1979` | `glint_cpu.cpp:1512` |  |  | `glint_cuda.cu:1775` | `glint_vulkan.cpp:2044` | `glint_metal.mm:1629` |
 
 ## Pre-norm causal convolution trunks (optional; append-only)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_conv_gate_branch` | 1061 |  |  | `glint_cpu.cpp:1067` | `glint_sycl.cpp:1055` | `glint_hip.hip:1173` | `glint_cuda.cu:1174` | `glint_vulkan.cpp:1562` | `glint_metal.mm:900` |
+| `glint_conv_gate_branch` | 1061 | optional | `conv_gate_branch:1560` | `glint_cpu.cpp:1067` | `glint_sycl.cpp:1055` | `glint_hip.hip:1173` | `glint_cuda.cu:1174` | `glint_vulkan.cpp:1562` | `glint_metal.mm:900` |
 
 ## Attention without Q/K norms, gate or a derived frequency (append-only,
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_attention_prepare_table` | 1115 |  |  | `glint_cpu.cpp:990` | `glint_sycl.cpp:1284` | `glint_hip.hip:1151` | `glint_cuda.cu:1364` | `glint_vulkan.cpp:2191` | `glint_metal.mm:946` |
+| `glint_attention_prepare_table` | 1115 | optional | `attention_prepare_table:1520` | `glint_cpu.cpp:990` | `glint_sycl.cpp:1284` | `glint_hip.hip:1151` | `glint_cuda.cu:1364` | `glint_vulkan.cpp:2191` | `glint_metal.mm:946` |
 
 ## The encoder section (append-only; GLINT_ABI_VERSION stays 1)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_activate` | 1216 | 3 | `activate:1597` | `glint_cpu.cpp:1747` | `glint_sycl.cpp:1632` | `glint_hip.hip:1595` | `glint_cuda.cu:2099` | `glint_vulkan.cpp:2555` | `glint_metal.mm:1336` |
-| `glint_graph_create_scorer` | 1283 | 3 | `graph_scorer:1613` | `glint_cpu.cpp:1769` | `glint_sycl.cpp:1648` | `glint_hip.hip:1613` | `glint_cuda.cu:2117` | `glint_vulkan.cpp:2574` | `glint_metal.mm:1710` |
-| `glint_graph_run_scorer` | 1304 | 3 | `graph_run_scorer:1639` | `glint_cpu.cpp:1780` | `glint_sycl.cpp:1652` | `glint_hip.hip:1617` | `glint_cuda.cu:2129` | `glint_vulkan.cpp:2586` | `glint_metal.mm:1721` |
+| `glint_activate` | 1216 | 4 | `activate:1597` | `glint_cpu.cpp:1747` | `glint_sycl.cpp:1632` | `glint_hip.hip:1595` | `glint_cuda.cu:2099` | `glint_vulkan.cpp:2555` | `glint_metal.mm:1336` |
+| `glint_graph_create_scorer` | 1283 | 4 | `graph_scorer:1613` | `glint_cpu.cpp:1769` | `glint_sycl.cpp:1648` | `glint_hip.hip:1613` | `glint_cuda.cu:2117` | `glint_vulkan.cpp:2574` | `glint_metal.mm:1710` |
+| `glint_graph_run_scorer` | 1304 | 4 | `graph_run_scorer:1639` | `glint_cpu.cpp:1780` | `glint_sycl.cpp:1652` | `glint_hip.hip:1617` | `glint_cuda.cu:2129` | `glint_vulkan.cpp:2586` | `glint_metal.mm:1721` |
 
 ## Audio encoders (append-only, optional: no feature level)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_conv2d_depthwise` | 1335 | 3 | `conv2d_depthwise:1873` | `glint_cpu.cpp:1791` | `glint_sycl.cpp:1535` | `glint_hip.hip:1508` | `glint_cuda.cu:2009` | `glint_vulkan.cpp:2456` | `glint_metal.mm:1320` |
-| `glint_silu` | 1340 |  |  | `glint_cpu.cpp:1883` | `glint_sycl.cpp:1618` | `glint_hip.hip:1531` | `glint_cuda.cu:2033` | `glint_vulkan.cpp:2479` | `glint_metal.mm:1134` |
+| `glint_conv2d_depthwise` | 1335 | optional | `conv2d_depthwise:1873` | `glint_cpu.cpp:1791` | `glint_sycl.cpp:1535` | `glint_hip.hip:1508` | `glint_cuda.cu:2009` | `glint_vulkan.cpp:2456` | `glint_metal.mm:1320` |
+| `glint_silu` | 1340 | optional | `silu:1879` | `glint_cpu.cpp:1883` | `glint_sycl.cpp:1618` | `glint_hip.hip:1531` | `glint_cuda.cu:2033` | `glint_vulkan.cpp:2479` | `glint_metal.mm:1134` |
 
 ## Vision-language trunks with multi-axis positions (append-only, optional:
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_gelu_tanh` | 1377 | 3 | `gelu_tanh:1514` | `glint_cpu.cpp:1824` | `glint_sycl.cpp:1556` | `glint_hip.hip:1546` | `glint_cuda.cu:2049` | `glint_vulkan.cpp:2494` | `glint_metal.mm:1152` |
-| `glint_attention_prepare_axes` | 1387 |  |  | `glint_cpu.cpp:1838` | `glint_sycl.cpp:1572` | `glint_hip.hip:1562` | `glint_cuda.cu:2066` | `glint_vulkan.cpp:2510` | `glint_metal.mm:988` |
+| `glint_gelu_tanh` | 1377 | optional | `gelu_tanh:1514` | `glint_cpu.cpp:1824` | `glint_sycl.cpp:1556` | `glint_hip.hip:1546` | `glint_cuda.cu:2049` | `glint_vulkan.cpp:2494` | `glint_metal.mm:1152` |
+| `glint_attention_prepare_axes` | 1387 | optional | `attention_prepare_axes:1490` | `glint_cpu.cpp:1838` | `glint_sycl.cpp:1572` | `glint_hip.hip:1562` | `glint_cuda.cu:2066` | `glint_vulkan.cpp:2510` | `glint_metal.mm:988` |
 
 ## Float codes (append-only, optional: no feature level)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_weight_upload_float` | 1471 | 3 | `weight_float:1294` | `glint_cpu.cpp:375` | `glint_sycl.cpp:357` | `glint_hip.hip:331` | `glint_cuda.cu:839` | `glint_vulkan.cpp:1239` |  |
-| `glint_get_float_formats` | 1485 |  |  | `glint_cpu.cpp:390` | `glint_sycl.cpp:379` | `glint_hip.hip:343` | `glint_cuda.cu:854` | `glint_vulkan.cpp:1257` |  |
+| `glint_weight_upload_float` | 1471 | optional | `weight_float:1294` | `glint_cpu.cpp:375` | `glint_sycl.cpp:357` | `glint_hip.hip:331` | `glint_cuda.cu:839` | `glint_vulkan.cpp:1239` |  |
+| `glint_get_float_formats` | 1485 | optional | `float_formats:1164` | `glint_cpu.cpp:390` | `glint_sycl.cpp:379` | `glint_hip.hip:343` | `glint_cuda.cu:854` | `glint_vulkan.cpp:1257` |  |
 
-## Declared in the header but not resolved by the host
+## Declared in the header, never looked up by the host
 
-`glint_graph_load`, `glint_buffer_alloc_f32`, `glint_graph_create_pointer_layernorm`, `glint_graph_run_taps`, `glint_conv_gate_branch`, `glint_attention_prepare_table`, `glint_silu`, `glint_attention_prepare_axes`, `glint_get_float_formats`
+`glint_graph_load`

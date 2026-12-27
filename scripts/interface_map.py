@@ -40,22 +40,27 @@ for i, line in enumerate(header):
 
 # The host: which table a symbol is resolved into, and the Device method that calls it.
 host = read("src/backend.rs")
-table_of, field_of, table = {}, {}, ""
+table_of, field_of, table, optional = {}, {}, "", set()
 for line in host:
-    t = re.search(r"\b(Fns\d?) \{", line)
+    t = re.search(r"\b(Fns\w*) \{", line)
     if t and "struct" not in line:
         table = t.group(1)
-    m = re.search(r"(\w+): sym!\(\w+, \"(glint_[a-z0-9_]+)\"\)", line)
-    if m:
+    for m in re.finditer(r"(\w+): sym!\(\w+, \"(glint_[a-z0-9_]+)\"\)", line):
         field_of[m.group(2)] = m.group(1)
         table_of[m.group(2)] = table
-LEVEL = {"Fns": "1", "Fns2": "2", "Fns3": "3"}
+    # looked up on its own: the library may lack it
+    m = re.search(r"(\w+)(?::| =) lib\.get::<.*>\(b\"(glint_[a-z0-9_]+)\\0\"\)\.ok\(\)", line)
+    if m:
+        field_of[m.group(2)] = m.group(1)
+        optional.add(m.group(1))
+LEVEL = {"Fns": "1", "Fns2": "2", "Fns3": "3", "FnsEncoder": "4"}      # any other is optional
 callers, current = {}, ""
 for i, line in enumerate(host):
     f = re.match(r"\s*(?:pub(?:\(crate\))? )?(?:unsafe )?fn (\w+)", line)
     if f:
         current = f"{f.group(1)}:{i + 1}"
-    for field in re.findall(r"\.(\w+)\)\(", line):
+    taken = [f for f in re.findall(r"\.(\w+)\b(?!\.is_|\()", line) if f in optional]
+    for field in re.findall(r"\.(\w+)\)\(", line) + taken:
         callers.setdefault(field, [])
         if current and current not in callers[field]:
             callers[field].append(current)
@@ -84,7 +89,7 @@ for name, line, sec in functions:
     field = field_of.get(name)
     who = ", ".join(f"`{c}`" for c in callers.get(field, [])[:4]) if field else ""
     cells = [defined[b].get(name, "") for b in BACKENDS]
-    rows.append((name, line, sec, LEVEL.get(table_of.get(name, ""), ""), who, cells))
+    rows.append((name, line, sec, LEVEL.get(table_of.get(name, ""), "optional" if field else ""), who, cells))
 
 with open(out, "w", encoding="utf-8") as f:
     w = f.write
@@ -93,8 +98,9 @@ with open(out, "w", encoding="utf-8") as f:
     w("The host (`src/backend.rs`) loads one backend library at run time and looks up each function of\n"
       "`kernels/glint_backend.h` by name, so no call graph shows this boundary. One row per interface function:\n\n"
       "- **Header**: line of the declaration in `kernels/glint_backend.h`, and its section there.\n"
-      "- **Level**: the feature level whose table the host resolves it into (`Fns`, `Fns2`, `Fns3`). Level 1 is\n"
-      "  required of every library; a library without level 2 or 3 still loads and serves what it has.\n"
+      "- **Level**: the feature level whose table the host resolves it into (`Fns`, `Fns2`, `Fns3`, `FnsEncoder`).\n"
+      "  Level 1 is required of every library; a library without the later ones still loads and serves what it has.\n"
+      "  `optional`: looked up by itself or with the few functions of its section, at no feature level.\n"
       "- **Host**: the functions in `src/backend.rs` that call it (`name:line`). Find their callers in\n"
       "  `server.mmd`.\n"
       "- **Backend columns**: `file:line` of the definition under `kernels/<backend>/`. Empty means the\n"
@@ -110,6 +116,6 @@ with open(out, "w", encoding="utf-8") as f:
     stray = sorted({n for b in BACKENDS for n in defined[b]} - {r[0] for r in rows})
     unresolved = [r[0] for r in rows if r[0] not in field_of]
     if unresolved:
-        w("\n## Declared in the header but not resolved by the host\n\n" + ", ".join(f"`{n}`" for n in unresolved) + "\n")
+        w("\n## Declared in the header, never looked up by the host\n\n" + ", ".join(f"`{n}`" for n in unresolved) + "\n")
     if stray:
         w("\n## Defined in a backend but not declared in the header\n\n" + ", ".join(f"`{n}`" for n in stray) + "\n")
