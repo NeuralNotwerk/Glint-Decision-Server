@@ -20,6 +20,7 @@ A family states how it uses the trunk in one `Use`:
 | `decider` | causal | one branched sequence | vocabulary rows (option letters) |
 | `intern` | causal | one chain, every question in it | vocabulary rows (answer symbols) |
 | `sensenova` | every row sees every row | one chain a question | a head of 255 rows of its own |
+| `d3` | every row sees every row, or causal, as the release says | one chain a question | a head of 255 rows of its own |
 | `pplx` | every row sees every row | one chain a question, or one for all its questions, as the release's prompt version says | a head of 255 rows of its own |
 | `h2o` | every row sees every row | one chain a question, some read twice | vocabulary rows (option letters), and the hidden state at four depths |
 
@@ -88,6 +89,7 @@ and `Tokenizer::split_as_qwen2` gives the older ones:
 | Intern-Decision | yes | 5.14.1 | the older split |
 | h2o-lightning | yes | 5.19.0, from a folder naming no model class | the file |
 | SenseNova-Decision | yes | 5.13.1 | the older split |
+| d3 | yes | 5.17.0 | the older split, and the tokens only `tokenizer_config.json` lists (`with_added_tokens`) |
 | pplx-decider-flash, gavel-1-flash | yes | 5.17.0 | the older split |
 | THX-02, LemonDecider | no | 5.17.0 | the older split (the same) |
 

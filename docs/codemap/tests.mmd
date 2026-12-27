@@ -181,22 +181,24 @@ flowchart LR
   N175["glint_decision_server::tests::qwen35_graph::close"]
   N176["glint_decision_server::tests::qwen35_graph::same"]
   N177["glint_decision_server::tests::qwen35_graph::every_level"]
-  N178["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:207"]
+  N178["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:210"]
   N179["glint_decision_server::tests::qwen35_graph::branched"]
   N180["glint_decision_server::tests::qwen35_graph::group"]
   N181["glint_decision_server::tests::qwen35_graph::both_ways"]
   N182["glint_decision_server::tests::qwen35_graph::chain"]
   N183["glint_decision_server::tests::qwen35_graph::decider4b_branched_with_a_pointer_head"]
   N184["glint_decision_server::tests::qwen35_graph::sensenova_full_attention_with_a_head_of_its_own"]
-  N185["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:300"]
+  N185["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:303"]
   N186["glint_decision_server::tests::qwen35_graph::pplx_several_questions_read_from_one_sequence"]
-  N187["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:316"]
-  N188["glint_decision_server::tests::qwen35_graph::decider_branched_read_from_the_vocabulary"]
-  N189["glint_decision_server::tests::qwen35_graph::intern_one_chain_read_at_several_places"]
-  N190["glint_decision_server::tests::qwen35_graph::strands_pointer_head_behind_a_layer_norm"]
-  N191["glint_decision_server::tests::qwen35_graph::h2o_full_attention_with_the_hidden_state_between_layers"]
-  N192["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:394"]
-  N193["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N187["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:319"]
+  N188["glint_decision_server::tests::qwen35_graph::d3_full_or_causal_attention_with_a_code_matrix"]
+  N189["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:341"]
+  N190["glint_decision_server::tests::qwen35_graph::decider_branched_read_from_the_vocabulary"]
+  N191["glint_decision_server::tests::qwen35_graph::intern_one_chain_read_at_several_places"]
+  N192["glint_decision_server::tests::qwen35_graph::strands_pointer_head_behind_a_layer_norm"]
+  N193["glint_decision_server::tests::qwen35_graph::h2o_full_attention_with_the_hidden_state_between_layers"]
+  N194["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:416"]
+  N195["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N2 --> N1
   N3 --> N1
@@ -485,25 +487,29 @@ flowchart LR
   N186 --> N182
   N186 -->|3x| N187
   N186 --> N176
+  N188 -->|2x| N174
   N188 --> N177
   N188 --> N182
-  N188 --> N181
-  N189 --> N177
-  N189 --> N182
-  N189 --> N175
+  N188 -->|3x| N189
   N190 --> N177
+  N190 --> N182
   N190 --> N181
-  N190 -->|2x| N165
-  N190 --> N174
-  N190 -->|2x| N171
-  N190 --> N163
-  N191 --> N182
   N191 --> N177
-  N191 -->|2x| N165
-  N191 --> N174
-  N191 --> N171
-  N191 -->|2x| N192
-  N191 --> N163
+  N191 --> N182
+  N191 --> N175
+  N192 --> N177
+  N192 --> N181
+  N192 -->|2x| N165
+  N192 --> N174
+  N192 -->|2x| N171
+  N192 --> N163
+  N193 --> N182
+  N193 --> N177
+  N193 -->|2x| N165
+  N193 --> N174
+  N193 --> N171
+  N193 -->|2x| N194
+  N193 --> N163
   N24 -->|?2x| N34
   N24 -->|?2x| N56
   N24 -->|?2x| N72
@@ -548,43 +554,44 @@ flowchart LR
   N122 -->|?2x| N116
   N140 -->|?| N135
   N141 -->|?2x| N135
-  N193 -->|entry| N2
-  N193 -->|entry| N3
-  N193 -->|entry| N5
-  N193 -->|entry| N6
-  N193 -->|entry| N23
-  N193 -->|entry| N24
-  N193 -->|entry| N25
-  N193 -->|entry| N26
-  N193 -->|entry| N27
-  N193 -->|entry| N29
-  N193 -->|entry| N33
-  N193 -->|entry| N45
-  N193 -->|entry| N46
-  N193 -->|entry| N48
-  N193 -->|entry| N50
-  N193 -->|entry| N51
-  N193 -->|entry| N55
-  N193 -->|entry| N68
-  N193 -->|entry| N71
-  N193 -->|entry| N80
-  N193 -->|entry| N81
-  N193 -->|entry| N82
-  N193 -->|entry| N87
-  N193 -->|entry| N90
-  N193 -->|entry| N91
-  N193 -->|entry| N108
-  N193 -->|entry| N110
-  N193 -->|entry| N126
-  N193 -->|entry| N130
-  N193 -->|entry| N145
-  N193 -->|entry| N157
-  N193 -->|entry| N158
-  N193 -->|entry| N160
-  N193 -->|entry| N183
-  N193 -->|entry| N184
-  N193 -->|entry| N186
-  N193 -->|entry| N188
-  N193 -->|entry| N189
-  N193 -->|entry| N190
-  N193 -->|entry| N191
+  N195 -->|entry| N2
+  N195 -->|entry| N3
+  N195 -->|entry| N5
+  N195 -->|entry| N6
+  N195 -->|entry| N23
+  N195 -->|entry| N24
+  N195 -->|entry| N25
+  N195 -->|entry| N26
+  N195 -->|entry| N27
+  N195 -->|entry| N29
+  N195 -->|entry| N33
+  N195 -->|entry| N45
+  N195 -->|entry| N46
+  N195 -->|entry| N48
+  N195 -->|entry| N50
+  N195 -->|entry| N51
+  N195 -->|entry| N55
+  N195 -->|entry| N68
+  N195 -->|entry| N71
+  N195 -->|entry| N80
+  N195 -->|entry| N81
+  N195 -->|entry| N82
+  N195 -->|entry| N87
+  N195 -->|entry| N90
+  N195 -->|entry| N91
+  N195 -->|entry| N108
+  N195 -->|entry| N110
+  N195 -->|entry| N126
+  N195 -->|entry| N130
+  N195 -->|entry| N145
+  N195 -->|entry| N157
+  N195 -->|entry| N158
+  N195 -->|entry| N160
+  N195 -->|entry| N183
+  N195 -->|entry| N184
+  N195 -->|entry| N186
+  N195 -->|entry| N188
+  N195 -->|entry| N190
+  N195 -->|entry| N191
+  N195 -->|entry| N192
+  N195 -->|entry| N193

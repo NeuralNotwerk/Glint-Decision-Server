@@ -63,6 +63,10 @@
 //!    by a small scorer at one marker token per option). Nothing is shared
 //!    between questions: each is a sequence of its own. It needs the
 //!    ABI's encoder section; `docs/laya.md`.
+//!  - `d3` (vllm-sr/d3-mini and the releases of its format, d3-nano, -lite,
+//!    -edge and grafanalabs/gavel-1-nano: a chat prompt with one-token option
+//!    codes, the same trunk use as `sensenova`, a 255-row code matrix). Text
+//!    requests only. `docs/d3.md`.
 //!
 //! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
 //! above but `d1`, `lfm2`, `nemotron` and `laya` runs on, and what those families share (`docs/qwen35.md`).
@@ -72,6 +76,7 @@
 //! the server.
 
 pub mod d1;
+pub mod d3;
 pub mod decider;
 pub mod decider4b;
 pub mod h2o;
@@ -236,7 +241,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 11] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &pplx::Pplx, &lfm2::Lfm2, &nemotron::Nemotron, &laya::Laya];
+static FAMILIES: [&dyn Family; 12] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &pplx::Pplx, &lfm2::Lfm2, &nemotron::Nemotron, &laya::Laya, &d3::D3];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -293,6 +298,8 @@ mod tests {
         assert!(e(&manifest(r#", "family": "sensenova", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "pplx", "arch": {"model_type": "pplx_decider"}"#), None).unwrap().name(), "pplx");
         assert!(e(&manifest(r#", "family": "pplx", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "d3", "arch": {"model_type": "qwen3_5"}"#), None).unwrap().name(), "d3");
+        assert!(e(&manifest(r#", "family": "d3", "arch": {"model_type": "qwen3_vl"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider");
         assert!(e(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "intern", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "intern");

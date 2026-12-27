@@ -19,6 +19,7 @@ describe that commit. Read the smallest map that covers what you are about to ch
 | `docs/codemap/family-qwen35.mmd` | The Qwen3.5 trunk (`src/family/qwen35`) that every family below runs on, and who calls it. |
 | `docs/codemap/family-decider4b.mmd` | The Decider-4B family and its direct neighbours. |
 | `docs/codemap/family-sensenova.mmd` | The SenseNova family and its direct neighbours. |
+| `docs/codemap/family-d3.mmd` | The d3 family and its direct neighbours. |
 | `docs/codemap/family-decider.mmd` | The decider family (Mapika/decider-2b) and its direct neighbours. |
 | `docs/codemap/family-intern.mmd` | The Intern-Decision family and its direct neighbours. |
 | `docs/codemap/family-strands.mmd` | The Strands Decider family and its direct neighbours. |

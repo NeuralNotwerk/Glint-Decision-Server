@@ -4,288 +4,292 @@
 %% missing entry is not proof that nothing calls in.
 flowchart LR
   N0["glint_decision_server::d1q::SafeTensors::f32"]
-  N1["glint_decision_server::family::decider4b::&lt;Decider4b as Family&gt;::answer_holds"]
-  N2["glint_decision_server::family::h2o::answer::normalise"]
-  N3["glint_decision_server::family::h2o::answer::argmax"]
-  N4["glint_decision_server::family::h2o::answer::softmax"]
-  N5["glint_decision_server::family::h2o::answer::label_logs"]
-  N6["glint_decision_server::family::h2o::answer::read"]
-  N7["glint_decision_server::family::h2o::answer::average"]
-  N8["glint_decision_server::family::h2o::answer::at_one"]
-  N9["glint_decision_server::family::h2o::answer::features"]
-  N10["glint_decision_server::family::h2o::answer::half"]
-  N11["glint_decision_server::family::h2o::answer::Head::load"]
-  N12["glint_decision_server::family::h2o::answer::Head::number"]
-  N13["glint_decision_server::family::h2o::answer::Head::double"]
-  N14["glint_decision_server::family::h2o::answer::Head::check"]
-  N15["glint_decision_server::family::h2o::answer::Head::z"]
-  N16["glint_decision_server::family::h2o::answer::Head::apply"]
-  N17["glint_decision_server::family::h2o::answer::commit"]
-  N18["glint_decision_server::family::h2o::answer::idk_option"]
-  N19["glint_decision_server::family::h2o::answer::says"]
-  N20["glint_decision_server::family::h2o::answer::abstain"]
-  N21["glint_decision_server::family::h2o::answer::share"]
-  N22["glint_decision_server::family::h2o::answer::Rule&lt;'_&gt;::answer"]
-  N23["glint_decision_server::family::h2o::answer::tests::half_precision_rounds_as_numpy_does"]
-  N24["glint_decision_server::family::h2o::answer::tests::the_floor_never_changes_a_side"]
-  N25["glint_decision_server::family::h2o::answer::tests::i_dont_know"]
-  N26["glint_decision_server::family::h2o::answer::tests::o"]
-  N27["glint_decision_server::family::h2o::answer::tests::the_answers_are_the_releases"]
-  N28["glint_decision_server::family::h2o::answer::tests::doubles"]
-  N29["glint_decision_server::family::h2o::answer::tests::floats"]
-  N30["glint_decision_server::family::h2o::answer::tests::again"]
-  N31["glint_decision_server::family::h2o::arch"]
-  N32["glint_decision_server::family::h2o::settings"]
-  N33["glint_decision_server::family::h2o::uses"]
-  N34["glint_decision_server::family::h2o::&lt;H2o as Family&gt;::name"]
-  N35["glint_decision_server::family::h2o::&lt;H2o as Family&gt;::architectures"]
-  N36["glint_decision_server::family::h2o::&lt;H2o as Family&gt;::text"]
-  N37["glint_decision_server::family::h2o::&lt;H2o as Family&gt;::answer_holds"]
-  N38["glint_decision_server::family::h2o::&lt;H2o as Family&gt;::load"]
-  N39["glint_decision_server::family::h2o::&lt;Tokenizer as Codec&gt;::encode"]
-  N40["glint_decision_server::family::h2o::&lt;Tokenizer as Codec&gt;::decode"]
-  N41["glint_decision_server::family::h2o::&lt;H2oText as Text&gt;::prepare"]
-  N42["glint_decision_server::family::h2o::&lt;H2oText as Text&gt;::max_tokens"]
-  N43["glint_decision_server::family::h2o::&lt;H2oText as Text&gt;::limit_tokens"]
-  N44["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::level"]
-  N45["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::device"]
-  N46["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::linear"]
-  N47["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::linear_names"]
-  N48["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::probabilities"]
-  N49["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::pass"]
-  N50["glint_decision_server::family::h2o::prompt::Codec::encode"]
-  N51["glint_decision_server::family::h2o::prompt::Codec::decode"]
-  N52["glint_decision_server::family::h2o::prompt::space"]
-  N53["glint_decision_server::family::h2o::prompt::strip"]
-  N54["glint_decision_server::family::h2o::prompt::rstrip"]
-  N55["glint_decision_server::family::h2o::prompt::quote_controls"]
-  N56["glint_decision_server::family::h2o::prompt::truthy"]
-  N57["glint_decision_server::family::h2o::prompt::render_state"]
-  N58["glint_decision_server::family::h2o::prompt::render_instructions"]
-  N59["glint_decision_server::family::h2o::prompt::blank"]
-  N60["glint_decision_server::family::h2o::prompt::noul_options"]
-  N61["glint_decision_server::family::h2o::prompt::own"]
-  N62["glint_decision_server::family::h2o::prompt::option_text"]
-  N63["glint_decision_server::family::h2o::prompt::positive_index"]
-  N64["glint_decision_server::family::h2o::prompt::invalid"]
-  N65["glint_decision_server::family::h2o::prompt::ask"]
-  N66["glint_decision_server::family::h2o::prompt::bad"]
-  N67["glint_decision_server::family::h2o::prompt::base64_picture"]
-  N68["glint_decision_server::family::h2o::prompt::six"]
-  N69["glint_decision_server::family::h2o::prompt::data_uri"]
-  N70["glint_decision_server::family::h2o::prompt::holds_picture"]
-  N71["glint_decision_server::family::h2o::prompt::text"]
-  N72["glint_decision_server::family::h2o::prompt::options_of_request"]
-  N73["glint_decision_server::family::h2o::prompt::field"]
-  N74["glint_decision_server::family::h2o::prompt::both"]
-  N75["glint_decision_server::family::h2o::prompt::parse"]
-  N76["glint_decision_server::family::h2o::prompt::common_prefix"]
-  N77["glint_decision_server::family::h2o::prompt::sequence"]
-  N78["glint_decision_server::family::h2o::prompt::cut_state"]
-  N79["glint_decision_server::family::h2o::prompt::part"]
-  N80["glint_decision_server::family::h2o::prompt::pack"]
-  N81["glint_decision_server::family::h2o::prompt::chat"]
-  N82["glint_decision_server::family::h2o::prompt::user"]
-  N83["glint_decision_server::family::h2o::prompt::tests::&lt;Chars as Codec&gt;::encode"]
-  N84["glint_decision_server::family::h2o::prompt::tests::&lt;Chars as Codec&gt;::decode"]
-  N85["glint_decision_server::family::h2o::prompt::tests::text"]
-  N86["glint_decision_server::family::h2o::prompt::tests::the_prompt_is_the_releases"]
-  N87["glint_decision_server::family::h2o::prompt::tests::control_spellings_are_quoted_longest_first"]
-  N88["glint_decision_server::family::h2o::prompt::tests::yes_no_options_and_which_of_them_is_yes"]
-  N89["glint_decision_server::family::h2o::prompt::tests::o"]
-  N90["glint_decision_server::family::h2o::prompt::tests::a_long_state_keeps_its_ends_and_a_long_prompt_is_refused"]
-  N91["glint_decision_server::family::h2o::prompt::tests::ask"]
-  N92["glint_decision_server::family::h2o::prompt::tests::pictures_are_refused_and_text_like_them_is_not"]
-  N93["glint_decision_server::family::h2o::prompt::tests::what_the_release_offers_and_gds_does_not_is_refused"]
-  N94["glint_decision_server::family::h2o::prompt::tests::body"]
-  N95["glint_decision_server::family::h2o::settings::Mode::name"]
-  N96["glint_decision_server::family::h2o::settings::Mode::rules"]
-  N97["glint_decision_server::family::h2o::settings::Mode::index"]
-  N98["glint_decision_server::family::h2o::settings::Mode::from_index"]
-  N99["glint_decision_server::family::h2o::settings::Temperature::parse"]
-  N100["glint_decision_server::family::h2o::settings::Temperature::number"]
-  N101["glint_decision_server::family::h2o::settings::Temperature::n"]
-  N102["glint_decision_server::family::h2o::settings::Temperature::at"]
-  N103["glint_decision_server::family::h2o::settings::Temperature::lowest"]
-  N104["glint_decision_server::family::h2o::settings::Settings::from_serve_config"]
-  N105["glint_decision_server::family::h2o::settings::Settings::want"]
-  N106["glint_decision_server::family::h2o::settings::Settings::text"]
-  N107["glint_decision_server::family::h2o::settings::Settings::for_tests"]
-  N108["glint_decision_server::family::h2o::settings::Settings::t"]
-  N109["glint_decision_server::family::h2o::settings::tests::temperature_by_option_count"]
-  N110["glint_decision_server::family::h2o::settings::tests::a_configuration_read_another_way_is_refused"]
-  N111["glint_decision_server::family::Source&lt;'_&gt;::read"]
-  N112["glint_decision_server::family::Source&lt;'_&gt;::arch"]
-  N113["glint_decision_server::family::qwen35::graph::Spec::from_config"]
-  N114["glint_decision_server::family::qwen35::graph::Model::load"]
-  N115["glint_decision_server::family::qwen35::graph::Model::linear"]
-  N116["glint_decision_server::family::qwen35::graph::Model::linear_names"]
-  N117["glint_decision_server::family::qwen35::graph::Model::forward_tapped"]
-  N118["glint_decision_server::family::qwen35::softmax"]
-  N119["glint_decision_server::family::qwen35::tokenizer::Encode::encode"]
-  N120["glint_decision_server::family::qwen35::tokenizer::Tokenizer::load"]
-  N121["glint_decision_server::media::present"]
-  N122["glint_decision_server::pyjson::dumps_compact"]
-  N123["glint_decision_server::pyjson::dumps"]
-  N124["glint_decision_server::pyrepr::py_str"]
-  N125["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
-  N4 --> N2
-  N6 --> N4
-  N6 --> N5
-  N7 -->|2x| N4
-  N8 --> N2
-  N9 -->|3x| N3
-  N9 -->|2x| N8
-  N11 -->|5x| N13
-  N11 -->|2x| N12
-  N11 --> N14
-  N15 --> N10
-  N16 --> N15
-  N16 --> N2
-  N18 -->|2x| N19
-  N20 -->|2x| N21
-  N22 -->|2x| N6
-  N22 --> N7
-  N22 --> N8
-  N22 --> N9
-  N22 --> N16
-  N22 --> N17
-  N22 --> N18
-  N22 --> N20
+  N1["glint_decision_server::family::d3::D3Text::load"]
+  N2["glint_decision_server::family::decider4b::&lt;Decider4b as Family&gt;::answer_holds"]
+  N3["glint_decision_server::family::h2o::answer::normalise"]
+  N4["glint_decision_server::family::h2o::answer::argmax"]
+  N5["glint_decision_server::family::h2o::answer::softmax"]
+  N6["glint_decision_server::family::h2o::answer::label_logs"]
+  N7["glint_decision_server::family::h2o::answer::read"]
+  N8["glint_decision_server::family::h2o::answer::average"]
+  N9["glint_decision_server::family::h2o::answer::at_one"]
+  N10["glint_decision_server::family::h2o::answer::features"]
+  N11["glint_decision_server::family::h2o::answer::half"]
+  N12["glint_decision_server::family::h2o::answer::Head::load"]
+  N13["glint_decision_server::family::h2o::answer::Head::number"]
+  N14["glint_decision_server::family::h2o::answer::Head::double"]
+  N15["glint_decision_server::family::h2o::answer::Head::check"]
+  N16["glint_decision_server::family::h2o::answer::Head::z"]
+  N17["glint_decision_server::family::h2o::answer::Head::apply"]
+  N18["glint_decision_server::family::h2o::answer::commit"]
+  N19["glint_decision_server::family::h2o::answer::idk_option"]
+  N20["glint_decision_server::family::h2o::answer::says"]
+  N21["glint_decision_server::family::h2o::answer::abstain"]
+  N22["glint_decision_server::family::h2o::answer::share"]
+  N23["glint_decision_server::family::h2o::answer::Rule&lt;'_&gt;::answer"]
+  N24["glint_decision_server::family::h2o::answer::tests::half_precision_rounds_as_numpy_does"]
+  N25["glint_decision_server::family::h2o::answer::tests::the_floor_never_changes_a_side"]
+  N26["glint_decision_server::family::h2o::answer::tests::i_dont_know"]
+  N27["glint_decision_server::family::h2o::answer::tests::o"]
+  N28["glint_decision_server::family::h2o::answer::tests::the_answers_are_the_releases"]
+  N29["glint_decision_server::family::h2o::answer::tests::doubles"]
+  N30["glint_decision_server::family::h2o::answer::tests::floats"]
+  N31["glint_decision_server::family::h2o::answer::tests::again"]
+  N32["glint_decision_server::family::h2o::arch"]
+  N33["glint_decision_server::family::h2o::settings"]
+  N34["glint_decision_server::family::h2o::uses"]
+  N35["glint_decision_server::family::h2o::&lt;H2o as Family&gt;::name"]
+  N36["glint_decision_server::family::h2o::&lt;H2o as Family&gt;::architectures"]
+  N37["glint_decision_server::family::h2o::&lt;H2o as Family&gt;::text"]
+  N38["glint_decision_server::family::h2o::&lt;H2o as Family&gt;::answer_holds"]
+  N39["glint_decision_server::family::h2o::&lt;H2o as Family&gt;::load"]
+  N40["glint_decision_server::family::h2o::&lt;Tokenizer as Codec&gt;::encode"]
+  N41["glint_decision_server::family::h2o::&lt;Tokenizer as Codec&gt;::decode"]
+  N42["glint_decision_server::family::h2o::&lt;H2oText as Text&gt;::prepare"]
+  N43["glint_decision_server::family::h2o::&lt;H2oText as Text&gt;::max_tokens"]
+  N44["glint_decision_server::family::h2o::&lt;H2oText as Text&gt;::limit_tokens"]
+  N45["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::level"]
+  N46["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::device"]
+  N47["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::linear"]
+  N48["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::linear_names"]
+  N49["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::probabilities"]
+  N50["glint_decision_server::family::h2o::&lt;H2oModel as Loaded&gt;::pass"]
+  N51["glint_decision_server::family::h2o::prompt::Codec::encode"]
+  N52["glint_decision_server::family::h2o::prompt::Codec::decode"]
+  N53["glint_decision_server::family::h2o::prompt::space"]
+  N54["glint_decision_server::family::h2o::prompt::strip"]
+  N55["glint_decision_server::family::h2o::prompt::rstrip"]
+  N56["glint_decision_server::family::h2o::prompt::quote_controls"]
+  N57["glint_decision_server::family::h2o::prompt::truthy"]
+  N58["glint_decision_server::family::h2o::prompt::render_state"]
+  N59["glint_decision_server::family::h2o::prompt::render_instructions"]
+  N60["glint_decision_server::family::h2o::prompt::blank"]
+  N61["glint_decision_server::family::h2o::prompt::noul_options"]
+  N62["glint_decision_server::family::h2o::prompt::own"]
+  N63["glint_decision_server::family::h2o::prompt::option_text"]
+  N64["glint_decision_server::family::h2o::prompt::positive_index"]
+  N65["glint_decision_server::family::h2o::prompt::invalid"]
+  N66["glint_decision_server::family::h2o::prompt::ask"]
+  N67["glint_decision_server::family::h2o::prompt::bad"]
+  N68["glint_decision_server::family::h2o::prompt::base64_picture"]
+  N69["glint_decision_server::family::h2o::prompt::six"]
+  N70["glint_decision_server::family::h2o::prompt::data_uri"]
+  N71["glint_decision_server::family::h2o::prompt::holds_picture"]
+  N72["glint_decision_server::family::h2o::prompt::text"]
+  N73["glint_decision_server::family::h2o::prompt::options_of_request"]
+  N74["glint_decision_server::family::h2o::prompt::field"]
+  N75["glint_decision_server::family::h2o::prompt::both"]
+  N76["glint_decision_server::family::h2o::prompt::parse"]
+  N77["glint_decision_server::family::h2o::prompt::common_prefix"]
+  N78["glint_decision_server::family::h2o::prompt::sequence"]
+  N79["glint_decision_server::family::h2o::prompt::cut_state"]
+  N80["glint_decision_server::family::h2o::prompt::part"]
+  N81["glint_decision_server::family::h2o::prompt::pack"]
+  N82["glint_decision_server::family::h2o::prompt::chat"]
+  N83["glint_decision_server::family::h2o::prompt::user"]
+  N84["glint_decision_server::family::h2o::prompt::tests::&lt;Chars as Codec&gt;::encode"]
+  N85["glint_decision_server::family::h2o::prompt::tests::&lt;Chars as Codec&gt;::decode"]
+  N86["glint_decision_server::family::h2o::prompt::tests::text"]
+  N87["glint_decision_server::family::h2o::prompt::tests::the_prompt_is_the_releases"]
+  N88["glint_decision_server::family::h2o::prompt::tests::control_spellings_are_quoted_longest_first"]
+  N89["glint_decision_server::family::h2o::prompt::tests::yes_no_options_and_which_of_them_is_yes"]
+  N90["glint_decision_server::family::h2o::prompt::tests::o"]
+  N91["glint_decision_server::family::h2o::prompt::tests::a_long_state_keeps_its_ends_and_a_long_prompt_is_refused"]
+  N92["glint_decision_server::family::h2o::prompt::tests::ask"]
+  N93["glint_decision_server::family::h2o::prompt::tests::pictures_are_refused_and_text_like_them_is_not"]
+  N94["glint_decision_server::family::h2o::prompt::tests::what_the_release_offers_and_gds_does_not_is_refused"]
+  N95["glint_decision_server::family::h2o::prompt::tests::body"]
+  N96["glint_decision_server::family::h2o::settings::Mode::name"]
+  N97["glint_decision_server::family::h2o::settings::Mode::rules"]
+  N98["glint_decision_server::family::h2o::settings::Mode::index"]
+  N99["glint_decision_server::family::h2o::settings::Mode::from_index"]
+  N100["glint_decision_server::family::h2o::settings::Temperature::parse"]
+  N101["glint_decision_server::family::h2o::settings::Temperature::number"]
+  N102["glint_decision_server::family::h2o::settings::Temperature::n"]
+  N103["glint_decision_server::family::h2o::settings::Temperature::at"]
+  N104["glint_decision_server::family::h2o::settings::Temperature::lowest"]
+  N105["glint_decision_server::family::h2o::settings::Settings::from_serve_config"]
+  N106["glint_decision_server::family::h2o::settings::Settings::want"]
+  N107["glint_decision_server::family::h2o::settings::Settings::text"]
+  N108["glint_decision_server::family::h2o::settings::Settings::for_tests"]
+  N109["glint_decision_server::family::h2o::settings::Settings::t"]
+  N110["glint_decision_server::family::h2o::settings::tests::temperature_by_option_count"]
+  N111["glint_decision_server::family::h2o::settings::tests::a_configuration_read_another_way_is_refused"]
+  N112["glint_decision_server::family::Source&lt;'_&gt;::read"]
+  N113["glint_decision_server::family::Source&lt;'_&gt;::arch"]
+  N114["glint_decision_server::family::qwen35::graph::Spec::from_config"]
+  N115["glint_decision_server::family::qwen35::graph::Model::load"]
+  N116["glint_decision_server::family::qwen35::graph::Model::linear"]
+  N117["glint_decision_server::family::qwen35::graph::Model::linear_names"]
+  N118["glint_decision_server::family::qwen35::graph::Model::forward_tapped"]
+  N119["glint_decision_server::family::qwen35::softmax"]
+  N120["glint_decision_server::family::qwen35::tokenizer::Encode::encode"]
+  N121["glint_decision_server::family::qwen35::tokenizer::Tokenizer::load"]
+  N122["glint_decision_server::media::present"]
+  N123["glint_decision_server::pyjson::dumps_compact"]
+  N124["glint_decision_server::pyjson::dumps"]
+  N125["glint_decision_server::pyrepr::py_str"]
+  N126["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N5 --> N3
+  N7 --> N5
+  N7 --> N6
+  N8 -->|2x| N5
+  N9 --> N3
+  N10 -->|3x| N4
+  N10 -->|2x| N9
+  N12 -->|5x| N14
+  N12 -->|2x| N13
+  N12 --> N15
+  N16 --> N11
+  N17 --> N16
+  N17 --> N3
+  N19 -->|2x| N20
+  N21 -->|2x| N22
+  N23 -->|2x| N7
+  N23 --> N8
+  N23 --> N9
   N23 --> N10
-  N24 -->|2x| N17
-  N26 --> N18
-  N25 -->|4x| N26
-  N25 -->|3x| N20
-  N29 --> N28
-  N27 -->|4x| N29
-  N27 -->|6x| N28
-  N27 --> N14
+  N23 --> N17
+  N23 --> N18
+  N23 --> N19
+  N23 --> N21
+  N24 --> N11
+  N25 -->|2x| N18
+  N27 --> N19
+  N26 -->|4x| N27
+  N26 -->|3x| N21
   N30 --> N29
-  N27 --> N22
-  N36 --> N31
-  N36 --> N32
-  N38 --> N31
-  N38 --> N33
-  N38 --> N32
-  N48 -->|2x| N49
-  N58 --> N56
-  N60 --> N62
-  N61 --> N59
-  N60 -->|2x| N61
-  N60 --> N59
-  N62 --> N59
-  N65 -->|7x| N66
-  N65 --> N58
-  N65 --> N60
-  N65 --> N63
-  N65 -->|2x| N62
-  N67 --> N68
-  N71 --> N69
-  N71 -->|2x| N53
-  N71 --> N67
-  N70 -->|2x| N71
-  N70 --> N56
-  N70 --> N69
-  N70 --> N53
-  N72 -->|7x| N73
-  N72 -->|8x| N64
-  N74 --> N73
-  N74 --> N64
-  N72 -->|2x| N53
-  N72 --> N74
-  N75 -->|4x| N64
-  N75 --> N72
-  N75 --> N70
+  N28 -->|4x| N30
+  N28 -->|6x| N29
+  N28 --> N15
+  N31 --> N30
+  N28 --> N23
+  N37 --> N32
+  N37 --> N33
+  N39 --> N32
+  N39 --> N34
+  N39 --> N33
+  N49 -->|2x| N50
+  N59 --> N57
+  N61 --> N63
+  N62 --> N60
+  N61 -->|2x| N62
+  N61 --> N60
+  N63 --> N60
+  N66 -->|7x| N67
+  N66 --> N59
+  N66 --> N61
+  N66 --> N64
+  N66 -->|2x| N63
+  N68 --> N69
+  N72 --> N70
+  N72 -->|2x| N54
+  N72 --> N68
+  N71 -->|2x| N72
+  N71 --> N57
+  N71 --> N70
+  N71 --> N54
+  N73 -->|7x| N74
+  N73 -->|8x| N65
+  N75 --> N74
   N75 --> N65
-  N75 --> N57
-  N78 --> N50
-  N78 -->|2x| N79
-  N80 --> N78
-  N81 --> N53
-  N82 -->|2x| N54
-  N82 --> N55
-  N82 --> N53
-  N80 -->|2x| N50
-  N80 -->|2x| N81
-  N80 --> N76
-  N80 -->|2x| N77
-  N85 --> N84
-  N86 --> N75
-  N86 --> N80
-  N86 -->|3x| N85
-  N87 -->|3x| N55
-  N89 --> N60
-  N89 --> N63
-  N88 -->|5x| N89
-  N88 -->|2x| N60
-  N91 --> N75
-  N91 --> N80
-  N90 -->|2x| N85
-  N90 -->|4x| N91
-  N92 -->|2x| N70
-  N94 --> N75
-  N93 -->|3x| N94
-  N99 -->|2x| N100
-  N99 -->|5x| N101
-  N104 -->|6x| N105
-  N104 -->|2x| N106
-  N104 -->|3x| N99
-  N108 --> N99
-  N107 -->|3x| N108
-  N109 --> N107
-  N109 -->|2x| N102
-  N109 -->|3x| N99
-  N110 -->|2x| N104
-  N112 --> N111
-  N5 --> N118
-  N11 -->|2x| N0
-  N27 --> N107
-  N27 --> N75
-  N27 -->|?3x| N102
-  N27 -->|?| N96
-  N31 --> N112
-  N32 -->|2x| N104
-  N32 --> N111
-  N36 --> N113
-  N36 --> N120
-  N37 --> N1
-  N38 --> N113
-  N38 --> N11
-  N38 --> N114
-  N39 --> N119
-  N40 -->|?| N84
-  N41 --> N75
-  N41 --> N80
-  N41 -->|?| N97
-  N41 -->|?3x| N102
-  N46 --> N115
+  N73 -->|2x| N54
+  N73 --> N75
+  N76 -->|4x| N65
+  N76 --> N73
+  N76 --> N71
+  N76 --> N66
+  N76 --> N58
+  N79 --> N51
+  N79 -->|2x| N80
+  N81 --> N79
+  N82 --> N54
+  N83 -->|2x| N55
+  N83 --> N56
+  N83 --> N54
+  N81 -->|2x| N51
+  N81 -->|2x| N82
+  N81 --> N77
+  N81 -->|2x| N78
+  N86 --> N85
+  N87 --> N76
+  N87 --> N81
+  N87 -->|3x| N86
+  N88 -->|3x| N56
+  N90 --> N61
+  N90 --> N64
+  N89 -->|5x| N90
+  N89 -->|2x| N61
+  N92 --> N76
+  N92 --> N81
+  N91 -->|2x| N86
+  N91 -->|4x| N92
+  N93 -->|2x| N71
+  N95 --> N76
+  N94 -->|3x| N95
+  N100 -->|2x| N101
+  N100 -->|5x| N102
+  N105 -->|6x| N106
+  N105 -->|2x| N107
+  N105 -->|3x| N100
+  N109 --> N100
+  N108 -->|3x| N109
+  N110 --> N108
+  N110 -->|2x| N103
+  N110 -->|3x| N100
+  N111 -->|2x| N105
+  N113 --> N112
+  N1 --> N121
+  N1 --> N112
+  N1 -->|?| N40
+  N6 --> N119
+  N12 -->|2x| N0
+  N28 --> N108
+  N28 --> N76
+  N28 -->|?3x| N103
+  N28 -->|?| N97
+  N32 --> N113
+  N33 -->|2x| N105
+  N33 --> N112
+  N37 --> N114
+  N37 --> N121
+  N38 --> N2
+  N39 --> N114
+  N39 --> N12
+  N39 --> N115
+  N40 --> N120
+  N41 -->|?| N85
+  N42 --> N76
+  N42 --> N81
+  N42 -->|?| N98
+  N42 -->|?3x| N103
   N47 --> N116
-  N48 --> N96
-  N48 --> N98
-  N49 -->|?| N117
-  N48 --> N22
-  N57 --> N122
+  N48 --> N117
+  N49 --> N97
+  N49 --> N99
+  N50 -->|?| N118
+  N49 --> N23
   N58 --> N123
-  N61 --> N124
-  N60 --> N124
-  N62 --> N124
-  N70 --> N124
-  N72 --> N121
-  N79 -->|?| N40
-  N79 -->|?| N84
-  N80 --> N96
-  N86 --> N107
-  N90 --> N107
-  N125 -->|entry| N23
-  N125 -->|entry| N24
-  N125 -->|entry| N25
-  N125 -->|entry| N27
-  N125 -->|entry| N86
-  N125 -->|entry| N87
-  N125 -->|entry| N88
-  N125 -->|entry| N90
-  N125 -->|entry| N92
-  N125 -->|entry| N93
-  N125 -->|entry| N109
-  N125 -->|entry| N110
+  N59 --> N124
+  N62 --> N125
+  N61 --> N125
+  N63 --> N125
+  N71 --> N125
+  N73 --> N122
+  N80 -->|?| N41
+  N80 -->|?| N85
+  N81 --> N97
+  N87 --> N108
+  N91 --> N108
+  N126 -->|entry| N24
+  N126 -->|entry| N25
+  N126 -->|entry| N26
+  N126 -->|entry| N28
+  N126 -->|entry| N87
+  N126 -->|entry| N88
+  N126 -->|entry| N89
+  N126 -->|entry| N91
+  N126 -->|entry| N93
+  N126 -->|entry| N94
+  N126 -->|entry| N110
+  N126 -->|entry| N111

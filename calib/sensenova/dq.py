@@ -15,7 +15,7 @@ WORK = os.environ.get("DQ_WORK", "/work")
 BUNDLE = os.environ.get("DQ_BUNDLE", "")
 REPO = "sensenova/SenseNova-Decision-4B"
 # what `pack.py` writes into the manifest and calls its file; another family on this trunk with a separate head sets its
-# own (`calib/pplx/dq.py`)
+# own (`calib/pplx/dq.py`, `calib/d3/dq.py`)
 FAMILY = NAME = "sensenova"
 ARCH, LICENSE = "sensenova_decision", "Apache-2.0 (the release's; base model Qwen3.5-4B, Apache-2.0)"
 REV = os.path.basename(os.path.normpath(BUNDLE))
