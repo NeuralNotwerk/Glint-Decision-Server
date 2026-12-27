@@ -28,7 +28,7 @@ fn library() -> PathBuf {
             .status()
             .expect("running make for the CPU backend");
         assert!(status.success(), "building the CPU backend failed");
-        out.join("libglint_cpu.so")
+        out.join(format!("libglint_cpu{}", std::env::consts::DLL_SUFFIX))
     })
     .clone()
 }
