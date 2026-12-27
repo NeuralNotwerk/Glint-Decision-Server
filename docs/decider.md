@@ -6,7 +6,9 @@ of the option letters. Weights and the release's code (`decider-ai` on PyPI,
 quantizing and redistributing are allowed with the notices kept. The model
 card names training sets whose own terms are non-commercial or unstated
 (IconQA, ScienceQA, TQA, RACE, RAVEN, VAST, ACOS, Hateful Memes); anybody
-publishing a converted file should repeat that.
+publishing a converted file should repeat that. The calibrated 8-bit file of
+the 2B, whose card does, is published at
+[NeuralNotwerk/decider-2b-Glint-d1q](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q).
 
 **The trunk is not this family's.** It is the shared one in
 `src/family/qwen35/` (`docs/qwen35.md`), which reads every size from the model's configuration. What is here is the prompt
@@ -136,12 +138,91 @@ On the CPU backend; `docs/qwen35.md` has the cards. The request files are not in
   exact at each of the three levels; 36 answers on those same 12 requests at
   mean 0.0023, largest 0.016 from the float model, no decision changed.
 
+## Results: the calibrated 8-bit build
+
+`w8a8` of the 2B, 2.39 GB, 2026-12-27: 248 real requests (711 questions,
+321,350 tokens) for the statistics, 150 matrices solved, none rounded. Held
+out: 82 real requests, 251 answers (197 `noul`, 54 `choice`), 219,829 tokens.
+`calib/qwen35_sets.md` has the rule that chose them. The golden request's 156
+products are bit-exact at the three levels.
+
+**At the calibrated yes/no temperature, 3.185**, against the float32 model on
+the CPU backend:
+
+| | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| all | 251 | 0.0059 | 0.036 | 0.042 | 4 (1.6%) |
+| `noul` | 197 | 0.0058 | 0.037 | 0.042 | 2 |
+| `choice` | 54 | 0.0062 | 0.035 | 0.035 | 2 |
+| `score`, 40 invented requests | 120 | 0.0046 | 0.013 | 0.013 | 1 |
+
+All four are among the 25 answers where the float model's two best options are
+within 0.1. This is as close as `strands`, whose trunk has the same size, and
+closer than the 4B models, so no equalised build was made.
+
+**On logits** (yes minus no, before any temperature): the 197 `noul` answers
+move by 0.099 on average, 0.47 at the 99th percentile, 0.56 at most. The
+float model's own logit difference has a median size of 3.4; 2 of the 197 are
+within 0.1 of a tie and 5 within 0.25.
+
+**At the shipped yes/no temperature, 0.05**, which is what the file serves:
+
+| | Answers | Mean | Median | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|---|
+| CPU backend against float32 | 251 | 0.0062 | 0.0000 | 0.12 | 0.52 | 4 (1.6%) |
+| exact simulation against float32, 39 requests | 130 | 0.0123 | 0.0000 | 0.40 | 0.55 | 2 (1.5%) |
+| CPU backend against the simulation | 130 | 0.0136 | 0.0000 | 0.41 | 0.57 | 3 (2.3%) |
+
+The same decisions change at either temperature, because a temperature does not
+move the tie. What differs is the look of a near-tie: a logit moved by 0.1 is
+0.4 of probability at 0.05 and 0.008 at 3.185. So one `noul` answer near a tie
+may read 0.1 from one correct run and 0.6 from another.
+
+The file carries the release's 0.05: it is the release's choice, and `gds`
+serves a release as it is. A caller who wants yes/no answers that say how
+certain the model is needs 3.185: `calib/decider/retemper.py` writes a copy of
+the packed file with that one number changed.
+
+**On the cards.** The golden request's 156 products are bit-exact on every
+backend and card, at every level each has. The 251 held-out answers against
+float32, at 3.185 and at the served 0.05:
+
+| Run | Mean at 3.185 | 99th percentile | Largest | Mean at 0.05 | 99th percentile | Largest | Decisions changed (at either) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| CPU | 0.0059 | 0.036 | 0.042 | 0.0062 | 0.121 | 0.519 | 4 (1.6%) |
+| SYCL (Arc Pro B70) | 0.0057 | 0.028 | 0.039 | 0.0082 | 0.373 | 0.767 | 2 (0.8%) |
+| HIP (Radeon AI PRO R9700) | 0.0057 | 0.031 | 0.041 | 0.0062 | 0.278 | 0.336 | 1 (0.4%) |
+| CUDA (RTX 4090) | 0.0060 | 0.037 | 0.061 | 0.0062 | 0.117 | 0.645 | 1 (0.4%) |
+| Vulkan (B70) | 0.0058 | 0.026 | 0.041 | 0.0100 | 0.486 | 0.739 | 3 (1.2%) |
+| Vulkan (R9700) | 0.0056 | 0.028 | 0.056 | 0.0052 | 0.142 | 0.424 | 0 (0.0%) |
+| Vulkan (RTX 4090) | 0.0056 | 0.027 | 0.043 | 0.0049 | 0.112 | 0.504 | 1 (0.4%) |
+
+Any two of the seven runs are, at 3.185, a mean of 0.0053 to 0.0073 apart (99th
+percentile up to 0.057, largest up to 0.10); at 0.05, 0.007 to 0.013 (up to 0.66,
+up to 0.93); 0.4 to 2.4% of decisions either way. The 120 invented `score`
+answers are at mean 0.0046 to 0.0060 from float32, one to three levels changed.
+
+| Run | 82 requests, one at a time | Tokens a second | Median request under 1,500 tokens | Longest request (9,802 tokens) |
+| --- | --- | --- | --- | --- |
+| CPU | 960.2 s | 229 | 2,095 ms | 38,791 ms |
+| SYCL (Arc Pro B70) | 19.5 s | 11,262 | 46 ms | 1,012 ms |
+| HIP (Radeon AI PRO R9700) | 17.4 s | 12,663 | 49 ms | 789 ms |
+| CUDA (RTX 4090) | 11.7 s | 18,827 | 35 ms | 502 ms |
+| Vulkan (B70) | 39.3 s | 5,590 | 108 ms | 1,815 ms |
+| Vulkan (R9700) | 42.0 s | 5,233 | 119 ms | 1,898 ms |
+| Vulkan (RTX 4090) | 35.0 s | 6,275 | 96 ms | 1,635 ms |
+
+Device time. Each card had another service loaded beside the test (the B70 a decision server, the RTX 4090
+an embedding server); the R9700 is capped at 210 W and the RTX 4090 at 150 W. The CPU is 20 threads of a busy host.
+
+`Family::answer_holds` is twice the distance between correct runs, at
+0.05: mean 0.03, 5% of decisions. The 99th percentile and the largest
+difference cannot judge a backend at that temperature (both held at 1.0); compare
+at 3.185 for that.
+
 ## Not done yet
 
-- Calibration on a real set, and any accuracy figure on requests the
-  calibration has not seen. `w8a8e` was only built for the random small model.
-- `answer_holds` is decider4b's, not measured for this family.
-- The real model on any card.
+- `w8a8e` of the real model: only built for the random small one.
+- Served over HTTP from a card: the cards have run it through `gds check`.
 - The 4B and 0.8B: neither loaded nor their tokens checked.
-- Which `noul` temperature a published file should carry.
 - Pictures, `independent: false`, the chat and schema-first layouts.

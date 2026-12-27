@@ -146,6 +146,11 @@ half precision, limits and speed are proven there only.
   until explained.
 - Compare backends with each other too. Two backends on one card that disagree more than either
   does with the simulation point at one of them.
+- With a yes/no temperature far below 1, read the comparison at the calibrated temperature or on
+  logits too (`calib/decider/retemper.py` writes a copy of the file with only that number
+  changed). Near-ties fill the tail otherwise.
+- If real traffic lacks a question type, check it with invented requests
+  (`calib/score_requests.py`), and report them on a row of their own.
 - The distance between two correct backends on the same file is the build's noise floor. If the
   build is no further from float32 than two backends are from each other, there is no backend or
   solve error left to chase in it; say so, and say what it means at a 0.5 threshold.
@@ -180,6 +185,16 @@ Per build that passed on CPU, per backend, per card:
 
 A cell is either a result or a stated reason it is empty.
 
+## When a set misses its hold by one or two answers
+
+A small set (under 200 answers) cannot tell 1.5% changed from 3%. List the changed decisions of every
+run with the float model's distance from its boundary (0.5 of a yes/no, 0.5 of the cumulative
+probability of a score, the lead of a choice). The same few near ties on every backend is the model's
+own indecision: report it as that, with the number over the hold, and leave the hold alone. A clear
+float answer that changes is a fault to find. `calib/wide_requests.py` and `calib/score_requests.py`
+make questions of 11 or more options and scores for traffic that has none; write a choice's options as
+`{name: null}`, since some releases refuse a list.
+
 ## Working on cards that serve production
 
 - Prepare everything first: binaries built, command lines dry, files in place.
@@ -204,6 +219,8 @@ A cell is either a result or a stated reason it is empty.
 | Golden passes, a few answers far out | long inputs or many options: an overflow, a buffer limit, a branch restart |
 | Everything passes on CPU and fails on every device the same way | the build or the expected answers, not the kernels |
 | A build fails accuracy on every backend including CPU | the build. Record it as failed |
+| HIP: `tensor_upload: copy to device: invalid argument` on the first tensor | `TMPDIR` is not writable in the container |
+| "no device visible" in a container that has the card | an empty `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES` from a sourced environment file |
 
 ## Edge cases the token and graph checks must include
 

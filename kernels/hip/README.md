@@ -191,6 +191,16 @@ otherwise idle):
 
   178,326 tokens in 24.5 s of device time (the plain build: 25.5 s).
 
+## Strands Decider 2B and decider-2b (`strands`, `decider`, calibrated 8-bit builds, 2026-12-27)
+
+The golden request of each is bit-exact on 156 of 156 products at the stage and block levels. Held-out requests, one at a time, against
+each release's float32 model (`decider` at its calibrated yes/no temperature of 3.185); another service was loaded on the card.
+
+| Model | Card | Tokens | Device time | Tokens a second | Median under 1,500 tokens | Mean difference | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|---|---|---|---|
+| `strands` | Radeon AI PRO R9700, 210 W | 219,907 | 16.8 s | 13,076 | 55 ms | 0.0048 | 0.021 | 0.033 | 3 (0.4%) |
+| `decider` | Radeon AI PRO R9700, 210 W | 219,829 | 17.4 s | 12,663 | 49 ms | 0.0057 | 0.031 | 0.041 | 1 (0.4%) |
+
 ## SenseNova-Decision-4B (`sensenova`, calibrated 8-bit build, 2026-12-26)
 
 Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created with the set mask

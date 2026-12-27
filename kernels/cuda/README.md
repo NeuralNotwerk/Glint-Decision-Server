@@ -177,6 +177,16 @@ Same card, the embedding server running beside the checks, so the times are not 
   36% on average, the same growth this float16 backend shows on d1 (0.5% to 57% on average) where
   the answers hold; on a random model there is no trained margin to absorb it.
 
+## Strands Decider 2B and decider-2b (`strands`, `decider`, calibrated 8-bit builds, 2026-12-27)
+
+The golden request of each is bit-exact on 156 of 156 products at the stage, block and whole-forward levels. Held-out requests, one at a time, against
+each release's float32 model (`decider` at its calibrated yes/no temperature of 3.185); another service was loaded on the card.
+
+| Model | Card | Tokens | Device time | Tokens a second | Median under 1,500 tokens | Mean difference | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|---|---|---|---|
+| `strands` | RTX 4090, 150 W | 219,907 | 11.7 s | 18,789 | 40 ms | 0.0050 | 0.022 | 0.027 | 5 (0.7%) |
+| `decider` | RTX 4090, 150 W | 219,829 | 11.7 s | 18,827 | 35 ms | 0.0060 | 0.037 | 0.061 | 1 (0.4%) |
+
 ## SenseNova-Decision-4B (`sensenova`, calibrated 8-bit build, 2026-12-26)
 
 Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created with the set mask

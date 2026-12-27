@@ -20,6 +20,7 @@ if start:
         st = torch.load(f"{S}/{name}.pt"); assert st.get("done", start) == start, f"{name}: a checkpoint cut short; start afresh"
         g.H, g.n, g.samples = st["H"].clone(), st["n"], [st["samples"]]
 elif os.path.exists(f"{S}/meta.json"): os.remove(f"{S}/meta.json")          # the old pass is not complete from here on
+total = sum(r.get("tokens", 0) for r in rows)          # counted beforehand by `gds tokens`, where the request file says so; h2o's second reads come on top
 def save(done):
     meta = {"requests_done": done, "complete": done == len(rows), "requests_used": used, "requests_refused": refused, "tokens": toks, "request_sha256": sha, "source": f"{dq.REPO}@{dq.REV}", "groups": {}}
     for name, g in groups.items():
@@ -27,6 +28,7 @@ def save(done):
         torch.save({"H": g.H, "n": g.n, "samples": torch.cat(g.samples), "done": done}, f"{S}/{name}.pt.tmp"); os.replace(f"{S}/{name}.pt.tmp", f"{S}/{name}.pt")
         meta["groups"][name] = {"d": g.d, "hessian_rows": g.n, "sample_rows": sum(len(s) for s in g.samples)}
     json.dump(meta, open(f"{S}/meta.json.tmp", "w"), indent=1); os.replace(f"{S}/meta.json.tmp", f"{S}/meta.json")
+toks0 = toks
 with torch.inference_mode():
     for i, r in enumerate(rows):
         if i < start: continue
@@ -34,7 +36,8 @@ with torch.inference_mode():
             _, _, usage = dec.probabilities(r["request"]); toks += usage["input_tokens"]; used += 1
         except ValueError:
             refused += 1          # the release's own limits (a state over 8,192 tokens)
-        if i % 10 == 0: print(f"calib {i}/{len(rows)} {time.time() - t0:.0f}s tokens {toks} refused {refused} peak_rss_gb {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f}", flush=True)
+        rate = (toks - toks0) / (time.time() - t0); left = f"{total} {rate:.0f}/s {max(total - toks, 0) / max(rate, 1e-9) / 60:.0f} min left" if total else f"? {rate:.0f}/s"
+        if i % 10 == 0 or i + 1 == len(rows): print(f"calib {i + 1}/{len(rows)} {time.time() - t0:.0f}s tokens {toks}/{left} refused {refused} peak_rss_gb {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f}", flush=True)
         if time.time() - last >= every and i + 1 < len(rows): save(i + 1); last = time.time(); print("checkpoint", i + 1, flush=True)
     save(len(rows))
 print("done", toks, "tokens", used, "requests", refused, "refused", f"{time.time() - t0:.0f}s")
