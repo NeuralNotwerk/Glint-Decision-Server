@@ -24,6 +24,8 @@
 //                   compute capability 9.0 on do, which have no 4-bit one
 //   w4a8=packed|wide  4-bit weights under 8-bit activations: kept packed and widened in the kernel (default), or
 //                   widened to bytes at upload (twice the memory; hides the 4 x 4 pair)
+//   fp8=native|half E4M3 codes on the 8-bit float instruction (default from compute capability 8.9), or decoded in
+//                   registers and multiplied as fp16, exactly but for the float32 sum
 //   tile=auto|big|mid|small, group=<n>   product tile shape and raster (default auto)
 //   ffn_rows=<n>    token rows a feed-forward range covers (default 2048)
 //   gdn_rows=<n>    token rows a gated-delta-net range covers (default 1024)
@@ -84,6 +86,7 @@ struct glint_device {
     cudaDeviceProp prop{};
     cublasHandle_t cb = nullptr;
     gemm_tuning    tu;
+    bool           fp8_half = false;   // E4M3 codes multiplied as fp16: always before compute capability 8.9
     bool           w4a8_wide = false, s4_native = false;  // 4-bit weights widened at upload; the 4 x 4 instruction exists and is used
     bool           list_w4a4 = false, host_tables = false, profile = false, attn_blas = false;
     bool           nvfp4_native = false;  // the NVFP4 product by the block-scaled tensor-core instruction (gck_nvfp4.cuh)
@@ -257,7 +260,7 @@ template <int OUT> void op_gemm(glint_device * dev, const uint8_t * a, uint32_t 
             return;
         }
         if (w->bits == E4M3) {
-            ck(gemm_launch<E4M3, OUT>(p, dev->tu, 0), "float product");
+            ck(dev->fp8_half ? gemm_launch<E4M3H, OUT>(p, dev->tu, 0) : gemm_launch<E4M3, OUT>(p, dev->tu, 0), "float product");
             return;
         }
     }
@@ -660,6 +663,7 @@ int glint_open(const char * options, glint_device ** out) {
             else if (key == "tables" && (val == "host" || val == "device")) dev->host_tables = val == "host";
             else if (key == "w4a4" && (val == "0" || val == "1" || val == "decode")) w4a4 = val == "0" ? 0 : val == "1" ? 1 : 2;
             else if (key == "w4a8" && (val == "packed" || val == "wide")) dev->w4a8_wide = val == "wide";
+            else if (key == "fp8" && (val == "native" || val == "half")) dev->fp8_half = val == "half";
             else if (key == "nvfp4" && (val == "auto" || val == "decode")) decode = val == "decode";
             else if (key == "profile") dev->profile = atoi(val.c_str()) != 0;
             else if (key == "tile" && (val == "auto" || val == "big" || val == "mid" || val == "small"))
@@ -670,7 +674,7 @@ int glint_open(const char * options, glint_device ** out) {
             else if (key == "gdn_rows" && atoll(val.c_str()) > 0) dev->gdn_rows = (uint64_t) atoll(val.c_str());
             else if (key == "attn_mb" && atoll(val.c_str()) > 0) dev->attn_bytes = (uint64_t) atoll(val.c_str()) << 20;
             else if (key == "pool_mb") dev->pool_cap = (size_t) atoll(val.c_str()) << 20;
-            else throw std::runtime_error("cuda backend: unknown option or value '" + kv + "' (known: device, tables, w4a4, w4a8, nvfp4, tile, group, attn, ffn_rows, gdn_rows, attn_mb, pool_mb, profile)");
+            else throw std::runtime_error("cuda backend: unknown option or value '" + kv + "' (known: device, tables, w4a4, w4a8, fp8, nvfp4, tile, group, attn, ffn_rows, gdn_rows, attn_mb, pool_mb, profile)");
         }
         int count = 0;
         ck(cudaGetDeviceCount(&count), "cudaGetDeviceCount");
@@ -681,6 +685,7 @@ int glint_open(const char * options, glint_device ** out) {
         if (dev->cc_major < 8) throw std::runtime_error("cuda backend: this build's product kernel needs compute capability 8.0 or later");
         // The integer 4-bit tensor-core forms exist on compute capability 7.5 .. 8.9 and are documented as
         // removed from 9.0: there the 4 x 4 product runs on the 8-bit form, nibbles widened in registers.
+        if (dev->cc_major == 8 && dev->cc_minor < 9) dev->fp8_half = true;  // no 8-bit float instruction
         const bool has_s4 = dev->cc_major == 8 || (dev->cc_major == 7 && dev->cc_minor >= 5);
         dev->s4_native = has_s4 && w4a4 != 2;
         dev->list_w4a4 = w4a4 != 0 && !dev->w4a8_wide;
@@ -825,7 +830,6 @@ int glint_weight_upload(glint_device * dev, uint32_t bits, const void * codes, u
         return 0;
     })
 }
-static bool has_e4m3(const glint_device * dev) { return dev->cc_major > 8 || (dev->cc_major == 8 && dev->cc_minor >= 9); }
 // NVFP4 weights stay as they are, in rows of codes and scales (gck_nvfp4.cuh).
 static int upload_nvfp4(glint_device * dev, const uint8_t * codes, const uint8_t * bs, uint64_t rows, uint64_t cols, const float * scale, glint_weight ** out) {
     if (!bs) return fail(dev, "glint_weight_upload_float: block scales are missing");
@@ -860,7 +864,6 @@ int glint_weight_upload_float(glint_device * dev, const glint_float_format * for
     if (!dev || !format || !codes || !scale || !out) return fail(dev, "glint_weight_upload_float: NULL argument");
     const bool nvfp4 = format->element == GLINT_ELEMENT_E2M1 && format->scale_type == GLINT_SCALE_E4M3 && format->block == glf::NVFP4_BLOCK && !format->reserved;
     if (nvfp4 && rows && cols) return upload_nvfp4(dev, (const uint8_t *) codes, (const uint8_t *) block_scales, rows, cols, scale, out);
-    if (!has_e4m3(dev)) return fail(dev, "glint_weight_upload_float: this device has no 8-bit float matrix instruction (compute capability 8.9 or later has)");
     if (!rows || !cols) return fail(dev, "glint_weight_upload_float: empty weight");
     std::vector<uint8_t> e;
     std::vector<float>   sc;
@@ -875,8 +878,8 @@ int glint_get_float_formats(glint_device * dev, glint_float_support * list, uint
     // mxfp8 as far as a row's blocks fit E4M3 together. nvfp4 weights against E4M3 codes are not offered: their block
     // scales do not fold into E4M3, and no NVIDIA card multiplies the pair as it is.
     const uint32_t a = GLINT_CODES_E4M3;
-    std::vector<glint_float_support> mine;
-    if (has_e4m3(dev)) mine = { { glf::FP8, a, 8, 1, 0 }, { glf::MXFP8, a, 8, 1, 0 }, { glf::MXFP4, a, 8, 1, 0 }, { glf::FP4, a, 8, 1, 0 } };
+    const uint32_t as = 8, own = dev->fp8_half ? 0 : 1;
+    std::vector<glint_float_support> mine = { { glf::FP8, a, as, own, 0 }, { glf::MXFP8, a, as, own, 0 }, { glf::MXFP4, a, as, own, 0 }, { glf::FP4, a, as, own, 0 } };
     mine.push_back({ glf::NVFP4, GLINT_CODES_NVFP4, 4, dev->nvfp4_native ? 1u : 0u, 0 });
     glf::list_formats(mine, list, cap, n);
     return 0;
@@ -892,7 +895,6 @@ void glint_weight_free(glint_device * dev, glint_weight * w) {
 int glint_quant_upload(glint_device * dev, const int8_t * signs, uint64_t cols, float alpha, uint32_t bits, glint_quant ** out) {
     if (!dev || !out || (!signs && bits != E4M3 && bits != NVFP4)) return fail(dev, "glint_quant_upload: NULL argument");
     if (bits == E4M3 || bits == NVFP4) {
-        if (bits == E4M3 && !has_e4m3(dev)) return fail(dev, "glint_quant_upload: this device has no 8-bit float matrix instruction");
         if (!cols || cols % 128) return fail(dev, "glint_quant_upload: width must be a multiple of 128");
         *out = new glint_quant{ cols, bits, 0.0f, nullptr };
         return 0;

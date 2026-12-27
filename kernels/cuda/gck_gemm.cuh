@@ -52,6 +52,7 @@ namespace gck {
 
 constexpr int BK = 128;  // bytes of K per stage: one shared-memory row
 constexpr int BS = 16;   // and of NVFP4 block scales: one per 16 of its 256 4-bit codes
+enum : int { E4M3H = 0x1108 };  // E4M3 codes on both sides, multiplied as the fp16 numbers they are
 enum : int { E4M3 = 0x108, NVFP4 = 0x204 };  // the BITS of float codes (GLINT_CODES_*)
 enum : int { W4A8 = 0x48, S4D = 0x44 };      // and of the products that widen nibbles in registers
 
@@ -65,6 +66,7 @@ inline uint64_t row_bytes(uint64_t cols, uint32_t bits) {
 enum : int { OUT_F16 = 0, OUT_I32 = 1 };
 template <int BITS> struct acc_of { typedef int type; };
 template <> struct acc_of<E4M3> { typedef float type; };
+template <> struct acc_of<E4M3H> { typedef float type; };
 
 struct gemm_args {
     const uint8_t * a;      // [T][kb]
@@ -112,6 +114,17 @@ template <int BITS> __device__ __forceinline__ void mma_int(float (&c)[4], const
 }
 __device__ __forceinline__ unsigned lo16(unsigned x) { return (x << 4) & 0xF0F0F0F0u; }  // 16 x the low nibbles' codes
 __device__ __forceinline__ unsigned hi16(unsigned x) { return x & 0xF0F0F0F0u; }
+// Two E4M3 bytes (the low or the high half of a register) as two fp16 numbers of 2^-8 their value: the 7 bits move into the
+// fp16's exponent and fraction, whose bias is 8 more, and subnormals stay subnormals.
+__device__ __forceinline__ unsigned half8(unsigned x) {
+    const unsigned y = (x & 0xFFu) | ((x & 0xFF00u) << 8);
+    return ((y & 0x00800080u) << 8) | ((y & 0x007F007Fu) << 7);
+}
+__device__ __forceinline__ void mma_half(float (&c)[4], const unsigned (&a)[4], const unsigned (&b)[2]) {
+    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
+                 : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
+                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
+}
 __device__ __forceinline__ void ldsm2(unsigned & r0, unsigned & r1, unsigned addr) {
     asm volatile("ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%0,%1}, [%2];" : "=r"(r0), "=r"(r1) : "r"(addr));
 }
@@ -237,6 +250,19 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
 #pragma unroll
                         for (int mr = 0; mr < C::MR; ++mr) mma_int<8>(acc[mt][mr], a8[mt], b8[mr]);
                 }
+            } else if constexpr (BITS == E4M3H) {  // bytes 0, 1 of every four, then 2, 3: a sum has no order
+#pragma unroll
+                for (int half = 0; half < 2; ++half) {
+                    unsigned ah[C::MT][4], bh[C::MR][2];
+#pragma unroll
+                    for (int j = 0; j < C::MT * 4; ++j) ah[j / 4][j % 4] = half8(af[slot][j / 4][j % 4] >> (16 * half));
+#pragma unroll
+                    for (int j = 0; j < C::MR * 2; ++j) bh[j / 2][j % 2] = half8(bf[slot][j / 2][j % 2] >> (16 * half));
+#pragma unroll
+                    for (int mt = 0; mt < C::MT; ++mt)
+#pragma unroll
+                        for (int mr = 0; mr < C::MR; ++mr) mma_half(acc[mt][mr], ah[mt], bh[mr]);
+                }
             } else {
 #pragma unroll
             for (int mt = 0; mt < C::MT; ++mt)
@@ -246,6 +272,9 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
         }
     }
 
+    if constexpr (BITS == E4M3H)
+#pragma unroll
+        for (int j = 0; j < C::MT * C::MR * 4; ++j) acc[j / (C::MR * 4)][j / 4 % C::MR][j % 4] *= 65536.0f;
     if constexpr (BITS == W4A8 || BITS == S4D)
 #pragma unroll
         for (int j = 0; j < C::MT * C::MR * 4; ++j) acc[j / (C::MR * 4)][j / 4 % C::MR][j % 4] >>= BITS == S4D ? 8 : 4;
