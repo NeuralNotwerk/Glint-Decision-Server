@@ -233,6 +233,26 @@ levels, and at the graph level on CUDA and Vulkan (SYCL and HIP have none).
   two pairs); all ten questions concerned were within 0.03 of the boundary
   between two levels in float32. The hold was not raised for them.
 
+## The small-float builds
+
+2026-12-27, CPU backend. `fp8` and `mxfp4` were solved from the same kept
+statistics as `w8a8` (every code from GPTQ, none rounded), with FP8 E4M3
+activations. In both, 148 of 148 products are right at every level, within
+2.2e-6 of the exact sum. **Neither is accurate enough to serve.**
+
+| Held-out requests (545 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | File |
+|---|---|---|---|---|---|
+| `w8a8` | 0.0093 | 0.051 | 0.138 | 11 (2.0%) | 586 MB |
+| `fp8` | 0.0222 | 0.104 | 0.210 | 25 (4.6%) | 586 MB |
+| `mxfp4` | 0.0524 | 0.268 | 0.868 | 55 (10.1%) | 411 MB |
+
+- The loss is the format's, not the kernels'. The PyTorch simulation, on the
+  sample of 132 answers, is as far from float32: `w8a8` 0.0077, `fp8` 0.0184,
+  `mxfp4` 0.0533.
+- `fp8` repeats less well too. Its simulation against itself, with every product
+  input moved by a millionth, differs by 0.0195. `gds` against the simulation
+  is 0.0181 (`w8a8`: 0.0088), so inside that noise.
+
 ## Earlier results
 
 All on CPU, with synthetic requests. These show that the pieces fit together;
@@ -313,7 +333,7 @@ Neither says anything about the accuracy of a calibrated model.
 
 ## Not yet done
 
-- Only the 8-bit build exists: no equalised or 4-bit one.
+- No equalised build, and none in 4-bit integers. The small-float builds have not run on a card.
 - SYCL and HIP have no whole-forward level.
 - The siblings have not been converted or run.
 - `answer_holds` rests on the CPU and six card runs of one set of 545 answers.
