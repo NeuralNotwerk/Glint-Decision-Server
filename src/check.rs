@@ -139,6 +139,15 @@ pub fn compare_answer(got: &Value, want: &Value) -> Result<(f64, bool)> {
         // A box is judged by its presence, a probability like a noul's; a flip when one drew it and the other did not.
         // Edges and confidences are not probabilities (a median, and a share of drawn boxes that overlap it): an
         // unsure box moves far on a small change. `calib/typed_stats.py` reports them.
+        // SenseNova's boxes and spans say nothing of presence: their edges and confidence are all in 0..1, and the
+        // largest distance of any is reported. There is no decision to flip.
+        "box" if want["found"].is_null() => Ok((furthest(got, want, &[("box", &["top", "bottom", "left", "right"])])?, false)),
+        "bbox" => Ok((furthest(got, want, &[("bbox", &["x1", "y1", "x2", "y2"])])?, false)),
+        "temporal_grounding" => {
+            let ends = |v: &Value| -> Result<Vec<f64>> { v["normalized_segment"].as_array().context("normalized_segment")?.iter().map(|x| x.as_f64().context("an end")).collect() };
+            let worst = ends(got)?.iter().zip(ends(want)?).map(|(a, b)| (a - b).abs()).fold(furthest(got, want, &[])?, f64::max);
+            Ok((worst, false))
+        }
         "box" => {
             let f = |v: &Value| v["found"].as_f64().context("box found");
             Ok(((f(got)? - f(want)?).abs(), got["box"].is_null() != want["box"].is_null()))
@@ -154,6 +163,18 @@ pub fn compare_answer(got: &Value, want: &Value) -> Result<(f64, bool)> {
         }
         other => bail!("answer type `{other}` is not compared"),
     }
+}
+
+/// The largest distance of the answers' confidences and of these fields.
+fn furthest(got: &Value, want: &Value, fields: &[(&str, &[&str])]) -> Result<f64> {
+    let far = |a: &Value, b: &Value| Ok::<f64, anyhow::Error>((a.as_f64().context("a localization answer's number")? - b.as_f64().context("a localization answer's number")?).abs());
+    let mut worst = far(&got["confidence"], &want["confidence"])?;
+    for (field, keys) in fields {
+        for k in *keys {
+            worst = worst.max(far(&got[*field][*k], &want[*field][*k])?);
+        }
+    }
+    Ok(worst)
 }
 
 fn read_jsonl(path: &Path) -> Result<Vec<Value>> {
@@ -781,17 +802,18 @@ fn write_tensors(path: &Path, tensors: &[(String, [usize; 2], Vec<f32>)]) -> Res
 /// (|ours - theirs| / |theirs|, Euclidean), the largest absolute difference
 /// and the lowest cosine of any one token's feature row. `out` keeps ours under
 /// the reference's names, with each clip's mel frames (`calib/audio_encoder_ref.py` reads those).
-pub fn vision(engine: &Engine, path: &Path, expect: &Path, out: Option<&Path>, hold_rel: f64) -> Result<bool> {
+/// `features` computes one request's: the engine's model does, or a tower by itself.
+#[allow(clippy::type_complexity)]
+pub fn vision(text: &dyn Text, features: &dyn Fn(&Prepared) -> Result<Option<(usize, usize, Vec<f32>)>>, path: &Path, expect: &Path, out: Option<&Path>, hold_rel: f64) -> Result<bool> {
     let mut kept: Vec<(String, [usize; 2], Vec<f32>)> = Vec::new();
     let rows = read_jsonl(path)?;
     let reqs = requests_of(&rows);
     let tensors = SafeTensors::open(expect)?;
-    let model = engine.model.lock().unwrap_or_else(|p| p.into_inner());
     let (mut done, mut bad, mut tokens) = (0usize, 0usize, 0usize);
     let (mut worst_rel, mut sum_rel, mut worst_abs, mut worst_cos) = (0f64, 0f64, 0f64, 1f64);
     let mut seconds = 0f64;
     for (id, _, body) in &reqs {
-        let prep = match engine.text.prepare(body) {
+        let prep = match text.prepare(body) {
             Ok(p) => p,
             Err(Refusal::Failed(e)) => return Err(e.context(format!("request {id}"))),
             Err(_) => continue,
@@ -800,7 +822,7 @@ pub fn vision(engine: &Engine, path: &Path, expect: &Path, out: Option<&Path>, h
             continue;
         }
         let t0 = Instant::now();
-        let Some((n, cols, got)) = model.vision_features(&prep, None)? else {
+        let Some((n, cols, got)) = features(&prep)? else {
             bail!("this model family has no vision features to check");
         };
         seconds += t0.elapsed().as_secs_f64();

@@ -299,15 +299,49 @@ fn data_uri(s: &str) -> bool {
     name > 0 && rest[name..].starts_with(";base64,")
 }
 
-/// `lift_images`: whether the release would take something in the state for a picture.
-fn holds_picture(v: &Value) -> bool {
+/// A picture as `media::parse` takes one: base64 on one line, in the standard alphabet and padded. The rest (a URL) is
+/// left for it to refuse.
+fn inline(s: &str) -> Value {
+    let s = strip(s);
+    let (label, body) = match s.split_once(',') {
+        Some((_, body)) if data_uri(s) => ("data:image/png;base64,", body),
+        _ if s.contains(':') => return s.into(),
+        _ => ("", s),
+    };
+    let mut b: String = body.chars().filter(|c| !space(*c)).map(|c| match c { '-' => '+', '_' => '/', c => c }).collect();
+    while b.len() % 4 != 0 {
+        b.push('=');
+    }
+    format!("{label}{b}").into()
+}
+
+/// `explicit_image`: an entry of a top-level field, or a gds media item.
+fn given(v: &Value) -> Value {
+    let Some(o) = v.as_object() else { return v.as_str().map_or(v.clone(), inline) };
+    let text = |k: &str| {
+        let v = o.get(k)?;
+        v.as_str().or_else(|| v.get("url").or(v.get("data")).and_then(Value::as_str))
+    };
+    let typed = o.get("type").and_then(Value::as_str).filter(|t| ["image_url", "image"].contains(t));
+    match typed.into_iter().chain(["url", "image_url", "data", "image", "data_base64", "base64"]).find_map(text) {
+        Some(s) if !o.contains_key("path") => inline(s),
+        _ => v.clone(),
+    }
+}
+
+/// `lift_images`: the state with each picture inside it replaced by `[image N]`, the pictures added to `found`.
+fn lift(v: &Value, found: &mut Vec<Value>) -> Value {
     let text = |s: &str| data_uri(strip(s)) || base64_picture(strip(s));
+    let mut take = |s: &str| -> Value {
+        found.push(inline(s));
+        format!("[image {}]", found.len()).into()
+    };
     match v {
-        Value::String(s) => text(s),
-        Value::Array(a) => a.iter().any(holds_picture),
+        Value::String(s) if text(s) => take(s),
+        Value::Array(a) => a.iter().map(|x| lift(x, found)).collect(),
         Value::Object(o) => {
             let part = match o.get("type").and_then(Value::as_str) {
-                Some("base64") => o.get("data").and_then(Value::as_str).is_some_and(|_| match o.get("media_type") {
+                Some("base64") => o.get("data").and_then(Value::as_str).filter(|_| match o.get("media_type") {
                     Some(m) if truthy(m) => data_uri(&format!("data:{};base64,", py_str(m))),
                     _ => true,
                 }),
@@ -316,17 +350,91 @@ fn holds_picture(v: &Value) -> bool {
                     if let Some(Value::Object(i)) = inner {
                         inner = i.get("url").or(i.get("data"));
                     }
-                    inner.and_then(Value::as_str).is_some_and(|s| {
+                    inner.and_then(Value::as_str).filter(|s| {
                         let low = strip(s).chars().take(8).collect::<String>().to_ascii_lowercase();
                         text(s) || low.starts_with("http://") || low.starts_with("https://")
                     })
                 }
-                _ => false,
+                _ => None,
             };
-            part || o.values().any(holds_picture)
+            match part {
+                Some(s) => take(s),
+                None => Value::Object(o.iter().map(|(k, x)| (k.clone(), lift(x, found))).collect()),
+            }
         }
-        _ => false,
+        other => other.clone(),
     }
+}
+
+/// `assets.bind`: pictures given under a name, `{"photo-1": {"type": "image", "data_base64": ...}}`. Wherever a string of
+/// the state or of a question's instructions or criteria holds the name, it reads `[image N]`, and the picture joins the
+/// request's `images` once, at its first use.
+fn bind_assets(obj: &mut Map<String, Value>) -> Result<(), Refusal> {
+    let Some(assets) = obj.remove("assets") else { return Ok(()) };
+    let Some(assets) = assets.as_object() else { return invalid("\"assets\" maps names to pictures") };
+    for (name, a) in assets {
+        let bad = |what: &str| invalid(format!("assets.{name}: {what}"));
+        if strip(name).is_empty() || a["type"] != "image" {
+            return bad("an asset is {\"type\": \"image\", \"data_base64\": ...} under a name");
+        }
+        let Some(data) = a["data_base64"].as_str().filter(|d| !d.is_empty()) else { return bad("\"data_base64\" is required") };
+        let png = data.trim_start().starts_with("iVBOR");
+        match a.get("format").map(|f| f.as_str().unwrap_or("").to_lowercase()).as_deref() {
+            None => {}
+            Some("png") if png => {}
+            Some("jpg" | "jpeg") if !png => {}
+            _ => return bad("\"format\" is \"png\" or \"jpg\", and what the picture is"),
+        }
+    }
+    let mut images = match obj.get("images") {
+        Some(Value::Array(a)) => a.clone(),
+        Some(s @ Value::String(_)) => vec![s.clone()],
+        _ => Vec::new(),
+    };
+    let mut at: Vec<(&String, usize)> = Vec::new();
+    let mut bind = |s: &str| -> String {
+        let (mut out, mut i) = (String::new(), 0);
+        while let Some(c) = s[i..].chars().next() {
+            let Some(name) = assets.keys().filter(|n| s[i..].starts_with(n.as_str())).max_by_key(|n| n.chars().count()) else {
+                out.push(c);
+                i += c.len_utf8();
+                continue;
+            };
+            let n = at.iter().find(|x| x.0 == name).map(|x| x.1).unwrap_or_else(|| {
+                images.push(assets[name]["data_base64"].clone());
+                at.push((name, images.len()));
+                images.len()
+            });
+            out.push_str(&format!("[image {n}]"));
+            i += name.len();
+        }
+        out
+    };
+    fn walk(v: &mut Value, f: &mut dyn FnMut(&str) -> String) {
+        match v {
+            Value::String(s) => *s = f(s),
+            Value::Array(a) => a.iter_mut().for_each(|x| walk(x, f)),
+            Value::Object(o) => o.values_mut().for_each(|x| walk(x, f)),
+            _ => {}
+        }
+    }
+    if let Some(state) = obj.get_mut("state") {
+        walk(state, &mut bind);
+    }
+    for q in obj.get_mut("questions").and_then(Value::as_object_mut).into_iter().flat_map(|m| m.values_mut()) {
+        for field in ["instructions", "criteria"] {
+            if let Some(v) = q.get_mut(field) {
+                walk(v, &mut bind);
+            }
+        }
+    }
+    if let Some(name) = assets.keys().find(|n| !at.iter().any(|x| x.0 == *n)) {
+        return invalid(format!("assets.{name}: nothing in the request names it"));
+    }
+    if !images.is_empty() {
+        obj.insert("images".into(), images.into());
+    }
+    Ok(())
 }
 
 /// Everything in a request beside the state and the questions. The fields
@@ -335,8 +443,8 @@ fn holds_picture(v: &Value) -> bool {
 fn options_of_request(obj: &Map<String, Value>) -> Result<Mode, Refusal> {
     let null = Value::Null;
     let field = |k: &str| obj.get(k).unwrap_or(&null);
-    if crate::media::present(obj) || IMAGE_KEYS.iter().any(|k| !field(k).is_null() && field(k) != &Value::Array(Vec::new())) || obj.contains_key("assets") {
-        return invalid("pictures and \"assets\" are not served for this model by gds: text states only");
+    if let Some(k) = ["video", "videos", "audio"].iter().find(|k| truthy(field(k))) {
+        return invalid(format!("\"{k}\" is not taken by this model: it reads a state and pictures"));
     }
     let kwargs = field("kwargs");
     let both = |k: &str| -> Result<Value, Refusal> {
@@ -386,23 +494,41 @@ fn options_of_request(obj: &Map<String, Value>) -> Result<Mode, Refusal> {
     }
 }
 
-/// A request body, checked: its mode, its state as text, its questions.
-pub fn parse(body: &Value, labels: usize) -> Result<(Mode, String, Vec<Asked>), Refusal> {
+/// A request body, checked: its mode, its state as text, its pictures, its questions.
+pub fn parse(body: &Value, labels: usize) -> Result<(Mode, String, Vec<Value>, Vec<Asked>), Refusal> {
     let Some(obj) = body.as_object() else {
         return invalid("the request body must be a JSON object with \"state\" and \"questions\"");
     };
     let mode = options_of_request(obj)?;
+    let mut bound = obj.clone();
+    if let Some(items) = bound.remove("media").filter(truthy) {
+        if IMAGE_KEYS.iter().any(|k| obj.get(*k).is_some_and(truthy)) {
+            return invalid("give pictures in \"media\" or in the model's own fields, not both");
+        }
+        if !items.is_array() {
+            return invalid("\"media\" is a list");
+        }
+        bound.insert("images".into(), items);
+    }
+    bind_assets(&mut bound)?;
+    let obj = &bound;
     let Some(state) = obj.get("state") else {
         return invalid("\"state\" is required (it may be text, an object, a list, or null)");
     };
     let Some(questions) = obj.get("questions").and_then(Value::as_object).filter(|m| !m.is_empty()) else {
         return invalid("\"questions\" must be a non-empty object");
     };
-    if holds_picture(state) {
-        return invalid("the state holds a picture (a data URL, base64 or an image part): pictures are not served for this model by gds");
+    let mut pictures: Vec<Value> = Vec::new();
+    for v in IMAGE_KEYS.iter().filter_map(|k| obj.get(*k)) {
+        match v {
+            Value::Null => {}
+            Value::Array(a) => pictures.extend(a.iter().map(given)),
+            v => pictures.push(given(v)),
+        }
     }
+    let state = lift(state, &mut pictures);
     let asked = questions.iter().map(|(name, q)| ask(name, q, labels)).collect::<Result<Vec<_>, _>>()?;
-    Ok((mode, render_state(state), asked))
+    Ok((mode, render_state(&state), pictures, asked))
 }
 
 /// The length of the longest prefix several sequences share; 0 for one alone.
@@ -438,11 +564,34 @@ fn cut_state(tok: &impl Codec, text: String, cap: usize) -> Result<String, Refus
     Ok(format!("{}\n...\n{}", part(&ids[..half])?, part(&ids[ids.len() - half..])?))
 }
 
-/// The prompts of a request. `limit` is the longest one taken.
-pub fn pack(tok: &impl Codec, set: &Settings, mode: Mode, state: String, asked: &[Asked], limit: usize) -> Result<Packed, Refusal> {
+/// The tokens of a request's pictures as the first read shows them, and as the second one does (larger; None when they
+/// cannot be shown so).
+#[derive(Default)]
+pub struct Shown {
+    pub count: usize,
+    pub first: Vec<u32>,
+    pub again: Option<Vec<u32>>,
+}
+
+/// The prompts of a request. `limit` is the longest one taken. Pictures stand at the head of every user turn.
+pub fn pack(tok: &impl Codec, set: &Settings, mode: Mode, state: String, shown: &Shown, asked: &[Asked], limit: usize) -> Result<Packed, Refusal> {
     let rules = mode.rules();
-    let state = cut_state(tok, state, rules.state_cap.min(set.context - HEADROOM))?;
-    let chat = |user: &str| format!("<|im_start|>system\n{}<|im_end|>\n<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n", strip(&set.system));
+    let room = (set.context - HEADROOM).saturating_sub(shown.count * set.pictures.as_ref().map_or(0, |p| p.tokens()));
+    if room == 0 {
+        return invalid(format!("{} pictures leave no room in the model's context", shown.count));
+    }
+    let state = cut_state(tok, state, rules.state_cap.min(room))?;
+    let head = format!("<|im_start|>system\n{}<|im_end|>\n<|im_start|>user\n", strip(&set.system));
+    let chat = |pictures: &[u32], user: &str| -> Result<Vec<u32>, Refusal> {
+        let turn = format!("{user}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n");
+        if pictures.is_empty() {
+            return tok.encode(&(head.clone() + &turn)).map_err(Refusal::Failed);
+        }
+        let mut ids = tok.encode(&head).map_err(Refusal::Failed)?;
+        ids.extend(pictures);
+        ids.extend(tok.encode(&turn).map_err(Refusal::Failed)?);
+        Ok(ids)
+    };
     let user = |a: &Asked| -> String {
         let mut s = format!("{}\n\n{}\n", rstrip(&state), rstrip(&a.instructions));
         for (label, text) in set.labels.iter().zip(&a.options) {
@@ -456,7 +605,7 @@ pub fn pack(tok: &impl Codec, set: &Settings, mode: Mode, state: String, asked: 
     let limit = limit.min(set.context - 1);
     let mut first = Vec::with_capacity(asked.len());
     for u in &users {
-        let ids = tok.encode(&chat(u)).map_err(Refusal::Failed)?;
+        let ids = chat(&shown.first, u)?;
         if ids.len() > limit {
             return Err(Refusal::TooLong { tokens: ids.len(), limit });
         }
@@ -464,12 +613,20 @@ pub fn pack(tok: &impl Codec, set: &Settings, mode: Mode, state: String, asked: 
     }
     let input_tokens = first.iter().map(Vec::len).sum::<usize>() - common_prefix(&first) * (first.len() - 1);
     let mut again = Vec::new();
-    if rules.reread_below > 0.0 && input_tokens <= rules.reread_max_tokens {
+    if shown.count > 0 {
+        for (k, (a, u)) in asked.iter().zip(&users).enumerate() {
+            let Some(pictures) = shown.again.as_ref().filter(|_| a.options.len() > 1) else { continue };
+            let ids = chat(pictures, u)?;
+            if ids.len() <= limit {
+                again.push(sequence(k, ids));
+            }
+        }
+    } else if rules.reread_below > 0.0 && input_tokens <= rules.reread_max_tokens {
         for (k, (a, u)) in asked.iter().zip(&users).enumerate() {
             if matches!(a.question, Question::Score { .. }) || a.options.len() < 2 {
                 continue; // a score is read once, and one option is never in doubt
             }
-            let ids = tok.encode(&chat(&format!("{u}{}{u}", super::settings::READ_AGAIN))).map_err(Refusal::Failed)?;
+            let ids = chat(&[], &format!("{u}{}{u}", super::settings::READ_AGAIN))?;
             if ids.len() <= limit {
                 again.push(sequence(k, ids)); // else the first read stands, as when the release's second read fails
             }
@@ -501,7 +658,7 @@ mod tests {
     #[test]
     fn the_prompt_is_the_releases() {
         let set = Settings::for_tests();
-        let (mode, state, asked) = parse(
+        let (mode, state, _, asked) = parse(
             &json!({"state": {"a": [1, "x"]}, "questions": {
                 "n": {"type": "noul", "instructions": " Is it? \n"},
                 "c": {"instructions": null, "criteria": {"x": null, "y": {"k": [1, true]}, "z": ""}}}}),
@@ -509,7 +666,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(mode, Mode::Aa);
-        let p = pack(&Chars, &set, mode, state, &asked, 100_000).unwrap();
+        let p = pack(&Chars, &set, mode, state, &Shown::default(), &asked, 100_000).unwrap();
         let head = "<|im_start|>system\nSYS<|im_end|>\n<|im_start|>user\n";
         let tail = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
         let n = "{\"a\":[1,\"x\"]}\n\n Is it?\n\nA. the statement holds\nB. it does not\n\nASK";
@@ -555,8 +712,8 @@ mod tests {
         let set = Settings::for_tests();
         let q = json!({"q": {"type": "noul", "instructions": "x"}});
         let ask = |n: usize, limit: usize| {
-            let (m, s, a) = parse(&json!({"state": "ab".repeat(n / 2), "questions": q, "mode": "jevbench"}), 255).unwrap();
-            pack(&Chars, &set, m, s, &a, limit)
+            let (m, s, _, a) = parse(&json!({"state": "ab".repeat(n / 2), "questions": q, "mode": "jevbench"}), 255).unwrap();
+            pack(&Chars, &set, m, s, &Shown::default(), &a, limit)
         };
         assert!(!text(&ask(16_000, 100_000).unwrap().sequences[0]).contains("\n...\n"));
         let cut = text(&ask(16_002, 100_000).unwrap().sequences[0]);
@@ -566,7 +723,12 @@ mod tests {
     }
 
     #[test]
-    fn pictures_are_refused_and_text_like_them_is_not() {
+    fn pictures_are_lifted_out_of_the_state_and_text_like_them_is_not() {
+        let holds_picture = |v: &Value| {
+            let mut found = Vec::new();
+            lift(v, &mut found);
+            !found.is_empty()
+        };
         let png = "iVBORw0KGgo".to_string() + &"A".repeat(80);
         for v in [json!("data:image/png;base64,AA"), json!(" DATA:image/PNG;base64,"), json!([{"a": png}]), json!({"type": "image", "image": {"url": "HTTPS://x"}}), json!({"type": "base64", "data": "x"})] {
             assert!(holds_picture(&v), "{v}");
@@ -574,6 +736,38 @@ mod tests {
         for v in [json!("see data:image/png;base64,AA"), json!(&png[..50]), json!(png.clone() + " "), json!({"type": "image", "image": "a sunset"}), json!({"url": "https://x"}), json!("data:image/;base64,x"), json!(7)] {
             let spaced = v.as_str().is_some_and(|s| s.ends_with(' '));
             assert_eq!(holds_picture(&v), spaced, "{v}"); // surrounding space is stripped first, as the release does
+        }
+    }
+
+    #[test]
+    fn pictures_are_numbered_and_stand_before_the_text() {
+        let png = "iVBORw0KGgo".to_string() + &"A".repeat(81);
+        let asset = json!({"type": "image", "format": "png", "data_base64": "iVBORw0K"});
+        let (mode, state, pictures, asked) = parse(
+            &json!({"state": {"a": "see ref-1 and ref-1", "b": [png], "c": {"type": "image_url", "image_url": {"url": "data:image/png;base64,-_A"}}}, "image_url": "AAAA",
+                "assets": {"ref-1": asset, "ref-12": asset}, "questions": {"q": {"type": "choice", "instructions": "is it ref-12?", "criteria": {"ref-1": "ref-1", "y": null}}}}),
+            255,
+        )
+        .unwrap();
+        // the assets join `images`, which come first; then the other fields, then those inside the state
+        assert_eq!(state, r#"{"a":"see [image 1] and [image 1]","b":["[image 4]"],"c":"[image 5]"}"#);
+        assert_eq!(asked[0].instructions, "is it [image 2]?");
+        assert_eq!(asked[0].options, ["[image 1]", "y"]);
+        assert_eq!(pictures[2..], [json!("AAAA"), json!(png), json!("data:image/png;base64,+/A=")]);
+        let set = Settings::for_tests();
+        let shown = Shown { count: 5, first: vec![1, 2], again: Some(vec![1, 2, 2]) };
+        let p = pack(&Chars, &set, mode, state.clone(), &shown, &asked, 100_000).unwrap();
+        let plain = pack(&Chars, &set, Mode::Jevbench, state, &Shown::default(), &asked, 100_000).unwrap();
+        let head = "<|im_start|>system\nSYS<|im_end|>\n<|im_start|>user\n".len();
+        for (seq, pictures) in p.sequences.iter().zip([&[1, 2][..], &[1, 2, 2]]) {
+            assert_eq!(&seq.ids[head..head + pictures.len()], pictures);
+            assert_eq!([&seq.ids[..head], &seq.ids[head + pictures.len()..]].concat(), plain.sequences[0].ids);
+        }
+        assert_eq!((p.sequences.len(), p.sequences[1].first), (2, 0));
+        for bad in [json!({"media": [{"path": "x"}], "images": ["AAAA"]}), json!({"media": 3})] {
+            let mut body = json!({"state": "s", "questions": {"q": {"type": "noul"}}});
+            body.as_object_mut().unwrap().extend(bad.as_object().unwrap().clone());
+            assert!(matches!(parse(&body, 255), Err(Refusal::Invalid(_))), "{bad}");
         }
     }
 
@@ -593,8 +787,9 @@ mod tests {
             json!({"attention_mode": "causal"}),
             json!({"reason": "on"}),
             json!({"effort": "max"}),
-            json!({"image": "x"}),
-            json!({"assets": {}}),
+            json!({"videos": ["x"]}),
+            json!({"assets": null}),
+            json!({"assets": {"a": {"type": "image", "data_base64": "AAAA"}}}),
             json!({"kwargs": {"readout": {"orders": 2}}}),
             json!({"kwargs": {"calibrator": "temperature"}}),
             json!({"kwargs": {"calhead": false}}),

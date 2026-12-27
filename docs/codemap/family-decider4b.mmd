@@ -84,18 +84,19 @@ flowchart LR
   N78["glint_decision_server::family::qwen35::graph::Model::linear"]
   N79["glint_decision_server::family::qwen35::graph::Model::linear_names"]
   N80["glint_decision_server::family::qwen35::graph::Model::branches"]
-  N81["glint_decision_server::family::qwen35::softmax"]
-  N82["glint_decision_server::family::qwen35::tokenizer::Encode::encode"]
-  N83["glint_decision_server::family::qwen35::tokenizer::Encode::token_id"]
-  N84["glint_decision_server::family::qwen35::tokenizer::Tokenizer::load"]
-  N85["glint_decision_server::family::sensenova::SenseNovaText::load"]
-  N86["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::prepare"]
-  N87["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
-  N88["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::pack"]
-  N89["glint_decision_server::family::sensenova::prompt::tests::structured_prompt_matches_release_layout"]
-  N90["glint_decision_server::pyjson::holds_infinity"]
-  N91["glint_decision_server::pyrepr::py_str"]
-  N92["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N81["glint_decision_server::family::qwen35::media::Reader::new"]
+  N82["glint_decision_server::family::qwen35::softmax"]
+  N83["glint_decision_server::family::qwen35::tokenizer::Encode::encode"]
+  N84["glint_decision_server::family::qwen35::tokenizer::Encode::token_id"]
+  N85["glint_decision_server::family::qwen35::tokenizer::Tokenizer::load"]
+  N86["glint_decision_server::family::sensenova::SenseNovaText::load"]
+  N87["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::prepare"]
+  N88["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
+  N89["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::pack"]
+  N90["glint_decision_server::family::sensenova::prompt::tests::structured_prompt_matches_release_layout"]
+  N91["glint_decision_server::pyjson::holds_infinity"]
+  N92["glint_decision_server::pyrepr::py_str"]
+  N93["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N10 -->|4x| N11
   N14 --> N17
   N16 --> N9
@@ -143,7 +144,7 @@ flowchart LR
   N54 -->|6x| N56
   N54 -->|3x| N26
   N59 --> N58
-  N89 --> N87
+  N90 --> N88
   N1 -->|2x| N69
   N1 -->|?| N2
   N1 -->|?| N6
@@ -152,10 +153,11 @@ flowchart LR
   N1 -->|?| N65
   N1 -->|?| N71
   N1 -->|?| N74
-  N1 -->|?| N87
+  N1 -->|?| N88
   N1 -->|?| N29
   N3 -->|?| N29
-  N4 --> N84
+  N4 --> N85
+  N4 --> N81
   N4 -->|?| N2
   N4 -->|?| N6
   N4 -->|?| N39
@@ -163,15 +165,15 @@ flowchart LR
   N4 -->|?| N65
   N4 -->|?| N71
   N4 -->|?| N74
-  N4 -->|?| N87
+  N4 -->|?| N88
   N5 -->|?| N7
   N5 -->|?| N41
   N5 -->|?| N62
   N5 -->|?| N66
   N5 -->|?| N75
-  N5 -->|?| N88
-  N6 -->|2x| N82
-  N7 --> N82
+  N5 -->|?| N89
+  N6 -->|2x| N83
+  N7 --> N83
   N9 -->|2x| N69
   N10 -->|2x| N26
   N10 --> N31
@@ -179,7 +181,7 @@ flowchart LR
   N16 --> N77
   N16 --> N76
   N17 --> N76
-  N17 --> N84
+  N17 --> N85
   N17 -->|?| N2
   N17 -->|?| N6
   N17 -->|?| N39
@@ -187,28 +189,29 @@ flowchart LR
   N17 -->|?| N65
   N17 -->|?| N71
   N17 -->|?| N74
-  N17 -->|?| N87
+  N17 -->|?| N88
   N18 --> N36
   N18 -->|?| N7
   N18 -->|?| N41
   N18 -->|?| N62
   N18 -->|?| N66
   N18 -->|?| N75
-  N18 -->|?| N88
+  N18 -->|?| N89
   N23 --> N78
   N24 --> N79
   N25 --> N80
-  N25 --> N81
-  N32 --> N91
-  N36 --> N90
-  N39 --> N83
-  N40 --> N82
+  N25 --> N82
+  N32 --> N92
+  N36 --> N91
+  N39 --> N84
+  N40 --> N83
   N47 -->|?| N0
   N57 --> N15
   N58 -->|?| N29
   N58 --> N69
   N59 --> N76
-  N59 --> N84
+  N59 --> N85
+  N59 --> N81
   N59 -->|?| N2
   N59 -->|?| N6
   N59 -->|?| N39
@@ -216,16 +219,16 @@ flowchart LR
   N59 -->|?| N65
   N59 -->|?| N71
   N59 -->|?| N74
-  N59 -->|?| N87
+  N59 -->|?| N88
   N60 -->|?| N7
   N60 -->|?| N41
   N60 -->|?| N62
   N60 -->|?| N66
   N60 -->|?| N75
-  N60 -->|?| N88
+  N60 -->|?| N89
+  N61 --> N84
   N61 --> N83
-  N61 --> N82
-  N62 --> N82
+  N62 -->|3x| N83
   N63 --> N69
   N63 -->|?| N2
   N63 -->|?| N6
@@ -234,13 +237,13 @@ flowchart LR
   N63 -->|?| N65
   N63 -->|?| N71
   N63 -->|?| N74
-  N63 -->|?| N87
+  N63 -->|?| N88
   N64 -->|?| N7
   N64 -->|?| N41
   N64 -->|?| N62
   N64 -->|?| N66
   N64 -->|?| N75
-  N64 -->|?| N88
+  N64 -->|?| N89
   N67 --> N69
   N67 -->|?| N2
   N67 -->|?| N6
@@ -249,7 +252,7 @@ flowchart LR
   N67 -->|?| N65
   N67 -->|?| N71
   N67 -->|?| N74
-  N67 -->|?| N87
+  N67 -->|?| N88
   N68 -->|?| N2
   N68 -->|?| N6
   N68 -->|?| N39
@@ -257,7 +260,7 @@ flowchart LR
   N68 -->|?| N65
   N68 -->|?| N71
   N68 -->|?| N74
-  N68 -->|?| N87
+  N68 -->|?| N88
   N70 --> N69
   N70 -->|?| N2
   N70 -->|?| N6
@@ -266,9 +269,11 @@ flowchart LR
   N70 -->|?| N65
   N70 -->|?| N71
   N70 -->|?| N74
-  N70 -->|?| N87
+  N70 -->|?| N88
   N72 --> N76
-  N72 --> N84
+  N72 --> N85
+  N72 --> N69
+  N72 --> N81
   N72 -->|?| N2
   N72 -->|?| N6
   N72 -->|?| N39
@@ -276,44 +281,46 @@ flowchart LR
   N72 -->|?| N65
   N72 -->|?| N71
   N72 -->|?| N74
-  N72 -->|?| N87
+  N72 -->|?| N88
   N73 -->|?| N7
   N73 -->|?| N41
   N73 -->|?| N62
   N73 -->|?| N66
   N73 -->|?| N75
-  N73 -->|?| N88
-  N74 --> N82
-  N75 -->|2x| N82
-  N85 --> N84
-  N85 -->|?| N2
-  N85 -->|?| N6
-  N85 -->|?| N39
-  N85 -->|?| N61
-  N85 -->|?| N65
-  N85 -->|?| N71
-  N85 -->|?| N74
-  N85 -->|?| N87
-  N86 -->|?| N7
-  N86 -->|?| N41
-  N86 -->|?| N62
-  N86 -->|?| N66
-  N86 -->|?| N75
+  N73 -->|?| N89
+  N74 --> N83
+  N75 --> N83
+  N81 -->|?| N29
+  N86 --> N85
+  N86 --> N81
+  N86 -->|?| N2
+  N86 -->|?| N6
+  N86 -->|?| N39
+  N86 -->|?| N61
+  N86 -->|?| N65
+  N86 -->|?| N71
+  N86 -->|?| N74
   N86 -->|?| N88
-  N87 --> N83
-  N88 --> N82
-  N89 -->|?| N7
-  N89 -->|?| N41
-  N89 -->|?| N62
-  N89 -->|?| N66
-  N89 -->|?| N75
-  N89 -->|?| N88
-  N92 -->|entry| N44
-  N92 -->|entry| N45
-  N92 -->|entry| N46
-  N92 -->|entry| N47
-  N92 -->|entry| N48
-  N92 -->|entry| N50
-  N92 -->|entry| N52
-  N92 -->|entry| N54
-  N92 -->|entry| N89
+  N87 -->|?| N7
+  N87 -->|?| N41
+  N87 -->|?| N62
+  N87 -->|?| N66
+  N87 -->|?| N75
+  N87 -->|?| N89
+  N89 --> N83
+  N89 -->|?| N0
+  N90 -->|?| N7
+  N90 -->|?| N41
+  N90 -->|?| N62
+  N90 -->|?| N66
+  N90 -->|?| N75
+  N90 -->|?| N89
+  N93 -->|entry| N44
+  N93 -->|entry| N45
+  N93 -->|entry| N46
+  N93 -->|entry| N47
+  N93 -->|entry| N48
+  N93 -->|entry| N50
+  N93 -->|entry| N52
+  N93 -->|entry| N54
+  N93 -->|entry| N90

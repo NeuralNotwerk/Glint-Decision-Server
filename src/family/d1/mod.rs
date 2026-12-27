@@ -61,42 +61,16 @@ impl Family for D1 {
         // serves the rest and says why it refuses what needs it.
         let tower = match tower::TowerSpec::from_config(&arch)? {
             None => Err("this model has no vision tower".to_string()),
-            Some(ts) => section(file, src.vision, "vision", tower::has_section, &arch, |st| tower::Tower::load(dev, st, ts))?,
+            Some(ts) => load::section(file, src.vision, "vision", tower::has_section, |st| same_model(st, &arch), |st| tower::Tower::load(dev, st, ts))?,
         };
         let ear = match audio::EncoderSpec::from_config(&arch)? {
             None if src.audio.is_some() => anyhow::bail!("--audio: this model has no audio encoder"),
             None => Err("this model has no audio encoder".to_string()),
-            Some(es) => section(file, src.audio, "audio", audio::has_section, &arch, |st| audio::Encoder::load(dev, st, es))?,
+            Some(es) => load::section(file, src.audio, "audio", audio::has_section, |st| same_model(st, &arch), |st| audio::Encoder::load(dev, st, es))?,
         };
         let id = |key: &str| arch[key].as_u64().map(|v| v as u32);
         Ok(Box::new(D1Model { model, tower, ear, placeholders: [id("image_token_id"), id("video_token_id"), id("audio_token_id")] }))
     }
-}
-
-/// Load one media section (`kind`) from the model file or a file of its own:
-/// the encoder, or why this server has none. A file given that is not the
-/// model's stops the start.
-fn section<T>(
-    file: &SafeTensors,
-    own: Option<&std::path::Path>,
-    kind: &str,
-    has: fn(&SafeTensors) -> bool,
-    arch: &Value,
-    load: impl FnOnce(&SafeTensors) -> Result<T>,
-) -> Result<Result<T, String>> {
-    Ok(match (has(file), own) {
-        (false, None) => Err(format!("this server was started without the model's {kind} weights (give --{kind} <file>; calib/{kind}_pack.py writes it)")),
-        (true, Some(_)) => anyhow::bail!("the model file has a {kind} section and --{kind} names another: give one"),
-        (true, None) => load(file).map_err(|e| format!("{e:#}")),
-        (false, Some(path)) => {
-            let st = SafeTensors::open(path)?;
-            if !has(&st) {
-                anyhow::bail!("{}: no {kind} section (no `{kind}.*` tensors)", path.display());
-            }
-            same_model(&st, arch).map_err(|e| anyhow!("{}: {e}", path.display()))?;
-            load(&st).map_err(|e| format!("{e:#}"))
-        }
-    })
 }
 
 /// Whether a vision or audio file of its own was made from the model being

@@ -165,7 +165,8 @@ pub struct Visual {
     pub mel: Option<Mel>,
     /// Its placeholder tokens: the rows of its features.
     pub tokens: usize,
-    /// The question this clip is, by its index in the request; None for the request's media.
+    /// The one question this is for, by its index in the request (a question asked aloud, a picture a question names);
+    /// None for the request's media, which every question sees.
     pub question: Option<usize>,
 }
 

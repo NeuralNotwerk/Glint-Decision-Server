@@ -72,6 +72,32 @@ pub fn buffer(dev: &Device, rows: usize, cols: usize) -> Result<Buffer> {
     if dev.caps()?.float_bits < 32 && dev.features()?.flags & FEATURE_BUFFER_F32 != 0 { dev.buffer_f32(rows, cols) } else { dev.buffer(rows, cols) }
 }
 
+/// Load one media section (`kind`) from the model file or a file of its own:
+/// the encoder, or why this server has none. A file given that is not the
+/// model's (`belongs`) stops the start.
+pub fn section<T>(
+    file: &SafeTensors,
+    own: Option<&std::path::Path>,
+    kind: &str,
+    has: fn(&SafeTensors) -> bool,
+    belongs: impl FnOnce(&SafeTensors) -> Result<()>,
+    load: impl FnOnce(&SafeTensors) -> Result<T>,
+) -> Result<Result<T, String>> {
+    Ok(match (has(file), own) {
+        (false, None) => Err(format!("this server was started without the model's {kind} weights (give --{kind} <file>; calib/{kind}_pack.py writes it)")),
+        (true, Some(_)) => anyhow::bail!("the model file has a {kind} section and --{kind} names another: give one"),
+        (true, None) => load(file).map_err(|e| format!("{e:#}")),
+        (false, Some(path)) => {
+            let st = SafeTensors::open(path)?;
+            if !has(&st) {
+                anyhow::bail!("{}: no {kind} section (no `{kind}.*` tensors)", path.display());
+            }
+            belongs(&st).map_err(|e| anyhow!("{}: {e}", path.display()))?;
+            load(&st).map_err(|e| format!("{e:#}"))
+        }
+    })
+}
+
 /// Uploads a d1q container's tensors: float tensors by name, quantizers by
 /// GEMM input, and integer weights (linears that read one input may be
 /// stacked by rows into one weight).

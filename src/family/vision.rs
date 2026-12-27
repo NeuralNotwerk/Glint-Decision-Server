@@ -39,6 +39,7 @@ pub struct Processor {
     pub temporal: usize,
     /// A picture's pixel cap before the processor (`d1_vision_max_pixels`).
     pub cap_pixels: usize,
+    pub fit: Fit,
     pub image_pixels: (usize, usize),
     /// A clip's bounds, over frames x height x width.
     pub video_pixels: (usize, usize),
@@ -57,10 +58,24 @@ pub struct Processor {
     /// not as the vision-language one does, (i / fps + j / fps) / 2: the two
     /// round to a different tenth of a second now and then.
     pub omni_times: bool,
-    /// A clip's pairs stand inside one more `vision_start` ... `vision_end` (d1; Qwen3.5 has none).
+    /// A clip's pairs stand inside one more `vision_start` ... `vision_end`.
     pub clip_marks: bool,
+    /// An odd number of sampled frames is made even before the clip is sized, not after: a clip may be one frame.
+    pub even: bool,
     /// `cap_pixels_per_frame`: most tokens a frame of a clip may take before its budget is shared out.
     pub frame_tokens: Option<usize>,
+}
+
+/// How a release brings a picture to its grid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fit {
+    /// `smart_resize` and torchvision's bicubic.
+    Torch,
+    /// The longer side brought down to this many pixels, then `smart_resize`, both with Pillow's bicubic (strands).
+    Pillow { long_side: usize },
+    /// The nearest grid, or when that is out of bounds the picture's own shape scaled to the bound; one Pillow bicubic
+    /// resize (SenseNova's `_image_size`).
+    Nearest,
 }
 
 /// What a family on a Qwen3.5 trunk sets of its processor: its pixel bounds, and how it samples a clip.
@@ -71,11 +86,16 @@ pub struct Bounds {
     pub video_fps: f64,
     pub frames: (usize, usize),
     pub frame_tokens: Option<usize>,
+    /// The chat template writes a clip's marks and the processor writes each pair's inside them.
+    pub clip_marks: bool,
+    /// The release pairs the frames up before its processor sizes them.
+    pub even: bool,
+    pub fit: Fit,
 }
 
 impl Bounds {
     /// The Qwen3.5 releases' own processor settings.
-    pub const QWEN35: Bounds = Bounds { image_pixels: (65_536, 16_777_216), video_pixels: (4_096, 25_165_824), video_fps: 2.0, frames: (4, 768), frame_tokens: None };
+    pub const QWEN35: Bounds = Bounds { image_pixels: (65_536, 16_777_216), video_pixels: (4_096, 25_165_824), video_fps: 2.0, frames: (4, 768), frame_tokens: None, clip_marks: true, even: false, fit: Fit::Torch };
 }
 
 /// A piece of the markup a media item puts into a prompt.
@@ -136,6 +156,15 @@ fn normalised(rescale: f64, mean: [f64; 3], std: [f64; 3]) -> [[f32; 256]; 3] {
     out
 }
 
+/// The same from the Pillow line of the processors (`Qwen2VLImageProcessorPil`), which rescales first: ((x rescale) - mean) / std.
+fn normalised_apart(rescale: f64, mean: f32, std: f32) -> [[f32; 256]; 3] {
+    let mut one = [0f32; 256];
+    for (x, o) in one.iter_mut().enumerate() {
+        *o = ((x as f64 * rescale) as f32 - mean) / std;
+    }
+    [one; 3]
+}
+
 /// Python's `round`: halves to the even neighbour.
 fn py_round(x: f64) -> f64 {
     x.round_ties_even()
@@ -177,6 +206,7 @@ impl Processor {
             patch,
             merge,
             temporal,
+            fit: Fit::Torch,
             cap_pixels: uint(&arch["d1_vision_max_pixels"], "d1_vision_max_pixels").unwrap_or(1280 * 1280),
             image_pixels: (uint(&ip["size"]["shortest_edge"], "image_processor.size")?, uint(&ip["size"]["longest_edge"], "image_processor.size")?),
             video_pixels: (uint(&vp["size"]["shortest_edge"], "video_processor.size")?, uint(&vp["size"]["longest_edge"], "video_processor.size")?),
@@ -191,6 +221,7 @@ impl Processor {
             video_token_id: id("video_token_id")?,
             omni_times: arch["model_type"].as_str() == Some("lfm3_omni"),
             clip_marks: true,
+            even: false,
             frame_tokens: None,
         }))
     }
@@ -203,11 +234,15 @@ impl Processor {
             merge: 2,
             temporal: 2,
             cap_pixels: usize::MAX,
+            fit: b.fit,
             image_pixels: b.image_pixels,
             video_pixels: b.video_pixels,
             video_fps: b.video_fps,
             frames: b.frames,
-            levels: normalised(1.0 / 255.0, [0.5; 3], [0.5; 3]),
+            levels: match b.fit {
+                Fit::Pillow { .. } => normalised_apart(1.0 / 255.0, 0.5, 0.5),
+                _ => normalised(1.0 / 255.0, [0.5; 3], [0.5; 3]),
+            },
             image_token: "<|image_pad|>".into(),
             video_token: "<|video_pad|>".into(),
             vision_start: "<|vision_start|>".into(),
@@ -215,7 +250,8 @@ impl Processor {
             image_token_id: image,
             video_token_id: video,
             omni_times: false,
-            clip_marks: false,
+            clip_marks: b.clip_marks,
+            even: b.even,
             frame_tokens: b.frame_tokens,
         }
     }
@@ -243,6 +279,23 @@ impl Processor {
         }
         let scale = (self.cap_pixels as f64 / (width * height) as f64).sqrt();
         (((width as f64 * scale) as usize).max(1), ((height as f64 * scale) as usize).max(1))
+    }
+
+    /// SenseNova's `_image_size`: (height, width).
+    fn nearest_size(&self, height: usize, width: usize) -> (usize, usize) {
+        let f = self.factor() as f64;
+        let snap = |scale: f64, to: fn(f64) -> f64| {
+            let side = |s: usize| to(s as f64 * scale / f).max(1.0) as usize * self.factor();
+            (side(height), side(width))
+        };
+        let (lo, hi) = self.image_pixels;
+        let (h, w) = snap(1.0, py_round);
+        let own = (height * width) as f64;
+        match h * w {
+            n if n > hi => snap((hi as f64 / own).sqrt(), f64::floor),
+            n if n < lo => snap((lo as f64 / own).sqrt(), f64::ceil),
+            _ => (h, w),
+        }
     }
 
     /// The image processor's `smart_resize`: (height, width) in multiples of
@@ -306,11 +359,15 @@ impl Processor {
     pub fn sampled(&self, total: usize, fps: f64) -> Vec<usize> {
         let n = ((total as f64 / fps * self.video_fps) as usize).max(self.frames.0).min(self.frames.1).min(total);
         if n <= 1 {
-            return vec![0; n];
+            return vec![0; if self.even { 2 * n } else { n }];
         }
         let stop = (total - 1) as f64;
         let step = stop / (n - 1) as f64;
-        (0..n).map(|i| if i == n - 1 { stop } else { i as f64 * step }).map(|x| py_round(x) as usize).collect()
+        let mut out: Vec<usize> = (0..n).map(|i| if i == n - 1 { stop } else { i as f64 * step }).map(|x| py_round(x) as usize).collect();
+        if self.even && n % 2 == 1 {
+            out.push(out[n - 1]);
+        }
+        out
     }
 
     /// One grid of patches from `self.temporal` pictures of the same size.
@@ -357,8 +414,22 @@ impl Processor {
         } else {
             picture
         };
-        let (h, w) = self.image_size(pic.height, pic.width)?;
-        let sized = torch_bicubic(pic, w, h);
+        let side = pic.width.max(pic.height);
+        let fitted;
+        let pic = match self.fit {
+            Fit::Pillow { long_side } if side > long_side => {
+                let s = long_side as f64 / side as f64;
+                let to = |n: usize| (py_round(n as f64 * s) as usize).max(1);
+                fitted = pillow_bicubic(pic, to(pic.width), to(pic.height));
+                &fitted
+            }
+            _ => pic,
+        };
+        let (mut h, mut w) = self.image_size(pic.height, pic.width)?;
+        if self.fit == Fit::Nearest {
+            (h, w) = self.nearest_size(pic.height, pic.width);
+        }
+        let sized = if self.fit == Fit::Torch { torch_bicubic(pic, w, h) } else { pillow_bicubic(pic, w, h) };
         let frame = self.patches(&vec![&sized; self.temporal]);
         let tokens = frame.grid_h * frame.grid_w / (self.merge * self.merge);
         let markup = vec![self.start(), Mark::Token(self.image_token.clone(), tokens), self.end()];
@@ -378,6 +449,23 @@ impl Processor {
         let picked = self.sampled(video.frames.len(), fps);
         let frames: Vec<&Rgb> = picked.iter().map(|i| &video.frames[*i]).collect();
         self.sampled_video(&picked, &frames, fps)
+    }
+
+    /// Frames already chosen and sized (all alike, a multiple of patch x merge), with their times in seconds, as pairs:
+    /// the last frame is repeated when they are odd. Marked up as `sampled_video` does.
+    pub fn timed(&self, frames: &[Rgb], times: &[f64]) -> (Visual, Vec<Mark>) {
+        let last = frames.len() - 1;
+        let (mut grids, mut all, mut markup) = (Vec::new(), 0, Vec::new());
+        for k in (0..=last).step_by(self.temporal) {
+            let of = |j: usize| (k + j).min(last);
+            let grid = self.patches(&(0..self.temporal).map(|j| &frames[of(j)]).collect::<Vec<_>>());
+            let tokens = grid.grid_h * grid.grid_w / (self.merge * self.merge);
+            let time = (times[k] + times[of(self.temporal - 1)]) / 2.0;
+            markup.extend([Mark::Text(format!("<{time:.1} seconds>")), self.start(), Mark::Token(self.video_token.clone(), tokens), self.end()]);
+            grids.push(grid);
+            all += tokens;
+        }
+        (Visual { kind: Kind::Video, frames: grids, mel: None, tokens: all, question: None }, markup)
     }
 
     /// A video file: the frames this model samples from it (`sampled`, on the
@@ -536,8 +624,10 @@ pub(crate) mod tests {
         let time = |p: &Processor| joined(&p.sampled_video(&[468, 483], &[&small, &small], 30.0).unwrap().1)[16..30].to_string();
         assert_eq!(time(&p), "<15.9 seconds>");
         assert_eq!(time(&Processor { omni_times: true, ..p.clone() }), "<15.8 seconds>");
-        // the Qwen3.5 releases write a clip's pairs with nothing around them
-        let q = Processor::qwen35(Bounds::QWEN35, 1, 2);
+        // SenseNova writes a clip's pairs with nothing around them
+        let paired = Processor::qwen35(Bounds { even: true, ..Bounds::QWEN35 }, 1, 2);
+        assert_eq!((paired.sampled(1, 2.0), paired.sampled(5, 2.0), paired.sampled(6, 2.0).len()), (vec![0, 0], vec![0, 1, 2, 3, 4, 4], 6));
+        let q = Processor::qwen35(Bounds { clip_marks: false, ..Bounds::QWEN35 }, 1, 2);
         let markup = joined(&q.sampled_video(&[468, 483], &[&small, &small], 30.0).unwrap().1);
         assert!(markup.starts_with("<15.9 seconds><|vision_start|><|video_pad|>") && markup.ends_with("<|video_pad|><|vision_end|>") && !markup.contains("<|vision_end|><|vision_end|>"));
         let no_rate = Video { fps: None, ..clip.clone() };
@@ -547,7 +637,7 @@ pub(crate) mod tests {
     #[test]
     fn a_frame_s_share_of_the_budget_is_capped() {
         // d3: at most 196 tokens a frame, of up to 32 frames; sizes from transformers' Qwen3VLVideoProcessor
-        let d3 = Processor::qwen35(Bounds { image_pixels: (65_536, 1_638_400), video_pixels: (4_096, 200_704 * 32), video_fps: 2.0, frames: (4, 32), frame_tokens: Some(196) }, 1, 2);
+        let d3 = Processor::qwen35(Bounds { image_pixels: (65_536, 1_638_400), video_pixels: (4_096, 200_704 * 32), video_fps: 2.0, frames: (4, 32), frame_tokens: Some(196), ..Bounds::QWEN35 }, 1, 2);
         assert_eq!(d3.video_size(8, 1080, 1920).unwrap(), (320, 576));
         assert_eq!(d3.video_size(32, 1080, 1920).unwrap(), (320, 576));
         assert_eq!(d3.video_size(4, 180, 320).unwrap(), (192, 320));

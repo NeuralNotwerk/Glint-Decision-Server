@@ -320,8 +320,43 @@ fn ask(name: &str, spec: &Value, isolated_levels: bool) -> Result<Asked, String>
     Ok(Asked { name: name.to_string(), question, rows })
 }
 
-/// A request body as the rendered state and questions, refusing what the release's server refuses.
-pub fn parse(body: &Value, isolated_levels: bool) -> Result<(String, Vec<Asked>), Refusal> {
+/// `images.place_images`: the assets (`{name: {"type": "image", "format": "png", "data_base64": ...}}`) a rendered
+/// state names. Each place where a name stands reads "the image", or "image 1", "image 2" and so on when there are
+/// several places, and takes a picture of its own; the longest name wins where names overlap.
+fn place_assets(state: &str, assets: &Map<String, Value>, questions: &Map<String, Value>) -> Result<(String, Vec<Value>), Refusal> {
+    for (name, a) in assets {
+        let format = a.get("format").and_then(Value::as_str).unwrap_or("").to_lowercase();
+        if name.is_empty() || !a.is_object() || a.get("type").is_some_and(|t| t != "image") || !["png", "jpg", "jpeg"].contains(&format.as_str()) {
+            return invalid(format!("assets.{name}: an asset is {{\"type\": \"image\", \"format\": \"png\" or \"jpg\", \"data_base64\": ...}} under a name"));
+        }
+    }
+    let mut hits: Vec<(usize, &str)> = Vec::new();
+    let mut at = 0;
+    while let Some(c) = state[at..].chars().next() {
+        match assets.keys().filter(|n| state[at..].starts_with(n.as_str())).max_by_key(|n| n.chars().count()) {
+            Some(n) => {
+                hits.push((at, n));
+                at += n.len();
+            }
+            None => at += c.len_utf8(),
+        }
+    }
+    if let Some(n) = assets.keys().find(|n| !hits.iter().any(|h| h.1 == n.as_str())) {
+        let asked = dumps(&Value::Object(questions.clone())).contains(n.as_str());
+        return invalid(format!("assets.{n}: {}", if asked { "a picture can be named in the state only" } else { "the state does not name it" }));
+    }
+    let (mut text, mut last) = (String::new(), 0);
+    for (k, (pos, name)) in hits.iter().enumerate() {
+        text.push_str(&state[last..*pos]);
+        text.push_str(&if hits.len() == 1 { "the image".to_string() } else { format!("image {}", k + 1) });
+        last = pos + name.len();
+    }
+    text.push_str(&state[last..]);
+    Ok((text, hits.iter().map(|(_, n)| assets[*n].clone()).collect()))
+}
+
+/// A request body as the rendered state, the pictures of its `assets` and its questions, refusing what the release's server refuses.
+pub fn parse(body: &Value, isolated_levels: bool) -> Result<(String, Vec<Value>, Vec<Asked>), Refusal> {
     let Some(obj) = body.as_object() else {
         return invalid("the request body must be a JSON object with \"state\" and \"questions\"");
     };
@@ -333,9 +368,9 @@ pub fn parse(body: &Value, isolated_levels: bool) -> Result<(String, Vec<Asked>)
     if obj.get("assets").is_some_and(|v| !v.is_null() && !v.is_object()) {
         return invalid("\"assets\", when given, is an object");
     }
-    // the release reads images from "assets" and ignores the other two; nothing sent as a picture is dropped silently here
-    if let Some(key) = ["assets", "image", "media"].into_iter().find(|k| obj.get(*k).is_some_and(truthy)) {
-        return invalid(format!("\"{key}\" is not served by gds for this model: text states only"));
+    // the release would ignore them; nothing sent as a picture is dropped silently here
+    if let Some(key) = ["image", "video", "videos", "audio"].into_iter().find(|k| obj.get(*k).is_some_and(truthy)) {
+        return invalid(format!("\"{key}\" is not taken by this model: it reads a state and the pictures in \"assets\", \"images\" or \"media\""));
     }
     match obj.get("independent").map(lax_bool) {
         None | Some(Some(true)) => {}
@@ -352,7 +387,12 @@ pub fn parse(body: &Value, isolated_levels: bool) -> Result<(String, Vec<Asked>)
         .iter()
         .map(|(name, q)| ask(name, q, isolated_levels).map_err(|msg| Refusal::Invalid(format!("questions.{name}: {msg}"))))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok((render_state(state), asked))
+    let state = render_state(state);
+    match obj.get("assets").and_then(Value::as_object).filter(|a| !a.is_empty()) {
+        Some(_) if crate::media::present(obj) => invalid("give pictures as \"assets\" or as \"images\" / \"media\", not both"),
+        Some(assets) => place_assets(&state, assets, questions).map(|(state, pictures)| (state, pictures, asked)),
+        None => Ok((state, Vec::new(), asked)),
+    }
 }
 
 pub struct Prompt<T: Encode> {
@@ -405,22 +445,23 @@ impl<T: Encode> Prompt<T> {
     }
 
     /// The request as one branched sequence, within the release server's limits.
-    /// `slots` holds each question's rows' answer positions.
-    pub fn pack(&self, state: &str, asked: &[Asked]) -> Result<Sequence, Refusal> {
+    /// `slots` holds each question's rows' answer positions. `shown`: the pictures' tokens, in front of everything and
+    /// not part of what the state is cut to.
+    pub fn pack(&self, shown: &[u32], state: &str, asked: &[Asked]) -> Result<Sequence, Refusal> {
         let rows: usize = asked.iter().map(|a| a.rows.len()).sum();
         if rows > self.limits.rows {
             return invalid(format!("the questions make {rows} rows to score (a score makes one a level); the limit is {}", self.limits.rows));
         }
         let mut ids = self.tok.encode(&format!("Context:\n{state}")).map_err(Refusal::Failed)?;
         ids.truncate(self.limits.state);
-        let state_len = ids.len();
+        let state_len = ids.len(); // without the pictures until the end
         let mut group = vec![-1i32; state_len];
         let (mut slots, mut longest, mut k) = (Vec::with_capacity(asked.len()), 0, 0);
         for a in asked {
             let mut at = Vec::with_capacity(a.rows.len());
             for r in &a.rows {
                 let row = self.row(r).map_err(Refusal::Failed)?;
-                longest = longest.max(state_len + row.len());
+                longest = longest.max(shown.len() + state_len + row.len());
                 ids.extend(row);
                 k += 1;
                 group.resize(ids.len(), k);
@@ -431,12 +472,19 @@ impl<T: Encode> Prompt<T> {
         if longest > self.limits.row {
             return Err(Refusal::TooLong { tokens: longest, limit: self.limits.row });
         }
-        let expanded = state_len * rows + (ids.len() - state_len);
+        let expanded = (shown.len() + state_len) * rows + (ids.len() - state_len);
         if expanded > self.limits.expanded {
             return Err(Refusal::TooLong { tokens: expanded, limit: self.limits.expanded });
         }
         let ends = slots.iter().map(|s| *s.last().expect("a question has a row")).collect();
-        Ok(Sequence { first: 0, ids, state_len, group, ends, slots })
+        let mut seq = Sequence { first: 0, ids, state_len, group, ends, slots };
+        if !shown.is_empty() {
+            seq.ids.splice(..0, shown.iter().copied());
+            seq.group.splice(..0, vec![-1; shown.len()]);
+            seq.state_len += shown.len();
+            seq.ends.iter_mut().chain(seq.slots.iter_mut().flatten()).for_each(|at| *at += shown.len());
+        }
+        Ok(seq)
     }
 
     /// Per option of a question, the tokens read for it: its label, or for a
@@ -470,7 +518,27 @@ mod tests {
     }
 
     fn one(q: Value) -> Result<Asked, Refusal> {
-        parse(&json!({"state": "s", "questions": {"q": q}}), true).map(|(_, mut a)| a.remove(0))
+        parse(&json!({"state": "s", "questions": {"q": q}}), true).map(|(_, _, mut a)| a.remove(0))
+    }
+
+    #[test]
+    fn pictures_stand_where_the_state_names_them_and_in_front_of_the_prompt() {
+        let asset = |d: &str| json!({"type": "image", "format": "png", "data_base64": d});
+        let body = |state: Value, assets: Value| parse(&json!({"state": state, "assets": assets, "questions": {"q": {"type": "noul", "instructions": "is cat there?"}}}), true);
+        let (state, pictures, _) = body(json!({"photo": "img1"}), json!({"img1": asset("a")})).unwrap();
+        assert_eq!((state.as_str(), pictures.len()), (r#"{"photo": "the image"}"#, 1));
+        // the longest name wins; a name used twice is shown twice
+        let (state, pictures, _) = body(json!("é img10, img1 img10"), json!({"img1": asset("a"), "img10": asset("b")})).unwrap();
+        assert_eq!(state, "é image 1, image 2 image 3");
+        assert_eq!(pictures.iter().map(|p| p["data_base64"].as_str().unwrap()).collect::<Vec<_>>(), ["b", "a", "b"]);
+        for (state, assets) in [("x", json!({"cat": asset("a")})), ("cat", json!({"cat": {"type": "image", "data_base64": "a"}})), ("cat", json!({"cat": {"type": "video", "format": "png"}})), ("cat", json!({"": asset("a")}))] {
+            assert!(body(json!(state), assets).is_err(), "{state}");
+        }
+        let p = Prompt::new(Chars, Limits::default()).unwrap();
+        let (state, _, asked) = body(json!("s"), Value::Null).unwrap();
+        let (plain, with) = (p.pack(&[], &state, &asked).unwrap(), p.pack(&[7, 7, 7], &state, &asked).unwrap());
+        assert_eq!((with.state_len, with.ends[0], with.slots[0][0]), (plain.state_len + 3, plain.ends[0] + 3, plain.ends[0] + 3));
+        assert_eq!((&with.ids[..3], &with.ids[3..], with.group.len()), (&[7, 7, 7][..], &plain.ids[..], with.ids.len()));
     }
 
     #[test]
@@ -511,7 +579,7 @@ mod tests {
         // the levels in one row: when the question says so, or the model was not trained on single levels
         let mut listed = s.clone();
         listed["isolated"] = json!(0);
-        for a in [one(listed).unwrap(), parse(&json!({"state": 1, "questions": {"q": s}}), false).unwrap().1.remove(0)] {
+        for a in [one(listed).unwrap(), parse(&json!({"state": 1, "questions": {"q": s}}), false).unwrap().2.remove(0)] {
             assert_eq!(a.rows, [Row { text: "How?".into(), options: vec!["0: low".into(), "1: 1: high".into()] }]);
         }
     }
@@ -521,7 +589,7 @@ mod tests {
         let q = json!({"q": {"type": "noul", "instructions": "x"}});
         let refused = |body: Value| matches!(parse(&body, true), Err(Refusal::Invalid(_)));
         assert!(!refused(json!({"state": null, "questions": q, "independent": "yes", "assets": {}, "image": null, "more": 1})));
-        for (k, v) in [("independent", json!(false)), ("independent", json!(null)), ("assets", json!({"a": {}})), ("image", json!("data:")), ("media", json!([1])), ("model", json!(1))] {
+        for (k, v) in [("independent", json!(false)), ("independent", json!(null)), ("assets", json!({"a": {}})), ("image", json!("data:")), ("videos", json!([1])), ("model", json!(1))] {
             assert!(refused(json!({"state": "s", "questions": q, k: v})), "{k}: {v}");
         }
         for bad in [json!({"type": "choice", "instructions": "x", "criteria": ["a"]}), json!({"type": "choice", "instructions": "x", "criteria": ["a", ["b"]]}), json!({"type": "text", "instructions": "x"}), json!("x")] {
@@ -536,8 +604,8 @@ mod tests {
         let many: Vec<String> = (0..11).map(|i| format!("o{i}")).collect();
         let body = json!({"state": "ab", "questions": {
             "s": {"type": "score", "instructions": "h", "criteria": ["l", "m", "n"]}, "c": {"type": "choice", "instructions": "w", "criteria": many}}});
-        let (state, asked) = parse(&body, true).unwrap();
-        let s = p.pack(&state, &asked).unwrap();
+        let (state, _, asked) = parse(&body, true).unwrap();
+        let s = p.pack(&[], &state, &asked).unwrap();
         let text = |a: usize, b: usize| s.ids[a..b].iter().map(|c| char::from_u32(*c).unwrap()).collect::<String>();
         assert_eq!(text(0, s.state_len), "Context:\nab");
         assert_eq!(s.slots.iter().map(Vec::len).collect::<Vec<_>>(), [3, 1]);
@@ -554,8 +622,8 @@ mod tests {
         let ask = |l: Limits, state: &str, n: usize| {
             let p = Prompt::new(Chars, l).unwrap();
             let qs: Map<String, Value> = (0..n).map(|i| (format!("q{i}"), json!({"type": "noul", "instructions": "x"}))).collect();
-            let (s, a) = parse(&json!({"state": state, "questions": qs}), true).unwrap();
-            p.pack(&s, &a)
+            let (s, _, a) = parse(&json!({"state": state, "questions": qs}), true).unwrap();
+            p.pack(&[], &s, &a)
         };
         let row = "\n\nQuestion: x\nOptions:\n(A) no\n(B) yes\nAnswer: (".len();
         let l = Limits { state: 12, rows: 3, row: 12 + row, expanded: 2 * (12 + row) };

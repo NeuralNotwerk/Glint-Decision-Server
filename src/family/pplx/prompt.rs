@@ -142,13 +142,10 @@ pub fn parse(body: &Value, rules: &Rules) -> Result<(String, Vec<Asked>), Refusa
     let Some(obj) = body.as_object() else {
         return invalid("the request body must be a JSON object with \"state\" and \"questions\"");
     };
-    for key in ["image", "audio", "video", "files"] {
+    for key in ["image", "audio", "video", "files", "videos"] {
         if obj.get(key).is_some_and(|v| !falsy(v)) {
-            return invalid(format!("\"{key}\" is not served for this model: text states only"));
+            return invalid(format!("\"{key}\" is not taken by this model: it reads a text state and the pictures in \"images\" or \"media\""));
         }
-    }
-    if crate::media::present(obj) {
-        return invalid("media is not served for this model: text states only");
     }
     let empty = Value::String(String::new());
     let state = match obj.get("state") {
@@ -264,8 +261,17 @@ impl<T: Encode> Prompt<T> {
         Ok(Prompt { tok, rules, codes, marker, separator })
     }
 
-    fn head(&self, state: &str) -> String {
-        format!("<|im_start|>system\n{}<|im_end|>\n<|im_start|>user\nState:\n{state}", self.rules.protocol.system())
+    /// The prompt up to the end of `text`, which begins with the state: the pictures' tokens stand in front of it.
+    fn head(&self, shown: &[u32], text: &str) -> Result<Vec<u32>> {
+        let turn = format!("<|im_start|>system\n{}<|im_end|>\n<|im_start|>user\n", self.rules.protocol.system());
+        let state = format!("State:\n{text}");
+        if shown.is_empty() {
+            return self.tok.encode(&(turn + &state));
+        }
+        let mut ids = self.tok.encode(&turn)?;
+        ids.extend(shown);
+        ids.extend(self.tok.encode(&state)?);
+        Ok(ids)
     }
 
     fn body(&self, a: &Asked) -> String {
@@ -276,13 +282,13 @@ impl<T: Encode> Prompt<T> {
         out
     }
 
-    /// `limit`: the longest sequence taken, at most the release's own.
-    pub fn pack(&self, state: &str, asked: &[Asked], limit: usize) -> Result<Packed, Refusal> {
+    /// `shown`: the pictures' tokens; `limit`: the longest sequence taken, at most the release's own.
+    pub fn pack(&self, shown: &[u32], state: &str, asked: &[Asked], limit: usize) -> Result<Packed, Refusal> {
         let limit = limit.min(self.rules.max_length);
         let mut sequences = Vec::new();
         match self.rules.protocol {
             Protocol::Chunked => {
-                let mut context = self.tok.encode(&self.head(state)).map_err(Refusal::Failed)?;
+                let mut context = self.head(shown, state).map_err(Refusal::Failed)?;
                 context.push(self.separator);
                 for (first, a) in asked.iter().enumerate() {
                     let mut ids = context.clone();
@@ -294,20 +300,20 @@ impl<T: Encode> Prompt<T> {
                     sequences.push(self.sequence(first, ids, 1)?);
                 }
             }
-            Protocol::Joint => self.joint(state, asked, 0, limit, &mut sequences)?,
+            Protocol::Joint => self.joint(shown, state, asked, 0, limit, &mut sequences)?,
         }
         let input_tokens = sequences.iter().map(|s| s.ids.len()).sum();
         Ok(Packed { sequences, input_tokens })
     }
 
     /// `plan`'s `split`: one sequence for all of `asked`, or its two halves when it is too long.
-    fn joint(&self, state: &str, asked: &[Asked], first: usize, limit: usize, out: &mut Vec<Sequence>) -> Result<(), Refusal> {
-        let mut text = self.head(state);
+    fn joint(&self, shown: &[u32], state: &str, asked: &[Asked], first: usize, limit: usize, out: &mut Vec<Sequence>) -> Result<(), Refusal> {
+        let mut text = state.to_string();
         for (i, a) in asked.iter().enumerate() {
             text.push_str(&format!("\n\nQuestion {i}:\n{}\n{MARKER}", self.body(a)));
         }
         text.push_str(V3_END);
-        let ids = self.tok.encode(&text).map_err(Refusal::Failed)?;
+        let ids = self.head(shown, &text).map_err(Refusal::Failed)?;
         if ids.len() <= limit {
             out.push(self.sequence(first, ids, asked.len())?);
             return Ok(());
@@ -316,8 +322,8 @@ impl<T: Encode> Prompt<T> {
             return Err(Refusal::TooLong { tokens: ids.len(), limit });
         }
         let middle = asked.len() / 2;
-        self.joint(state, &asked[..middle], first, limit, out)?;
-        self.joint(state, &asked[middle..], first + middle, limit, out)
+        self.joint(shown, state, &asked[..middle], first, limit, out)?;
+        self.joint(shown, state, &asked[middle..], first + middle, limit, out)
     }
 
     fn sequence(&self, first: usize, ids: Vec<u32>, questions: usize) -> Result<Sequence, Refusal> {
@@ -388,7 +394,7 @@ pub(super) mod tests {
     #[test]
     fn chunked_is_one_sequence_per_question() {
         let (state, asked) = parse(&two(), &V4).unwrap();
-        let p = prompt(V4).pack(&state, &asked, usize::MAX).unwrap();
+        let p = prompt(V4).pack(&[], &state, &asked, usize::MAX).unwrap();
         let head = format!("<|im_start|>system\n{}<|im_end|>\n<|im_start|>user\nState:\n{{\"a\": [1, 2]}}{SEPARATOR}", Protocol::Chunked.system());
         assert_eq!(shown(&p.sequences[0].ids), format!("{head}Question:\nIs it?\nOptions:\nA: No / false\nB: it is{MARKER}"));
         assert_eq!(shown(&p.sequences[1].ids), format!("{head}Question:\nChoose the best matching option.\nOptions:\nA: x: Ex\nB: y\nC: z: {{\"k\": 1}}{MARKER}"));
@@ -396,13 +402,13 @@ pub(super) mod tests {
         assert_eq!(p.sequences[1].ends, [p.sequences[1].ids.len() - 1]);
         let n = p.sequences[1].ids.len();
         assert_eq!(p.input_tokens, p.sequences[0].ids.len() + n);
-        assert!(matches!(prompt(V4).pack(&state, &asked, n - 1), Err(Refusal::TooLong { tokens, limit }) if tokens == n && limit == n - 1));
+        assert!(matches!(prompt(V4).pack(&[], &state, &asked, n - 1), Err(Refusal::TooLong { tokens, limit }) if tokens == n && limit == n - 1));
     }
 
     #[test]
     fn joint_is_one_sequence_and_halves_when_too_long() {
         let (state, asked) = parse(&two(), &V3).unwrap();
-        let p = prompt(V3).pack(&state, &asked, usize::MAX).unwrap();
+        let p = prompt(V3).pack(&[], &state, &asked, usize::MAX).unwrap();
         assert_eq!(p.sequences.len(), 1);
         let s = &p.sequences[0];
         let head = format!("<|im_start|>system\n{}<|im_end|>\n<|im_start|>user\nState:\n{{\"a\": [1, 2]}}", Protocol::Joint.system());
@@ -411,10 +417,27 @@ pub(super) mod tests {
         assert_eq!(shown(&s.ids), format!("{head}{first}{}{V3_END}", second(1)));
         assert_eq!(s.ends.len(), 2);
         assert!(s.ends.iter().all(|e| s.ids[*e] == 3_000_000));
-        let halves = prompt(V3).pack(&state, &asked, s.ids.len() - 1).unwrap();
+        let halves = prompt(V3).pack(&[], &state, &asked, s.ids.len() - 1).unwrap();
         assert_eq!(halves.sequences.iter().map(|s| (s.first, s.ends.len())).collect::<Vec<_>>(), [(0, 1), (1, 1)]);
         assert_eq!(shown(&halves.sequences[1].ids), format!("{head}{}{V3_END}", second(0)));
-        assert!(matches!(prompt(V3).pack(&state, &asked, 10), Err(Refusal::TooLong { limit: 10, .. })));
+        assert!(matches!(prompt(V3).pack(&[], &state, &asked, 10), Err(Refusal::TooLong { limit: 10, .. })));
+    }
+
+    #[test]
+    fn pictures_stand_between_the_role_and_the_state() {
+        let (state, asked) = parse(&json!({"state": "ab", "questions": {"a": {"type": "noul"}, "b": {"type": "noul"}}}), &V3).unwrap();
+        let shown = [5_000_000, 5_000_001];
+        for (rules, sequences) in [(V4, 2), (V3, 1)] {
+            let plain = prompt(rules).pack(&[], &state, &asked, usize::MAX).unwrap();
+            let with = prompt(rules).pack(&shown, &state, &asked, usize::MAX).unwrap();
+            assert_eq!(with.sequences.len(), sequences);
+            for (p, w) in plain.sequences.iter().zip(&with.sequences) {
+                let at = w.ids.iter().position(|i| *i == shown[0]).unwrap();
+                assert!(w.ids[at + 2..].starts_with(&"State:\nab".chars().map(|c| c as u32).collect::<Vec<_>>()));
+                assert_eq!([&w.ids[..at], &w.ids[at + 2..]].concat(), p.ids);
+                assert_eq!(w.ends, p.ends.iter().map(|e| e + 2).collect::<Vec<_>>());
+            }
+        }
     }
 
     #[test]
@@ -426,7 +449,7 @@ pub(super) mod tests {
         let (state, asked) = parse(&body, &V4).unwrap();
         assert_eq!(state, "{\"＜|fim_suffix|＞\": 1}");
         assert_eq!(asked[0].options, ["＜|fim_suffix|＞"]);
-        assert!(prompt(V4).pack(&state, &asked, usize::MAX).is_ok());
+        assert!(prompt(V4).pack(&[], &state, &asked, usize::MAX).is_ok());
     }
 
     #[test]
@@ -444,8 +467,8 @@ pub(super) mod tests {
     #[test]
     fn refusals() {
         let q = json!({"q": {"type": "noul"}});
-        for key in ["image", "images", "media", "videos", "audio"] {
-            assert!(refused(json!({"state": "s", "questions": q, key: ["data:image/png;base64,AA"]}), &V4).contains("text states only"), "{key}");
+        for key in ["image", "videos", "audio"] {
+            assert!(refused(json!({"state": "s", "questions": q, key: ["data:image/png;base64,AA"]}), &V4).contains("reads a text state"), "{key}");
         }
         assert!(parse(&json!({"state": "s", "questions": q, "images": []}), &V4).is_ok());
         assert!(refused(json!({"state": "s", "questions": {"q": {"type": "locate"}}}), &V4).contains("not served"));

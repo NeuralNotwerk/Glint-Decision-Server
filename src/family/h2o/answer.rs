@@ -75,13 +75,13 @@ fn at_one(p: &[f64], t: f64) -> Vec<f64> {
 }
 
 /// `features`, the ones the head reads (`FEATURE_INDEX`).
-fn features(p1: &[f64], noul: bool, input_tokens: usize, t: f64, reads: Option<(&[f64], &[f64])>) -> [f64; FEATURES] {
+fn features(p1: &[f64], noul: bool, input_tokens: usize, t: f64, reads: Option<(&[f64], &[f64])>, pictures: bool) -> [f64; FEATURES] {
     let k = (p1.len() as f64).ln();
     let top = argmax(p1);
     let mut sorted = p1.to_vec();
     sorted.sort_by(|a, b| b.total_cmp(a));
     let entropy = -p1.iter().map(|x| x * x.max(TINY).ln()).sum::<f64>();
-    let mut x = [sorted[0].max(TINY).ln(), sorted[0] - sorted[1], entropy, entropy / k, k, noul as u8 as f64, 0.0, (input_tokens as f64).ln_1p(), 0.0, 0.0, 0.0, 0.0];
+    let mut x = [sorted[0].max(TINY).ln(), sorted[0] - sorted[1], entropy, entropy / k, k, (noul && !pictures) as u8 as f64, pictures as u8 as f64, (input_tokens as f64).ln_1p(), 0.0, 0.0, 0.0, 0.0];
     if let Some((a, b)) = reads {
         let (a, b) = (at_one(a, t), at_one(b, t));
         x[8] = (a[top] - b[top]).abs();
@@ -217,6 +217,8 @@ pub struct Rule<'a> {
     pub head: &'a Head,
     pub noul_floor: f64,
     pub idk_below: f64,
+    /// For a request with pictures, how sure an answer must be not to be read again.
+    pub pictures: Option<f64>,
 }
 
 impl Rule<'_> {
@@ -228,18 +230,21 @@ impl Rule<'_> {
         let (q, t) = (self.question, self.t);
         let noul = matches!(q, Question::Noul { .. });
         let first = read(logits, t, noul)?;
-        if matches!(q, Question::Score { .. }) {
-            return Ok(first);
-        }
-        let unsure = first.iter().copied().fold(0.0, f64::max) < self.mode.reread_below;
+        let score = matches!(q, Question::Score { .. });
+        // every kind of question about pictures is read again, and never a score about text
+        let below = self.pictures.unwrap_or(if score { 0.0 } else { self.mode.reread_below });
+        let unsure = first.iter().copied().fold(0.0, f64::max) < below;
         let second = if unsure { again()?.map(|l| read(&l, t, noul)).transpose()? } else { None };
         let mut p = match &second {
-            Some(b) => average(&first, b, noul, logits.len()),
+            Some(b) => average(&first, b, noul, if self.pictures.is_some() { 2 } else { logits.len() }),
             None => first.clone(),
         };
+        if score {
+            return Ok(p);
+        }
         if p.len() >= 2 && logits.len() <= HEAD_OPTIONS {
             let p1 = at_one(&p, t);
-            let x = features(&p1, noul, self.input_tokens, t, second.as_deref().map(|b| (first.as_slice(), b)));
+            let x = features(&p1, noul, self.input_tokens, t, second.as_deref().map(|b| (first.as_slice(), b)), self.pictures.is_some());
             p = self.head.apply(&p1, &x, residual);
         }
         if noul {
@@ -289,7 +294,7 @@ mod tests {
 
     /// Answers of the release's own shim over made-up reads
     /// (`calib/h2o/answer_cases.py`): every type and mode, second reads, the
-    /// calibration head with a small one of its form, the floor, "I don't know".
+    /// calibration head with a small one of its form, the floor, "I don't know", and pictures.
     #[test]
     fn the_answers_are_the_releases() {
         let cases: Value = serde_json::from_str(include_str!("answer_cases.json")).unwrap();
@@ -312,12 +317,13 @@ mod tests {
         let set = super::super::settings::Settings::for_tests();
         let (mut twice, mut n) = (0, 0);
         for c in cases["cases"].as_array().unwrap() {
-            let (mode, _, asked) = super::super::prompt::parse(&c["request"], 255).unwrap();
+            let (mode, _, pictures, asked) = super::super::prompt::parse(&c["request"], 255).unwrap();
             let q = &asked[0];
             let k = q.options.len();
             let rule = Rule {
                 question: &q.question,
                 t: match q.question {
+                    _ if !pictures.is_empty() => set.pictures.as_ref().unwrap().temperature.at(k),
                     Question::Noul { .. } => set.noul.at(k),
                     Question::Score { .. } => set.score.at(k),
                     _ => set.choice.at(k),
@@ -327,6 +333,7 @@ mod tests {
                 head: &head,
                 noul_floor: set.noul_floor,
                 idk_below: set.idk_below,
+                pictures: set.pictures.as_ref().filter(|_| !pictures.is_empty()).map(|p| p.reread_below),
             };
             let reads = c["reads"].as_array().unwrap();
             let mut ran = 1;

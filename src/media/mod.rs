@@ -34,6 +34,8 @@ pub struct Limits {
     pub max_bytes: usize,
     /// One picture's decoded width x height.
     pub max_pixels: usize,
+    /// How a picture is made RGB: the family's, not the server's.
+    pub look: decode::Look,
     /// The folder `{"path": ...}` items are read from; None: paths are refused.
     pub dir: Option<PathBuf>,
     /// How video files are decoded; None: a video is taken as its frames only.
@@ -50,7 +52,7 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_items: 8, max_frames: 64, max_bytes: 16 << 20, max_pixels: 40_000_000, dir: None, files: None,
+        Limits { max_items: 8, max_frames: 64, max_bytes: 16 << 20, max_pixels: 40_000_000, look: decode::Look::default(), dir: None, files: None,
             max_audio_bytes: 32 << 20, max_audio_seconds: 300.0, pictures: Ok(()), audio: Ok(()) }
     }
 }
@@ -246,7 +248,7 @@ fn picture(v: &Value, limits: &Limits, what: &str) -> Result<Rgb, Refusal> {
         }
         _ => return invalid(format!("{what}: a picture is a data URL, or an object such as {{\"type\": \"image\", \"data\": \"data:image/png;base64,...\"}}")),
     };
-    decode::decode(&bytes, limits.max_pixels).map_err(|e| Refusal::Invalid(format!("{what}: {e}")))
+    decode::decode(&bytes, limits.max_pixels, limits.look).map_err(|e| Refusal::Invalid(format!("{what}: {e}")))
 }
 
 fn number(o: &Map<String, Value>, key: &str, what: &str) -> Result<Option<f64>, Refusal> {
@@ -285,6 +287,8 @@ fn video(o: &Map<String, Value>, limits: &Limits, what: &str) -> Result<Video, R
             }
         }
     };
+    // no release blends or turns a video's frames
+    let limits = &Limits { look: decode::Look::default(), ..limits.clone() };
     let decoded = frames.iter().enumerate().map(|(i, f)| picture(f, limits, &format!("{what}, frame {i}"))).collect::<Result<Vec<_>, _>>()?;
     Ok(Video { frames: decoded, fps: number(o, "fps", what)?, timestamps, duration: number(o, "duration", what)? })
 }
