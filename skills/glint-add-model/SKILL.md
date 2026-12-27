@@ -28,6 +28,8 @@ writing anything:
 |---|---|---|---|
 | `d1` | LiquidAI d1 / LFM3 | non-causal convolution + set-attention trunk, answers from vocabulary logits | `src/family/d1/`, `calib/*.py` |
 | `decider4b` | roudone/Decider-4B | causal Qwen3.5 trunk (gated delta net + gated attention), pointer-head read-out | `src/family/decider4b/`, `calib/decider4b/`, `docs/decider4b.md` |
+| `sensenova` | sensenova/SenseNova-Decision-4B | the same trunk (one implementation, `family::decider4b::graph`, chosen by `Variant`) with two-way full attention and a class head | `src/family/sensenova/`, `calib/sensenova/`, `docs/sensenova.md` |
+| `pplx` | perplexity-ai/pplx-decider-flash-v1.3 and four relatives | `sensenova`'s variant of the trunk, two prompt protocols | `src/family/pplx/`, `calib/pplx/`, `docs/pplx.md` |
 
 `docs/decider4b.md` is the record of the second family being added and is the template for the
 document this job ends with.
@@ -209,6 +211,12 @@ All on CPU, outside the repository:
   `gds tokens --family <family> --release <folder> --requests <file> --expect <tokens_ref dump>`
   on real requests plus synthetic corner cases (`calib/edge_requests.py`): empty state, unicode,
   nested JSON, numbers, delimiter look-alikes, every limit at and one past its edge.
+- Dump the reference tokens under the transformers version the release pins, with the release's own
+  tokenizer file. transformers 5 replaces the splitting pattern in some `tokenizer.json` files, so
+  the `tokenizers` library alone gives other ids for text with combining marks. Put Hindi, Thai and
+  Arabic text in the token check (`calib/pplx/tricky.py` has it).
+- Qwen3.5 trunks share one implementation, `family::decider4b::graph`: add a `Variant` there, not a
+  second graph.
 - Decide how a request maps to forward passes (`Prepared::sequences`). A non-causal model packs
   questions after the state in sets; a causal one can run the state once and branch every
   question from its end. Keep a way to force the release's own layout, for comparison.

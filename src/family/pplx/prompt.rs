@@ -190,7 +190,7 @@ fn ask(name: &str, q: &Value, rules: &Rules) -> Result<Asked, String> {
             let none = Map::new();
             let c = match criteria {
                 Value::Object(m) => m,
-                v if falsy(v) && !(rules.strict && !v.is_null()) => &none,
+                v if falsy(v) && (v.is_null() || !rules.strict) => &none,
                 _ => return Err(r#"a noul's "criteria", when given, is {"true": "what yes means", "false": "what no means"}"#.into()),
             };
             if rules.strict && c.keys().any(|k| k != "true" && k != "false") {

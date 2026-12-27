@@ -93,6 +93,9 @@ numbers with their digits kept (`serde_json`'s `arbitrary_precision`) for this;
 
 ## The trunk
 
+The trunk is the project's one Qwen3.5 implementation, `src/family/decider4b/graph.rs`;
+`src/family/sensenova/graph.rs` only maps this release's configuration to it.
+
 The release constructs `Qwen3_5Model` with `is_causal=False` and
 `use_cache=False` on the text backbone. Full attention therefore sees the whole
 sequence. The gated delta net remains causal. Each question is run independently;

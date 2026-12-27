@@ -2,8 +2,7 @@
 exactly. Everything about the trunk (GEMM inputs, solver, container names) is ../sensenova/dq.py's, which is the same
 Qwen3.5 trunk with the same full attention; here are the release's loading, its sequences and its configuration.
 
-Environment: DQ_BUNDLE = the release snapshot; DQ_WORK = statistics/builds/outputs; DQ_LAYERS = keep only the first N
-layers of the trunk (a test of the real shapes in little memory: its answers mean nothing).
+Environment: DQ_BUNDLE = the release snapshot; DQ_WORK = statistics/builds/outputs.
 Releases: pplx-decider-flash v1.2 and v1.3, gavel-1-flash (package under source/src), THX-02 (package thx02).
 LemonDecider has the same prompt in its own code: its tokens are checked (tokens_ref.py), its weights are not loaded here.
 Importing this module registers it as `dq`, so that ../sensenova's scripts run on it (run.py)."""
@@ -22,7 +21,6 @@ _parts = os.path.normpath(BUNDLE).split(os.sep)
 REV = _parts[-1]
 REPO = next((p[len("models--"):].replace("--", "/") for p in _parts if p.startswith("models--")), _parts[-1])
 FAMILY, NAME = "pplx", os.environ.get("DQ_NAME", "pplx-decider-flash-v1.3")
-LAYERS = int(os.environ.get("DQ_LAYERS", "0"))
 # prompt.rs has these as ESCAPES
 ESCAPES = {"<|vision_start|>", "<|audio_start|>", "<|vision_end|>", "<|endoftext|>", "<|audio_end|>", "<|audio_pad|>",
            "<|image_pad|>", "<|video_pad|>", "<|im_end|>"}
@@ -47,7 +45,6 @@ def config():
     """The manifest's `arch`, as `arch_of_release` in src/family/pplx/mod.rs makes it from a release folder."""
     c = read("config.json"); j, d = (c["joint_readout"], c) if lemon() else (read("joint_config.json"), read("decision_config.json"))
     text = c.get("backbone_config", c)["text_config"]
-    if LAYERS: text = {**text, "num_hidden_layers": LAYERS, "layer_types": text["layer_types"][:LAYERS]}
     return {"model_type": "pplx_decider", "text_config": text, "decision": {
         "protocol": j["version"], "attention_mode": d["attention_mode"], "pooling": d["pooling"], "temperature": d["temperature"],
         "max_length": c.get("max_input_length", 32768 if j["version"] == 4 else 262144), "strict": lemon(), "codes": d["codes"], "token_ids": d["token_ids"]}}
@@ -83,10 +80,7 @@ class Deciding:
         self.protocol, model = release()
         self.dec = model.Decider.from_pretrained(BUNDLE, device="cpu", cpu_threads=threads or 8)
         self.limit = config()["decision"]["max_length"]
-        text = self.dec.backbone.language_model
         self.dec.backbone.visual = None          # text only: its memory is not needed
-        if LAYERS:
-            text.layers = text.layers[:LAYERS]; text.config.num_hidden_layers = LAYERS; text.config.layer_types = text.config.layer_types[:LAYERS]
         self.model = types.SimpleNamespace(model=self.dec.backbone, lm_head=self.dec.readout)
         self.proc = types.SimpleNamespace(encode=lambda r: [(c.keys, types.SimpleNamespace(inputs={"input_ids": c.input_ids})) for c in self.dec.encoder.plan(r, self.limit)])
         self.groups = {}
