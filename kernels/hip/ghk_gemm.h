@@ -74,7 +74,7 @@ constexpr uint32_t kUnit = 1024, kLane = 32; // a (16 outputs, 64 bytes) weight 
 constexpr uint32_t kGroupM = 8;              // token bands a raster group
 
 // Bytes of K a row of codes occupies, padded to whole staged tiles.
-inline uint64_t k_bytes(uint64_t cols, uint32_t bits) { return bits == 8 ? cols : (cols + 1) / 2; }
+inline uint64_t k_bytes(uint64_t cols, uint32_t bits) { return (cols * bits + 7) / 8; }
 inline uint64_t k_bytes_padded(uint64_t cols, uint32_t bits) { return (k_bytes(cols, bits) + kFK - 1) / kFK * kFK; }
 inline uint64_t rows_padded(uint64_t rows) { return (rows + kBN - 1) / kBN * kBN; }
 
