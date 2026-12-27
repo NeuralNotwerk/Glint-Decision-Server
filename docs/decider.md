@@ -136,12 +136,59 @@ On the CPU backend; `docs/qwen35.md` has the cards. The request files are not in
   exact at each of the three levels; 36 answers on those same 12 requests at
   mean 0.0023, largest 0.016 from the float model, no decision changed.
 
+## Results: the calibrated 8-bit build
+
+`w8a8` of the 2B, 2.39 GB, 2026-12-27: 248 real requests (711 questions,
+321,350 tokens) for the statistics, 150 matrices solved, none rounded. Held
+out: 82 real requests, 251 answers (197 `noul`, 54 `choice`), 219,829 tokens.
+`calib/qwen35_sets.md` has the rule that chose them. The golden request's 156
+products are bit-exact at the three levels.
+
+**At the calibrated yes/no temperature, 3.185**, against the float32 model on
+the CPU backend:
+
+| | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| all | 251 | 0.0059 | 0.036 | 0.042 | 4 (1.6%) |
+| `noul` | 197 | 0.0058 | 0.037 | 0.042 | 2 |
+| `choice` | 54 | 0.0062 | 0.035 | 0.035 | 2 |
+| `score`, 40 invented requests | 120 | 0.0046 | 0.013 | 0.013 | 1 |
+
+All four are among the 25 answers where the float model's two best options are
+within 0.1. This is as close as `strands`, whose trunk has the same size, and
+closer than the 4B models, so no equalised build was made.
+
+**On logits** (yes minus no, before any temperature): the 197 `noul` answers
+move by 0.099 on average, 0.47 at the 99th percentile, 0.56 at most. The
+float model's own logit difference has a median size of 3.4; 2 of the 197 are
+within 0.1 of a tie and 5 within 0.25.
+
+**At the shipped yes/no temperature, 0.05**, which is what the file serves:
+
+| | Answers | Mean | Median | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|---|
+| CPU backend against float32 | 251 | 0.0062 | 0.0000 | 0.12 | 0.52 | 4 (1.6%) |
+| exact simulation against float32, 39 requests | 130 | 0.0123 | 0.0000 | 0.40 | 0.55 | 2 (1.5%) |
+| CPU backend against the simulation | 130 | 0.0136 | 0.0000 | 0.41 | 0.57 | 3 (2.3%) |
+
+The same decisions change at either temperature, because a temperature does not
+move the tie. What differs is the look of a near-tie: a logit moved by 0.1 is
+0.4 of probability at 0.05 and 0.008 at 3.185. So one `noul` answer near a tie
+may read 0.1 from one correct run and 0.6 from another.
+
+The file carries the release's 0.05: it is the release's choice, and `gds`
+serves a release as it is. A caller who wants yes/no answers that say how
+certain the model is needs 3.185 (`arch.decider.temperature_by_type.noul` in
+the manifest, before packing: `decider_config.json`).
+
+`Family::answer_holds` is twice the distance between the two correct runs, at
+0.05: mean 0.03, 5% of decisions. The 99th percentile and the largest
+difference cannot judge a backend at that temperature (0.85 and 1.0); compare
+at 3.185 for that.
+
 ## Not done yet
 
-- Calibration on a real set, and any accuracy figure on requests the
-  calibration has not seen. `w8a8e` was only built for the random small model.
-- `answer_holds` is decider4b's, not measured for this family.
+- `w8a8e` of the real model: only built for the random small one.
 - The real model on any card.
 - The 4B and 0.8B: neither loaded nor their tokens checked.
-- Which `noul` temperature a published file should carry.
 - Pictures, `independent: false`, the chat and schema-first layouts.
