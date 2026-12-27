@@ -1,0 +1,36 @@
+// Causal attention within a window over float32 buffers: query i sees keys i - window < j <= i.
+// One invocation a query and head, over at most `window` keys: a softmax kept relative to the
+// largest score so far, so the scores are computed once. For short windows (a speech encoder's
+// 32); D <= 256.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 8) in;
+layout(push_constant) uniform P { uint cols, D, H, Hk, q0, window; } p;
+layout(binding = 0) readonly buffer X { float qkv[]; };
+layout(binding = 1) writeonly buffer O { float dst[]; };
+void main() {
+    const uint h = gl_GlobalInvocationID.x, i = p.q0 + gl_GlobalInvocationID.y;
+    if (h >= p.H) return;
+    const uint kv = h / (p.H / p.Hk), lo = i + 1 > p.window ? i + 1 - p.window : 0, q = i * p.cols + h * p.D;
+    const float scale = 1.0 / sqrt(float(p.D));
+    float acc[256];
+    for (uint d = 0; d < p.D; d++) acc[d] = 0.0;
+    float top = 0.0, sum = 0.0;
+    for (uint j = lo; j <= i; j++) {
+        const uint k = j * p.cols + (p.H + kv) * p.D, v = k + p.Hk * p.D;
+        float s = 0.0;
+        for (uint d = 0; d < p.D; d++) s += qkv[q + d] * qkv[k + d];
+        s *= scale;
+        if (j == lo) top = s;
+        if (s > top) {
+            const float f = exp(top - s);
+            for (uint d = 0; d < p.D; d++) acc[d] *= f;
+            sum *= f;
+            top = s;
+        }
+        const float e = exp(s - top);
+        sum += e;
+        for (uint d = 0; d < p.D; d++) acc[d] += e * qkv[v + d];
+    }
+    for (uint d = 0; d < p.D; d++) dst[(i * p.H + h) * p.D + d] = acc[d] / sum;
+}
