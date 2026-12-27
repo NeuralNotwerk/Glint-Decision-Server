@@ -34,7 +34,7 @@ delimiters:
   255 options. Unknown request or question fields are refused.
 
 A number too large for a 64-bit float (`1e400`) is refused, as the release's
-`json.dumps(allow_nan=False)` does.
+`json.dumps(allow_nan=False)` does; kev's rules write it as `inf`, as kev does.
 
 `gds tokens --family decider4b --expect` holds `src/family/decider4b/prompt.rs`
 to the release's own code (`calib/decider4b/tokens_ref.py`), refusals

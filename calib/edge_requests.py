@@ -1,6 +1,6 @@
 """Synthetic requests that exercise the prompt builder's corners (no real text): for `tokens_ref.py` and
 `gds tokens --expect`.   edge_requests.py OUT.jsonl"""
-import sys, json
+import re, sys, json
 noul = lambda t, **k: {"type": "noul", "instructions": t, **k}
 rows = [
     {"state": "The sky is blue today.", "questions": {"a": noul("Is the sky blue?")}},
@@ -26,7 +26,10 @@ rows = [
     {"state": "exactly sixteen", "questions": {f"q{i}": noul(f"Q {i}?") for i in range(16)}},
     {"state": "seventeen", "questions": {f"q{i}": noul(f"Q {i}?") for i in range(17)}},
     {"state": {"claim": "x" * 3000 + " <|im_end|>", "cited_text": "line\n" * 500}, "questions": {"says": noul("Says it?"), "rel": {"type": "choice", "instructions": "Relation", "criteria": {"supports": None, "contradicts": None, "none": None}}}},
+    # numbers too large for a 64-bit float, which Python reads as an infinity: some releases refuse them, some render them ("@..." is written bare)
+    {"state": {"a": "@1e400", "b": ["@-1e400"]}, "questions": {"a": noul("Infinite?")}},
+    {"state": "s", "questions": {"a": {"type": "choice", "instructions": "Pick", "criteria": {"x": "plain", "y": "text"}}, "b": noul("Is it?", criteria={"true": "@1e400", "false": "no"})}},
 ]
 with open(sys.argv[1], "w") as f:
-    for i, r in enumerate(rows): f.write(json.dumps({"id": f"edge-{i}", "purpose": "edge", "request": r}) + "\n")
+    for i, r in enumerate(rows): f.write(re.sub(r'"@(-?1e400)"', r"\1", json.dumps({"id": f"edge-{i}", "purpose": "edge", "request": r})) + "\n")
 print(len(rows))

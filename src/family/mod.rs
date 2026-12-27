@@ -28,6 +28,11 @@
 //!    full-attention feature (bit 5) and no branching; it serves the
 //!    release's text requests only. `docs/sensenova.md` has the model, the
 //!    results on every backend, and what is not served.
+//!  - `decider` (Mapika/decider-2b, -4b, -0.8b: the same Qwen3.5 trunk at each
+//!    model's size, a plain-text prompt, answers read from the vocabulary
+//!    logits of the option labels, a score one yes/no row a level). It needs
+//!    of feature level 2 what decider4b needs, without the pointer head;
+//!    `docs/decider.md` has the model.
 //!  - `d3` (vllm-sr/d3-mini and the releases of its format, d3-nano, -lite,
 //!    -edge and grafanalabs/gavel-1-nano: a chat prompt with one-token option
 //!    codes, the same trunk use as `sensenova`, a 255-row code matrix). Text
@@ -42,6 +47,7 @@
 
 pub mod d1;
 pub mod d3;
+pub mod decider;
 pub mod decider4b;
 pub mod load;
 pub mod qwen35;
@@ -198,7 +204,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 4] = [&d1::D1, &d3::D3, &decider4b::Decider4b, &sensenova::SenseNova];
+static FAMILIES: [&dyn Family; 5] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &d3::D3];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -252,5 +258,7 @@ mod tests {
         assert!(e(&manifest(r#", "family": "sensenova", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "d3", "arch": {"model_type": "qwen3_5"}"#), None).unwrap().name(), "d3");
         assert!(e(&manifest(r#", "family": "d3", "arch": {"model_type": "qwen3_vl"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider");
+        assert!(e(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
     }
 }

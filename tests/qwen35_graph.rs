@@ -15,7 +15,7 @@
 use glint::backend::{Caps, Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
 use glint::family::qwen35::graph::{Ask, LayerKind, Model, ReadOut, Spec, Use};
-use glint::family::{d3, decider4b, sensenova, Sequence};
+use glint::family::{d3, decider, decider4b, sensenova, Sequence};
 use glint::model::Level;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -323,5 +323,18 @@ fn d3_full_or_causal_attention_with_a_code_matrix() {
                 read(&ids, 93)
             });
         }
+    }
+}
+
+#[test]
+fn decider_branched_read_from_the_vocabulary() {
+    // three rows, each read at its last token
+    for shape in [Shape::Two, Shape::Small] {
+        every_level("decider", shape, decider::uses(true), ["glint_add", "GLINT_BLOCK_GDN", "GLINT_BLOCK_GDN"], &|m, caps| {
+            assert!(m.forward(&chain(8), None, &[0], Ask::Options(&[1]), None, None).is_err(), "it has no pointer head");
+            let got = both_ways(m, caps, &[vec![81], vec![84], vec![93]], Some(&[1, 5, 9, 63]));
+            assert_eq!(got.len(), 12);
+            got
+        });
     }
 }

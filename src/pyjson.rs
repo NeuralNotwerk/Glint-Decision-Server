@@ -50,7 +50,7 @@ fn write_compact(out: &mut String, v: &Value) {
 }
 
 /// `json.dumps(value, ensure_ascii=False)` as CPython writes it, on one line
-/// with its default separators `", "` and `": "` (the decider family).
+/// with its default separators `", "` and `": "`.
 pub fn dumps(v: &Value) -> String {
     let mut out = String::new();
     write_spaced(&mut out, v);
@@ -102,6 +102,18 @@ pub fn number(n: &serde_json::Number) -> String {
     // an integer beyond 64 bits: its own digits, without a sign on zero
     let digits = text.trim_start_matches('-');
     if digits.bytes().all(|b| b == b'0') { "0".into() } else { text }
+}
+
+/// Whether a value holds a number too large for a 64-bit float (`1e400`),
+/// which Python reads as an infinity. Some releases refuse such a request,
+/// some write the infinity into the prompt; a family does what its own does.
+pub fn holds_infinity(v: &Value) -> bool {
+    match v {
+        Value::Array(a) => a.iter().any(holds_infinity),
+        Value::Object(o) => o.values().any(holds_infinity),
+        Value::Number(n) => is_non_finite(n),
+        _ => false,
+    }
 }
 
 /// Whether a JSON number is a float Python would read as inf (`1e400`).
@@ -243,6 +255,8 @@ pub fn py_str(v: &Value) -> String {
         Value::Bool(true) => "True".into(),
         Value::Bool(false) => "False".into(),
         Value::String(s) => s.clone(),
+        // json.dumps writes `Infinity` where str() gives `inf`
+        Value::Number(n) if is_non_finite(n) => if n.to_string().starts_with('-') { "-inf" } else { "inf" }.into(),
         Value::Number(n) => number(n),
         other => other.to_string(),
     }
@@ -357,5 +371,8 @@ mod tests {
         assert_eq!(py_str(&json!("x")), "x");
         assert_eq!(py_str(&json!(3)), "3");
         assert_eq!(py_str(&json!(0.5)), "0.5");
+        for (text, want) in [("1e400", "inf"), ("-1e400", "-inf")] {
+            assert_eq!(py_str(&serde_json::from_str(text).unwrap()), want);
+        }
     }
 }

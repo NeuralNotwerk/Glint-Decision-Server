@@ -3,12 +3,6 @@
 use anyhow::{anyhow, bail, Result};
 use serde_json::Value;
 use std::path::Path;
-use tokenizers::pre_tokenizers::PreTokenizerWrapper;
-
-/// How transformers' `Qwen2Tokenizer` splits text into words before the byte
-/// pairs: `\p{L}+` where the Qwen3.5 `tokenizer.json` files have
-/// `[\p{L}\p{M}]+`. The class builds its own splitter and ignores the file's.
-const QWEN2_SPLIT: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
 
 /// Text to token ids. The prompts are written against this, so that they can
 /// be tested without a tokenizer file.
@@ -33,19 +27,23 @@ impl Tokenizer {
         Ok(Tokenizer(tok))
     }
 
-    /// The tokenizer as transformers' `Qwen2Tokenizer` makes it from the same folder (measured on 5.7.0, 5.14.1 and 5.17.0;
-    /// 5.27.1 follows the file). It differs from `tokenizer.json` taken as it is in two ways, and a model trained and
-    /// served with such a version saw these tokens:
-    ///  - words end at a combining mark, which changes Hindi, Thai and Arabic with vowel signs, among others;
-    ///  - the tokens of `tokenizer_config.json` (`added_tokens_decoder`) that `tokenizer.json` lacks are added.
-    pub fn as_qwen2(self, config: &Value) -> Result<Tokenizer> {
+    /// The split transformers 5 gives every `Qwen2Tokenizer`, whatever the file
+    /// says: its pattern has no `\p{M}`, and some releases' files do, which
+    /// tokenizes combining marks (Hindi, Thai, ...) otherwise. For a family
+    /// whose release runs on transformers 5.
+    pub fn split_as_transformers_5(mut self) -> Result<Tokenizer> {
+        const SPLIT: &str = r#"{"type": "Sequence", "pretokenizers": [
+            {"type": "Split", "pattern": {"Regex": "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"}, "behavior": "Isolated", "invert": false},
+            {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": false}]}"#;
+        let split: tokenizers::PreTokenizerWrapper = serde_json::from_str(SPLIT)?;
+        self.0.with_pre_tokenizer(Some(split));
+        Ok(self)
+    }
+
+    /// Adds the tokens of `tokenizer_config.json` (`added_tokens_decoder`) that `tokenizer.json` lacks, as transformers
+    /// does when it loads the folder. Every listed token must have the id the release gives it.
+    pub fn with_added_tokens(self, config: &Value) -> Result<Tokenizer> {
         let Tokenizer(mut tok) = self;
-        let mut split = serde_json::to_value(tok.get_pre_tokenizer())?;
-        match split.pointer_mut("/pretokenizers/0/pattern/Regex") {
-            Some(pattern) => *pattern = QWEN2_SPLIT.into(),
-            None => bail!("tokenizer.json does not split text the way the Qwen tokenizers do"),
-        }
-        tok.with_pre_tokenizer(Some(serde_json::from_value::<PreTokenizerWrapper>(split)?));
         let listed = config["added_tokens_decoder"].as_object().ok_or_else(|| anyhow!("tokenizer_config.json: no added_tokens_decoder"))?;
         let mut listed = listed.iter().map(|(id, t)| Ok((id.parse::<u32>()?, t))).collect::<Result<Vec<_>>>()?;
         listed.sort_by_key(|(id, _)| *id);
