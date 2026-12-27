@@ -561,11 +561,12 @@ impl Caps {
             .map(|p| if p.relative_rate > 0.0 { p.relative_rate as f64 } else { 1.0 })
     }
     /// Relative rate of a float weight format with E4M3 activations; None when the device does not load it.
+    /// One that nobody has measured on the card counts as slow: a build with a known rate is served before it.
     pub fn float_rate(&self, format: &FloatFormat) -> Option<f64> {
         self.floats
             .iter()
             .find(|f| f.format == *format && f.activation == CODES_E4M3)
-            .map(|f| if f.relative_rate > 0.0 { f.relative_rate as f64 } else { 1.0 })
+            .map(|f| if f.relative_rate > 0.0 { f.relative_rate as f64 } else { 0.01 })
     }
     pub fn precision_list(&self) -> String {
         let v: Vec<String> = self

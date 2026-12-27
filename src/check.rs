@@ -29,7 +29,7 @@ pub const QUANT_MAX_CODE_DIFF: i32 = 1;
 pub const QUANT_MAX_MISMATCH: f64 = 0.02;
 pub const QUANT_STEP_REL: f64 = 2e-3;
 /// A float build's GEMM output against the golden one: |difference| at most this times (|y| + rms of the row's outputs).
-/// The golden is a float64 sum; a backend sums in float32 and may write float16. Measured on the CPU reference: 7e-7.
+/// The golden is a float64 sum; a backend sums in float32 and may write float16. Measured on the CPU reference: under 3e-7.
 pub fn float_gemm_tolerance(float_bits: u32) -> f64 {
     if float_bits >= 32 {
         1e-5
