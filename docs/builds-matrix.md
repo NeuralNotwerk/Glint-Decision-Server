@@ -184,8 +184,9 @@ device and allows it only where it is so (`float_adder_loss`). Integer builds an
 
 **The running sum counts as one of the numbers added.** Carried by the instruction it grows, and what is dropped beside it grows too: over 64
 instructions the probe (`kernels/cuda/tests/probe_fp8_mma.cu`) lost up to 0.71 of the largest term, and one matrix of laya's fp8 build was off by
-3% of its size. Added in registers, outside the instruction, the same chains lose no more than one instruction does. The CUDA and
-Vulkan kernels do that on NVIDIA cards since 2026-12-27.
+3% of its size. Added in registers, outside the instruction, the same chains lose no more than one instruction does (up to 0.9% of its
+largest term over codes of every size, 0.1% in the square mean). The CUDA and Vulkan kernels do that on NVIDIA cards since 2026-12-27; a model on
+that path has not been checked yet. Decoded to float16 (`fp8=half`) laya's products are within 4.6e-4, at two thirds of the rate.
 
 ## What a card session must run
 

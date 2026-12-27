@@ -241,8 +241,10 @@ Below 8.9, and with `fp8=half`, the bytes are decoded to float16 in registers an
 
 **The instruction must not carry the sum.** An RTX 40 aligns what it adds to the largest number in the group, the accumulator
 included, and drops the rest (`docs/builds-matrix.md`). `tests/probe_fp8_mma.cu` on the card, chains of 64 instructions over codes of one
-size: error up to 0.71 of the largest term with the sum carried by the instruction, none with the sum added in registers.
-So the kernel starts every instruction from zero and adds with `fadd`. laya's product check had one matrix 3% off before.
+size: error up to 0.71 of the largest term with the sum carried by the instruction, none with the sum added in registers. Over codes of
+many sizes what one instruction itself drops remains: up to 0.9% of the largest term, 0.1% in the square mean.
+So the kernel starts every instruction from zero and adds with `fadd`. laya's product check had one matrix 3% off before; **it has not
+run on the native path since the change**. With `fp8=half` all 148 products of its fp8 and mxfp4 builds are within 4.6e-4.
 
 Rates, x10^12 multiply-accumulates a second (int8 beside it: 48.8, 85.5, 69.5), 2026-12-27:
 
