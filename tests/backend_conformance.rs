@@ -2377,3 +2377,88 @@ fn causal_stages_compute_in_float32() {
         assert_close(&out.read(0, n).unwrap(), &want, tl, &format!("float32 attention within a window of {window}"));
     }
 }
+
+// ------------------------------------------------- vision-language trunks with multi-axis positions
+
+fn axes_stages(dev: &Device, wide: bool) {
+    let f = dev.features().unwrap();
+    let held32 = wide || dev.caps().unwrap().float_bits == 32;
+    let tl = if held32 { 2e-6 } else { tol(dev) };
+    let mk = |r: usize, c: usize| if wide { dev.buffer_f32(r, c) } else { dev.buffer(r, c) };
+    let mut rng = Rng(77);
+    if f.ops & OP_GELU_TANH != 0 {
+        let (t, d) = (7usize, 130usize);
+        let mut x = rng.floats(t * d, 4.0);
+        x[..10].copy_from_slice(&[-40.0, -6.0, -3.0, -1.0, -0.5, 0.0, 0.5, 1.0, 6.0, 40.0]);
+        let want: Vec<f32> = x.iter().map(|v| { let v = *v as f64; (v * 0.5 * (1.0 + ((2.0 / std::f64::consts::PI).sqrt() * (v + 0.044715 * v * v * v)).tanh())) as f32 }).collect();
+        let (xb, ob) = (mk(t, d).unwrap(), mk(t, d).unwrap());
+        xb.write(&x).unwrap();
+        dev.gelu_tanh(&xb, &ob).unwrap();
+        let got = ob.read(0, t).unwrap();
+        for ((g, w), v) in got.iter().zip(&want).zip(&x) {
+            assert!((g - w).abs() <= tl * w.abs().max(0.2), "gelu_tanh({v}): got {g}, want {w}");
+        }
+        dev.gelu_tanh(&xb, &xb).unwrap();
+        assert_eq!(xb.read(0, t).unwrap(), got, "gelu_tanh in place");
+        assert!(dev.gelu_tanh(&xb, &mk(t, d + 1).unwrap()).is_err(), "another shape");
+    }
+    if f.ops & OP_ATTENTION_AXES != 0 && !wide {
+        let s = Shape { heads: 4, kv: 2, dim: 24 };
+        let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 24, reserved: 0 };
+        let (n, cols) = (11usize, (s.heads + 2 * s.kv) * s.dim);
+        let (eps, theta) = (1e-6f32, 1.0e7f64);
+        let (qn, kn) = (rng.floats(s.dim, 1.0), rng.floats(s.dim, 1.0));
+        let (qt, kt) = (dev.tensor_f32(&qn, 1, s.dim).unwrap(), dev.tensor_f32(&kn, 1, s.dim).unwrap());
+        let qkv = rng.floats(n * cols, 2.0);
+        let loose = tl.max(1e-5);
+        for rope_dim in [12usize, 24, 6] {
+            let half = rope_dim / 2;
+            // three axes interleaved, as the Qwen3.5 trunk's
+            let axis_of: Vec<u32> = (0..half as u32).map(|i| i % 3).collect();
+            let positions: Vec<i32> = (0..3).flat_map(|a| (0..n as i32).map(move |t| if t < 3 { t } else { 3 + a * (t % 4) + (a == 0) as i32 * 2 })).collect();
+            for norms in [true, false] {
+                let mut want = qkv.clone();
+                for (t, row) in want.chunks_mut(cols).enumerate() {
+                    for h in 0..s.heads + s.kv {
+                        let v = &mut row[h * s.dim..(h + 1) * s.dim];
+                        let normed = if norms { ref_rmsnorm(v, if h < s.heads { &qn } else { &kn }, eps, s.dim) } else { v.to_vec() };
+                        v.copy_from_slice(&normed);
+                        for i in 0..half {
+                            let ang = positions[axis_of[i] as usize * n + t] as f64 * theta.powf(-2.0 * i as f64 / rope_dim as f64);
+                            let (sin, cos) = (ang.sin() as f32, ang.cos() as f32);
+                            v[i] = normed[i] * cos - normed[i + half] * sin;
+                            v[i + half] = normed[i + half] * cos + normed[i] * sin;
+                        }
+                    }
+                }
+                let b = mk(n, cols).unwrap();
+                b.write(&qkv).unwrap();
+                dev.attention_prepare_axes(&b, &shape, norms.then_some((&qt, &kt)), eps, theta, rope_dim as u32, &axis_of, &positions).unwrap();
+                assert_close(&b.read(0, n).unwrap(), &want, loose, &format!("attention_prepare_axes, rope {rope_dim}, norms {norms}"));
+            }
+            // every axis alike is the one-position rotary, value for value
+            let line: Vec<i32> = (0..n as i32).map(|t| 2 * t + 1).collect();
+            let (a, b) = (mk(n, cols).unwrap(), mk(n, cols).unwrap());
+            a.write(&qkv).unwrap();
+            b.write(&qkv).unwrap();
+            dev.attention_prepare_axes(&a, &shape, Some((&qt, &kt)), eps, theta, rope_dim as u32, &axis_of, &[&line[..], &line, &line].concat()).unwrap();
+            dev.attention_prepare_rope(&b, &shape, &qt, &kt, eps, theta, rope_dim as u32, Some(&line)).unwrap();
+            assert_close(&a.read(0, n).unwrap(), &b.read(0, n).unwrap(), loose, "attention_prepare_axes with every axis alike");
+        }
+        let b = mk(n, cols).unwrap();
+        assert!(dev.attention_prepare_axes(&b, &shape, None, eps, theta, 12, &[0, 1, 2, 3, 0, 1], &vec![0; 3 * n]).is_err(), "an axis that is not there");
+    }
+}
+
+#[test]
+fn axes_stages_match_plain_arithmetic() {
+    let dev = device();
+    axes_stages(&dev, false);
+    if dev.features().unwrap().flags & FEATURE_BUFFER_F32 != 0 {
+        axes_stages(&dev, true);
+    }
+    let two = Features { level: 2, ops: (1 << 8) - 1, block_kinds: 0, flags: 0 };
+    for (ops, what) in [(OP_GELU_TANH, "glint_gelu_tanh"), (OP_ATTENTION_AXES, "glint_attention_prepare_axes")] {
+        assert!(two.missing(&Features { level: 2, ops, block_kinds: 0, flags: 0 }).unwrap().contains(what));
+    }
+}

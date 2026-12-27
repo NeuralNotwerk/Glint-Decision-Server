@@ -4,7 +4,8 @@ pplx-decider-flash-v1.3 answers typed questions (`noul`, `choice`, `score`)
 about a state. It is a fine-tune of Qwen3.5-4B whose full attention looks both
 ways, with a 255-row linear read-out. The model and its code are Apache-2.0,
 as is the base model; `LICENSE` and `NOTICE` must stay with a quantized or
-redistributed copy. **This family serves text requests only.**
+redistributed copy. Pictures are read when the server has the vision file
+(`--vision`, `docs/multimodal.md`); the releases take no video.
 
 The family has been written and tested on the CPU backend with a small random
 model and with the first four layers of the real one. **The real model has not
@@ -75,7 +76,7 @@ tokens than the file alone. `Tokenizer::split_as_qwen2` (`src/family/qwen35`)
 applies the replacement. The files of THX-02 and LemonDecider already have it.
 
 **Refused**: requests the release refuses, a sequence over the limit, `locate`
-questions and any request with pictures or video.
+questions and any request with video.
 
 ## Trunk and read-out
 
@@ -166,7 +167,7 @@ model is converted.
   their weights was run. LemonDecider needs its own loader in `dq.py`.
 - **torch and torchvision** were 2.11.0 and 0.26.0, not the pinned 2.14.0 and
   0.29.0. transformers was the pinned 5.17.0.
-- **Pictures**, `locate`, and version 4's isolated mode. A list in the state
+- `locate`, and version 4's isolated mode. A list in the state
   that looks like picture parts is JSON text, as in the release; only
   `images` holds pictures there.
 

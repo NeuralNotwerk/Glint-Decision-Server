@@ -50,6 +50,7 @@ both scatter scatter.comp
 one scatter_sw scatter.comp -DF16 -DSW
 both layernorm layernorm.comp
 both gelu gelu.comp
+both gelu_tanh gelu_tanh.comp
 both activate activate.comp
 both conv2d conv2d.comp
 both axial axial.comp

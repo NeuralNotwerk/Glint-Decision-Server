@@ -919,7 +919,8 @@ int glint_get_features(glint_device * dev, glint_features * f) {
                GLINT_OP_GDN_BRANCH | GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE |
                GLINT_OP_ATTENTION_AXIAL | GLINT_OP_CONV_BRANCH | GLINT_OP_ATTENTION_TABLE |
                GLINT_OP_ACTIVATE | GLINT_OP_MASK_NEAR | GLINT_OP_ROPE_NO_NORM |
-               GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU;
+               GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU |
+               GLINT_OP_GELU_TANH | GLINT_OP_ATTENTION_AXES;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) |
                        (1ull << GLINT_BLOCK_GATED_ATTENTION) | (1ull << GLINT_BLOCK_CONV_BRANCH) |
                        (1ull << GLINT_BLOCK_PLAIN_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_FFN);
@@ -1547,6 +1548,68 @@ int glint_conv2d_depthwise(glint_device * dev, const glint_buffer * x, const gli
         prof PF(dev, "conv2d_depthwise");
         if (kind) conv2d_depthwise_k<float>(dev->q, x->f, kernel->f, kernel->h, bias->f, out->f, height, width, stride, (uint32_t) C, (uint32_t) K);
         else conv2d_depthwise_k<sycl::half>(dev->q, x->p, kernel->f, kernel->h, bias->f, out->p, height, width, stride, (uint32_t) C, (uint32_t) K);
+        return 0;
+    })
+}
+
+int glint_gelu_tanh(glint_device * dev, const glint_buffer * x, glint_buffer * out) {
+    if (!dev || !x || !out) return fail(dev, "glint_gelu_tanh: NULL argument");
+    if (out->rows != x->rows || out->cols != x->cols) return fail(dev, "glint_gelu_tanh: out must have x's shape");
+    const int kind = kind_of({ x, out });
+    if (kind < 0) return fail(dev, "glint_gelu_tanh: float32 and float16 buffers in one call");
+    const int64_t n = (int64_t) (x->rows * x->cols);
+    if (!n) return 0;
+    GUARD(dev, {
+        prof PF(dev, "gelu_tanh");
+        if (kind) gelu_tanh_k<float>(dev->q, x->f, out->f, (size_t) n);
+        else gelu_tanh_k<sycl::half>(dev->q, x->p, out->p, (size_t) n);
+        return 0;
+    })
+}
+
+// each pair of a head turns by one of the row's positions
+int glint_attention_prepare_axes(glint_device * dev, glint_buffer * qkv, const glint_attn_shape * s, const glint_tensor * q_norm, const glint_tensor * k_norm, float eps,
+                                 double rope_theta, uint32_t rope_dim, uint32_t axes, const uint32_t * axis_of, const int32_t * positions) {
+    if (!dev || !qkv || !s || !axis_of || !positions || !q_norm != !k_norm) return fail(dev, "glint_attention_prepare_axes: NULL argument");
+    NO_F32(dev, "glint_attention_prepare_axes", qkv);
+    const uint64_t D = s->head_dim, H = s->heads, Hk = s->kv_heads, half = rope_dim / 2, T = qkv->rows;
+    if (!D || qkv->cols != (H + 2 * Hk) * D) return fail(dev, "glint_attention_prepare_axes: qkv must be [T, (heads + 2 kv_heads) * head_dim]");
+    if (q_norm && (q_norm->rows * q_norm->cols != D || k_norm->rows * k_norm->cols != D || !q_norm->f || !k_norm->f))
+        return fail(dev, "glint_attention_prepare_axes: norm width mismatch");
+    if (!rope_dim || rope_dim % 2 || rope_dim > D) return fail(dev, "glint_attention_prepare_axes: rope_dim must be even, above 0 and at most head_dim");
+    for (uint64_t i = 0; i < half; ++i)
+        if (axis_of[i] >= axes) return fail(dev, "glint_attention_prepare_axes: axis_of names an axis that is not there");
+    if (!T) return 0;
+    GUARD(dev, {
+        prof PF(dev, "attn_prepare");
+        // the angle tables as glint_attention_prepare_rope's, in the same cache: the positions of every
+        // axis, then the axis of every pair, tell one table from another
+        std::vector<int32_t> key(positions, positions + axes * T);
+        key.insert(key.end(), axis_of, axis_of + half);
+        const float * cs_d = nullptr, * sn_d = nullptr;
+        for (auto & r : dev->rope2)
+            if (r.T == T && r.hr == half && r.theta == rope_theta && r.pos == key) { cs_d = r.cs; sn_d = r.sn; }
+        if (!cs_d) {
+            prof PT(dev, "rope_tables");
+            if (dev->rope2.size() >= 4 || (!dev->rope2.empty() && dev->rope2[0].T != T)) {
+                for (auto & r : dev->rope2) { dev->disown(r.cs); dev->disown(r.sn); }
+                dev->rope2.clear();
+            }
+            std::vector<float> inv(half), cs(T * half), sn(T * half);
+            for (uint64_t i = 0; i < half; ++i) inv[i] = 1.0f / std::pow((float) rope_theta, (float) (2 * i) / (float) rope_dim);
+            for (uint64_t t = 0; t < T; ++t)
+                for (uint64_t i = 0; i < half; ++i) {
+                    const float ang = (float) positions[axis_of[i] * T + t] * inv[i];
+                    cs[t * half + i] = std::cos(ang); sn[t * half + i] = std::sin(ang);
+                }
+            glint_device::rope2_table r{ T, half, rope_theta, key, dev->own<float>(cs.size()), nullptr };
+            try { r.sn = dev->own<float>(sn.size()); } catch (...) { dev->disown(r.cs); throw; }
+            dev->rope2.push_back(r);
+            dev->q.memcpy(r.cs, cs.data(), cs.size() * 4);
+            dev->q.memcpy(r.sn, sn.data(), sn.size() * 4).wait_and_throw();
+            cs_d = r.cs; sn_d = r.sn;
+        }
+        attn_prepare_rope_f(dev->q, qkv->p, T, qkv->cols, H, Hk, D, half, q_norm ? q_norm->f : nullptr, k_norm ? k_norm->f : nullptr, eps, cs_d, sn_d);
         return 0;
     })
 }

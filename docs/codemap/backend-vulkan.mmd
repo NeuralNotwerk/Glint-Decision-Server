@@ -133,78 +133,81 @@ flowchart LR
   N127["glint_graph_run_features"]
   N128["glint_conv2d_depthwise"]
   N129["glint_silu"]
-  N130["glint_activate"]
-  N131["glint_graph_create_scorer"]
-  N132["glint_graph_run_scorer"]
-  N133["gvk::check"]
-  N134["gvk::Ctx::ext"]
-  N135["gvk::Ctx::open"]
-  N136["gvk::Ctx::pci_of"]
-  N137["gvk::Ctx::close"]
-  N138["gvk::Ctx::memory"]
-  N139["gvk::Ctx::make"]
-  N140["gvk::Ctx::destroy @ gvk.hpp:355"]
-  N141["gvk::Ctx::pipeline"]
-  N142["gvk::Ctx::destroy @ gvk.hpp:415"]
-  N143["gvk::Ctx::recording"]
-  N144["gvk::Ctx::barrier"]
-  N145["gvk::Ctx::dispatch"]
-  N146["gvk::Ctx::copy"]
-  N147["gvk::Ctx::fill"]
-  N148["gvk::Ctx::flush"]
-  N149["gvk::Ctx::wait_all"]
-  N150["gvk::now"]
-  N151["gvk::component_name"]
-  N152["gvk::f32_to_f16"]
-  N153["gvk::f16_to_f32"]
-  N154["gvk::bf16_to_f32"]
-  N155["gvk::e4m3_to_f32"]
-  N156["erfc_ @ activate.comp"]
-  N157["at"]
-  N158["main @ activate.comp"]
-  N159["main @ attn_pv.comp"]
-  N160["main @ attn_pv_cm.comp"]
-  N161["main @ attn_qk.comp"]
-  N162["main @ attn_qk_cm.comp"]
-  N163["main @ attn_window32.comp"]
-  N164["main @ axial.comp"]
-  N165["main @ conv.comp"]
-  N166["main @ conv2d.comp"]
-  N167["main @ conv2d_depthwise.comp"]
-  N168["main @ ew.comp"]
-  N169["main @ gdn_conv.comp"]
-  N170["main @ gdn_norm.comp"]
-  N171["main @ gdn_step.comp"]
-  N172["erfc_ @ gelu.comp"]
-  N173["main @ gelu.comp"]
-  N174["main @ gemm32.comp"]
-  N175["main @ gemm_cm.comp"]
-  N176["dot4 @ gemm_dot.comp:25"]
-  N177["dot4 @ gemm_dot.comp:28"]
-  N178["main @ gemm_dot.comp"]
-  N179["main @ headnorm.comp"]
-  N180["main @ layernorm.comp"]
-  N181["main @ linear.comp"]
-  N182["main @ quant.comp"]
-  N183["main @ quant_e4m3.comp"]
-  N184["main @ rmsnorm.comp"]
-  N185["main @ rope.comp"]
-  N186["main @ rope2.comp"]
-  N187["main @ rope3.comp"]
-  N188["main @ round16.comp"]
-  N189["main @ rows.comp"]
-  N190["main @ scatter.comp"]
-  N191["main @ silu.comp"]
-  N192["main @ softmax.comp"]
-  N193["main @ softmax32.comp"]
-  N194["main @ swiglu.comp"]
-  N195["main @ vt.comp"]
-  N196["sym"]
-  N197["now"]
-  N198["silu"]
-  N199["main @ gdn_time.cpp"]
-  N200["FN"]
-  N201["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨framework entry callback⟩"]
+  N130["glint_gelu_tanh"]
+  N131["glint_attention_prepare_axes"]
+  N132["glint_activate"]
+  N133["glint_graph_create_scorer"]
+  N134["glint_graph_run_scorer"]
+  N135["gvk::check"]
+  N136["gvk::Ctx::ext"]
+  N137["gvk::Ctx::open"]
+  N138["gvk::Ctx::pci_of"]
+  N139["gvk::Ctx::close"]
+  N140["gvk::Ctx::memory"]
+  N141["gvk::Ctx::make"]
+  N142["gvk::Ctx::destroy @ gvk.hpp:355"]
+  N143["gvk::Ctx::pipeline"]
+  N144["gvk::Ctx::destroy @ gvk.hpp:415"]
+  N145["gvk::Ctx::recording"]
+  N146["gvk::Ctx::barrier"]
+  N147["gvk::Ctx::dispatch"]
+  N148["gvk::Ctx::copy"]
+  N149["gvk::Ctx::fill"]
+  N150["gvk::Ctx::flush"]
+  N151["gvk::Ctx::wait_all"]
+  N152["gvk::now"]
+  N153["gvk::component_name"]
+  N154["gvk::f32_to_f16"]
+  N155["gvk::f16_to_f32"]
+  N156["gvk::bf16_to_f32"]
+  N157["gvk::e4m3_to_f32"]
+  N158["erfc_ @ activate.comp"]
+  N159["at"]
+  N160["main @ activate.comp"]
+  N161["main @ attn_pv.comp"]
+  N162["main @ attn_pv_cm.comp"]
+  N163["main @ attn_qk.comp"]
+  N164["main @ attn_qk_cm.comp"]
+  N165["main @ attn_window32.comp"]
+  N166["main @ axial.comp"]
+  N167["main @ conv.comp"]
+  N168["main @ conv2d.comp"]
+  N169["main @ conv2d_depthwise.comp"]
+  N170["main @ ew.comp"]
+  N171["main @ gdn_conv.comp"]
+  N172["main @ gdn_norm.comp"]
+  N173["main @ gdn_step.comp"]
+  N174["erfc_ @ gelu.comp"]
+  N175["main @ gelu.comp"]
+  N176["main @ gelu_tanh.comp"]
+  N177["main @ gemm32.comp"]
+  N178["main @ gemm_cm.comp"]
+  N179["dot4 @ gemm_dot.comp:25"]
+  N180["dot4 @ gemm_dot.comp:28"]
+  N181["main @ gemm_dot.comp"]
+  N182["main @ headnorm.comp"]
+  N183["main @ layernorm.comp"]
+  N184["main @ linear.comp"]
+  N185["main @ quant.comp"]
+  N186["main @ quant_e4m3.comp"]
+  N187["main @ rmsnorm.comp"]
+  N188["main @ rope.comp"]
+  N189["main @ rope2.comp"]
+  N190["main @ rope3.comp"]
+  N191["main @ round16.comp"]
+  N192["main @ rows.comp"]
+  N193["main @ scatter.comp"]
+  N194["main @ silu.comp"]
+  N195["main @ softmax.comp"]
+  N196["main @ softmax32.comp"]
+  N197["main @ swiglu.comp"]
+  N198["main @ vt.comp"]
+  N199["sym"]
+  N200["now"]
+  N201["silu"]
+  N202["main @ gdn_time.cpp"]
+  N203["FN"]
+  N204["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨framework entry callback⟩"]
   N2 --> N11
   N4 --> N0
   N8 --> N0
@@ -297,8 +300,8 @@ flowchart LR
   N49 --> N5
   N53 -->|3x| N15
   N53 --> N50
-  N53 -->|42x| N54
-  N53 -->|31x| N1
+  N53 -->|43x| N54
+  N53 -->|32x| N1
   N55 --> N7
   N57 -->|2x| N15
   N58 --> N16
@@ -589,120 +592,137 @@ flowchart LR
   N129 -->|2x| N14
   N129 --> N13
   N129 --> N16
-  N130 -->|5x| N15
-  N130 --> N17
+  N130 -->|3x| N15
+  N130 --> N19
   N130 --> N11
-  N130 -->|3x| N14
+  N130 -->|2x| N14
   N130 --> N13
   N130 --> N16
-  N131 --> N15
+  N131 -->|6x| N15
+  N131 --> N17
+  N131 -->|2x| N4
+  N131 --> N9
+  N131 -->|2x| N11
+  N131 -->|7x| N14
+  N131 --> N8
+  N131 -->|2x| N5
+  N131 --> N13
   N131 --> N16
-  N132 -->|2x| N15
+  N132 -->|5x| N15
+  N132 --> N17
+  N132 --> N11
+  N132 -->|3x| N14
+  N132 --> N13
   N132 --> N16
-  N135 -->|4x| N133
-  N135 -->|2x| N136
-  N135 -->|6x| N134
-  N139 -->|3x| N133
-  N141 -->|4x| N133
-  N141 -->|?| N140
-  N141 -->|?| N142
-  N143 --> N149
-  N143 -->|3x| N133
-  N145 --> N143
-  N145 --> N144
-  N145 --> N148
-  N146 --> N143
-  N146 --> N144
-  N147 --> N143
-  N147 --> N144
-  N148 -->|2x| N133
-  N149 --> N148
-  N149 --> N133
-  N158 -->|2x| N157
-  N158 --> N156
-  N173 --> N172
-  N199 -->|10x| N200
-  N199 -->|3x| N197
-  N199 -->|2x| N198
-  N4 -->|2x| N139
-  N4 --> N149
-  N4 -->|?| N140
+  N133 --> N15
+  N133 --> N16
+  N134 -->|2x| N15
+  N134 --> N16
+  N137 -->|4x| N135
+  N137 -->|2x| N138
+  N137 -->|6x| N136
+  N141 -->|3x| N135
+  N143 -->|4x| N135
+  N143 -->|?| N142
+  N143 -->|?| N144
+  N145 --> N151
+  N145 -->|3x| N135
+  N147 --> N145
+  N147 --> N146
+  N147 --> N150
+  N148 --> N145
+  N148 --> N146
+  N149 --> N145
+  N149 --> N146
+  N150 -->|2x| N135
+  N151 --> N150
+  N151 --> N135
+  N160 -->|2x| N159
+  N160 --> N158
+  N175 --> N174
+  N202 -->|10x| N203
+  N202 -->|3x| N200
+  N202 -->|2x| N201
+  N4 -->|2x| N141
+  N4 --> N151
   N4 -->|?| N142
-  N7 --> N149
-  N7 -->|?2x| N140
+  N4 -->|?| N144
+  N7 --> N151
   N7 -->|?2x| N142
-  N9 --> N146
-  N9 --> N149
-  N10 --> N146
-  N10 --> N149
-  N11 --> N145
-  N12 --> N150
-  N13 --> N149
-  N13 --> N150
-  N23 -->|?2x| N139
-  N33 -->|?| N139
-  N40 -->|?| N139
-  N42 -->|?| N139
-  N48 -->|?| N149
-  N48 --> N150
-  N53 --> N135
-  N53 --> N141
-  N53 -->|2x| N139
+  N7 -->|?2x| N144
+  N9 --> N148
+  N9 --> N151
+  N10 --> N148
+  N10 --> N151
+  N11 --> N147
+  N12 --> N152
+  N13 --> N151
+  N13 --> N152
+  N23 -->|?2x| N141
+  N33 -->|?| N141
+  N40 -->|?| N141
+  N42 -->|?| N141
+  N48 -->|?| N151
+  N48 --> N152
   N53 --> N137
-  N55 -->|?6x| N140
+  N53 --> N143
+  N53 -->|2x| N141
+  N53 --> N139
   N55 -->|?6x| N142
-  N55 --> N137
-  N57 --> N138
-  N59 -->|2x| N139
-  N59 -->|2x| N154
-  N59 -->|2x| N153
-  N59 --> N152
-  N65 --> N139
-  N72 --> N153
-  N73 --> N152
-  N89 --> N150
-  N97 --> N153
-  N103 --> N148
+  N55 -->|?6x| N144
+  N55 --> N139
+  N57 --> N140
+  N59 -->|2x| N141
+  N59 -->|2x| N156
+  N59 -->|2x| N155
+  N59 --> N154
+  N65 --> N141
+  N72 --> N155
+  N73 --> N154
+  N89 --> N152
+  N97 --> N155
+  N103 --> N150
   N108 -->|?3x| N92
   N108 -->|?3x| N93
   N108 -->|?2x| N91
-  N108 --> N148
+  N108 --> N150
   N120 -->|?2x| N92
   N120 -->|?2x| N93
-  N120 --> N148
+  N120 --> N150
   N120 -->|?| N91
-  N201 -->|entry| N158
-  N201 -->|entry| N159
-  N201 -->|entry| N160
-  N201 -->|entry| N161
-  N201 -->|entry| N162
-  N201 -->|entry| N163
-  N201 -->|entry| N164
-  N201 -->|entry| N165
-  N201 -->|entry| N166
-  N201 -->|entry| N167
-  N201 -->|entry| N168
-  N201 -->|entry| N169
-  N201 -->|entry| N170
-  N201 -->|entry| N171
-  N201 -->|entry| N173
-  N201 -->|entry| N174
-  N201 -->|entry| N175
-  N201 -->|entry| N178
-  N201 -->|entry| N179
-  N201 -->|entry| N180
-  N201 -->|entry| N181
-  N201 -->|entry| N182
-  N201 -->|entry| N183
-  N201 -->|entry| N184
-  N201 -->|entry| N185
-  N201 -->|entry| N186
-  N201 -->|entry| N187
-  N201 -->|entry| N188
-  N201 -->|entry| N189
-  N201 -->|entry| N190
-  N201 -->|entry| N191
-  N201 -->|entry| N192
-  N201 -->|entry| N193
-  N201 -->|entry| N194
-  N201 -->|entry| N195
+  N204 -->|entry| N160
+  N204 -->|entry| N161
+  N204 -->|entry| N162
+  N204 -->|entry| N163
+  N204 -->|entry| N164
+  N204 -->|entry| N165
+  N204 -->|entry| N166
+  N204 -->|entry| N167
+  N204 -->|entry| N168
+  N204 -->|entry| N169
+  N204 -->|entry| N170
+  N204 -->|entry| N171
+  N204 -->|entry| N172
+  N204 -->|entry| N173
+  N204 -->|entry| N175
+  N204 -->|entry| N176
+  N204 -->|entry| N177
+  N204 -->|entry| N178
+  N204 -->|entry| N181
+  N204 -->|entry| N182
+  N204 -->|entry| N183
+  N204 -->|entry| N184
+  N204 -->|entry| N185
+  N204 -->|entry| N186
+  N204 -->|entry| N187
+  N204 -->|entry| N188
+  N204 -->|entry| N189
+  N204 -->|entry| N190
+  N204 -->|entry| N191
+  N204 -->|entry| N192
+  N204 -->|entry| N193
+  N204 -->|entry| N194
+  N204 -->|entry| N195
+  N204 -->|entry| N196
+  N204 -->|entry| N197
+  N204 -->|entry| N198

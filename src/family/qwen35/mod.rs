@@ -7,7 +7,9 @@
 //! once. `docs/qwen35.md` has the table of the families and what differs.
 
 pub mod graph;
+pub mod media;
 pub mod tokenizer;
+pub mod tower;
 
 use anyhow::{bail, Result};
 

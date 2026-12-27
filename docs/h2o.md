@@ -135,8 +135,14 @@ made-up cases over all types and modes, 50 of them read twice
 
 ## Not served, and served differently
 
-Refused with HTTP 400, never ignored: pictures (as fields, or in the state as
-a data URL, base64 or an image part), `assets`, `box` and other types,
+Pictures are read when the server has the vision file (`--vision`,
+`docs/multimodal.md`): in the release's fields, in `media`, inside the state as a data
+URL, base64 or an image part, or by name in `assets`. A question whose answer
+is unsure is read again with larger pictures, as in the release, and pictures
+have temperatures of their own.
+
+Refused with HTTP 400, never ignored: a picture by URL, video, `box` (it is
+written out by guided generation) and other types,
 one-way reading (`"attention_mode": "causal"`), `readout.orders` other than 1,
 another `calibrator`, `threshold`, `reason`. `effort` is accepted: every tier
 is the same read.
@@ -208,7 +214,8 @@ together, and nothing about the accuracy of a real build.
   Decider-4B's until two correct runs of a real file are compared.
 - The real model on any card. The small model passes on every one (`docs/qwen35.md`).
 - Speed: nothing is measured.
-- Pictures, which the release serves.
+- Pictures on a real 8-bit file: the tower and prompts are checked against the
+  release, the whole path on a small model.
 
 ## Builds: H2O-Lightning-4B
 

@@ -79,6 +79,7 @@ impl Media {
             max_frames: self.max_frames,
             max_bytes: self.max_media_bytes,
             max_pixels: self.max_image_pixels,
+            look: Default::default(),
             dir: self.media_dir.clone(),
             files: self.ffmpeg.clone().map(|ffmpeg| glint::media::clip::Files {
                 ffmpeg,
@@ -191,6 +192,33 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// The same for a vision file by itself: no model is loaded, only the family's processor and the tower
+    Tower {
+        #[command(flatten)]
+        release: Release,
+        /// The model family whose processor is run
+        #[arg(long)]
+        family: String,
+        #[arg(long)]
+        vision: PathBuf,
+        /// Device backend, as for the other commands
+        #[arg(long, default_value = "cpu")]
+        backend: String,
+        #[arg(long)]
+        backend_dir: Option<PathBuf>,
+        #[arg(long, default_value = "")]
+        backend_opt: String,
+        #[arg(long)]
+        requests: PathBuf,
+        /// Reference features (calib/qwen35_media_ref.py): its .safetensors
+        #[arg(long)]
+        expect: PathBuf,
+        /// Largest relative error of a request's features
+        #[arg(long, default_value_t = 1e-3)]
+        tolerance: f64,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Compare each request's tokens, pixel tensors and mel frames with the release's own processor
     Media {
         #[command(flatten)]
@@ -290,7 +318,21 @@ fn run() -> Result<bool> {
         }
         Command::Vision { load: l, requests, expect, tolerance, out } => {
             let engine = load(&l)?;
-            glint::check::vision(&engine, &requests, &expect, out.as_deref(), tolerance)
+            let model = engine.model.lock().unwrap_or_else(|p| p.into_inner());
+            glint::check::vision(engine.text.as_ref(), &|p| model.vision_features(p, None), &requests, &expect, out.as_deref(), tolerance)
+        }
+        Command::Tower { release, family, vision, backend, backend_dir, backend_opt, requests, expect, tolerance, out } => {
+            let dev = open(&backend, backend_dir.as_ref(), &backend_opt)?;
+            let mut text = family::find(&family)?.text(&Source { manifest: None, release: &release.release, vision: None, audio: None }, release.max_tokens)?;
+            text.media(release.media.limits());
+            let see: Box<dyn Fn(&glint::family::Prepared) -> Result<Option<(usize, usize, Vec<f32>)>>> = if family == "lfm2" {
+                let tower = glint::family::lfm2::tower::Tower::open(&dev, &vision)?;
+                Box::new(move |p| tower.features(p.visuals.iter().flat_map(|v| &v.frames), None).and_then(|f| Ok(Some((f.rows, f.cols, f.read(0, f.rows)?)))))
+            } else {
+                let sight = glint::family::qwen35::media::Sight::open(&dev, &vision)?;
+                Box::new(move |p| sight.values(p, None))
+            };
+            glint::check::vision(text.as_ref(), &*see, &requests, &expect, out.as_deref(), tolerance)
         }
         Command::Media { release, family, requests, expect, expect_pixels, lossy_levels, mel_tolerance } => {
             let mut text = family::find(&family)?.text(&Source { manifest: None, release: &release.release, vision: None, audio: None }, release.max_tokens)?;

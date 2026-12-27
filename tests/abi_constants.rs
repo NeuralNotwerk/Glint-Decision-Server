@@ -80,6 +80,8 @@ fn operation_flags_are_distinct_and_the_hosts_match_the_header() {
         ("ROPE_NO_NORM", OP_ROPE_NO_NORM),
         ("CONV2D_DEPTHWISE", OP_CONV2D_DEPTHWISE),
         ("SILU", OP_SILU),
+        ("GELU_TANH", OP_GELU_TANH),
+        ("ATTENTION_AXES", OP_ATTENTION_AXES),
     ]);
 }
 

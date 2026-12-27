@@ -26,16 +26,19 @@ pub mod prompt;
 pub mod settings;
 
 use super::qwen35::graph::{Model, ReadOut, Spec, Use};
+use super::qwen35::media::{split, Reader, Sight};
 use super::qwen35::tokenizer::{Encode, Tokenizer};
-use super::{decider4b, Family, Loaded, Prepared, Source, Text};
-use crate::backend::{Device, Quant, Weight};
+use super::vision::Bounds;
+use super::{decider4b, Family, Loaded, Prepared, Source, Text, Visual};
+use crate::backend::{Buffer, Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
 use crate::d1q::SafeTensors;
+use crate::media::decode::{Alpha, Look};
 use crate::model::{Level, LinearRef, Trace};
 use answer::{Head, Rule};
 use anyhow::{anyhow, bail, Result};
-use prompt::Codec;
-use serde_json::Value;
+use prompt::{Codec, Shown};
+use serde_json::{json, Map, Value};
 use settings::{Mode, Settings};
 use std::sync::atomic::AtomicBool;
 
@@ -73,7 +76,12 @@ impl Family for H2o {
         Spec::from_config(&arch)?;
         // the release pins transformers 5.19, which splits by the file's own pattern
         let tok = Tokenizer::load(src.release, &["tokenizer/tokenizer.json", "tokenizer.json"])?;
-        Ok(Box::new(H2oText { tok, settings: settings(src, &arch)?, max_tokens }))
+        let settings = settings(src, &arch)?;
+        // the release's vLLM opens a picture upright and on white
+        let look = Look { upright: true, alpha: Alpha::Any };
+        let reader = |pixels: usize, most: usize| Ok::<_, anyhow::Error>(Reader::new(&tok, Bounds { image_pixels: (65_536, pixels), ..Bounds::QWEN35 }, false, Some(most))?.opened(look));
+        let readers = settings.pictures.as_ref().map(|p| Ok::<_, anyhow::Error>([reader(p.pixels, p.most)?, reader(p.reread_pixels, p.most)?])).transpose()?;
+        Ok(Box::new(H2oText { tok, settings, readers, max_tokens }))
     }
     /// Not measured yet: no calibrated file of this family has been run. The
     /// trunk is Decider-4B's, so its holds stand in until this family's own
@@ -86,7 +94,8 @@ impl Family for H2o {
         let spec = Spec::from_config(&arch)?;
         let head = Head::load(file, &arch["h2o"]["calhead"], spec.hidden, spec.layer_types.len())?;
         let model = Model::load(dev, file, spec, level, uses(head.layers.clone()))?;
-        Ok(Box::new(H2oModel { model, head, settings: settings(src, &arch)? }))
+        let sight = Sight::load(dev, file, src, model.spec.hidden)?;
+        Ok(Box::new(H2oModel { model, head, sight, settings: settings(src, &arch)? }))
     }
 }
 
@@ -102,6 +111,8 @@ impl Codec for Tokenizer {
 pub struct H2oText {
     tok: Tokenizer,
     settings: Settings,
+    /// How the first and the second read of a request see its pictures.
+    readers: Option<[Reader; 2]>,
     max_tokens: usize,
 }
 
@@ -109,11 +120,34 @@ impl Text for H2oText {
     /// `sequences`: every question's prompt, then the second reads (`first`
     /// says whose). `readouts`: per question the token of each option's label,
     /// a yes/no question's positive option first, then one last entry, the
-    /// reading mode (`Mode::index`).
+    /// reading mode (`Mode::index`). `visuals`: the pictures as the first reads show them, then, when there are
+    /// second reads, the same pictures larger.
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
         let set = &self.settings;
-        let (mode, state, asked) = prompt::parse(body, set.labels.len())?;
-        let packed = prompt::pack(&self.tok, set, mode, state, &asked, self.max_tokens)?;
+        let (mode, state, pictures, asked) = prompt::parse(body, set.labels.len())?;
+        let (mut shown, mut visuals) = (Shown { count: pictures.len(), ..Shown::default() }, Vec::new());
+        let mut larger = Vec::new();
+        if !pictures.is_empty() {
+            let Some([first, again]) = &self.readers else {
+                return Err(Refusal::Invalid("this model is served for text states only".into()));
+            };
+            if let Err(why) = &first.limits.pictures {
+                return Err(Refusal::Invalid(why.clone()));
+            }
+            let named = Map::from_iter([("images".to_string(), Value::Array(pictures))]);
+            let seen;
+            (seen, visuals) = split(first.read(&self.tok, &named)?);
+            shown.first = seen;
+            // a picture the device cannot take this large leaves the first read's answer, as in the release
+            if let Ok(seen) = again.read(&self.tok, &named) {
+                let (ids, v) = split(seen);
+                (shown.again, larger) = (Some(ids), v);
+            }
+        }
+        let packed = prompt::pack(&self.tok, set, mode, state, &shown, &asked, self.max_tokens)?;
+        if packed.sequences.len() > asked.len() {
+            visuals.extend(larger);
+        }
         let readouts = asked
             .iter()
             .map(|a| {
@@ -125,6 +159,7 @@ impl Text for H2oText {
         let temperatures = asked
             .iter()
             .map(|a| match a.question {
+                _ if shown.count > 0 => set.pictures.as_ref().map_or(1.0, |p| p.temperature.at(a.options.len())),
                 Question::Noul { .. } => set.noul.at(a.options.len()),
                 Question::Score { .. } => set.score.at(a.options.len()),
                 _ => set.choice.at(a.options.len()),
@@ -137,7 +172,7 @@ impl Text for H2oText {
             slot_readouts: Vec::new(),
             temperatures,
             input_tokens: packed.input_tokens,
-            visuals: Vec::new(),
+            visuals,
         })
     }
     fn max_tokens(&self) -> usize {
@@ -145,12 +180,21 @@ impl Text for H2oText {
     }
     fn limit_tokens(&mut self, n: usize) {
         self.max_tokens = self.max_tokens.min(n);
+        self.readers.iter_mut().flatten().for_each(|r| r.limit_rows(n));
+    }
+    fn media(&mut self, limits: crate::media::Limits) {
+        self.readers.iter_mut().flatten().for_each(|r| r.set(limits.clone()));
+    }
+    fn capabilities(&self) -> Value {
+        let media = self.readers.as_ref().map_or(json!({"served": false}), |r| r[0].capabilities());
+        json!({"question_types": ["noul", "choice", "score"], "max_tokens": self.max_tokens, "media": media})
     }
 }
 
 pub struct H2oModel {
     model: Model,
     head: Head,
+    sight: Sight,
     settings: Settings,
 }
 
@@ -167,6 +211,12 @@ impl Loaded for H2oModel {
     fn linear_names(&self) -> Vec<String> {
         self.model.linear_names()
     }
+    fn takes_media(&self) -> Result<(), String> {
+        self.sight.takes_media()
+    }
+    fn vision_features(&self, prep: &Prepared, cancel: Option<&AtomicBool>) -> Result<Option<(usize, usize, Vec<f32>)>> {
+        self.sight.values(prep, cancel)
+    }
 
     fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, mut trace: Option<Trace>) -> Result<Vec<Vec<f64>>> {
         let n = prep.questions.len();
@@ -174,19 +224,31 @@ impl Loaded for H2oModel {
             bail!("an h2o request has a prompt a question, not {} for {n}", prep.sequences.len());
         }
         let (first, second) = prep.sequences.split_at(n);
+        // the second reads show the pictures again, larger: the second half of the list
+        let (small, large) = prep.visuals.split_at(if second.is_empty() { prep.visuals.len() } else { prep.visuals.len() / 2 });
+        let small_features = self.sight.see(small, cancel)?;
+        let large_features = std::cell::OnceCell::new();
+        let pictures = self.settings.pictures.as_ref().filter(|_| !small.is_empty()).map(|p| p.reread_below);
         let mut out = Vec::with_capacity(n);
         for (k, ((_, q), t)) in prep.questions.iter().zip(&prep.temperatures).enumerate() {
             let Some((mode, options)) = prep.readouts[k].split_last() else { bail!("question {k} has no readout") };
             let rules = Mode::from_index(mode[0]).ok_or_else(|| anyhow!("reading mode {mode:?}"))?.rules();
             let labels: Vec<i32> = options.iter().map(|o| o[0] as i32).collect();
-            let mut pass = |ids: &[u32]| {
+            let mut pass = |ids: &[u32], features: Option<&Buffer>, visuals: &[Visual]| {
+                let placed = self.sight.place_these(features, visuals, ids)?;
                 let ids: Vec<i32> = ids.iter().map(|i| *i as i32).collect();
-                self.model.forward_tapped(&ids, &labels, cancel, trace.as_mut().map(|t| &mut **t as Trace))
+                self.model.forward_tapped(&ids, &labels, placed.as_ref(), cancel, trace.as_mut().map(|t| &mut **t as Trace))
             };
-            let (logits, residual) = pass(&first[k].ids)?;
-            let rule = Rule { question: q, t: *t, input_tokens: prep.input_tokens, mode: rules, head: &self.head, noul_floor: self.settings.noul_floor, idk_below: self.settings.idk_below };
+            let (logits, residual) = pass(&first[k].ids, small_features.as_ref(), small)?;
+            let rule = Rule { question: q, t: *t, input_tokens: prep.input_tokens, mode: rules, head: &self.head, noul_floor: self.settings.noul_floor, idk_below: self.settings.idk_below, pictures };
             out.push(rule.answer(&logits, &residual, || match second.iter().find(|s| s.first == k) {
-                Some(s) => Ok(Some(pass(&s.ids)?.0)),
+                Some(s) if s.ids == first[k].ids => Ok(Some(logits.clone())), // pictures already at their own size
+                Some(s) => {
+                    if large_features.get().is_none() {
+                        let _ = large_features.set(self.sight.see(large, cancel)?);
+                    }
+                    Ok(Some(pass(&s.ids, large_features.get().and_then(Option::as_ref), large)?.0))
+                }
                 None => Ok(None),
             })?);
         }

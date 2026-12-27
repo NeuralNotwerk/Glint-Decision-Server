@@ -50,6 +50,9 @@ pub const FEATURE_GRAPH_SCORER: u64 = 1 << 9;
 pub const OP_CONV2D_DEPTHWISE: u64 = 1 << 19;
 pub const OP_SILU: u64 = 1 << 20;
 pub const FEATURE_CAUSAL_F32: u64 = 1 << 10;
+// vision-language trunks with multi-axis positions: two operations looked up together
+pub const OP_GELU_TANH: u64 = 1 << 21;
+pub const OP_ATTENTION_AXES: u64 = 1 << 22;
 // the float codes section
 pub const FEATURE_FLOAT_CODES: u64 = 1 << 11;
 /// E4M3 activation codes, where the integer ones pass their bits.
@@ -155,7 +158,9 @@ impl Features {
 
     /// The first thing in `needs` this backend lacks, by its header name.
     pub fn missing(&self, needs: &Features) -> Option<String> {
-        const OPS: [(u64, &str); 21] = [
+        const OPS: [(u64, &str); 23] = [
+            (OP_GELU_TANH, "the tanh GELU activation (glint_gelu_tanh)"),
+            (OP_ATTENTION_AXES, "the multi-axis rotary embedding (glint_attention_prepare_axes)"),
             (OP_CONV2D_DEPTHWISE, "the strided depthwise 2-D convolution (glint_conv2d_depthwise)"),
             (OP_SILU, "the SiLU activation (glint_silu)"),
             (OP_CONV_BRANCH, "the gated convolution over a branched sequence (glint_conv_gate_branch)"),
@@ -877,6 +882,13 @@ struct FnsAudio {
     silu: unsafe extern "C" fn(Dev, H, H) -> i32,
 }
 
+/// What a vision-language trunk adds to the vision path; present together or not at all.
+struct FnsAxes {
+    gelu_tanh: unsafe extern "C" fn(Dev, H, H) -> i32,
+    #[allow(clippy::type_complexity)]
+    attention_prepare_axes: unsafe extern "C" fn(Dev, H, *const AttnShape, H, H, f32, f64, u32, u32, *const u32, *const i32) -> i32,
+}
+
 /// The float codes section; present together or not at all.
 struct FnsFloat {
     weight_upload_float: unsafe extern "C" fn(Dev, *const FloatFormat, *const c_void, *const c_void, u64, u64, *const f32, *mut H) -> i32,
@@ -898,6 +910,7 @@ struct Inner {
     prepare_table: Option<PrepareTable>,
     encoder: Option<FnsEncoder>,
     audio: Option<FnsAudio>,
+    axes: Option<FnsAxes>,
     float: Option<FnsFloat>,
     dev: Dev,
     name: String,
@@ -1062,6 +1075,11 @@ impl Device {
             } else {
                 None
             };
+            let axes = if lib.get::<unsafe extern "C" fn()>(b"glint_gelu_tanh\0").is_ok() {
+                Some(FnsAxes { gelu_tanh: sym!(lib, "glint_gelu_tanh"), attention_prepare_axes: sym!(lib, "glint_attention_prepare_axes") })
+            } else {
+                None
+            };
             // The float codes section: told by its first symbol.
             let float = if lib.get::<unsafe extern "C" fn()>(b"glint_weight_upload_float\0").is_ok() {
                 Some(FnsFloat { weight_upload_float: sym!(lib, "glint_weight_upload_float"), get_float_formats: sym!(lib, "glint_get_float_formats") })
@@ -1079,7 +1097,7 @@ impl Device {
                 let why = CStr::from_ptr((fns.last_error)(std::ptr::null_mut())).to_string_lossy().into_owned();
                 bail!("backend `{name}` could not open a device: {why}");
             }
-            Ok(Device(Arc::new(Inner { fns, fns2, fns3, conv_gate_branch, prepare_table, encoder, audio, float, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
+            Ok(Device(Arc::new(Inner { fns, fns2, fns3, conv_gate_branch, prepare_table, encoder, audio, axes, float, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
         }
     }
 
@@ -1145,9 +1163,13 @@ impl Device {
         if self.0.audio.is_none() {
             raw.ops &= !AUDIO_OPS;
         }
+        const AXES_OPS: u64 = OP_GELU_TANH | OP_ATTENTION_AXES;
+        if self.0.axes.is_none() {
+            raw.ops &= !AXES_OPS;
+        }
         if self.0.fns3.is_none() {
             // a library without the level 3 symbols has none of level 3, whatever it reports
-            raw.ops &= ((1 << 8) - 1) | OP_CONV_BRANCH | OP_ATTENTION_TABLE | ENCODER_OPS | AUDIO_OPS;
+            raw.ops &= ((1 << 8) - 1) | OP_CONV_BRANCH | OP_ATTENTION_TABLE | ENCODER_OPS | AUDIO_OPS | AXES_OPS;
             raw.flags &= !FEATURE_GRAPH_FEATURES;
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.buffer_alloc_f32.is_some()) {
@@ -1433,6 +1455,38 @@ impl Device {
         self.check("attention_prepare_rope", unsafe {
             (f.attention_prepare_rope)(self.0.dev, qkv.h, shape, q_norm.h, k_norm.h, eps, rope_theta, rope_dim, p)
         })
+    }
+
+    /// `attention_prepare_rope` where a row has a position on each of several axes (`positions`: one axis after another)
+    /// and pair `i` of a head turns by the one `axis_of[i]` names.
+    #[allow(clippy::too_many_arguments)]
+    pub fn attention_prepare_axes(
+        &self,
+        qkv: &Buffer,
+        shape: &AttnShape,
+        norms: Option<(&Tensor, &Tensor)>,
+        eps: f32,
+        rope_theta: f64,
+        rope_dim: u32,
+        axis_of: &[u32],
+        positions: &[i32],
+    ) -> Result<()> {
+        let f = self.0.axes.as_ref().ok_or_else(|| anyhow!("backend `{}` has no glint_attention_prepare_axes", self.0.name))?;
+        if qkv.rows == 0 || !positions.len().is_multiple_of(qkv.rows) || axis_of.len() != rope_dim as usize / 2 {
+            bail!("attention_prepare_axes: {} positions for {} rows, {} pairs of {}", positions.len(), qkv.rows, axis_of.len(), rope_dim / 2);
+        }
+        let none = std::ptr::null_mut();
+        let (q, k) = norms.map_or((none, none), |(q, k)| (q.h, k.h));
+        let axes = (positions.len() / qkv.rows) as u32;
+        self.check("attention_prepare_axes", unsafe {
+            (f.attention_prepare_axes)(self.0.dev, qkv.h, shape, q, k, eps, rope_theta, rope_dim, axes, axis_of.as_ptr(), positions.as_ptr())
+        })
+    }
+
+    /// The tanh form of the GELU. `out` may be `x`.
+    pub fn gelu_tanh(&self, x: &Buffer, out: &Buffer) -> Result<()> {
+        let f = self.0.axes.as_ref().ok_or_else(|| anyhow!("backend `{}` has no glint_gelu_tanh", self.0.name))?;
+        self.check("gelu_tanh", unsafe { (f.gelu_tanh)(self.0.dev, x.h, out.h) })
     }
 
     /// Rotate Q and K heads by a frequency table and scale the queries by position; nothing is normalised.

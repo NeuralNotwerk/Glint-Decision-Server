@@ -844,7 +844,8 @@ int glint_head(glint_device* dev, const glint_buffer* x, const glint_tensor* tab
 int glint_get_features(glint_device* dev, glint_features* f) {
     if (!dev || !f) return fail(dev, "glint_get_features: NULL argument");
     if (f->struct_size < 2 * sizeof(uint32_t)) return fail(dev, "glint_get_features: struct_size too small");
-    const uint64_t audio_ops = GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU;
+    const uint64_t audio_ops = GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU |
+               GLINT_OP_GELU_TANH | GLINT_OP_ATTENTION_AXES;
     const uint64_t encoder_ops = GLINT_OP_ACTIVATE | GLINT_OP_MASK_NEAR | GLINT_OP_ROPE_NO_NORM;
     const uint64_t encoder_blocks = (1ull << GLINT_BLOCK_ENCODER_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_FFN);
     glint_features mine{};
@@ -1787,6 +1788,65 @@ int glint_conv2d_depthwise(glint_device* dev, const glint_buffer* x, const glint
         for (uint64_t c = 0; c < C; c++) o[c] += bias->v[c];
     }
     return 0;
+}
+
+int glint_gelu_tanh(glint_device* dev, const glint_buffer* x, glint_buffer* out) {
+    if (!dev || !x || !out) return fail(dev, "glint_gelu_tanh: NULL argument");
+    if (out->rows != x->rows || out->cols != x->cols) return fail(dev, "glint_gelu_tanh: out must have x's shape");
+    const int64_t n = static_cast<int64_t>(x->v.size());
+    const float* v = x->v.data();
+    float* o = out->v.data();
+#pragma omp parallel for num_threads(dev->threads) if (n > (1 << 14))
+    for (int64_t i = 0; i < n; i++) {
+        const float a = v[i];
+        o[i] = a * 0.5f * (1.0f + std::tanh(0.79788456080286535588f * (a + 0.044715f * a * a * a)));
+    }
+    return 0;
+}
+
+int glint_attention_prepare_axes(glint_device* dev, glint_buffer* qkv, const glint_attn_shape* s, const glint_tensor* q_norm, const glint_tensor* k_norm, float eps,
+                                 double rope_theta, uint32_t rope_dim, uint32_t axes, const uint32_t* axis_of, const int32_t* positions) {
+    if (!dev || !qkv || !s || !axis_of || !positions || !q_norm != !k_norm) return fail(dev, "glint_attention_prepare_axes: NULL argument");
+    const uint64_t D = s->head_dim, H = s->heads, Hk = s->kv_heads, half = rope_dim / 2, T = qkv->rows;
+    if (qkv->cols != (H + 2 * Hk) * D) return fail(dev, "glint_attention_prepare_axes: qkv must be [T, (heads + 2 kv_heads) * head_dim]");
+    if (q_norm && (q_norm->rows * q_norm->cols != D || k_norm->rows * k_norm->cols != D)) return fail(dev, "glint_attention_prepare_axes: norm width mismatch");
+    if (!rope_dim || rope_dim % 2 || rope_dim > D) return fail(dev, "glint_attention_prepare_axes: rope_dim must be even, above 0 and at most head_dim");
+    for (uint64_t i = 0; i < half; i++)
+        if (axis_of[i] >= axes) return fail(dev, "glint_attention_prepare_axes: axis_of names an axis that is not there");
+    GUARD_BEGIN
+    std::vector<float> inv(half);
+    for (uint64_t i = 0; i < half; i++)
+        inv[i] = 1.0f / std::pow(static_cast<float>(rope_theta), static_cast<float>(2 * i) / static_cast<float>(rope_dim));
+#pragma omp parallel num_threads(dev->threads) if (T > 8)
+    {
+        std::vector<float> cs(half), sn(half);
+#pragma omp for
+        for (int64_t t = 0; t < static_cast<int64_t>(T); t++) {
+            for (uint64_t i = 0; i < half; i++) {
+                const float ang = static_cast<float>(positions[axis_of[i] * T + t]) * inv[i];
+                cs[i] = std::cos(ang);
+                sn[i] = std::sin(ang);
+            }
+            float* row = &qkv->v[t * qkv->cols];
+            for (uint64_t h = 0; h < H + Hk; h++) {
+                float* v = row + h * D;
+                if (q_norm) {
+                    const float* w = (h < H ? q_norm : k_norm)->v.data();
+                    double ss = 0;
+                    for (uint64_t k = 0; k < D; k++) ss += static_cast<double>(v[k]) * v[k];
+                    const float r = 1.0f / std::sqrt(static_cast<float>(ss / static_cast<double>(D)) + eps);
+                    for (uint64_t k = 0; k < D; k++) v[k] = w[k] * (v[k] * r);
+                }
+                for (uint64_t i = 0; i < half; i++) {
+                    const float a = v[i], b = v[i + half];
+                    v[i] = a * cs[i] - b * sn[i];
+                    v[i + half] = b * cs[i] + a * sn[i];
+                }
+            }
+        }
+    }
+    return 0;
+    GUARD_END(dev)
 }
 
 int glint_silu(glint_device* dev, const glint_buffer* x, glint_buffer* out) {

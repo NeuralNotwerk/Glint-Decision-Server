@@ -86,25 +86,27 @@ flowchart LR
   N84["glint_graph_create_scorer"]
   N85["glint_graph_run_scorer"]
   N86["glint_conv2d_depthwise"]
-  N87["glint_silu"]
-  N88["glint_cpu::dot_scalar"]
-  N89["glint_cpu::dot4_scalar"]
-  N90["glint_cpu::tail4"]
-  N91["glint_cpu::GLINT_TARGET"]
-  N92["glint_cpu::hsum256"]
-  N93["glint_cpu::dot4_avx2"]
-  N94["glint_cpu::GLINT_LD @ int8_kernels.hpp:80"]
-  N95["glint_cpu::dot4_avx512bw"]
-  N96["glint_cpu::GLINT_LD @ int8_kernels.hpp:96"]
-  N97["glint_cpu::dot4_avxvnni"]
-  N98["glint_cpu::GLINT_LD @ int8_kernels.hpp:117"]
-  N99["glint_cpu::dot4_avx512vnni"]
-  N100["glint_cpu::GLINT_LD @ int8_kernels.hpp:136"]
-  N101["glint_cpu::dot4_neon"]
-  N102["glint_cpu::dot4_neon_dotprod"]
-  N103["glint_cpu::kernels"]
-  N104["glint_cpu::self_check"]
-  N105["glint_cpu::choose"]
+  N87["glint_gelu_tanh"]
+  N88["glint_attention_prepare_axes"]
+  N89["glint_silu"]
+  N90["glint_cpu::dot_scalar"]
+  N91["glint_cpu::dot4_scalar"]
+  N92["glint_cpu::tail4"]
+  N93["glint_cpu::GLINT_TARGET"]
+  N94["glint_cpu::hsum256"]
+  N95["glint_cpu::dot4_avx2"]
+  N96["glint_cpu::GLINT_LD @ int8_kernels.hpp:80"]
+  N97["glint_cpu::dot4_avx512bw"]
+  N98["glint_cpu::GLINT_LD @ int8_kernels.hpp:96"]
+  N99["glint_cpu::dot4_avxvnni"]
+  N100["glint_cpu::GLINT_LD @ int8_kernels.hpp:117"]
+  N101["glint_cpu::dot4_avx512vnni"]
+  N102["glint_cpu::GLINT_LD @ int8_kernels.hpp:136"]
+  N103["glint_cpu::dot4_neon"]
+  N104["glint_cpu::dot4_neon_dotprod"]
+  N105["glint_cpu::kernels"]
+  N106["glint_cpu::self_check"]
+  N107["glint_cpu::choose"]
   N7 --> N4
   N9 -->|2x| N8
   N12 -->|4x| N0
@@ -248,36 +250,39 @@ flowchart LR
   N85 --> N1
   N86 -->|5x| N0
   N87 -->|2x| N0
-  N90 --> N88
-  N93 -->|?5x| N94
-  N93 -->|?5x| N96
-  N93 -->|?5x| N98
-  N93 -->|?5x| N100
-  N93 -->|4x| N92
-  N93 --> N90
-  N95 -->|?5x| N94
+  N88 -->|5x| N0
+  N88 --> N1
+  N89 -->|2x| N0
+  N92 --> N90
   N95 -->|?5x| N96
   N95 -->|?5x| N98
   N95 -->|?5x| N100
-  N95 --> N90
-  N97 -->|?5x| N94
+  N95 -->|?5x| N102
+  N95 -->|4x| N94
+  N95 --> N92
   N97 -->|?5x| N96
   N97 -->|?5x| N98
   N97 -->|?5x| N100
-  N97 -->|5x| N92
-  N97 --> N90
-  N99 -->|?5x| N94
+  N97 -->|?5x| N102
+  N97 --> N92
   N99 -->|?5x| N96
   N99 -->|?5x| N98
   N99 -->|?5x| N100
-  N99 --> N90
-  N101 --> N90
-  N102 --> N90
-  N104 --> N89
-  N105 --> N103
-  N105 --> N104
-  N6 --> N88
-  N12 --> N105
+  N99 -->|?5x| N102
+  N99 -->|5x| N94
+  N99 --> N92
+  N101 -->|?5x| N96
+  N101 -->|?5x| N98
+  N101 -->|?5x| N100
+  N101 -->|?5x| N102
+  N101 --> N92
+  N103 --> N92
+  N104 --> N92
+  N106 --> N91
+  N107 --> N105
+  N107 --> N106
+  N6 --> N90
+  N12 --> N107
   N72 -->|?3x| N59
   N74 -->|?2x| N59
   N82 -->|?2x| N59

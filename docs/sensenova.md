@@ -1,10 +1,9 @@
 # The `sensenova` family: sensenova/SenseNova-Decision-4B
 
 SenseNova-Decision-4B is a decision model released under Apache-2.0. The release
-takes text, pictures and video and answers typed questions; **this family serves
-its structured text requests only** (`noul`, `choice`, `score`). Pictures, video
-and the two localization heads (boxes, time spans) are not ported; see "Not
-served". Its `LICENSE`, `NOTICE`, `licenses/Qwen-Apache-2.0.txt` and
+takes text, pictures and video and answers typed questions: `noul`, `choice`,
+`score`, boxes and time spans. `gds` serves all of them; what needs a picture
+or a video needs the vision file too (`--vision`; "Pictures and video"). Its `LICENSE`, `NOTICE`, `licenses/Qwen-Apache-2.0.txt` and
 `licenses/FLA-MIT.txt` must be retained with a quantized or redistributed
 model. The base text model is Qwen3.5-4B, also Apache-2.0. The release's
 `model.safetensors` SHA-256 was checked against its recorded value before
@@ -65,13 +64,26 @@ the answer selects the `true` entry by key, not by position. Null option
 descriptions render as the option key. An empty instruction uses the release's
 default question; whitespace-only instructions remain unchanged.
 
-The family deliberately serves only structured text-only `noul`, `choice` and
-`score` requests. Media, native requests, `box`/`bbox`, `temporal_grounding`,
-and the optional `decisive` output profile are refused. The release also has
-image and video paths and localization heads; gds does not half-implement
-those here. The release accepts some null or empty media fields, while gds
-refuses every media field for this family; that is a deliberate contract
-difference, not a tokenization difference.
+The optional `decisive` output profile is refused.
+
+### Pictures and video
+
+Two request forms, as the release has them:
+
+- **structured**: `assets` maps names to pictures, a question names its own,
+  and `box` asks for one box. `media` heads every question instead;
+- **native**: `image` / `images`, `media`, `videos`, `<image:N>` in the text or
+  an option's own picture, with `bbox` and `temporal_grounding`.
+
+Pictures are 65,536 to 1,638,400 pixels after the release's resize (structured:
+the longer side at most 1,568 first). One video a request, as its frames with
+`timestamps` and `duration`, or with `fps`: 64 frames up to 180 seconds, twice
+as many each time the length doubles, 131,072 pixels a frame.
+
+A box and a time span are read from the hidden states by four small float heads
+that are in the vision file with the tower; they run on the host.
+`calib/media_adapters/sensenova.py` holds tokens and pixels to the release's
+processor: 28 requests of these forms, 9 of them refused by both.
 
 The release's text limit is 262,144 tokens per question (`text_max_tokens` and
 `max_position_embeddings`). The release codebook has 255 entries. `choice`
@@ -335,10 +347,9 @@ deployed anywhere.
 
 ## Not served, not done
 
-- **Pictures and video.** The release reads images and video frames through a
-  vision tower. Nothing of that is ported; a request with media is refused.
-- **`box` and `temporal_grounding`.** The two localization heads and their
-  quality heads are not ported.
+- **Video files** (`docs/multimodal.md`): frames only. A video that makes a
+  request longer than 262,144 tokens is refused, where the release samples it
+  again more coarsely.
 - **The `decisive` profile** and the release's other answer profiles. `gds`
   serves the release's default (`raw`).
 - **The release's pinned transformers (5.13.1)** gave the reference tokens; the
