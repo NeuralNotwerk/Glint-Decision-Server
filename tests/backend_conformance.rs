@@ -368,9 +368,29 @@ fn activation_codes(rng: &mut Rng, kind: u32, t: usize, d: usize) -> (Vec<i8>, V
     (codes, values)
 }
 
-/// Every float format against the same sum in float64. The error allowed is what float32 partial sums can make of the
-/// terms, plus the rounding of the output buffer: far below one step of any format, so a wrong block scale, a shifted
-/// row or a misread code shows.
+/// The part of a sum's terms a device's E4M3 matrix instruction may lose. An RTX 40 adds 16 products aligned to the
+/// largest of them and drops what lies below about 2^-14 of it, in CUDA and in Vulkan alike; the other cards here keep
+/// float32's precision. Asked of the device itself: two large products that cancel, beside a small one.
+fn float_adder_loss(dev: &Device, f: &FloatFormat) -> f64 {
+    let small = |down: i32| {
+        let (ea, ew) = ((17 - down).div_euclid(2), 17 - down - (17 - down).div_euclid(2));
+        let (mut a, mut w) = (vec![0i8; 128], vec![0i8; 128]);
+        (a[0], w[0], a[1], w[1]) = (0x7e, 0x7e, 0x7e, 0xfeu8 as i8); // 448 * 448 = 1.5 * 2^17, and minus that
+        (a[2], w[2]) = (((ea + 7) << 3) as i8, ((ew + 7) << 3) as i8); // 2^(17 - down)
+        let weight = dev.weight_float(f, as_bytes(&w), &[], 1, 128, &[1.0]).unwrap();
+        let (c, o) = (dev.codes(1, 128, CODES_E4M3).unwrap(), dev.buffer(1, 1).unwrap());
+        c.write(&a, &[2f32.powi(down - 17)]).unwrap();
+        dev.gemm(&c, &weight, &o).unwrap();
+        o.read(0, 1).unwrap()[0]
+    };
+    assert_eq!(small(10), 1.0, "a term 2^-10 of the largest is kept");
+    // 16 terms, each cut by up to 2^-14 of the largest
+    if small(18) == 1.0 { 2e-6 } else { 2f64.powi(-10) }
+}
+
+/// Every float format against the same sum in float64. The error allowed is what float32 partial sums (or the device's
+/// own adder, `float_adder_loss`) can make of the terms, plus the rounding of the output buffer: a wrong block scale, a
+/// shifted row or a misread code shows.
 #[test]
 fn float_sums_match_exact_arithmetic_in_every_format() {
     let dev = device();
@@ -378,6 +398,8 @@ fn float_sums_match_exact_arithmetic_in_every_format() {
     if caps.flags & CAP_STAGES == 0 {
         return;
     }
+    // formats held as E4M3 share fp8's instruction; the wider routes and NVFP4's do not
+    let loss = caps.floats.iter().find(|s| s.format.name() == "fp8" && s.activation == CODES_E4M3).map_or(2e-6, |s| float_adder_loss(&dev, &s.format));
     // widths that end inside a block, inside a byte of 4-bit codes, and inside a vector register
     for (t, o, d) in [(9, 37, 256), (70, 131, 384), (3, 5, 331)] {
         let mut rng = Rng(17 + d as u64);
@@ -408,12 +430,12 @@ fn float_sums_match_exact_arithmetic_in_every_format() {
                     let terms = (0..d).map(|i| av[r * d + i] * v[c * d + i]);
                     let (sum, size) = terms.fold((0f64, 0f64), |(s, z), x| (s + x, z + x.abs()));
                     let off = (got[r * o + c] as f64 - sum * k).abs();
-                    let allowed = 2e-6 * size * k.abs() + round * (sum * k).abs() + 1e-7;
+                    let allowed = if s.native == 1 && s.activation == CODES_E4M3 { loss } else { 2e-6 } * size * k.abs() + round * (sum * k).abs() + 1e-7;
                     worst = worst.max(off / allowed);
                     assert!(off <= allowed, "{} [{t}, {o}, {d}] row {r} col {c}: got {}, want {}, allowed {allowed}", s.name(), got[r * o + c], sum * k);
                 }
             }
-            println!("{:<13} [{t}, {o}, {d}]: worst error {worst:.3} of the allowed", s.name());
+            println!("{:<13} [{t}, {o}, {d}]: worst error {worst:.3} of the allowed ({loss:.1e} of the terms)", s.name());
         }
     }
 }
