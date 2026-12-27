@@ -68,9 +68,9 @@ def prepare(st, s, a, best_alpha):
     if a == ACT:
         x = d1q.rotate(st["samples"].float(), torch.ones(len(s))) * s
         codes, step = quant_rows(x); rel = ((decode(codes, ACT) * step - x) ** 2).sum().item() / (x.double() ** 2).sum().item()
-        H = unrotate(H, s); return H + torch.diag(torch.diag(H) * rel), None, rel
+        H = unrotate(H, s); H.diagonal().mul_(1 + rel); return H, None, rel
     alpha, rel = best_alpha(st["samples"], a)
-    return H + torch.eye(len(H), dtype=torch.float64) * rel * torch.diag(H).mean(), alpha, rel
+    H.diagonal().add_(rel * torch.diag(H).mean()); return H, alpha, rel           # in place: a copy is 1.6 GB at width 14,336
 
 def solve(W, s, Hn, w, gptq):
     """The calibrated matrix as build.py caches it. W: the release's weight, in its own basis; gptq: the family's

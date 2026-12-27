@@ -111,7 +111,14 @@ impl Family for Laya {
         let rows = std::env::var_os("GLINT_LAYA_ROWS").is_some_and(|v| v != "0" && !v.is_empty());
         Ok(Box::new(LayaModel { model: Model::load(dev, file, Spec::from_config(&arch, &own)?, level, !rows)? }))
     }
-    // `answer_holds` is d1's until this family's own correct runs have been measured on the real model (docs/laya.md)
+
+    /// Provisional, from the CPU backend against the exact simulation of the 8-bit file: 132 held-out answers at mean
+    /// 0.0088, 99th percentile 0.038, 1.5% of decisions changed; the holds are about twice that. The largest is twice the
+    /// largest seen on the 545 answers against float32 (0.138), a longer tail than the sample has. To be checked against
+    /// the distances between cards (docs/laya.md).
+    fn answer_holds(&self, _float_bits: u32) -> crate::check::Tolerance {
+        crate::check::Tolerance { mean: 0.018, p99: 0.08, max: 0.28, flips: 0.04 }
+    }
 }
 
 pub struct HfTokenizer(tokenizers::Tokenizer);

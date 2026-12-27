@@ -127,6 +127,22 @@ expectation, not a measurement.
 - `mxfp4` has fewer steps than int8 and runs at the fp8 rate. Its gain is a smaller file. For speed at 4 bits these cards
   want integer codes.
 
+## What a card session must run
+
+The float kernels of the four card backends have only been compiled (Vulkan's also on a software device). Before a float build
+counts as running on a card, in this order, per backend and card:
+
+1. `GLINT_TEST_BACKEND=<lib> GLINT_TEST_BACKEND_OPT="<card>" cargo test --release --test backend_conformance -- --test-threads=1`.
+   The tests with `float` in their names hold the quantizer to the nearest value, the products to an exact sum in every reported format, and
+   every refusal. Then the graph tests of the families (`lfm2_graph`, `laya_graph`, `nemotron_graph`, `plain_attention`, `qwen35_graph`).
+   On Vulkan: each route the card has (`fp8=native`, `fp8=half`, `fp8=plain`).
+2. The integer path once more, because its kernels were touched: the golden checks of d1-2B (142 of 142), Decider-4B and sensenova (208 of 208).
+3. `gds check --golden` of a float build at `stages`, `blocks` and, where there is one, `graph`: outputs within 2e-3, quantizer codes within 2%.
+4. `gds check --requests` on the evaluation set against float32 and on the sample against the simulation. That gives the accuracy cell.
+5. The product's rate beside int8's at 1,024 x 7,680 x 2,048 and the time of a served request at about 100, 2,300 and 9,000 tokens. Put the
+   ratio to int8 into `relative_rate` of `glint_get_float_formats`. Until then `gds` counts an unmeasured format as slow, and prefers an integer build.
+6. Each run into `docs/results/<model>.json`, then `scripts/builds_matrix.py`.
+
 ## The listing
 
 Each model in its own table: a row for each build, a column for each backend and card vendor. "Runs cleanly" has figures behind it; every other cell says what is missing.

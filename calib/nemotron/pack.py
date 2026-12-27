@@ -21,7 +21,7 @@ dec = dq.Decider(6); arch = json.load(open(os.path.join(dq.BUNDLE, "config.json"
 T, man, used = {}, {"groups": {}, "linears": {}}, set()
 for i in range(L):
     for m, inp in dq.GROUP_OF.items():
-        gname, cname = f"L{i}.{inp}", f"L{i}.{m}"; w, a = dq.choose(cfg, gname); c = torch.load(dq.cache_path(cname, w, a)); formats.store(T, man, cname, d1q.Group(gname, c["codes"].shape[1]), w, a, c)
+        gname, cname = f"L{i}.{inp}", f"L{i}.{m}"; w, a = dq.choose(cfg, gname); c = torch.load(dq.cache_path(cname, w, a), mmap=True); formats.store(T, man, cname, d1q.Group(gname, c["codes"].shape[1]), w, a, c)
         used.add(f"model.layers.{i}.{m}.weight")
     for n in ("input_layernorm", "post_attention_layernorm"):
         T[f"float.layers.{i}.{n}.weight"] = dec.w(f"model.layers.{i}.{n}.weight").contiguous(); used.add(f"model.layers.{i}.{n}.weight")

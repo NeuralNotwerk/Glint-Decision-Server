@@ -18,7 +18,7 @@ for gname, gm in meta["groups"].items():
     todo = [m for m, g in dq.GROUP_OF.items() if g == inp and (not pat or pat.search(f"L{layer}.{m}")) and not os.path.exists(dq.cache_path(f"L{layer}.{m}", wbits, abits))]
     path = os.path.join(dq.WORK, "stats", f"{gname}.pt")
     if todo:
-        st = torch.load(path)
+        st = torch.load(path, mmap=True)
         # the input's own quantization noise, independent, variance N per coordinate, as ../decider4b/build.py has it
         Hn, alpha, relerr = formats.prepare(st, s, abits, dq.best_alpha)
         for m in todo:

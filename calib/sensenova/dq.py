@@ -114,6 +114,11 @@ class SenseNova:
             out.append((qid, q.kind, q.keys, request["questions"][qid].get("criteria"), p))
         return out, usage
 
+    def passes(self, request):
+        """[(tokens, what runs that sequence through the trunk as `probabilities` does)], for calibrate_layers.py."""
+        def run(inputs): self.model.model.rope_deltas = None; self.model.model(**inputs, use_cache=False, return_dict=True)
+        return [(q.inputs["input_ids"].numel(), lambda inputs=q.inputs: run(inputs)) for _, q in self.proc.encode(request)]
+
     def answer(self, request):
         rows, usage = self.probabilities(request)
         answers = {qid: gds_answer(kind, keys, criteria, p) for qid, kind, keys, criteria, p in rows}
@@ -210,6 +215,44 @@ def wrap(dec):
             g.fan += 1
     dec.groups = groups
     return q, groups
+
+
+STREAM = bool(os.environ.get("DQ_STREAM"))
+
+
+def lean(backbone):
+    """The start of `stream` for a release that loads its bfloat16 file as it is (mapped, so no memory of its own): the
+    layers and the embedding stay so, the rest is float32, and so is what the embedding gives."""
+    text = backbone.language_model; keep = {id(p) for m in (text.layers, text.embed_tokens) for p in m.parameters()}
+    for p in backbone.parameters():
+        if id(p) not in keep: p.data = p.data.float()
+    text.embed_tokens.register_forward_hook(lambda m, i, out: out.float())
+    return backbone.eval()
+
+
+def stream(dec, hooks=True):
+    """With DQ_STREAM=1 the trunk's layers live in a mapped bfloat16 file, and each is widened to float32 only while it
+    runs: the same values, checked here where the release loaded float32, and the same results, for a layer's memory in
+    place of the trunk's and up to a second more a sequence. After `wrap` and `install`. Without `hooks` the caller widens
+    and drops a layer itself, with the two functions returned."""
+    if not STREAM: return
+    layers = dec.model.model.language_model.layers; held = {}; empty = torch.empty(0)
+    params = [p for l in layers for p in l.parameters()]; wide = [p for p in params if p.dtype != torch.bfloat16]
+    if wide:
+        os.makedirs(WORK, exist_ok=True); path = os.path.join(WORK, f"stream.{os.getpid()}.bin"); size = sum(p.numel() for p in wide)
+        open(path, "wb").close(); os.truncate(path, 2 * size); flat = torch.from_file(path, shared=True, size=size, dtype=torch.bfloat16); os.unlink(path); at = 0
+    for p in params:
+        part = p.data
+        if part.dtype != torch.bfloat16:
+            part = flat[at:at + p.numel()].view(p.shape); at += p.numel(); part.copy_(p.data)
+            if not torch.equal(part.float(), p.data): part = p.data.clone()      # a tensor the release keeps in float32
+        held[p] = part; p.data = empty
+    def widen(layer, *_):
+        for p in layer.parameters(): p.data = held[p].float()
+    def drop(layer, *_):
+        for p in layer.parameters(): p.data = empty
+    if not hooks: return widen, drop
+    for l in layers: l.register_forward_pre_hook(widen, prepend=True); l.register_forward_hook(drop, always_call=True)
 
 
 def cache_path(name, w, a): return os.path.join(WORK, "builds", "cache-eq" if EQ else "cache", f"{name}.w{w}a{a}.pt")

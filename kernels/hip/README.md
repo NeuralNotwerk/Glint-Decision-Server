@@ -60,6 +60,10 @@ Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `pci=<text>`, `w4a4=0
 4 x 4 pair), `pool_mb=<n>` (idle request memory kept for reuse, default 4096), `profile=1`
 (per-stage times on stderr, one line per request; every stage then waits for the device).
 
+**`TMPDIR` must be writable.** With one that is not, the runtime fails the first copy with
+"tensor_upload: copy to device: invalid argument", which points nowhere near the cause (2026-12-27: the
+same file loads and passes the golden check with `TMPDIR=/tmp` and fails with a read-only folder).
+
 ## Measured on a Radeon AI PRO R9700 (210 W cap, card otherwise idle), 2026-12-25
 
 Product rate, 7,680 outputs x K 2,048, x10^12 multiply-accumulates per second, fp16 store included.
@@ -221,6 +225,14 @@ every family here.
 Run on a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 21 of 21, `plain_attention` 3 of 3,
 `nemotron_graph` at stages and blocks, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
+
+## Float codes (fp8, mxfp8, mxfp4): never run on a card
+
+`GLINT_FEATURE_FLOAT_CODES`. E4M3 bytes on both sides through `v_wmma_f32_16x16x16_fp8_fp8`, float32 accumulators, in the int8
+kernel's tiling (`Op::e4m3`, `ghk_gemm.h`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly (`../glint_float8.h`);
+gfx1201 has no 4-bit float instruction and no block-scale one (the assembler refuses both). mxfp8 loads as far as a row's
+blocks fit E4M3 together. nvfp4 is refused: an E2M1 value times an E4M3 scale has more digits than an E4M3 code. The
+vLLM plugin for this card (vllm_r9700_mod, Apache-2.0) was read for the approach; no code was copied.
 
 ## Pictures and video (ABI feature level 3)
 
