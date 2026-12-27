@@ -9,7 +9,7 @@ together: 16 KB a token for the 8B model (600,000 tokens: 10 GB), and the state 
 DQ_MAX_TOKENS (default 600000) refuses a larger set by its size, before anything is loaded: give a smaller set, or
 raise it with the memory at hand. Statistics take 1.1 GB of disk a layer, 36 GB in all, most of it the feed-forward
 middle (14,336 wide); build.py --drop removes a layer's once it is solved. After a layer the hidden states go to
-$DQ_WORK/stats/hidden.pt: started again with the same requests, the pass continues at the next layer."""
+$DQ_WORK/stats/hidden.pt (DQ_STREAM=1 keeps them in a mapped file meanwhile, for the same statistics): started again with the same requests, the pass continues at the next layer."""
 import sys, os, json, time, hashlib, resource, torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dq
@@ -27,7 +27,7 @@ def save_meta():
     json.dump(meta, open(f"{S}/meta.json.tmp", "w"), indent=1); os.replace(f"{S}/meta.json.tmp", f"{S}/meta.json")
 path, key = f"{S}/hidden.pt", hashlib.sha256(json.dumps([dq.REV, seqs]).encode()).hexdigest(); first, hidden = 0, None
 if os.path.exists(path) and os.path.exists(f"{S}/meta.json"):
-    old, c = json.load(open(f"{S}/meta.json")), torch.load(path)
+    old, c = json.load(open(f"{S}/meta.json")), torch.load(path, mmap=dq.STREAM)
     if c["key"] == key and old["layers"] >= c["layer"]:
         first, hidden = c["layer"], c["hidden"]; torch.set_rng_state(c["rng"]); meta["layers"] = first
         meta["groups"] = {n: g for n, g in old["groups"].items() if int(n[1:].split(".")[0]) < first}; print("continuing at layer", first, flush=True)

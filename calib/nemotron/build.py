@@ -18,9 +18,9 @@ for gname, gm in meta["groups"].items():
     todo = [m for m, g in dq.GROUP_OF.items() if g == inp and (not pat or pat.search(f"L{layer}.{m}")) and not os.path.exists(dq.cache_path(f"L{layer}.{m}", wbits, abits))]
     path = os.path.join(dq.WORK, "stats", f"{gname}.pt")
     if todo:
-        st = torch.load(path); H = st["H"].double(); alpha, relerr = dq.best_alpha(st["samples"], abits)
+        st = torch.load(path, mmap=True); H = st["H"].double(); alpha, relerr = dq.best_alpha(st["samples"], abits)
         # the input's own quantization noise, independent, variance N per coordinate, as ../decider4b/build.py has it
-        H += torch.eye(H.shape[0], dtype=torch.float64) * relerr * torch.diag(H).mean()
+        H.diagonal().add_(relerr * torch.diag(H).mean())
         for m in todo:
             name = f"L{layer}.{m}"; W = d1q.rotate_weight(w(f"model.layers.{layer}.{m}.weight"), s)
             codes, scale, e0, e1 = dq.gptq(W, H, wbits, 0.01); out = dq.cache_path(name, wbits, abits)

@@ -249,10 +249,11 @@ def gptq(W, H, bits, damp, blocksize=128, sample=256):
     """d1q.gptq for this model's sizes: the same solver (same scale search, same column order, same error feedback
     through the Cholesky factor of the inverse Hessian), with the one costly step, the update of the columns not yet
     quantized (rows x cols^2 operations: 2 x 10^14 for a 2560 x 9216 matrix), done in float32 instead of float64,
-    and the two error figures measured on `sample` rows instead of all. Returns the same tuple."""
-    W0 = W.double(); H = H.double().clone(); n = W.shape[1]
+    and the two error figures measured on `sample` rows instead of all. Returns the same tuple. A float64 H is worked
+    on in place (only its diagonal changes) and handed back as it was: a copy is 1.6 GB at width 14,336."""
+    W0 = W.double(); H = H.double(); n = W.shape[1]; diagonal = torch.diag(H).clone()
     dead = torch.diag(H) == 0; H[dead, dead] = 1; W0 = W0.clone(); W0[:, dead] = 0
-    H += torch.eye(n, dtype=torch.float64) * damp * torch.diag(H).mean()
+    H.diagonal().add_(damp * torch.diag(H).mean())
     lo, hi = -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
     hd = torch.diag(H); mx = W0.abs().amax(1, keepdim=True).clamp_min(1e-12)
     best_err = torch.full((W0.shape[0], 1), float("inf"), dtype=torch.float64); scale = mx / hi
@@ -274,7 +275,8 @@ def gptq(W, H, bits, damp, blocksize=128, sample=256):
     def rel(A):
         D = A - Ws; return ((D @ H) * D).sum().item() / max(base, 1e-30)
     rtn = torch.clamp(torch.round(Ws / scale[rows]), lo, hi) * scale[rows]     # for the error figure only; never stored
-    return codes, sc1.float(), rel(rtn), rel(codes[rows].double() * scale[rows])
+    out = codes, sc1.float(), rel(rtn), rel(codes[rows].double() * scale[rows]); H.diagonal().copy_(diagonal)
+    return out
 
 
 def best_alpha(samples, bits):

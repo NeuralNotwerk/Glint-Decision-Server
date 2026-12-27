@@ -3,7 +3,9 @@
 d1-Omni-2B is d1-2B's sibling with ears: the same LFM3 trunk, vision tower,
 prompt and read-out, trained again from LFM3-Omni-2B, with an audio encoder
 beside them. `gds` serves it in the existing `d1` family for text, pictures,
-video and audio, spoken questions included.
+video and audio, spoken questions included. The calibrated 8-bit build is
+published, with its vision and audio files, as
+[NeuralNotwerk/d1-Omni-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q).
 
 Read this first: the release's own card says "Without audio, use d1-2B: it is
 stronger on text and single boxes, reports missing values more often, and is

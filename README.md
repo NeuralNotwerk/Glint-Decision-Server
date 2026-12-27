@@ -346,6 +346,8 @@ own licence:
 | sensenova/SenseNova-Decision-4B | [NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q) | 8-bit (`w8a8`), text requests only |
 | StrandsAgents/strands-decider-2B-hobson-v21 | [NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q) | 8-bit (`w8a8`) |
 | Mapika/decider-2b | [NeuralNotwerk/decider-2b-Glint-d1q](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q) | 8-bit (`w8a8`); yes/no temperature 0.05 as in the release (`docs/decider.md`) |
+| convaiinnovations/laya | [NeuralNotwerk/laya-Glint-d1q](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q) | 8-bit (`w8a8`); reads 512 tokens a question, as the release does (`docs/laya.md`) |
+| LiquidAI/d1-Omni-2B | [NeuralNotwerk/d1-Omni-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q) | 8-bit (`w8a8`), with the vision and audio files; audio changes more decisions than our limit (`docs/d1-omni.md`) |
 
 Golden-vector files are not published: they hold a real request. `calib/golden.py` makes one from your own.
 

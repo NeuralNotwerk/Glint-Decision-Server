@@ -113,7 +113,9 @@ else calls what you are about to change. For a narrower question, run cgg yourse
   Qwen3.5 families, `calib/sensenova/calibrate_layers.py`) takes every sequence through one layer
   before the next, from the mapped bfloat16 release and with the hidden states in a mapped file:
   about 2 to 4 GB of private memory where the whole pass took 29 to 45, the same time, exact continuation
-  after any layer. `DQ_STREAM=1` serves `build`, `golden`, `evalq` and `ref` too, bit for bit.
+  after any layer. `DQ_STREAM=1` serves `build`, `golden`, `evalq` and `ref` too, bit for bit. Nemotron goes by
+  layer anyway; there it maps the hidden states and forms the feed-forward product in place.
+  `gds` itself takes its model file's size plus about 0.5 GB of private memory, in any mode.
   Judge a job by its private memory (`Anonymous` in `/proc/PID/smaps_rollup`): resident memory
   counts the mapped files, which the host can take back.
 - **Drive a layer-by-layer pass through the release's own entry point**, and hold its last hidden
