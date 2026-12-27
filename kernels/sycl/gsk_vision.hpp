@@ -56,6 +56,14 @@ template <typename E> sycl::event gelu_k(sycl::queue & q, const E * x, E * out, 
     });
 }
 
+// The tanh form of the GELU, element-wise over n values. out may alias x.
+template <typename E> sycl::event gelu_tanh_k(sycl::queue & q, const E * x, E * out, size_t n) {
+    return q.parallel_for(sycl::range<1>(n), [=](sycl::id<1> i) {
+        const float v = (float) x[i[0]];
+        out[i[0]] = (E) (v * 0.5f * (1.0f + sycl::tanh(0.79788456080286535588f * (v + 0.044715f * v * v * v))));
+    });
+}
+
 // Gated depthwise 2-D convolution over one frame whose rows are in merge-block order.
 // bcx [T, 3C] = B, C, X; kernel [C, KW * KW] (float32 copy kf when the tensor has one, else kh).
 template <typename E>

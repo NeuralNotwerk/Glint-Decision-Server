@@ -9,7 +9,7 @@ import dq, d1q
 from safetensors.torch import save_file
 name = sys.argv[2]; cfg = json.load(open(sys.argv[1]))[name]
 r = next(x for x in dq.read_rows(sys.argv[3]) if x["id"] == sys.argv[4])
-dec = dq.SenseNova(8); q, groups = dq.wrap(dec); dq.install(q, groups, cfg, keep_codes=True); arch = dec.model.model.config.text_config.to_dict(); P = {}
+dec = dq.SenseNova(8); q, groups = dq.wrap(dec); dq.install(q, groups, cfg, exact=True); dq.stream(dec); arch = dec.model.model.config.text_config.to_dict(); P = {}
 for ql in q.values():
     def fwd(x, ql=ql):
         g = ql.group; xr = d1q.rotate(x, g.s); codes, step = d1q.quant_rows(xr, g.alpha, g.bits)

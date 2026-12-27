@@ -26,7 +26,7 @@
 //! checkpoint's speech output (its codebook embedding and depth decoder) is
 //! not part of the file and not served.
 
-use super::tower::{buffer, float, raw};
+use crate::family::load::{buffer, float, raw};
 use crate::backend::*;
 use crate::d1q::SafeTensors;
 use crate::family::Mel;

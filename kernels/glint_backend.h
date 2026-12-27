@@ -1348,6 +1348,47 @@ int glint_silu(glint_device* dev, const glint_buffer* x, glint_buffer* out);
  * whose working precision is float32 sets it as well. */
 #define GLINT_FEATURE_CAUSAL_F32 (1ull << 10)
 
+/* ======================================================================== */
+/* Vision-language trunks with multi-axis positions (append-only, optional:  */
+/* no feature level)                                                         */
+/* ======================================================================== */
+/* What the Qwen3.5 models need for requests with pictures and video beyond
+ * the vision path of level 3: the activation of their vision tower's
+ * feed-forward, and the language model's rotary embedding when a row's
+ * position differs from axis to axis (interleaved MRoPE). The two symbols are
+ * looked up together: a library that exports glint_gelu_tanh exports
+ * glint_attention_prepare_axes too, and one without them is used as before
+ * (text requests; pictures are refused on it with the name of what is
+ * missing). Each is reported by its own bit.
+ *
+ * The rest of such a request is reused unchanged: the tower runs on
+ * glint_linear_bias, glint_add, glint_layernorm, glint_attention_prepare_axial
+ * without norms, glint_attention with GLINT_MASK_SET, glint_merge_rows and
+ * glint_gelu; the features enter with glint_scatter; the trunk's other layers
+ * run as for text, at any level, because positions enter at the attention
+ * layers only. */
+
+#define GLINT_OP_GELU_TANH      (1ull << 21) /* glint_features.ops: glint_gelu_tanh */
+#define GLINT_OP_ATTENTION_AXES (1ull << 22) /* glint_features.ops: glint_attention_prepare_axes */
+
+/* The tanh form of the GELU, element by element:
+ *   out[r][c] = v * 0.5 * (1 + tanh(sqrt(2 / pi) * (v + 0.044715 * v^3))),  v = x[r][c]
+ * out may alias x. Buffers of either kind (GLINT_FEATURE_BUFFER_F32), both of one. */
+int glint_gelu_tanh(glint_device* dev, const glint_buffer* x, glint_buffer* out);
+
+/* glint_attention_prepare_rope with several positions a row, each pair of
+ * elements turning by one of them:
+ *     angle[t][i] = positions[axis_of[i] * T + t] * rope_theta^(-2i / rope_dim)     i < rope_dim / 2
+ * and everything else as there: the norms (both given, or both NULL: not
+ * normalised), the pairs (i, i + rope_dim / 2), V untouched. rope_dim is even,
+ * above 0 and <= head_dim. axis_of [rope_dim / 2], each below `axes`;
+ * positions [axes * T], one axis after another, not NULL. With every axis
+ * alike it is glint_attention_prepare_rope. Buffers of the working precision. */
+int glint_attention_prepare_axes(glint_device* dev, glint_buffer* qkv, const glint_attn_shape* shape,
+                                 const glint_tensor* q_norm, const glint_tensor* k_norm, float eps,
+                                 double rope_theta, uint32_t rope_dim, uint32_t axes, const uint32_t* axis_of,
+                                 const int32_t* positions);
+
 #ifdef __cplusplus
 }
 #endif

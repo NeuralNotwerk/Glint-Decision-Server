@@ -166,11 +166,12 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
         let mut out = Vec::new();
         for (b0, b1) in bounds {
             let row: Vec<i32> = ids[..state_len].iter().chain(&ids[b0..b1]).copied().collect();
-            out.extend(m.forward(&row, None, &[row.len() as i32 - 1], &tokens, None, None).unwrap());
+            out.extend(m.forward(&row, None, &[row.len() as i32 - 1], &tokens, None, None, None).unwrap());
         }
         out
     };
     let mut reference: Option<Vec<f32>> = None;
+    let mut pictured: Option<Vec<f32>> = None;
     let mut ran = Vec::new();
     for (level, flag) in [(Level::Stages, CAP_STAGES), (Level::Blocks, CAP_BLOCKS), (Level::Graph, CAP_WHOLE_FORWARD)] {
         if caps.flags & flag == 0 {
@@ -193,8 +194,20 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
         let want = reference.get_or_insert_with(|| rows.clone());
         close(&rows, want, fused, &format!("{level:?}, one row per question, against the first level run"));
         if m.branched {
-            let one = m.forward(&ids, Some((state_len, &group)), &slots, &tokens, None, None).unwrap();
+            let one = m.forward(&ids, Some((state_len, &group)), &slots, &tokens, None, None, None).unwrap();
             close(&one, &rows, fused, &format!("{level:?}: one branched pass against one row per question"));
+            // rows of a picture in the state: the levels agree on them, in one pass and in rows, and they are read
+            let at = [3i32, 4, 5, 40];
+            let seen = dev.buffer(4, 256).unwrap();
+            seen.write(&(0..4 * 256).map(|i| ((i * 37 % 101) as f32 - 50.0) / 60.0).collect::<Vec<_>>()).unwrap();
+            let with = m.forward(&ids, Some((state_len, &group)), &slots, &tokens, Some((&seen, &at)), None, None).unwrap();
+            let want = pictured.get_or_insert_with(|| with.clone());
+            close(&with, want, fused, &format!("{level:?}, with a picture, against the first level run"));
+            assert!(with.iter().zip(&one).any(|(a, b)| (a - b).abs() > 1e-2), "the picture's rows were not read");
+            let row: Vec<i32> = ids[..82].to_vec();
+            let alone = m.forward(&row, None, &[81], &tokens, Some((&seen, &at)), None, None).unwrap();
+            close(&alone, &with[..4], fused, &format!("{level:?}: a picture's request in one row"));
+            assert!(m.forward(&row, None, &[81], &tokens, Some((&seen, &at[..3])), None, None).is_err());
         }
         ran.push((level, m.branched));
     }

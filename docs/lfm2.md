@@ -4,7 +4,8 @@ d1-3B is LiquidAI's decision model on the LFM2.5 trunk (base
 `LiquidAI/LFM2.5-VL-3B`). It answers the same questions as d1-2B (`noul`,
 `choice`, `score`) with the same words in the prompt, but its trunk is a
 generation older than the LFM3 one the `d1` family runs, and it reads a
-request differently. Only text is served here.
+request differently. Pictures are read when the server has the vision file
+(`--vision`, `docs/multimodal.md`).
 
 ## Licence
 
@@ -57,6 +58,13 @@ question is d1's, and the code is shared (`d1::prompt::Prompt`). What differs fr
 
 `gds tokens --family lfm2 --expect` holds the Rust prompt to the release's own
 runner (`calib/lfm2/tokens_ref.py`).
+
+Pictures head the user turn (`src/family/lfm2/picture.rs`): one of up to 524,288
+pixels as 64 to 256 tokens, a larger one as 2 to 10 tiles of 256 tokens, each
+after a token naming its row and column, and the whole once more.
+`calib/lfm2/media_ref.py` holds tokens and pixels to the release's runner. A
+picture so long that one piece is over 1,024 patches is refused, as the
+release's processor fails on it.
 
 Deliberate differences from the release: a `score` answers the median level,
 as for every family (the release returns the expected level; the
@@ -134,7 +142,54 @@ whole chain. Its answers are chaotic: moving the embeddings by one part in
 so judge a fixture by its integer sums and by the first layers, not by
 answers.
 
-## Results so far
+## The calibrated 8-bit build
+
+Made 2026-12-27 from revision `05b80faf`: 249 real requests, 720 questions,
+320,597 tokens; 166 matrices solved by GPTQ, none rounded; 2.96 GB. On 16
+threads of a busy EPYC 7532 the pass took 81 minutes and the solve 23. "Changed"
+is a `noul` that crosses 0.5 or another option or level picked.
+
+| CPU backend | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| held-out real requests against float32 | 259 | 0.0062 | 0.040 | 0.073 | 2 (0.8%) |
+| of them `noul` | 202 | 0.0064 | 0.040 | 0.073 | 2 (1.0%) |
+| of them `choice` | 57 | 0.0053 | 0.022 | 0.022 | 0 |
+| `score`, 40 invented requests | 120 | 0.0069 | 0.042 | 0.048 | 1 (0.8%) |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0061 | 0.029 | 0.029 | 2 (3.3%) |
+| the exact simulation against float32, a sample | 131 | 0.0063 | 0.034 | 0.050 | 2 (1.5%) |
+| the CPU backend against the simulation, the same sample | 131 | 0.0072 | 0.048 | 0.061 | 1 (0.8%) |
+
+- Golden: 166 of 166 products bit-exact at the stages, blocks and graph levels.
+- The backend is as far from the simulation as either is from float32: the
+  distance is the model's own response to 8-bit activations. The build is
+  accepted.
+- Both changed held-out decisions, and both among many options, had a margin
+  under 0.1 in float32.
+- Speed on the CPU backend: 126 tokens a second (219,772 tokens in 1,748 s).
+- The family keeps d1's `answer_holds`: every figure on real requests is inside.
+
+### On the cards
+
+2026-12-27, one request at a time, float16 between the integer products. Golden:
+166 of 166 products bit-exact on every backend and card at the stages and blocks
+levels, and at the graph level on CUDA and Vulkan (SYCL and HIP have none).
+
+| Run, held-out requests (259 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0068 | 0.059 | 0.068 | 5 (1.9%) | 13,320 |
+| Arc Pro B70, Vulkan | 0.0059 | 0.037 | 0.057 | 3 (1.2%) | 5,738 |
+| Radeon R9700, HIP | 0.0068 | 0.032 | 0.067 | 3 (1.2%) | 20,163 |
+| Radeon R9700, Vulkan | 0.0066 | 0.044 | 0.060 | 2 (0.8%) | 8,687 |
+| RTX 4090, CUDA | 0.0064 | 0.044 | 0.063 | 2 (0.8%) | 16,776 |
+| RTX 4090, Vulkan | 0.0059 | 0.033 | 0.036 | 5 (1.9%) | 6,071 |
+
+| Over the six runs | Mean | Largest | Decisions changed |
+|---|---|---|---|
+| `score`, 40 invented requests, 120 answers | 0.0060 to 0.0075 | 0.032 to 0.049 | 0 to 2 |
+| `choice` of 11 to 23 options, 60 answers | 0.0060 to 0.0080 | 0.025 to 0.040 | 1 to 2 |
+| the held-out answers against the CPU backend's | 0.0069 to 0.0078 | 0.060 to 0.068 | 2 to 3 |
+
+## Earlier results
 
 - Tokens: identical to the release's runner on 1,143 real requests
   (1,401,462 tokens) and 29 synthetic corner cases.
@@ -197,11 +252,8 @@ float16 rounding (3e-4) at every norm:
 
 ## Not yet done
 
-- No usable file of the real model exists: no calibration on a real request
-  set, no accuracy figures, nothing published.
-- No speed measured on anything.
-- No equalised 8-bit build script for this family.
-- Pictures are refused; the release accepts them.
+- No equalised 8-bit build script for this family; the plain build did not need one.
+- No 4-bit or mixed build of the real model.
 - As for d1, `gds` refuses a question whose `instructions` are not text and a
   description of an option that is neither text nor null; the release writes
   them as JSON.

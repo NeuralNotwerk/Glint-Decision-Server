@@ -60,6 +60,10 @@ Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `pci=<text>`, `w4a4=0
 4 x 4 pair), `pool_mb=<n>` (idle request memory kept for reuse, default 4096), `profile=1`
 (per-stage times on stderr, one line per request; every stage then waits for the device).
 
+**`TMPDIR` must be writable.** With one that is not, the runtime fails the first copy with
+"tensor_upload: copy to device: invalid argument", which points nowhere near the cause (2026-12-27: the
+same file loads and passes the golden check with `TMPDIR=/tmp` and fails with a read-only folder).
+
 ## Measured on a Radeon AI PRO R9700 (210 W cap, card otherwise idle), 2026-12-25
 
 Product rate, 7,680 outputs x K 2,048, x10^12 multiply-accumulates per second, fp16 store included.

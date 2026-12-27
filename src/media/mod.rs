@@ -10,7 +10,7 @@
 //! (`sound`); a question may be one (`spoken`).
 //!
 //! What a family does with them (its processor's sizes, patches, spectrogram
-//! and placeholder tokens) is the family's; see `family::d1::vision` and
+//! and placeholder tokens) is the family's; see `family::vision` and
 //! `family::d1::mel`.
 
 pub mod clip;
@@ -20,7 +20,7 @@ pub mod sound;
 
 use crate::contract::Refusal;
 pub use resample::Rgb;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 /// What a server takes, set by its options.
@@ -34,6 +34,8 @@ pub struct Limits {
     pub max_bytes: usize,
     /// One picture's decoded width x height.
     pub max_pixels: usize,
+    /// How a picture is made RGB: the family's, not the server's.
+    pub look: decode::Look,
     /// The folder `{"path": ...}` items are read from; None: paths are refused.
     pub dir: Option<PathBuf>,
     /// How video files are decoded; None: a video is taken as its frames only.
@@ -50,7 +52,7 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_items: 8, max_frames: 64, max_bytes: 16 << 20, max_pixels: 40_000_000, dir: None, files: None,
+        Limits { max_items: 8, max_frames: 64, max_bytes: 16 << 20, max_pixels: 40_000_000, look: decode::Look::default(), dir: None, files: None,
             max_audio_bytes: 32 << 20, max_audio_seconds: 300.0, pictures: Ok(()), audio: Ok(()) }
     }
 }
@@ -77,6 +79,34 @@ pub struct Video {
 
 fn invalid<T>(msg: impl Into<String>) -> Result<T, Refusal> {
     Err(Refusal::Invalid(msg.into()))
+}
+
+/// The media part of `GET /v1/capabilities` for a model that takes pictures (`most` a request, when its release says),
+/// and video if `video`.
+pub fn capabilities(l: &Limits, most: Option<usize>, video: bool) -> Value {
+    if let Err(why) = &l.pictures {
+        return json!({"served": false, "why": why});
+    }
+    let mut forms = vec!["data URL", "base64"];
+    if l.dir.is_some() {
+        forms.push("path under the media folder");
+    }
+    let mut out = json!({
+        "served": true, "kinds": ["image"], "forms": forms, "max_items": most.map_or(l.max_items, |n| n.min(l.max_items)),
+        "max_bytes": l.max_bytes, "max_pixels": l.max_pixels, "pictures": ["PNG", "JPEG"], "video": false, "audio": false,
+    });
+    if video {
+        out["kinds"] = json!(["image", "video"]);
+        out["max_frames"] = l.max_frames.into();
+        out["video"] = match &l.files {
+            Some(f) => json!({
+                "forms": ["frames with fps", "a video file"], "containers": ["MP4 / MOV", "WebM / Matroska"], "codecs": clip::CODECS,
+                "max_bytes": f.max_bytes, "max_seconds": f.max_seconds,
+            }),
+            None => json!({"forms": ["frames with fps"]}),
+        };
+    }
+    out
 }
 
 /// Standard base64 (RFC 4648), padded, no line breaks: what Python's
@@ -246,7 +276,7 @@ fn picture(v: &Value, limits: &Limits, what: &str) -> Result<Rgb, Refusal> {
         }
         _ => return invalid(format!("{what}: a picture is a data URL, or an object such as {{\"type\": \"image\", \"data\": \"data:image/png;base64,...\"}}")),
     };
-    decode::decode(&bytes, limits.max_pixels).map_err(|e| Refusal::Invalid(format!("{what}: {e}")))
+    decode::decode(&bytes, limits.max_pixels, limits.look).map_err(|e| Refusal::Invalid(format!("{what}: {e}")))
 }
 
 fn number(o: &Map<String, Value>, key: &str, what: &str) -> Result<Option<f64>, Refusal> {
@@ -285,6 +315,8 @@ fn video(o: &Map<String, Value>, limits: &Limits, what: &str) -> Result<Video, R
             }
         }
     };
+    // no release blends or turns a video's frames
+    let limits = &Limits { look: decode::Look::default(), ..limits.clone() };
     let decoded = frames.iter().enumerate().map(|(i, f)| picture(f, limits, &format!("{what}, frame {i}"))).collect::<Result<Vec<_>, _>>()?;
     Ok(Video { frames: decoded, fps: number(o, "fps", what)?, timestamps, duration: number(o, "duration", what)? })
 }

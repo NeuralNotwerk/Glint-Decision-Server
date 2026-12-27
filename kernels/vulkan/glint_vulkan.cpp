@@ -120,7 +120,7 @@ struct glint_device {
         p_pv_cm, p_softmax, p_vt, p_gemm_f8, p_gemm_f8_cm, p_ew, p_linear_bias, p_rope2, p_rope3, p_gdn_conv, p_gdn_step, p_gdn_norm, p_rows_ow, p_rows_ww, p_rmsnorm_xw, p_rmsnorm_ow, p_ew_aw, p_round16;
     // feature level 3: the six vision stages (the _w forms on float32 buffers of a float16 device), and the float stages a tower runs in such buffers
     gvk::Pipe p_scatter, p_scatter_w, p_scatter_sw, p_layernorm, p_layernorm_w, p_gelu, p_gelu_w, p_activate, p_conv2d, p_conv2d_w, p_axial, p_axial_w, p_rmsnorm_ww, p_ew_w, p_swiglu_w,
-        p_gemm32_w, p_gemm32_f, p_softmax32, p_dw, p_dw_w, p_silu, p_silu_w, p_conv_w, p_axial_row, p_window32;
+        p_gemm32_w, p_gemm32_f, p_softmax32, p_dw, p_dw_w, p_silu, p_silu_w, p_gelu_tanh, p_gelu_tanh_w, p_conv_w, p_axial_row, p_window32;
     bool wide_residual = false;
     uint32_t round16 = 0; // diagnostic: 1 residual stream, 2 block-input norm, 4 integer products, 8 everything else a block makes
     void round(const glint_buffer* b, uint32_t bit) {
@@ -1011,6 +1011,7 @@ int glint_open(const char* options, glint_device** out) {
         make(d->p_axial, PICK(axial), 4);
         make(d->p_dw, PICK(conv2d_depthwise), 4);
         make(d->p_silu, PICK(silu), 2);
+        make(d->p_gelu_tanh, PICK(gelu_tanh), 2);
         if (h) { // float32 request buffers beside float16 weights
             make(d->p_scatter_w, SPV(scatter_f32), 3);
             make(d->p_scatter_sw, SPV(scatter_sw), 3);
@@ -1026,6 +1027,7 @@ int glint_open(const char* options, glint_device** out) {
             make(d->p_softmax32, SPV(softmax32), 2);
             make(d->p_dw_w, SPV(conv2d_depthwise_f32), 4);
             make(d->p_silu_w, SPV(silu_f32), 2);
+            make(d->p_gelu_tanh_w, SPV(gelu_tanh_f32), 2);
             make(d->p_conv_w, SPV(conv_f32), 3);
             make(d->p_axial_row, SPV(axial_row), 4);
             make(d->p_window32, SPV(attn_window32), 2);
@@ -2063,7 +2065,8 @@ int glint_get_features(glint_device* dev, glint_features* f) {
                GLINT_OP_GDN_BRANCH | GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL |
                GLINT_OP_CONV_BRANCH | GLINT_OP_ATTENTION_TABLE |
                GLINT_OP_ACTIVATE | GLINT_OP_MASK_NEAR | GLINT_OP_ROPE_NO_NORM |
-               GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU;
+               GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU |
+               GLINT_OP_GELU_TANH | GLINT_OP_ATTENTION_AXES;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) |
                        (1ull << GLINT_BLOCK_GATED_ATTENTION) | (1ull << GLINT_BLOCK_CONV_BRANCH) |
                        (1ull << GLINT_BLOCK_PLAIN_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_FFN);
@@ -2438,6 +2441,65 @@ int glint_silu(glint_device* dev, const glint_buffer* x, glint_buffer* out) {
     const uint32_t push[1] = {static_cast<uint32_t>(x->cols)};
     dev->run(kind ? dev->p_silu_w : dev->p_silu, {whole(x->b), whole(out->b)}, push, sizeof(push), (x->cols + 63) / 64, x->rows);
     dev->prof_end(ST_SWIGLU);
+    return 0;
+    GUARD_END(dev)
+}
+
+int glint_gelu_tanh(glint_device* dev, const glint_buffer* x, glint_buffer* out) {
+    if (!dev || !x || !out) return fail(dev, "glint_gelu_tanh: NULL argument");
+    if (out->rows != x->rows || out->cols != x->cols) return fail(dev, "glint_gelu_tanh: out must have x's shape");
+    const int kind = kind_of({x, out});
+    if (kind < 0) return fail(dev, "glint_gelu_tanh: float32 and float16 buffers in one call");
+    if (!x->rows) return 0;
+    GUARD_BEGIN
+    dev->prof_begin();
+    const uint32_t push[1] = {static_cast<uint32_t>(x->cols)};
+    dev->run(kind ? dev->p_gelu_tanh_w : dev->p_gelu_tanh, {whole(x->b), whole(out->b)}, push, sizeof(push), (x->cols + 63) / 64, x->rows);
+    dev->prof_end(ST_SWIGLU);
+    return 0;
+    GUARD_END(dev)
+}
+
+// glint_attention_prepare_rope's shader with a table made for this call: one row of cos and sin a token row
+int glint_attention_prepare_axes(glint_device* dev, glint_buffer* qkv, const glint_attn_shape* s, const glint_tensor* q_norm, const glint_tensor* k_norm, float eps,
+                                 double rope_theta, uint32_t rope_dim, uint32_t axes, const uint32_t* axis_of, const int32_t* positions) {
+    if (!dev || !qkv || !s || !axis_of || !positions || !q_norm != !k_norm) return fail(dev, "glint_attention_prepare_axes: NULL argument");
+    NO_F32(dev, "glint_attention_prepare_axes", qkv);
+    const uint64_t T = qkv->rows;
+    const uint32_t D = s->head_dim, H = s->heads, NH = s->heads + s->kv_heads, half = rope_dim / 2;
+    if (!D || qkv->cols != static_cast<uint64_t>(H + 2 * s->kv_heads) * D) return fail(dev, "glint_attention_prepare_axes: qkv must be [T, (heads + 2 kv_heads) * head_dim]");
+    if (q_norm && (q_norm->rows * q_norm->cols != D || k_norm->rows * k_norm->cols != D)) return fail(dev, "glint_attention_prepare_axes: norm width mismatch");
+    if (!rope_dim || rope_dim % 2 || rope_dim > D) return fail(dev, "glint_attention_prepare_axes: rope_dim must be even, above 0 and at most head_dim");
+    for (uint32_t i = 0; i < half; i++)
+        if (axis_of[i] >= axes) return fail(dev, "glint_attention_prepare_axes: axis_of names an axis that is not there");
+    if (!T) return 0;
+    GUARD_BEGIN
+    dev->prof_begin();
+    std::vector<float> table(T * rope_dim), inv(half);
+    for (uint32_t i = 0; i < half; i++) inv[i] = 1.0f / std::pow(static_cast<float>(rope_theta), static_cast<float>(2 * i) / static_cast<float>(rope_dim));
+    std::vector<int32_t> row(T);
+    for (uint64_t t = 0; t < T; t++) {
+        row[t] = static_cast<int32_t>(t);
+        for (uint32_t i = 0; i < half; i++) {
+            const float ang = static_cast<float>(positions[axis_of[i] * T + t]) * inv[i];
+            table[t * rope_dim + i] = std::cos(ang);
+            table[t * rope_dim + half + i] = std::sin(ang);
+        }
+    }
+    gvk::Buf r = dev->take(T * NH * 4), cs = dev->take(table.size() * 4);
+    dev->upload(cs, 0, table.size(), 4, [&](void* dst, uint64_t at, uint64_t cnt) { std::memcpy(dst, &table[at], cnt * 4); });
+    struct {
+        uint32_t cols, D, NH, T;
+        float eps;
+    } p1 = {static_cast<uint32_t>(qkv->cols), D, NH, static_cast<uint32_t>(T), eps};
+    if (q_norm) dev->run(dev->p_headnorm, {whole(qkv->b), whole(r)}, &p1, sizeof(p1), (NH + 15) / 16, (T + 3) / 4);
+    const uint32_t p2[6] = {static_cast<uint32_t>(qkv->cols), D, H, NH, rope_dim, q_norm ? 0u : 1u};
+    const uint32_t span = std::max(half, D - rope_dim);
+    dev->run(dev->p_rope2, {whole(qkv->b), whole(r), whole(q_norm ? q_norm->b : r), whole(k_norm ? k_norm->b : r), whole(cs), dev->host_array(row.data(), T * 4)}, p2, sizeof(p2),
+             (span + 63) / 64, NH, T);
+    dev->give(r);
+    dev->give(cs);
+    dev->prof_end(ST_PREPARE);
     return 0;
     GUARD_END(dev)
 }

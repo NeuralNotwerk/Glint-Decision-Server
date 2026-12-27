@@ -22,8 +22,10 @@
 pub mod prompt;
 
 use super::qwen35::graph::{Model, ReadOut, Spec, Use};
+use super::qwen35::media::{split, Reader, Sight};
 use super::qwen35::softmax;
 use super::qwen35::tokenizer::Tokenizer;
+use super::vision::Bounds;
 use super::{Family, Loaded, Prepared, Source, Text};
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
@@ -31,7 +33,7 @@ use crate::d1q::SafeTensors;
 use crate::model::{Level, LinearRef, Trace};
 use anyhow::{anyhow, bail, Result};
 use prompt::{Asked, Limits, Prompt};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::sync::atomic::AtomicBool;
 
 pub struct Decider;
@@ -117,6 +119,10 @@ fn spec(arch: &Value) -> Result<Spec> {
     Spec::from_config(arch)
 }
 
+/// `vision_reader.MAX_PIXELS` and `DECIDER_MAX_IMAGES`: a picture's pixels, and the most a request.
+const BOUNDS: Bounds = Bounds { image_pixels: (65_536, 768 * 768), ..Bounds::QWEN35 };
+const PICTURES: usize = 4;
+
 /// The trunk as this family uses it: causal, branched when it may be, read from the vocabulary.
 pub fn uses(branch: bool) -> Use {
     Use { who: "the decider family (Qwen3.5 trunk read from the vocabulary)", full_attention: false, branch, read: ReadOut::Vocabulary, taps: Vec::new() }
@@ -135,7 +141,8 @@ impl Family for Decider {
         let s = settings(src, &arch)?;
         // decider-ai runs on any transformers 5; decider-2b's own file has this pattern already, so every version agrees
         let tok = Tokenizer::load(src.release, &["tokenizer.json"])?.split_as_qwen2()?;
-        Ok(Box::new(DeciderText { prompt: Prompt::new(tok, s.limits)?, settings: s, max_tokens }))
+        let reader = Reader::new(&tok, BOUNDS, false, Some(PICTURES))?;
+        Ok(Box::new(DeciderText { reader, prompt: Prompt::new(tok, s.limits)?, settings: s, max_tokens }))
     }
     /// Twice the largest distance between two correct runs of decider-2b's 8-bit file (seven runs, 251 answers): mean
     /// 0.0133, 2.4% of decisions. The release's yes/no temperature of 0.05 turns a near-tie into any probability, so
@@ -147,7 +154,9 @@ impl Family for Decider {
         let arch = src.arch()?;
         settings(src, &arch)?;
         let rows = std::env::var_os("GLINT_DECIDER_ROWS").is_some_and(|v| v != "0" && !v.is_empty());
-        Ok(Box::new(DeciderModel { model: Model::load(dev, file, spec(&arch)?, level, uses(!rows))? }))
+        let model = Model::load(dev, file, spec(&arch)?, level, uses(!rows))?;
+        let sight = Sight::load(dev, file, src, model.spec.hidden)?;
+        Ok(Box::new(DeciderModel { model, sight }))
     }
 }
 
@@ -155,12 +164,17 @@ pub struct DeciderText {
     pub prompt: Prompt<Tokenizer>,
     pub settings: Settings,
     pub max_tokens: usize,
+    reader: Reader,
 }
 
 impl Text for DeciderText {
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
-        let (state, asked) = prompt::parse(body, self.settings.isolated_levels)?;
-        let sequence = self.prompt.pack(&state, &asked)?;
+        let (state, assets, asked) = prompt::parse(body, self.settings.isolated_levels)?;
+        let own = crate::contract::body_object(body)?;
+        let named = Map::from_iter([("images".to_string(), Value::Array(assets))]);
+        let (shown, visuals) = split(self.reader.read(&self.prompt.tok, if crate::media::present(own) { own } else { &named })?);
+        let sequence = self.prompt.pack(&shown, &state, &asked)?;
+        self.reader.only_ours(std::slice::from_ref(&sequence), &visuals)?;
         let n = sequence.ids.len();
         if n > self.max_tokens {
             return Err(Refusal::TooLong { tokens: n, limit: self.max_tokens });
@@ -173,7 +187,7 @@ impl Text for DeciderText {
             questions: asked.into_iter().map(|Asked { name, question, .. }| (name, question)).collect(),
             sequences: vec![sequence],
             input_tokens: n,
-            visuals: Vec::new(),
+            visuals,
         })
     }
     fn max_tokens(&self) -> usize {
@@ -181,11 +195,19 @@ impl Text for DeciderText {
     }
     fn limit_tokens(&mut self, n: usize) {
         self.max_tokens = self.max_tokens.min(n);
+        self.reader.limit_rows(n);
+    }
+    fn media(&mut self, limits: crate::media::Limits) {
+        self.reader.set(limits);
+    }
+    fn capabilities(&self) -> Value {
+        serde_json::json!({"question_types": ["noul", "choice", "score"], "max_tokens": self.max_tokens, "media": self.reader.capabilities()})
     }
 }
 
 pub struct DeciderModel {
     pub model: Model,
+    sight: Sight,
 }
 
 /// One question's distribution from its rows' label logits (`systemone.assemble`), in the order `readout::answer` reads.
@@ -216,18 +238,26 @@ impl Loaded for DeciderModel {
     fn linear_names(&self) -> Vec<String> {
         self.model.linear_names()
     }
+    fn takes_media(&self) -> Result<(), String> {
+        self.sight.takes_media()
+    }
+    fn vision_features(&self, prep: &Prepared, cancel: Option<&AtomicBool>) -> Result<Option<(usize, usize, Vec<f32>)>> {
+        self.sight.values(prep, cancel)
+    }
 
     fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<Vec<Vec<f64>>> {
         let [seq] = prep.sequences.as_slice() else {
             bail!("a decider request is one sequence, not {}", prep.sequences.len());
         };
+        let features = self.sight.features(prep, cancel)?;
+        let placed = self.sight.place(features.as_ref(), prep, &seq.ids)?;
         // the labels are one table and every row reads a prefix of it: the longest is read at each
         let prefix = |k: usize| -> &[Vec<u32>] { &prep.readouts[k][..if seq.slots[k].len() > 1 { 1 } else { prep.readouts[k].len() }] };
         let widest = (0..seq.slots.len()).map(|k| prefix(k).iter().flatten().collect::<Vec<_>>()).max_by_key(Vec::len).ok_or_else(|| anyhow!("no questions"))?;
         let tokens: Vec<i32> = widest.into_iter().map(|t| *t as i32).collect();
         // a row (a question, or a level of a score) is a branch, read at its last token
         let read: Vec<Vec<usize>> = seq.slots.iter().flatten().map(|r| vec![*r]).collect();
-        let mut rows = self.model.branches(seq, &read, Some(&tokens), cancel, trace)?.into_iter();
+        let mut rows = self.model.branches(seq, &read, Some(&tokens), placed.as_ref(), cancel, trace)?.into_iter();
         let mut out = Vec::with_capacity(prep.questions.len());
         for (k, (_, q)) in prep.questions.iter().enumerate() {
             let own: Vec<Vec<f32>> = rows.by_ref().take(seq.slots[k].len()).collect();

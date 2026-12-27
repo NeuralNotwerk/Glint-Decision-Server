@@ -258,7 +258,7 @@ fn branched() -> Sequence {
 /// The request as the model is loaded to run it, and on a branching model also one chain a branch.
 fn both_ways(m: &Model, caps: &Caps, read: &[Vec<usize>], head: Option<&[i32]>) -> Vec<f32> {
     let seq = branched();
-    let got = m.branches(&seq, read, head, None, None).unwrap().concat();
+    let got = m.branches(&seq, read, head, None, None, None).unwrap().concat();
     if m.branched {
         let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
         let mut from = seq.state_len;
@@ -404,10 +404,10 @@ fn h2o_full_attention_with_the_hidden_state_between_layers() {
     // the logits and the hidden states, each on a scale of its own
     for part in [0, 1] {
         every_level("h2o", Shape::Four, h2o::uses(vec![1, 3, 4]), missing, &|m, _| {
-            let (logits, hidden) = m.forward_tapped(&ids, &[5, 9, 2], None, None).unwrap();
+            let (logits, hidden) = m.forward_tapped(&ids, &[5, 9, 2], None, None, None).unwrap();
             assert_eq!((logits.len(), hidden.len()), (3, 3 * 256));
             assert_eq!(logits, m.forward(&ids, None, &[93], Ask::Head(&[5, 9, 2]), None, None).unwrap(), "the same pass without the hidden states");
-            assert!(m.forward_tapped(&[], &[5], None, None).is_err(), "no row to read");
+            assert!(m.forward_tapped(&[], &[5], None, None, None).is_err(), "no row to read");
             if part == 0 { logits } else { hidden }
         });
     }
