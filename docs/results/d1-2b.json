@@ -52,7 +52,10 @@
     "gates": "50 of 449"
    },
    "fails": true,
-   "source": "docs/int4-ledger.md"
+   "source": "docs/int4-ledger.md",
+   "file": "d1-2b-w4a4.d1q.safetensors",
+   "what": "4-bit integer weights and activations, every matrix",
+   "bytes": 1261482712
   },
   "w4a8": {
    "simulation": {
@@ -63,7 +66,10 @@
     "gates": "9 of 449"
    },
    "fails": true,
-   "source": "docs/int4-ledger.md"
+   "source": "docs/int4-ledger.md",
+   "file": "d1-2b-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 1261482848
   },
   "mixA": {
    "label": "layers 0-7 and every attention projection at 8 x 8, the rest at 4 x 4",
@@ -75,7 +81,10 @@
     "gates": "18 of 449"
    },
    "fails": true,
-   "source": "docs/int4-ledger.md"
+   "source": "docs/int4-ledger.md",
+   "file": "d1-2b-mixA.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in the feed-forward and convolution matrices of layers 8 to 23, 8-bit in the others",
+   "bytes": 1549841440
   }
  },
  "runs": [
@@ -246,6 +255,33 @@
    "changed": 3,
    "note": "328 answers",
    "source": "kernels/cuda/README.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "142 of 142 products of a golden request exact",
+   "source": "docs/int4-ledger.md"
+  },
+  {
+   "build": "mixA",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "142 of 142 products of a golden request exact",
+   "source": "docs/int4-ledger.md"
+  },
+  {
+   "build": "w4a4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "142 of 142 products of a golden request exact",
+   "source": "docs/int4-ledger.md"
   }
  ]
 }
