@@ -49,6 +49,13 @@
    "file": "laya-nvfp4.d1q.safetensors",
    "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16)",
    "bytes": 422493396
+  },
+  "w4a8": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 399288980
   }
  },
  "runs": [
@@ -287,6 +294,18 @@
    "speed": "22,914 tokens/s",
    "source": "docs/laya.md",
    "note": "through float16, the default; native: 3 of 148 products over tolerance, 25,285 tokens/s"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0413,
+   "p99": 0.196,
+   "max": 0.272,
+   "changed": 49,
+   "source": "docs/laya.md"
   }
  ]
 }
