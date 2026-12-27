@@ -51,8 +51,8 @@ def compared(text):
     return m and {"answers": int(m[1]), "requests": int(m[2]), "mean": float(m[3]), "p99": float(m[4]), "max": float(m[5]), "changed": int(c[1])}
 
 rows = [json.loads(l) for l in open(cfg["requests"])]
-# the golden request: the shortest that asks more than one question
-gold = min((r for r in rows if len(r["request"]["questions"]) > 1), key=lambda r: (len(json.dumps(r["request"])), r["id"]))["id"]
+# the golden request: the shortest that asks more than one question (nemotron's requests ask one each)
+gold = min((r for r in rows if len(r["request"]["questions"]) > (family != "nemotron")), key=lambda r: (len(json.dumps(r["request"])), r["id"]))["id"]
 configs = path("configs.json"); old = json.load(open(configs)) if os.path.exists(configs) else {}
 for p in (configs, path("configs_final.json")): json.dump({**old, **{b: builds[b] for b in names}}, open(p, "w"), indent=1)
 wrong = []
@@ -66,7 +66,7 @@ for b in names:
         dev = path("dev.jsonl")
         with open(dev, "w") as f: f.writelines(json.dumps(r) + "\n" for r in rows)
         script(f"{b}.golden", "golden", b, [r["id"] for r in rows].index(gold))
-    else: script(f"{b}.golden", "golden", configs, b, cfg["requests"], gold)
+    else: script(f"{b}.golden", "golden", *([n] if family == "nemotron" else []), configs, b, cfg["requests"], gold)
     model = [p for p in os.listdir(path("builds")) if p.endswith(f"-{b}.d1q.safetensors")]; assert len(model) == 1, model
     model = path("builds", model[0])
     gds = [cfg["gds"], "check", "--family", cfg.get("gds_family", family), "--release", cfg["release"], "--backend", "cpu", "--backend-dir", cfg["backend_dir"],
