@@ -146,6 +146,11 @@ half precision, limits and speed are proven there only.
   until explained.
 - Compare backends with each other too. Two backends on one card that disagree more than either
   does with the simulation point at one of them.
+- With a yes/no temperature far below 1, read the comparison at the calibrated temperature or on
+  logits too (`calib/decider/retemper.py` writes a copy of the file with only that number
+  changed). Near-ties fill the tail otherwise.
+- If real traffic lacks a question type, check it with invented requests
+  (`calib/score_requests.py`), and report them on a row of their own.
 - The distance between two correct backends on the same file is the build's noise floor. If the
   build is no further from float32 than two backends are from each other, there is no backend or
   solve error left to chase in it; say so, and say what it means at a 0.5 threshold.
