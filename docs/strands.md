@@ -146,7 +146,57 @@ later). `dq.py` reuses `calib/decider4b/dq.py` whole.
 
 ## Results
 
-On the CPU backend; `docs/qwen35.md` has the cards.
+The calibrated 8-bit build (`w8a8`, 2.40 GB), 2026-12-26: 416 real requests
+(1,594 questions, 329,059 tokens, none longer than 2,457) for the statistics,
+150 matrices solved, none rounded. The rule that chose the requests is
+`calib/qwen35_sets.md`. Held out from them: 199 real requests, 699 answers
+(567 `noul`, 132 `choice`), 219,907 tokens. Real traffic has no `score`
+question, so that row is the 40 invented requests of `calib/score_requests.py`.
+
+| Run | Against | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|---|
+| CPU backend | the release in float32 | 699 | 0.0050 | 0.020 | 0.032 | 4 (0.6%) |
+| Exact integer simulation, 38 of the requests | the release in float32 | 131 | 0.0054 | 0.021 | 0.022 | 0 |
+| CPU backend | the simulation | 131 | 0.0059 | 0.025 | 0.031 | 0 |
+| CPU backend, invented `score` requests | the release in float32 | 120 | 0.0045 | 0.013 | 0.013 | 0 |
+
+The golden request's 156 products are bit-exact on every backend and card, at
+every level each has. The 699 held-out answers against float32:
+
+| Run | Mean | 99th percentile | Largest | Decisions changed |
+| --- | --- | --- | --- | --- |
+| CPU | 0.0050 | 0.020 | 0.032 | 4 (0.6%) |
+| SYCL (Arc Pro B70) | 0.0049 | 0.023 | 0.033 | 5 (0.7%) |
+| HIP (Radeon AI PRO R9700) | 0.0048 | 0.021 | 0.033 | 3 (0.4%) |
+| CUDA (RTX 4090) | 0.0050 | 0.022 | 0.027 | 5 (0.7%) |
+| Vulkan (B70) | 0.0048 | 0.022 | 0.032 | 3 (0.4%) |
+| Vulkan (R9700) | 0.0048 | 0.021 | 0.032 | 6 (0.9%) |
+| Vulkan (RTX 4090) | 0.0051 | 0.021 | 0.035 | 9 (1.3%) |
+
+Any two of these seven runs are as far from each other as from float32: mean
+0.0050 to 0.0056, 99th percentile 0.021 to 0.026, largest 0.028 to 0.053, 0.4
+to 1.4% of decisions. `Family::answer_holds` is twice the largest of each. The
+120 invented `score` answers are at mean 0.0041 to 0.0051 from float32 on every
+run, with at most one level changed.
+
+| Run | 199 requests, one at a time | Tokens a second | Median request under 1,500 tokens | Longest request (2,322 tokens) |
+| --- | --- | --- | --- | --- |
+| CPU | 1,252.9 s | 176 | 3,644 ms | 11,628 ms |
+| SYCL (Arc Pro B70) | 18.5 s | 11,892 | 49 ms | 175 ms |
+| HIP (Radeon AI PRO R9700) | 16.8 s | 13,076 | 55 ms | 175 ms |
+| CUDA (RTX 4090) | 11.7 s | 18,789 | 40 ms | 128 ms |
+| Vulkan (B70) | 37.2 s | 5,917 | 118 ms | 388 ms |
+| Vulkan (R9700) | 41.8 s | 5,267 | 132 ms | 433 ms |
+| Vulkan (RTX 4090) | 33.7 s | 6,534 | 108 ms | 340 ms |
+
+Device time. Each card had another service loaded beside the test (the B70 a decision server, the RTX 4090
+an embedding server); the R9700 is capped at 210 W and the RTX 4090 at 150 W. The CPU is 20 threads of a busy host.
+
+Of the CPU run's four changed decisions, all are among the 81 answers where the float model's
+two best options are within 0.1 of each other. This is half the distance of
+the 4B models on this trunk (0.010 to 0.013), so no equalised build was made.
+
+Earlier checks, on the CPU backend; `docs/qwen35.md` has the cards.
 
 | What | Result |
 |---|---|
@@ -158,9 +208,8 @@ On the CPU backend; `docs/qwen35.md` has the cards.
 | Tiny random models, attention last and attention first; 8-bit, 4-bit and mixed | integer sums exact, the three levels bit for bit equal |
 | 300 questions in one request, 255 options, a request of two passes | the levels and row-per-question runs bit for bit equal |
 
-The smoke build was calibrated on 12 short synthetic requests. It shows that
-the chain works; it is not a model file to serve, and 20 answers are too few to
-judge accuracy by.
+The smoke build (12 short synthetic requests) only showed that the chain works.
+The calibrated build above replaces it.
 
 A tiny random model's answers cannot be compared across implementations:
 moving its GEMM inputs by 1e-7 of their value moves its answers by up to 0.2.
@@ -172,12 +221,10 @@ integer sums and the graph test are what judge a backend here.
 
 ## Not yet done
 
-- Calibration of the real model on a real request set, and any build but 8-bit
-  of the real weights. The equalised build has not been tried on this family.
-- An accuracy judgement (at least 100 answers) against `ref.py`, and against
-  the release's published evaluation.
-- `answer_holds` in `src/family/strands/mod.rs` is decider4b's, provisional.
-- The real model on any card.
+- Any build but the plain 8-bit one of the real weights.
+- The release's published evaluation, on the float model or on the build.
+- States near the 4,096-token limit: the longest real request has 2,457.
+- Served over HTTP from a card: the cards have run it through `gds check`.
 - The sibling releases: read, not converted or run.
 - The number of questions in a request has no limit of its own, only the
   server's limit on the body.

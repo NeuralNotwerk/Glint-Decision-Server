@@ -171,6 +171,16 @@ not clean.
 | time | load 7.5-8.6 s; 178,326 tokens in 34.6 s of device time (the plain build took 90.9 s on the B50) |
 | card memory of the process | 5.6 GiB at peak |
 
+## Strands Decider 2B and decider-2b (`strands`, `decider`, calibrated 8-bit builds, 2026-12-27)
+
+The golden request of each is bit-exact on 156 of 156 products at the stage and block levels. Held-out requests, one at a time, against
+each release's float32 model (`decider` at its calibrated yes/no temperature of 3.185); another service was loaded on the card.
+
+| Model | Card | Tokens | Device time | Tokens a second | Median under 1,500 tokens | Mean difference | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|---|---|---|---|
+| `strands` | Arc Pro B70 | 219,907 | 18.5 s | 11,892 | 49 ms | 0.0049 | 0.023 | 0.033 | 5 (0.7%) |
+| `decider` | Arc Pro B70 | 219,829 | 19.5 s | 11,262 | 46 ms | 0.0057 | 0.028 | 0.039 | 2 (0.8%) |
+
 ## SenseNova-Decision-4B (`sensenova`, calibrated 8-bit build, 2026-12-26)
 
 Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created with the set mask

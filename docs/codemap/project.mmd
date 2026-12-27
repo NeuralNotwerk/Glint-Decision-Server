@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 527 node(s) standing for 3069 callable(s).
+%% cgg: ROLLED UP to `type` — 527 node(s) standing for 3070 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -345,7 +345,7 @@ flowchart LR
   N336["rope_inv ⟨1 fn⟩"]
   N337["prepare_launch ⟨1 fn⟩"]
   N338["rows_from ⟨1 fn⟩"]
-  N339["gemm_launch ⟨1 fn⟩"]
+  N339["gemm_launch ⟨2 fns⟩"]
   N340["spans_of ⟨1 fn⟩"]
   N341["prepare_rope ⟨1 fn⟩"]
   N342["prepare_table ⟨1 fn⟩"]
@@ -784,7 +784,7 @@ flowchart LR
   N293 -->|22x| N225
   N298 -->|6x| N225
   N299 -->|2x| N298
-  N225 -->|242x| N298
+  N225 -->|151x| N298
   N229 -->|2x| N225
   N229 -->|16x| N298
   N232 -->|4x| N225
@@ -831,22 +831,22 @@ flowchart LR
   N323 -->|2x| N316
   N324 -->|2x| N321
   N324 -->|2x| N317
-  N324 -->|12x| N322
+  N324 -->|8x| N322
   N324 -->|3x| N316
   N324 -->|2x| N323
   N324 --> N318
   N324 --> N320
-  N325 -->|17x| N317
+  N325 -->|3x| N317
   N325 -->|2x| N318
   N325 --> N324
   N326 --> N324
   N327 -->|2x| N317
   N327 --> N324
+  N328 -->|10x| N322
   N328 -->|2x| N316
   N328 -->|8x| N308
   N328 -->|5x| N317
   N328 -->|2x| N321
-  N328 -->|12x| N322
   N328 -->|4x| N323
   N328 -->|2x| N319
   N310 --> N316
@@ -1016,6 +1016,7 @@ flowchart LR
   N371 -->|4x| N370
   N374 --> N366
   N374 --> N367
+  N374 -->|4x| N317
   N374 -->|8x| N362
   N374 -->|2x| N349
   N374 -->|2x| N368
@@ -1148,23 +1149,23 @@ flowchart LR
   N310 --> N404
   N310 -->|2x| N402
   N310 -->|16x| N408
-  N325 -->|26x| N322
+  N325 -->|19x| N322
   N325 -->|2x| N412
   N325 --> N409
   N325 --> N410
   N325 --> N411
   N325 --> N413
   N415 --> N412
-  N415 -->|24x| N322
+  N415 -->|16x| N322
   N415 -->|2x| N409
   N415 -->|7x| N414
   N415 --> N411
   N415 --> N413
   N415 --> N410
-  N416 -->|19x| N322
+  N416 -->|16x| N322
   N416 --> N412
   N417 --> N412
-  N417 -->|19x| N322
+  N417 -->|14x| N322
   N310 --> N415
   N310 --> N416
   N310 --> N417
@@ -1217,6 +1218,7 @@ flowchart LR
   N255 --> N298
   N258 --> N298
   N259 --> N435
+  N269 -->|14x| N298
   N269 -->|7x| N225
   N225 -->|52x| N269
   N279 --> N244
@@ -1383,7 +1385,6 @@ flowchart LR
   N60 -->|?| N152
   N60 -->|?| N163
   N60 -->|?| N181
-  N60 --> N71
   N60 --> N168
   N61 --> N65
   N61 -->|2x| N67
@@ -1716,16 +1717,16 @@ flowchart LR
   N310 -->|?7x| N229
   N310 -->|?5x| N267
   N310 -->|?| N256
-  N326 -->|10x| N315
+  N326 -->|19x| N315
   N326 --> N317
-  N327 -->|5x| N315
+  N327 -->|4x| N315
   N321 --> N295
   N323 -->|4x| N295
   N324 --> N295
-  N326 -->|?4x| N313
-  N326 -->|?10x| N311
-  N327 -->|?2x| N313
-  N327 -->|?4x| N311
+  N326 -->|2x| N313
+  N326 -->|5x| N311
+  N327 --> N313
+  N327 -->|2x| N311
   N328 --> N295
   N329 -->|?| N230
   N330 -->|?| N240
@@ -1761,10 +1762,7 @@ flowchart LR
   N345 -->|?| N228
   N345 -->|?2x| N230
   N345 -->|?| N231
-  N326 -->|?4x| N314
-  N359 -->|?| N345
-  N374 --> N317
-  N371 -->|?9x| N345
+  N326 -->|2x| N314
   N391 -->|4x| N438
   N310 -->|28x| N438
   N310 -->|20x| N437
@@ -1773,7 +1771,6 @@ flowchart LR
   N263 -->|2x| N300
   N264 -->|2x| N300
   N273 --> N300
-  N231 -->|?| N345
   N235 -->|2x| N400
   N237 --> N400
   N242 --> N400
@@ -1781,8 +1778,7 @@ flowchart LR
   N247 -->|2x| N400
   N249 -->|2x| N400
   N250 -->|2x| N400
-  N251 -->|?2x| N295
-  N252 -->|?| N295
+  N339 -->|3x| N400
   N254 -->|2x| N400
   N302 -->|2x| N400
   N253 --> N400
@@ -1809,15 +1805,14 @@ flowchart LR
   N289 --> N400
   N310 -->|14x| N406
   N310 -->|24x| N405
-  N310 -->|?18x| N317
   N402 --> N400
   N310 -->|3x| N400
-  N310 -->|?2x| N313
-  N310 -->|?4x| N315
+  N310 --> N313
+  N310 -->|10x| N315
   N310 -->|?3x| N231
   N310 -->|?| N227
   N310 -->|?| N226
-  N310 -->|?6x| N311
+  N310 -->|3x| N311
   N310 -->|?| N235
   N310 -->|?| N237
   N310 -->|?2x| N242
@@ -1831,9 +1826,9 @@ flowchart LR
   N310 -->|?| N238
   N310 -->|?2x| N243
   N325 -->|10x| N406
-  N415 -->|6x| N315
-  N416 -->|3x| N406
-  N417 -->|6x| N315
+  N415 -->|12x| N315
+  N416 -->|4x| N406
+  N417 -->|11x| N315
   N409 -->|2x| N400
   N410 -->|2x| N400
   N411 -->|2x| N400
@@ -1841,18 +1836,17 @@ flowchart LR
   N325 -->|6x| N400
   N325 --> N405
   N325 -->|3x| N407
-  N415 -->|?2x| N313
-  N415 -->|?8x| N311
-  N415 -->|?4x| N314
+  N415 --> N313
+  N415 -->|4x| N311
+  N415 -->|2x| N314
   N415 -->|5x| N400
   N415 -->|3x| N407
   N415 --> N405
-  N416 -->|?4x| N317
   N416 -->|5x| N407
   N416 -->|5x| N400
   N416 -->|2x| N405
-  N417 -->|?2x| N313
-  N417 -->|?6x| N311
+  N417 --> N313
+  N417 -->|3x| N311
   N417 -->|7x| N400
   N417 -->|2x| N407
   N310 --> N418
@@ -1872,7 +1866,6 @@ flowchart LR
   N244 --> N437
   N245 --> N437
   N259 --> N437
-  N269 -->|?24x| N298
   N273 --> N438
   N279 -->|?6x| N269
   N279 --> N438
@@ -1967,6 +1960,71 @@ flowchart LR
   N518 --> N97
   N518 -->|5x| N185
   N518 -->|2x| N84
+  N7 -->|?ffi 5x| N226
+  N7 -->|?ffi 5x| N227
+  N7 -->|?ffi 5x| N228
+  N7 -->|?ffi 5x| N229
+  N7 -->|?ffi 5x| N230
+  N7 -->|?ffi 5x| N231
+  N7 -->|?ffi 5x| N232
+  N7 -->|?ffi 5x| N233
+  N7 -->|?ffi 5x| N234
+  N7 -->|?ffi 5x| N235
+  N7 -->|?ffi 5x| N236
+  N7 -->|?ffi 5x| N237
+  N7 -->|?ffi 5x| N238
+  N7 -->|?ffi 5x| N239
+  N7 -->|?ffi 5x| N240
+  N7 -->|?ffi 5x| N242
+  N7 -->|?ffi 5x| N243
+  N7 -->|?ffi 5x| N244
+  N7 -->|?ffi 5x| N245
+  N7 -->|?ffi 5x| N246
+  N7 -->|?ffi 5x| N247
+  N7 -->|?ffi 5x| N248
+  N7 -->|?ffi 5x| N249
+  N7 -->|?ffi 5x| N250
+  N7 -->|?ffi 5x| N251
+  N7 -->|?ffi 5x| N252
+  N7 -->|?ffi 5x| N253
+  N7 -->|?ffi 5x| N254
+  N7 -->|?ffi 5x| N255
+  N7 -->|?ffi 5x| N256
+  N7 -->|?ffi 5x| N257
+  N7 -->|?ffi 5x| N258
+  N7 -->|?ffi 5x| N259
+  N7 -->|?ffi 5x| N270
+  N7 -->|?ffi 5x| N272
+  N7 -->|?ffi 5x| N273
+  N7 -->|?ffi 5x| N274
+  N7 -->|?ffi 5x| N278
+  N7 -->|?ffi 5x| N280
+  N7 -->|?ffi 10x| N260
+  N7 -->|?ffi 5x| N261
+  N7 -->|?ffi 5x| N262
+  N7 -->|?ffi 5x| N263
+  N7 -->|?ffi 5x| N265
+  N7 -->|?ffi 5x| N267
+  N7 -->|?ffi 5x| N268
+  N7 -->|?ffi 5x| N275
+  N7 -->|?ffi 5x| N281
+  N7 -->|?ffi 10x| N282
+  N7 -->|?ffi 5x| N283
+  N7 -->|?ffi 5x| N284
+  N7 -->|?ffi 5x| N285
+  N7 -->|?ffi 5x| N286
+  N7 -->|?ffi 5x| N287
+  N7 -->|?ffi 5x| N288
+  N7 -->|?ffi 5x| N241
+  N7 -->|?ffi 5x| N276
+  N7 -->|?ffi 3x| N279
+  N7 -->|?ffi 5x| N266
+  N7 -->|?ffi 5x| N264
+  N7 -->|?ffi 10x| N289
+  N7 -->|?ffi 5x| N290
+  N7 -->|?ffi 5x| N291
+  N7 -->|?ffi 10x| N292
+  N7 -->|?ffi 5x| N293
   N521 -->|entry 3x| N12
   N521 -->|entry 3x| N21
   N521 -->|entry| N23

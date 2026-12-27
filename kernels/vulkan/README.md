@@ -267,6 +267,20 @@ clean out-of-memory error and the server keeps serving (seen on the RTX 4090 at 
 `glint_graph_create_pointer_layernorm` (feature bit 6, `strands`) and `glint_graph_run_taps` (bit 7, `h2o`). On an Arc Pro B70, a
 Radeon AI PRO R9700 and an RTX 4090, 2026-12-26: `backend_conformance` 17 of 17, `qwen35_graph` 6 of 6 at all three levels.
 
+## Strands Decider 2B and decider-2b (`strands`, `decider`, calibrated 8-bit builds, 2026-12-27)
+
+The golden request of each is bit-exact on 156 of 156 products at the stage, block and whole-forward levels on each card. Held-out requests, one at a time, against
+each release's float32 model (`decider` at its calibrated yes/no temperature of 3.185); another service was loaded on the card.
+
+| Model | Card | Tokens | Device time | Tokens a second | Median under 1,500 tokens | Mean difference | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|---|---|---|---|
+| `strands` | Arc Pro B70 | 219,907 | 37.2 s | 5,917 | 118 ms | 0.0048 | 0.022 | 0.032 | 3 (0.4%) |
+| `strands` | Radeon AI PRO R9700, 210 W | 219,907 | 41.8 s | 5,267 | 132 ms | 0.0048 | 0.021 | 0.032 | 6 (0.9%) |
+| `strands` | RTX 4090, 150 W | 219,907 | 33.7 s | 6,534 | 108 ms | 0.0051 | 0.021 | 0.035 | 9 (1.3%) |
+| `decider` | Arc Pro B70 | 219,829 | 39.3 s | 5,590 | 108 ms | 0.0058 | 0.026 | 0.041 | 3 (1.2%) |
+| `decider` | Radeon AI PRO R9700, 210 W | 219,829 | 42.0 s | 5,233 | 119 ms | 0.0056 | 0.028 | 0.056 | 0 (0.0%) |
+| `decider` | RTX 4090, 150 W | 219,829 | 35.0 s | 6,275 | 96 ms | 0.0056 | 0.027 | 0.043 | 1 (0.4%) |
+
 ## SenseNova-Decision-4B (`sensenova`, calibrated 8-bit build, 2026-12-26)
 
 Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created with the set mask

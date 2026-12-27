@@ -108,11 +108,10 @@ impl Family for Strands {
     fn text(&self, src: &Source, max_tokens: usize) -> Result<Box<dyn Text>> {
         Ok(Box::new(StrandsText::load(src, max_tokens)?))
     }
-    /// PROVISIONAL: decider4b's figures, whose trunk is the same with 32
-    /// layers for this one's 24. To be replaced by twice the distance between
-    /// two correct runs once the real 8-bit file exists.
+    /// Twice the largest distance between two correct runs of hobson-v21's 8-bit file: seven runs (the CPU and three
+    /// cards under every backend), 699 answers; mean 0.0056, 99th percentile 0.026, largest 0.053, 1.4% of decisions.
     fn answer_holds(&self, _float_bits: u32) -> crate::check::Tolerance {
-        crate::check::Tolerance { mean: 0.045, p99: 0.18, max: 0.30, flips: 0.07 }
+        crate::check::Tolerance { mean: 0.012, p99: 0.055, max: 0.11, flips: 0.03 }
     }
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let arch = src.manifest.and_then(|m| m.arch.as_ref()).ok_or_else(|| anyhow!("a strands model file carries its architecture in its manifest (`arch`)"))?;
