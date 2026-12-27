@@ -343,6 +343,8 @@ own licence:
 | LiquidAI d1-2B | [NeuralNotwerk/d1-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q) | 8-bit (`w8a8`), mixed 4-bit (`mixB`) |
 | roudone/Decider-4B | [NeuralNotwerk/Decider-4B-Glint-d1q](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q) | equalised 8-bit (`w8a8e`) |
 | sensenova/SenseNova-Decision-4B | [NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q) | 8-bit (`w8a8`), text requests only |
+| StrandsAgents/strands-decider-2B-hobson-v21 | [NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q) | 8-bit (`w8a8`) |
+| Mapika/decider-2b | [NeuralNotwerk/decider-2b-Glint-d1q](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q) | 8-bit (`w8a8`); yes/no temperature 0.05 as in the release (`docs/decider.md`) |
 
 Golden-vector files are not published: they hold a real request. `calib/golden.py` makes one from your own.
 

@@ -97,10 +97,18 @@ else calls what you are about to change. For a narrower question, run cgg yourse
   shrink the job before starting it, never after: calibration needs coverage, not volume. The
   second family was calibrated on about 330k tokens; choose a subset of the calibration set to a
   token budget of that order (shortest requests first, then a spread of lengths and question
-  types, at most a few questions for each long state), and say which requests were used.
+  types, at most a few questions for each long state), and say which requests were used. Time the
+  piece on requests like the bulk of the set: short requests with many questions ran at 72 tokens
+  per second where long ones had given 120, so an estimate from long requests is too low.
 - **Checkpoints must be cheap.** Rewriting many gigabytes of statistics every few requests costs
   more than the work. Checkpoint on a time interval (every 10 to 15 minutes), and never start the
-  solve from a partial pass.
+  solve from a partial pass. Keep the finished statistics if there is disk for them: the 4-bit
+  and equalised builds are solved from the same pass.
+- **Host memory is shared.** Know the peak of the job before it starts, and wait until the free
+  memory covers that peak plus what the host must keep. After a shortage, ask for two readings ten
+  minutes apart; one good reading is often a neighbour restarting. Run a small guard beside a
+  long pass that stops your own process (matched by its full script path, nothing wider) when
+  memory runs short, never while a checkpoint is being written, and resume from the checkpoint.
 - **A refused command is final.** If a command is denied, or a tool or library is missing, write
   down what is missing and carry on with what you have. Never reach the same end another way (a
   different installer, a download, a wrapper). If the release pins a library version that is not
@@ -277,7 +285,9 @@ for wide inputs are large.
    temperature, limits), read back and compared with the solved codes.
 4. `golden.py`: one request through the integer build, saving inputs, codes and exact int32 sums.
 5. `evalq.py`: the integer build's answers over the evaluation set by exact simulation. This is
-   the expected-answers file for every backend.
+   the expected-answers file for every backend. The simulation is slow. Where it cannot run the
+   whole set, simulate a sample chosen by a written rule and, once golden is exact on the CPU
+   backend, judge the whole set with `gds check` against the float32 answers.
 
 Judge the build against float32 on the evaluation set: mean, 99th percentile and largest
 difference, decisions changed, and decisions changed among the answers production acts on.
@@ -322,6 +332,11 @@ twice it. Do not inherit another family's holds, and do not loosen holds to make
 Once the cards have run, check the figure against the distances between backends on the same
 requests: if two correct backends sit further apart than the CPU and the simulation do, the
 family's distance is the larger one, and the holds follow it.
+
+Look at the release's temperatures before reading these figures. A very cold one (`decider` ships
+0.05 for yes/no) turns any near-tie into 0 or 1, so the 99th percentile and the largest difference
+say nothing of the build; the decisions do not depend on it. Compare such a family on its logits
+or at its calibrated temperature as well, and set the holds on the mean and the decisions.
 
 ## Step 8: every device backend
 
