@@ -224,4 +224,5 @@ Evaluated on 87 held-out real requests, 264 answers. Differences of a cell are a
 | mxfp4 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | mxfp4 + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 <!-- /builds:intern -->

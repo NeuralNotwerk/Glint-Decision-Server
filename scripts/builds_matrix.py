@@ -27,7 +27,7 @@ RESULTS = ROOT / "docs/results"
 
 ROWS = {
     "w8a8": "w8a8", "w8a8e": "w8a8e (equalised)", "w4a8": "w4a8", "w8a4-mix": "mixed int4 / int8", "mixA": "mixed, more at int4", "w4a4": "w4a4", "fp8": "fp8", "mxfp8": "mxfp8",
-    "mxfp4": "mxfp4", "mxfp4-fp8": "mxfp4 + fp8", "nvfp4": "nvfp4, weights and activations (native on NVIDIA Blackwell only)",
+    "mxfp4": "mxfp4", "mxfp4-fp8": "mxfp4 + fp8", "nvfp4": "nvfp4, weights and activations (native on NVIDIA Blackwell only)", "nvfp4-fp8": "nvfp4 + fp8",
 }
 COLUMNS = {
     "cpu": "CPU", "sycl": "SYCL (Intel)", "hip": "HIP (AMD)", "cuda": "CUDA (NVIDIA, to Ada)", "cuda-blackwell": "CUDA, Blackwell",
@@ -38,7 +38,7 @@ COLUMNS = {
 # The support matrix. A format of it and the builds that count, the one to use first.
 FORMATS = {
     "int8": ("w8a8e", "w8a8"), "int4 x int8": ("w4a8",), "int4 x int4": ("w8a4-mix", "mixA", "w4a4"), "FP8": ("fp8",), "MXFP8": ("mxfp8",),
-    "MXFP4": ("mxfp4-fp8", "mxfp4"), "NVFP4": ("nvfp4",),
+    "MXFP4": ("mxfp4-fp8", "mxfp4"), "NVFP4": ("nvfp4-fp8", "nvfp4"),
 }
 # Per hardware, per format: (what the hardware does with it, how far Glint's kernel is). "native": a matrix instruction takes
 # these elements (and, for a block-scaled format, its scales). Sources: docs/builds-matrix.md. A kernel is "proven" when it ran
@@ -66,6 +66,21 @@ assert all(len(v[2]) == len(FORMATS) for v in SUPPORT.values())
 def answers(d):
     """How many answers the evaluation set has."""
     return int(re.search(r"([\d,]+) answers", d["evaluation"])[1].replace(",", ""))
+
+
+def judged(d, row):
+    """How far a build is from float32: its run on the CPU backend, else the integer simulation, else a card's run."""
+    runs = [r for r in d["runs"] if r["build"] == row and r["against"] == "float32" and r.get("mean") is not None]
+    return next((r for r in runs if r["column"] == "cpu"), d["builds"][row].get("simulation") or (runs[0] if runs else None))
+
+
+def left_out(d, row):
+    """The owner's line: a build that changes 10% of the answers or more is not published. Its figure, or None."""
+    j = judged(d, row)
+    if not j or j.get("changed") is None:
+        return None
+    of = j.get("answers") or answers(d)
+    return f"not included: {j['changed']} of {of:,} changed ({100 * j['changed'] / of:.1f}%)" if j["changed"] / of >= 0.10 else None
 
 
 def outside(d, run):
@@ -99,10 +114,12 @@ def state(d, col, rows, kernel):
         else:
             word = "not run here"
         where = f"[published](https://huggingface.co/{build['published']}), " if build.get("published") else "not published (licence), " if build.get("licence") else ""
-        words[b] = where + word + ""
+        words[b] = where + word
+        if left_out(d, b):
+            words[b] = left_out(d, b)[:-1] + f", mean {judged(d, b)['mean']:.3f}); " + ("runs here" if here else "not run here")
     if not words:
         return "not built"
-    good = [b for b in built if "outside" not in words[b]] or built
+    good = [b for b in built if "outside" not in words[b] and "not included" not in words[b]] or [b for b in built if "not included" not in words[b]] or built
     best = max(good, key=lambda b: ("published]" in words[b], "proven" in words[b], -built.index(b)))
     rest = [f"{b}: {words[b]}" for b in built if b != best and (rows is not FORMATS["int8"])]
     return "; ".join(([f"{best}: {words[best]}"] if rest else [words[best]]) + rest)
@@ -128,7 +145,7 @@ def kernel_of(row, col):
     return SUPPORT[group][2][next(i for i, rows in enumerate(FORMATS.values()) if row in rows)]
 
 
-FLOATS = ("fp8", "mxfp8", "mxfp4", "mxfp4-fp8", "nvfp4")
+FLOATS = ("fp8", "mxfp8", "mxfp4", "mxfp4-fp8", "nvfp4", "nvfp4-fp8")
 
 
 def figures(r):
@@ -189,10 +206,12 @@ def files(d):
            "|---" * (len(COLUMNS) + 4) + "|"]
     for row in ROWS:
         b = d["builds"].get(row)
-        if not b or "file" not in b:
+        if not b or not ("file" in b or left_out(d, row)):
             continue
-        runs = [r for r in d["runs"] if r["build"] == row and r["against"] == "float32"]
-        judge = next((r for r in runs if r["column"] == "cpu"), b.get("simulation") or (runs[0] if runs else None))
+        judge = judged(d, row)
+        if left_out(d, row):
+            out.append(f"| {left_out(d, row)} | {b.get('what', ROWS[row])} | - | {figures(judge)} | " + " | ".join("-" for _ in COLUMNS) + " |")
+            continue
         accuracy = f"{figures(judge)}{'; **outside our limits**' if b.get('fails') else ''}" if judge else "not judged against float32"
         cells = []
         for c in COLUMNS:

@@ -39,14 +39,12 @@
   "mxfp4": {
    "source": "docs/laya.md",
    "fails": true,
-   "file": "laya-mxfp4.d1q.safetensors",
    "what": "MXFP4 weights (E2M1, a power-of-two scale per 32); FP8 activations",
    "bytes": 410811316
   },
   "nvfp4": {
    "source": "docs/laya.md",
    "fails": true,
-   "file": "laya-nvfp4.d1q.safetensors",
    "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16)",
    "bytes": 422493396
   },
@@ -56,6 +54,11 @@
    "file": "laya-w4a8.d1q.safetensors",
    "what": "4-bit integer weights, 8-bit integer activations",
    "bytes": 399288980
+  },
+  "w4a4": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "what": "4-bit integer weights and activations, every matrix"
   }
  },
  "runs": [
@@ -305,6 +308,18 @@
    "p99": 0.196,
    "max": 0.272,
    "changed": 49,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w4a4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0925,
+   "p99": 0.437,
+   "max": 0.67,
+   "changed": 112,
    "source": "docs/laya.md"
   }
  ]
