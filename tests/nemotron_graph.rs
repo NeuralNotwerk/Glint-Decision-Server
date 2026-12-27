@@ -11,6 +11,8 @@
 //! By default the CPU reference backend is built and used. For another:
 //!   GLINT_TEST_BACKEND=/path/to/libglint_x.so [GLINT_TEST_BACKEND_OPT="k=v"] cargo test --release --test nemotron_graph
 
+mod common;
+
 use glint::backend::{Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
 use glint::family::nemotron::graph::{Model, Spec};
@@ -144,7 +146,15 @@ fn close(got: &[f32], want: &[f32], tol: f32, what: &str) {
 
 #[test]
 fn every_level_agrees_and_reads_both_ways() {
-    let st = model_file("tiny-nemotron.d1q.safetensors", 1.0);
+    model_file("tiny-nemotron.d1q.safetensors", 1.0);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models/tiny-nemotron.d1q.safetensors");
+    for (build, st) in common::builds(&Device::open(&library(), &options("")).unwrap(), &path) {
+        println!("{build}");
+        levels_agree(&st);
+    }
+}
+
+fn levels_agree(st: &SafeTensors) {
     let spec = || Spec::from_config(&arch()).unwrap();
     let t = 75usize; // the query scale changes four times on the way
     let ids: Vec<i32> = (0..t as i32).map(|i| (i * 7 + 3) % 64).collect();
@@ -158,7 +168,7 @@ fn every_level_agrees_and_reads_both_ways() {
         if caps.flags & flag == 0 {
             continue;
         }
-        let m = match Model::load(&dev, &st, spec(), Some(level)) {
+        let m = match Model::load(&dev, st, spec(), Some(level)) {
             Ok(m) => m,
             // a backend may offer a level for other families only; the refusal has to say what is missing
             Err(e) => {
@@ -189,18 +199,18 @@ fn every_level_agrees_and_reads_both_ways() {
     // the family sends no branches, so a backend without them serves it all the same
     let chains = Device::open(&library(), &options("report=chains")).unwrap();
     for level in [Level::Stages, Level::Blocks, Level::Graph] {
-        let m = Model::load(&chains, &st, spec(), Some(level)).unwrap();
+        let m = Model::load(&chains, st, spec(), Some(level)).unwrap();
         assert_eq!(&m.forward(&ids, t - 1, &read, None, None).unwrap(), reference.as_ref().unwrap());
     }
     // a small attention step gives the same rows
-    let mut m = Model::load(&dev, &st, spec(), Some(Level::Stages)).unwrap();
+    let mut m = Model::load(&dev, st, spec(), Some(Level::Stages)).unwrap();
     m.attention_rows = 16;
     assert_eq!(&m.forward(&ids, t - 1, &read, None, None).unwrap(), reference.as_ref().unwrap());
     // older backends are refused, by name
     for old in ["report=level1", "report=level2"] {
         let old = Device::open(&library(), &options(old)).unwrap();
         for (level, what) in [(Level::Stages, "glint_attention_prepare_table"), (Level::Blocks, "GLINT_BLOCK_PLAIN_ATTENTION"), (Level::Graph, "GLINT_BLOCK_PLAIN_ATTENTION")] {
-            let why = format!("{:#}", Model::load(&old, &st, spec(), Some(level)).err().expect("this backend cannot run the family"));
+            let why = format!("{:#}", Model::load(&old, st, spec(), Some(level)).err().expect("this backend cannot run the family"));
             assert!(why.contains("does not implement") && why.contains(what) && why.contains("nemotron"), "{why}");
         }
     }

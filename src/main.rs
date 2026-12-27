@@ -306,6 +306,15 @@ fn run() -> Result<bool> {
             for p in &c.precisions {
                 println!("native pair:      {}-bit weights x {}-bit activations, relative rate {}", p.weight_bits, p.activation_bits, p.relative_rate);
             }
+            for f in &c.floats {
+                println!(
+                    "float format:     {} weights x E4M3 activations, {}, {} bits per weight on the device, relative rate {}",
+                    f.format.name(),
+                    if f.native != 0 { "multiplied as E4M3" } else { "multiplied as a wider float" },
+                    f.weight_bits,
+                    if f.relative_rate > 0.0 { f.relative_rate.to_string() } else { "not measured".into() }
+                );
+            }
             println!("preferred level:  {}", ["?", "stages", "blocks", "graph"][c.preferred_level.min(3) as usize]);
             println!("preferred build:  {}", if c.preferred_build.is_empty() { "(none)" } else { &c.preferred_build });
             println!("levels:           stages {}  blocks {}  graph {}", c.flags & backend::CAP_STAGES != 0, c.flags & backend::CAP_BLOCKS != 0, c.flags & backend::CAP_WHOLE_FORWARD != 0);

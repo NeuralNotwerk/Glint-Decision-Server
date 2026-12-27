@@ -52,6 +52,7 @@ fn feature_flags_are_distinct_and_the_hosts_match_the_header() {
         ("UNGATED", FEATURE_UNGATED),
         ("GRAPH_SCORER", FEATURE_GRAPH_SCORER),
         ("CAUSAL_F32", FEATURE_CAUSAL_F32),
+        ("FLOAT_CODES", FEATURE_FLOAT_CODES),
     ]);
 }
 
@@ -91,7 +92,8 @@ fn check_numbers(kind: &str, host: &[(&str, u32)]) {
     for rest in text.lines().filter_map(|l| l.strip_prefix(&prefix)) {
         let mut parts = rest.split_whitespace();
         let (name, value) = (parts.next().unwrap(), parts.next().unwrap());
-        let value: u32 = value.trim_end_matches('u').parse().unwrap();
+        let value = value.trim_end_matches('u');
+        let value = value.strip_prefix("0x").map_or_else(|| value.parse(), |h| u32::from_str_radix(h, 16)).unwrap();
         if let Some(other) = owner.insert(value, name) {
             panic!("GLINT_{kind}_{name} and GLINT_{kind}_{other} are both {value}");
         }
@@ -118,4 +120,11 @@ fn block_kinds_are_distinct_and_the_hosts_match_the_header() {
 #[test]
 fn mask_kinds_are_distinct_and_the_hosts_match_the_header() {
     check_numbers("MASK", &[("SET", MASK_SET), ("WINDOW", MASK_WINDOW), ("BRANCH", MASK_BRANCH), ("NEAR", MASK_NEAR)]);
+}
+
+#[test]
+fn float_code_numbers_are_distinct_and_the_hosts_match_the_header() {
+    check_numbers("ELEMENT", &[("E4M3", ELEMENT_E4M3), ("E5M2", ELEMENT_E5M2), ("E2M1", ELEMENT_E2M1)]);
+    check_numbers("SCALE", &[("NONE", SCALE_NONE), ("E8M0", SCALE_E8M0), ("E4M3", SCALE_E4M3)]);
+    check_numbers("CODES", &[("E4M3", CODES_E4M3)]);
 }

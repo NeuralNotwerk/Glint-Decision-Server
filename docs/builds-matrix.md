@@ -50,7 +50,7 @@ Two consequences:
 | Not here: AMD MI350 (gfx950, CDNA4) | yes | - | yes | yes | mxfp8, mxfp6, mxfp4 |
 | Not here: NVIDIA Blackwell (sm_100, sm_120) | yes | - | yes | yes | mxfp8, mxfp6, mxfp4 and nvfp4 |
 | Not here: Intel Xe3p | yes | - | yes | yes on Xe3p-XPC only | not established |
-| Not started: Apple Metal | - | - | tensor types since macOS 27 | tensor types since macOS 27 | an E8M0 scale plane exists; which chips multiply it natively is not established |
+| Apple M4 (Metal 4): not built, not tested | no matrix unit: shader arithmetic | the same | **no**: to fp16 | **no**: to fp16 | **no**: applied in the shader |
 
 ### Does the R9700 have MXFP4 hardware?
 
@@ -85,6 +85,32 @@ does. Nothing is approximated at load.
 - The price of folding block scales in at upload: mxfp4 takes one byte per weight on the card (two on Intel). The file stays
   4-bit. Decoding packed 4-bit codes inside the kernel, as the plugin does, would save card memory and is not written.
 
+### Apple Silicon: what Metal offers, and what a Glint backend would need
+
+Nothing here is built or tested. This is from documents and other people's measurements.
+
+- **The M4 GPU has no matrix unit.** Apple's "neural accelerators" in the GPU came with the A19 and M5. On an M4 Max, Metal's
+  `matmul2d` runs as ordinary shader arithmetic, and the 8-bit float version reaches 0.94 of the fp16 rate. So on an M4 every
+  small float is decoded to fp16 in the shader: a smaller file and less memory traffic, not faster products.
+- **The 8-bit and 4-bit float tensor types need macOS 27** and Metal 4.1. A library built for them refuses to load on 26.5. On
+  macOS 26 a backend has to decode the bytes itself, which is a few shader instructions.
+- **What "MXFP4" means in MLX.** `mx.quantize` has the modes `mxfp4` (E2M1, E8M0 per 32), `mxfp8` (E4M3, E8M0 per 32) and
+  `nvfp4` (E2M1, E4M3 per 16): the same grids and layouts as above, without a row scale. Its Metal kernels decode each weight and
+  multiply it with *unquantized* float activations. The conversion takes the nearest value, with no calibration.
+  Community files made with it are therefore rounded files, and not what Glint publishes.
+- **M5** is said to accelerate `matmul2d`. For which of these types is not established here.
+
+| Build | What a Metal backend would need on an M4 |
+|---|---|
+| w8a8, w8a8e | An int8 product in shader arithmetic with exact int32 sums. The rotation and quantizer are ordinary shaders. |
+| mixed int4/int8, w4a4 | The same kernel with codes unpacked. No speed gain expected, only memory. |
+| fp8 | Bytes held as they are, decoded to fp16 in the kernel, float32 sums. |
+| mxfp4, mxfp4+fp8 | The fp8 kernel: this format folds into E4M3 bytes at upload. Or packed codes decoded in the kernel, for memory. |
+| mxfp8, nvfp4 | fp16 weights from the upload, exact, at twice the memory of fp8. |
+
+Memory bandwidth will limit such a machine before the products do, so the smaller files are the ones to try first. That is an
+expectation, not a measurement.
+
 ## Is a float build worth having?
 
 | Against `w8a8` (calibrated int8) | R9700 | RTX 4090 | Intel Xe2 | CPU |
@@ -112,6 +138,9 @@ does. Nothing is approximated at load.
 - AMD MI350: matrix cores with MXFP8, MXFP6 and MXFP4. <https://rocm.docs.amd.com/en/latest/reference/gpu-arch/mi350.html>,
   <https://rocm.blogs.amd.com/software-tools-optimization/matrix-cores-cdna/README.html>
 - The plugin's instruction table and kernels: <https://github.com/NeuralNotwerk/vllm_r9700_mod>
-- Apple: <https://developer.apple.com/videos/play/wwdc2026/330/>; FP8 products on an M4 Max save memory, not time:
-  <https://arxiv.org/abs/2606.12765>
+- Apple: FP8 products on an M4 Max, and the macOS 27 requirement: <https://arxiv.org/abs/2606.12765>; the tensor types and
+  the scale plane: <https://developer.apple.com/videos/play/wwdc2026/330/>; M5 and `matmul2d`:
+  <https://developer.apple.com/download/files/Metal-Performance-Primitives-Programming-Guide.pdf>
+- MLX: <https://ml-explore.github.io/mlx/build/html/python/_autosummary/mlx.core.quantize.html> and its kernels,
+  <https://github.com/ml-explore/mlx/blob/main/mlx/backend/metal/kernels/fp_quantized.h>
 - Rates at 300 W: [prior-art-kernels.md](prior-art-kernels.md). Our own rates: the backends' READMEs.

@@ -1348,6 +1348,86 @@ int glint_silu(glint_device* dev, const glint_buffer* x, glint_buffer* out);
  * whose working precision is float32 sets it as well. */
 #define GLINT_FEATURE_CAUSAL_F32 (1ull << 10)
 
+/* ======================================================================== */
+/* Float codes (append-only, optional: no feature level)                     */
+/* ======================================================================== */
+/* GEMMs whose weights and activations are small floats instead of integers.
+ * A float weight is
+ *   W[o][k] = scale[o] * S[o][k / block] * v(code[o][k])
+ * with two independent choices: the ELEMENT grid v, and the layout of the
+ * BLOCK SCALES S (none, or one small number for every `block` neighbouring
+ * inputs of a row). The usual names are pairs of the two:
+ *   fp8    E4M3, no block scale          mxfp8  E4M3, E8M0 per 32
+ *   mxfp4  E2M1, E8M0 per 32             nvfp4  E2M1, E4M3 per 16
+ * scale[o] is a float32 per output row as for integer weights (equal in all
+ * rows for a per-tensor scale; 1 for pure OCP MX).
+ *
+ * Activations are E4M3 codes with one float32 step per row, WITHOUT the
+ * rotation and signs of the integer quantizer:
+ *   step = max(max_k |x[k]|, 1e-12) / 448
+ *   code[k] = the E4M3 value nearest to x[k] / step, ties to the even code,
+ *             magnitudes limited to 448; zero is always the byte 0x00
+ * and   glint_gemm: out[t][o] = step[t] * sum_k v(a[t][k]) * W[o][k]
+ *
+ * The sum is a float32 (or wider) sum in any order, so results are held to a
+ * tolerance and not to the bit; glint_gemm_i32 refuses float codes.
+ *
+ * The activation's code type is passed where the integer functions take
+ * `bits`: glint_quant_upload(dev, NULL, cols, 0, GLINT_CODES_E4M3, out) (no
+ * signs, alpha unused) and glint_codes_alloc(dev, rows, cols,
+ * GLINT_CODES_E4M3, out). glint_codes_read and glint_codes_write then carry
+ * the E4M3 bytes. Every operation, block and graph that takes a quantizer
+ * and a weight takes float ones, as long as both are float: an integer
+ * weight with float codes, or the reverse, is an error.
+ *
+ * Reported by GLINT_FEATURE_FLOAT_CODES; the two symbols below are looked up
+ * together, and a library without them is used as before. */
+
+#define GLINT_FEATURE_FLOAT_CODES (1ull << 11) /* glint_features.flags */
+
+#define GLINT_CODES_E4M3 0x108u /* in place of `bits` for activation codes */
+
+/* Element grids. E4M3 and E5M2 are one byte per code (OCP 8-bit floats;
+ * NaN and infinity codes are refused). E2M1 is a nibble (sign, 2 exponent
+ * bits, 1 fraction bit: 0 .5 1 1.5 2 3 4 6), packed like 4-bit integers:
+ * element 2i in the low nibble, rows padded to a whole byte. */
+#define GLINT_ELEMENT_E4M3 1u
+#define GLINT_ELEMENT_E5M2 2u
+#define GLINT_ELEMENT_E2M1 3u
+
+/* Block scale types: one byte per block. E8M0 is 2^(byte - 127), 0xFF
+ * refused; E4M3 as above, not negative. */
+#define GLINT_SCALE_NONE 0u
+#define GLINT_SCALE_E8M0 1u
+#define GLINT_SCALE_E4M3 2u
+
+typedef struct glint_float_format {
+    uint32_t element;    /* GLINT_ELEMENT_* */
+    uint32_t scale_type; /* GLINT_SCALE_* */
+    uint32_t block;      /* inputs per block scale; 0 with GLINT_SCALE_NONE */
+    uint32_t reserved;   /* 0 */
+} glint_float_format;
+
+/* `block_scales` is [rows, ceil(cols / block)] bytes, or NULL with
+ * GLINT_SCALE_NONE. A backend may hold the weight in a wider type its
+ * hardware multiplies (glint_float8.h), but only one that holds every value
+ * exactly; it refuses a weight for which it has none. */
+int glint_weight_upload_float(glint_device* dev, const glint_float_format* format, const void* codes,
+                              const void* block_scales, uint64_t rows, uint64_t cols, const float* scale,
+                              glint_weight** out);
+
+typedef struct glint_float_support {
+    glint_float_format format;
+    uint32_t activation;   /* the code type it multiplies with: GLINT_CODES_E4M3 */
+    uint32_t weight_bits;  /* device memory per weight, as held */
+    uint32_t native;       /* 1: the matrix instruction takes E4M3 x E4M3; 0: a wider float */
+    float relative_rate;   /* as glint_precision.relative_rate, on the same scale; 0 if not measured */
+} glint_float_support;
+
+/* The weight formats this backend loads, up to `cap` of them into `list`
+ * (may be NULL with cap 0); *n is the full count. */
+int glint_get_float_formats(glint_device* dev, glint_float_support* list, uint32_t cap, uint32_t* n);
+
 #ifdef __cplusplus
 }
 #endif

@@ -38,6 +38,7 @@
 #include <omp.h>
 #endif
 #include "int8_kernels.hpp"
+#include "../glint_float8.h"
 
 namespace {
 
@@ -62,6 +63,7 @@ struct glint_weight {
     uint32_t bits = 8;
     std::vector<int8_t> codes; // [rows, cols], one code per byte
     std::vector<float> scale;  // [rows]
+    std::vector<uint16_t> half; // a float weight instead: fp16 [rows, cols]; bits is GLINT_CODES_E4M3 (what it multiplies with)
 };
 struct glint_quant {
     uint64_t cols = 0;
@@ -172,6 +174,30 @@ void gemm_blocks(const glint_codes* a, const glint_weight* w, const glint_device
                 for (; t < t1; t++) sink(t, o, dot_scalar(&a->codes[t * d], wr, d));
             }
         }
+}
+
+// The float GEMM: sum_k v(a[t][k]) * W[o][k] / scale[o], handed to `sink`. Weight rows are widened a block at a time.
+template <class Sink>
+void gemm_float(const glint_codes* a, const glint_weight* w, const glint_device* dev, Sink sink) {
+    const uint64_t T = a->rows, O = w->rows, d = w->cols;
+    float value[256];
+    for (int c = 0; c < 256; c++) value[c] = glf::e4m3_value(static_cast<uint8_t>(c));
+    std::vector<float> x(T * d);
+#pragma omp parallel for num_threads(dev->threads) if (T > 8)
+    for (int64_t t = 0; t < static_cast<int64_t>(T); t++)
+        for (uint64_t k = 0; k < d; k++) x[t * d + k] = value[static_cast<uint8_t>(a->codes[t * d + k])];
+    const uint64_t ob = std::max<uint64_t>(1, (64u << 10) / (4 * d)); // ~64 KiB of weights
+#pragma omp parallel num_threads(dev->threads)
+    {
+        std::vector<float> rows(ob * d);
+#pragma omp for schedule(dynamic, 1)
+        for (int64_t bo = 0; bo < static_cast<int64_t>((O + ob - 1) / ob); bo++) {
+            const uint64_t o0 = bo * ob, o1 = std::min(O, o0 + ob);
+            for (uint64_t i = 0; i < (o1 - o0) * d; i++) rows[i] = glf::fp16_value(w->half[o0 * d + i]);
+            for (uint64_t t = 0; t < T; t++)
+                for (uint64_t o = o0; o < o1; o++) sink(t, o, dot_f32(&x[t * d], &rows[(o - o0) * d], d));
+        }
+    }
 }
 
 bool mask_allows(const glint_mask* m, uint64_t i, uint64_t j) {
@@ -338,8 +364,43 @@ int glint_weight_upload(glint_device* dev, uint32_t bits, const void* codes, uin
 }
 void glint_weight_free(glint_device*, glint_weight* w) { delete w; }
 
+// Held as fp16, which every named format fits; the products are float32.
+int glint_weight_upload_float(glint_device* dev, const glint_float_format* format, const void* codes, const void* block_scales, uint64_t rows,
+                              uint64_t cols, const float* scale, glint_weight** out) {
+    if (!dev || !format || !codes || !scale || !out) return fail(dev, "glint_weight_upload_float: NULL argument");
+    GUARD_BEGIN
+    auto w = std::make_unique<glint_weight>();
+    w->rows = rows;
+    w->cols = cols;
+    w->bits = GLINT_CODES_E4M3;
+    const std::string bad = glf::widen(*format, codes, block_scales, rows, cols, scale, &w->half, &w->scale);
+    if (!bad.empty()) return fail(dev, "glint_weight_upload_float: " + bad);
+    *out = w.release();
+    return 0;
+    GUARD_END(dev)
+}
+
+int glint_get_float_formats(glint_device* dev, glint_float_support* list, uint32_t cap, uint32_t* n) {
+    if (!dev || !n || (cap && !list)) return fail(dev, "glint_get_float_formats: NULL argument");
+    std::vector<glint_float_support> mine;
+    for (const auto& f : {glf::FP8, glf::FP8_E5M2, glf::FP4, glf::MXFP8, glf::MXFP4, glf::NVFP4})
+        mine.push_back({f, GLINT_CODES_E4M3, 16, 0, 0.0f});
+    glf::list_formats(mine, list, cap, n);
+    return 0;
+}
+
 int glint_quant_upload(glint_device* dev, const int8_t* signs, uint64_t cols, float alpha, uint32_t bits,
                        glint_quant** out) {
+    if (dev && out && bits == GLINT_CODES_E4M3) {
+        if (signs) return fail(dev, "glint_quant_upload: E4M3 codes take no signs");
+        GUARD_BEGIN
+        auto* q = new glint_quant();
+        q->cols = cols;
+        q->bits = bits;
+        *out = q;
+        return 0;
+        GUARD_END(dev)
+    }
     if (!dev || !signs || !out) return fail(dev, "glint_quant_upload: NULL argument");
     if (bits != 8 && bits != 4) return fail(dev, "glint_quant_upload: bits must be 8 or 4");
     if (cols % BLOCK) return fail(dev, "glint_quant_upload: width must be a multiple of 128");
@@ -383,7 +444,7 @@ int glint_buffer_alloc_f32(glint_device* dev, uint64_t rows, uint64_t cols, glin
 
 int glint_codes_alloc(glint_device* dev, uint64_t rows, uint64_t cols, uint32_t bits, glint_codes** out) {
     if (!dev || !out) return fail(dev, "glint_codes_alloc: NULL argument");
-    if (bits != 8 && bits != 4) return fail(dev, "glint_codes_alloc: bits must be 8 or 4");
+    if (bits != 8 && bits != 4 && bits != GLINT_CODES_E4M3) return fail(dev, "glint_codes_alloc: bits must be 8, 4 or GLINT_CODES_E4M3");
     GUARD_BEGIN
     auto* c = new glint_codes();
     c->rows = rows;
@@ -416,9 +477,14 @@ int glint_codes_read(glint_device* dev, const glint_codes* c, int8_t* codes, flo
 }
 int glint_codes_write(glint_device* dev, glint_codes* c, const int8_t* codes, const float* step) {
     if (!dev || !c || !codes || !step) return fail(dev, "glint_codes_write: NULL argument");
-    const int lo = -(1 << (c->bits - 1)), hi = (1 << (c->bits - 1)) - 1;
-    for (uint64_t i = 0; i < c->codes.size(); i++)
-        if (codes[i] < lo || codes[i] > hi) return fail(dev, "glint_codes_write: code outside the buffer's width");
+    if (c->bits == GLINT_CODES_E4M3) {
+        for (uint64_t i = 0; i < c->codes.size(); i++)
+            if ((codes[i] & 0x7F) == 0x7F) return fail(dev, "glint_codes_write: an E4M3 code is a NaN");
+    } else {
+        const int lo = -(1 << (c->bits - 1)), hi = (1 << (c->bits - 1)) - 1;
+        for (uint64_t i = 0; i < c->codes.size(); i++)
+            if (codes[i] < lo || codes[i] > hi) return fail(dev, "glint_codes_write: code outside the buffer's width");
+    }
     std::memcpy(c->codes.data(), codes, c->codes.size());
     std::memcpy(c->step.data(), step, c->step.size() * 4);
     return 0;
@@ -467,6 +533,18 @@ int glint_quantize(glint_device* dev, const glint_buffer* x, const glint_quant* 
     const uint64_t T = x->rows, d = x->cols;
     if (q->cols != d) return fail(dev, "glint_quantize: quantizer width mismatch");
     if (out->rows != T || out->cols != d || out->bits != q->bits) return fail(dev, "glint_quantize: out shape or width mismatch");
+    if (q->bits == GLINT_CODES_E4M3) {
+#pragma omp parallel for num_threads(dev->threads) if (T > 8)
+        for (int64_t t = 0; t < static_cast<int64_t>(T); t++) {
+            const float* xr = &x->v[t * d];
+            float top = 1e-12f;
+            for (uint64_t k = 0; k < d; k++) top = std::max(top, std::fabs(xr[k]));
+            const float step = top / glf::E4M3_MAX;
+            out->step[t] = step;
+            for (uint64_t k = 0; k < d; k++) out->codes[t * d + k] = static_cast<int8_t>(glf::e4m3_code(xr[k] / step));
+        }
+        return 0;
+    }
     const float lo = -static_cast<float>(1 << (q->bits - 1)), hi = static_cast<float>((1 << (q->bits - 1)) - 1);
     const float norm = 1.0f / std::sqrt(static_cast<float>(BLOCK));
 #pragma omp parallel num_threads(dev->threads) if (T > 4)
@@ -502,6 +580,15 @@ int glint_gemm(glint_device* dev, const glint_codes* a, const glint_weight* w, g
     float* o = out->v.data();
     const float* step = a->step.data();
     const float* scale = w->scale.data();
+    if ((a->bits == GLINT_CODES_E4M3) != (w->bits == GLINT_CODES_E4M3)) return fail(dev, "glint_gemm: float codes need a float weight, integer codes an integer one");
+    if (w->bits == GLINT_CODES_E4M3) {
+        GUARD_BEGIN
+        gemm_float(a, w, dev, [=](uint64_t t, uint64_t r, float sum) {
+            o[t * O + r] = static_cast<float>(static_cast<double>(sum) * static_cast<double>(step[t]) * static_cast<double>(scale[r]));
+        });
+        return 0;
+        GUARD_END(dev)
+    }
     gemm_blocks(a, w, dev, [=](uint64_t t, uint64_t r, int32_t acc) {
         o[t * O + r] = static_cast<float>(static_cast<double>(acc) * static_cast<double>(step[t]) * static_cast<double>(scale[r]));
     });
@@ -511,6 +598,7 @@ int glint_gemm(glint_device* dev, const glint_codes* a, const glint_weight* w, g
 int glint_gemm_i32(glint_device* dev, const glint_codes* a, const glint_weight* w, int32_t* out) {
     if (!dev || !a || !w || !out) return fail(dev, "glint_gemm_i32: NULL argument");
     if (a->cols != w->cols) return fail(dev, "glint_gemm_i32: activation width does not match the weight");
+    if (a->bits == GLINT_CODES_E4M3 || w->bits == GLINT_CODES_E4M3) return fail(dev, "glint_gemm_i32: float codes have no integer sums");
     const uint64_t O = w->rows;
     gemm_blocks(a, w, dev, [=](uint64_t t, uint64_t r, int32_t acc) { out[t * O + r] = acc; });
     return 0;
@@ -771,12 +859,12 @@ int glint_get_features(glint_device* dev, glint_features* f) {
                        (1ull << GLINT_BLOCK_PLAIN_ATTENTION) | encoder_blocks;
     mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_GRAPH_FEATURES |
                  GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION | GLINT_FEATURE_GRAPH_POINTER_LAYERNORM | GLINT_FEATURE_GRAPH_TAPS |
-                 GLINT_FEATURE_UNGATED | GLINT_FEATURE_GRAPH_SCORER | GLINT_FEATURE_CAUSAL_F32;
+                 GLINT_FEATURE_UNGATED | GLINT_FEATURE_GRAPH_SCORER | GLINT_FEATURE_CAUSAL_F32 | GLINT_FEATURE_FLOAT_CODES;
     if (dev->report == 3 || dev->report == 4) { // nothing of the encoder section or the audio encoders'
         mine.feature_level = GLINT_ABI_FEATURE_LEVEL_3;
         mine.ops &= ~(encoder_ops | audio_ops);
         mine.block_kinds &= ~encoder_blocks;
-        mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_GRAPH_SCORER | GLINT_FEATURE_CAUSAL_F32);
+        mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_GRAPH_SCORER | GLINT_FEATURE_CAUSAL_F32 | GLINT_FEATURE_FLOAT_CODES);
     }
     if (dev->report == 3) { // "report=level2"
         mine.feature_level = GLINT_ABI_FEATURE_LEVEL_2;
