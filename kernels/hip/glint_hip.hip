@@ -1307,6 +1307,11 @@ int glint_graph_create_pointer(glint_device* dev, const glint_block* const*, uin
     if (out) *out = nullptr;
     return fail(dev, "glint_graph_create_pointer: the HIP backend serves at the block level; whole-forward is not implemented");
 }
+int glint_graph_create_pointer_layernorm(glint_device* dev, const glint_block* const*, uint64_t, const glint_tensor*, const glint_tensor*, float,
+                                         const glint_tensor*, const glint_tensor*, float, const glint_pointer*, glint_graph** out) {
+    if (out) *out = nullptr;
+    return fail(dev, "glint_graph_create_pointer_layernorm: the HIP backend serves at the block level; whole-forward is not implemented");
+}
 int glint_graph_run_pointer(glint_device* dev, const glint_graph*, const glint_pointer_request*, float*) {
     return fail(dev, "glint_graph_run_pointer: the HIP backend serves at the block level; whole-forward is not implemented");
 }

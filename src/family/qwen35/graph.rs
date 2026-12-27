@@ -21,9 +21,9 @@
 //! sequence, and how the final hidden state is read.
 
 use crate::backend::{
-    AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
-    BLOCK_GDN, DTYPE_BF16, DTYPE_F16, DTYPE_F32, FEATURE_BRANCH, FEATURE_FULL_ATTENTION, FEATURE_GRAPH_POINTER, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE,
-    OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_MASK_BRANCH, OP_POINTER_HEAD,
+    AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, HeadNorm, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
+    BLOCK_GDN, DTYPE_BF16, DTYPE_F16, DTYPE_F32, FEATURE_BRANCH, FEATURE_FULL_ATTENTION, FEATURE_GRAPH_POINTER, FEATURE_GRAPH_POINTER_LAYERNORM, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE,
+    OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_LAYERNORM, OP_MASK_BRANCH, OP_POINTER_HEAD,
 };
 use crate::d1q::{Manifest, SafeTensors};
 use crate::family::load::{CodesPool, Loader};
@@ -162,9 +162,17 @@ struct Head {
     wk: Tensor,
     bk: Tensor,
     scale: f32,
+    /// A layer norm (weight, bias) in front of the two linears (`ReadOut::Pointer { norm: true }`).
+    norm: Option<(Tensor, Tensor)>,
 }
 
+/// torch.nn.LayerNorm's default, which the heads with a layer norm keep.
+const HEAD_NORM_EPS: f32 = 1e-5;
+
 impl Head {
+    fn norm(&self) -> Option<HeadNorm<'_>> {
+        self.norm.as_ref().map(|(weight, bias)| HeadNorm { weight, bias, eps: HEAD_NORM_EPS })
+    }
     fn pointer(&self) -> Pointer<'_> {
         Pointer { wq: &self.wq, bq: &self.bq, wk: &self.wk, bk: &self.bk, scale: self.scale }
     }
@@ -173,8 +181,9 @@ impl Head {
 /// What reads the final hidden states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadOut {
-    /// A pointer head (the file's `pointer.*` tensors): option rows against a decide row.
-    Pointer,
+    /// A pointer head (the file's `pointer.*` tensors): option rows against a decide row, `norm` = behind a layer norm
+    /// of its own (`pointer.norm.*`).
+    Pointer { norm: bool },
     /// Logits of chosen vocabulary rows, the embedding being the head (`tie_word_embeddings`).
     Vocabulary,
     /// Logits of chosen rows of a separate head of this many rows (the file's `lm_head.weight`).
@@ -240,15 +249,18 @@ impl Drop for Model {
 /// What a level needs of a backend beyond feature level 1. Reading rows of
 /// the embedding (`glint_head`, `glint_graph_run`) is feature level 1.
 fn needs(level: Level, uses: &Use) -> Features {
-    let pointer = uses.read == ReadOut::Pointer;
+    let (pointer, norm) = match uses.read {
+        ReadOut::Pointer { norm } => (true, norm),
+        _ => (false, false),
+    };
     let when = |yes: bool, bit: u64| if yes { bit } else { 0 };
     let kinds = (1 << BLOCK_GDN) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
     let blocks = FEATURE_PRENORM | when(uses.full_attention, FEATURE_FULL_ATTENTION);
-    let head = when(pointer, OP_POINTER_HEAD);
+    let head = when(pointer, OP_POINTER_HEAD) | when(norm, OP_LAYERNORM);
     match level {
         Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | head, block_kinds: 0, flags: 0 },
         Level::Blocks => Features { level: 2, ops: head, block_kinds: kinds, flags: blocks },
-        Level::Graph => Features { level: 2, ops: 0, block_kinds: kinds, flags: blocks | when(pointer, FEATURE_GRAPH_POINTER) },
+        Level::Graph => Features { level: 2, ops: 0, block_kinds: kinds, flags: blocks | when(pointer, FEATURE_GRAPH_POINTER) | when(norm, FEATURE_GRAPH_POINTER_LAYERNORM) },
     }
 }
 
@@ -317,7 +329,11 @@ impl Model {
             _ => ld.float("embed_tokens.weight", spec.vocab, d)?,
         };
         let final_norm = ld.float("norm.weight", 1, d)?;
-        let head = if uses.read == ReadOut::Pointer {
+        let head = if let ReadOut::Pointer { norm } = uses.read {
+            // a file of the other kind would load and answer wrongly
+            if st.has("float.pointer.norm.weight") != norm {
+                bail!("the file has {} layer norm in front of its pointer head, and {} has {}", if norm { "no" } else { "a" }, uses.who, if norm { "one" } else { "none" });
+            }
             let dp = st.entry("float.pointer.q.weight")?.shape.first().copied().unwrap_or(0);
             if dp == 0 {
                 bail!("float.pointer.q.weight: no rows");
@@ -328,6 +344,7 @@ impl Model {
                 wk: ld.float("pointer.k.weight", dp, d)?,
                 bk: ld.float("pointer.k.bias", 1, dp)?,
                 scale: 1.0 / (dp as f32).sqrt(),
+                norm: if norm { Some((ld.float("pointer.norm.weight", 1, d)?, ld.float("pointer.norm.bias", 1, d)?)) } else { None },
             })
         } else {
             None
@@ -443,7 +460,7 @@ impl Model {
             }
             if level == Level::Graph {
                 graph = Some(match &head {
-                    Some(h) => dev.graph_pointer(&blocks, &embed, &final_norm, eps, &h.pointer())?,
+                    Some(h) => dev.graph_pointer(&blocks, &embed, &final_norm, eps, h.norm(), &h.pointer())?,
                     None => dev.graph(&blocks, &embed, &final_norm, eps)?,
                 });
             }
@@ -526,7 +543,7 @@ impl Model {
         }
         // the rows of `embed` to score: a separate head's follow the vocabulary's
         let head_rows: Vec<i32> = match (self.uses.read, ask) {
-            (ReadOut::Pointer, Ask::Options(_)) => Vec::new(),
+            (ReadOut::Pointer { .. }, Ask::Options(_)) => Vec::new(),
             (ReadOut::Vocabulary | ReadOut::Classes(_), Ask::Head(rows)) => {
                 let (first, n) = if let ReadOut::Classes(n) = self.uses.read { (s.vocab, n) } else { (0, s.vocab) };
                 if let Some(bad) = rows.iter().find(|r| **r < 0 || **r as usize >= n) {
@@ -575,7 +592,12 @@ impl Model {
             dev.gather(h, read, &picked)?;
             dev.rmsnorm(&picked, &self.final_norm, eps, None, &picked)?;
             match (ask, &self.head) {
-                (Ask::Options(counts), Some(head)) => dev.pointer_head(&picked, &head.pointer(), counts),
+                (Ask::Options(counts), Some(head)) => {
+                    if let Some(n) = head.norm() {
+                        dev.layernorm(&picked, n.weight, n.bias, n.eps, &picked)?;
+                    }
+                    dev.pointer_head(&picked, &head.pointer(), counts)
+                }
                 _ => dev.head(&picked, &self.embed, &head_rows),
             }
         };

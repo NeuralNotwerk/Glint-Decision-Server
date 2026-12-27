@@ -202,6 +202,10 @@ def cache_dir():
     """builds/cache for the plain model; builds/cache-<equalisation file's stem> for an equalised one (eq.pt -> cache-eq)."""
     return os.path.join(WORK, "builds", "cache-" + os.path.basename(EQ).rsplit(".", 1)[0] if EQ else "cache")
 
+def stats_path(gname):
+    """The calibration statistics of a GEMM input (../strands keeps them in a folder per pass)."""
+    return os.path.join(WORK, "stats", f"{gname}.pt")
+
 def cache_path(name, w, a): return os.path.join(cache_dir(), f"{name}.w{w}a{a}.pt")
 
 

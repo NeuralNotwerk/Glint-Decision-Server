@@ -37,6 +37,10 @@
 //!    same trunk, one causal pass over all questions, answers read from the
 //!    vocabulary logits before each field of a JSON skeleton).
 //!    `docs/intern.md`.
+//!  - `strands` (StrandsAgents/strands-decider-2B-hobson-v21 and the other
+//!    Qwen3.5 releases of that series: the pointer head of `decider4b` with a
+//!    layer norm in front, and a prompt and temperatures of their own).
+//!    `docs/strands.md`.
 //!
 //! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
 //! above but `d1` runs on, and what those families share (`docs/qwen35.md`).
@@ -52,6 +56,7 @@ pub mod intern;
 pub mod load;
 pub mod qwen35;
 pub mod sensenova;
+pub mod strands;
 
 use crate::backend::{Device, Quant, Weight};
 use crate::check::Tolerance;
@@ -204,7 +209,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 5] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern];
+static FAMILIES: [&dyn Family; 6] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -253,6 +258,7 @@ mod tests {
         assert!(e(&manifest(r#", "family": "d1""#), Some("other")).contains("not `other`"));
         assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider4b", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider4b");
+        assert_eq!(of(&manifest(r#", "family": "strands", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "strands");
         assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "sensenova", "arch": {"model_type": "sensenova_decision"}"#), None).unwrap().name(), "sensenova");
         assert!(e(&manifest(r#", "family": "sensenova", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));

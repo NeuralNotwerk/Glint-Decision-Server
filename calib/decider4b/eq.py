@@ -24,7 +24,7 @@ with torch.no_grad():
     for gname in order:
         g = groups[gname]; kind = gname.split(".")[1]; one = torch.ones(g.d)
         if base is not None and kind != "gdn_out": eq[gname] = base["d"][gname]; report[gname] = base["report"][gname]; continue
-        st = torch.load(os.path.join(dq.WORK, "stats", f"{gname}.pt")); x = d1q.rotate(st["samples"].float()[::4], one) * g.s      # rows in the model's own basis
+        st = torch.load(dq.stats_path(gname)); x = d1q.rotate(st["samples"].float()[::4], one) * g.s      # rows in the model's own basis
         Ws = [ql.lin.weight.detach().float() for ql in q.values() if ql.group is g]
         if kind == "gdn_in":       # the float gate matrix reads the same input
             la = dec.model.layers[int(gname.split(".")[0][1:])].linear_attn; Ws.append(torch.cat([la.in_proj_a.weight, la.in_proj_b.weight]).float())

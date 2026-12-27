@@ -328,6 +328,16 @@ void op_rmsnorm(Dev* d, const glint_buffer* x, const glint_tensor* w, float eps,
     d->run(pipe, {whole(x->b), whole(w->b), whole(res ? res->b : out->b), whole(out->b)}, &push, sizeof(push), x->rows);
 }
 
+// Layer normalisation in the working precision (the float32 form is glint_layernorm's alone).
+void op_layernorm(Dev* d, const glint_buffer* x, const glint_tensor* w, const glint_tensor* b, float eps, glint_buffer* out) {
+    if (!x->rows) return;
+    struct {
+        uint32_t cols;
+        float eps;
+    } push = {static_cast<uint32_t>(x->cols), eps};
+    d->run(d->p_layernorm, {whole(x->b), whole(w->b), whole(b->b), whole(out->b)}, &push, sizeof(push), x->rows);
+}
+
 void op_quantize(Dev* d, const glint_buffer* x, const glint_quant* q, glint_codes* out) {
     if (!x->rows) return;
     struct {
@@ -1485,6 +1495,9 @@ struct glint_graph {
     float eps;
     bool pointer = false;
     glint_pointer head{};
+    const glint_tensor* ln_weight = nullptr; // a layer norm in front of the pointer head, when the model has one
+    const glint_tensor* ln_bias = nullptr;
+    float ln_eps = 0;
 };
 
 namespace {
@@ -1821,7 +1834,7 @@ int glint_get_features(glint_device* dev, glint_features* f) {
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) |
                        (1ull << GLINT_BLOCK_GATED_ATTENTION);
     // no whole forward with features: requests with media are driven at the block level
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION | GLINT_FEATURE_GRAPH_POINTER_LAYERNORM;
     if (dev->chains_only) { // "branch=0": report single chains only (the host then sends one chain per question)
         mine.ops &= ~static_cast<uint64_t>(GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH);
         mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_BRANCH);
@@ -1950,6 +1963,19 @@ int glint_graph_create_pointer(glint_device* dev, const glint_block* const* bloc
     GUARD_END(dev)
 }
 
+int glint_graph_create_pointer_layernorm(glint_device* dev, const glint_block* const* blocks, uint64_t n_blocks, const glint_tensor* embed,
+                                         const glint_tensor* final_norm, float eps, const glint_tensor* ln_weight, const glint_tensor* ln_bias, float ln_eps,
+                                         const glint_pointer* head, glint_graph** out) {
+    if (!dev || !embed || !ln_weight || !ln_bias) return fail(dev, "glint_graph_create_pointer_layernorm: NULL argument");
+    if (ln_weight->rows * ln_weight->cols != embed->cols || ln_bias->rows * ln_bias->cols != embed->cols)
+        return fail(dev, "glint_graph_create_pointer_layernorm: weight and bias must be [1, d]");
+    if (glint_graph_create_pointer(dev, blocks, n_blocks, embed, final_norm, eps, head, out)) return -1;
+    (*out)->ln_weight = ln_weight;
+    (*out)->ln_bias = ln_bias;
+    (*out)->ln_eps = ln_eps;
+    return 0;
+}
+
 int glint_graph_run_pointer(glint_device* dev, const glint_graph* g, const glint_pointer_request* r, float* out) {
     if (!dev || !g || !r || !out || !r->ids || !r->rows || !r->counts) return fail(dev, "glint_graph_run_pointer: NULL argument");
     if (!g->pointer) return fail(dev, "glint_graph_run_pointer: the graph has no pointer head");
@@ -1981,6 +2007,7 @@ int glint_graph_run_pointer(glint_device* dev, const glint_graph* g, const glint
         op_rmsnorm(dev, x, g->final_norm, g->eps, nullptr, x);
     }
     if (const char* e = pointer_error(x, &g->head, r->counts, r->n_questions)) return fail(dev, std::string("glint_graph_run_pointer: ") + e);
+    if (g->ln_weight) op_layernorm(dev, x, g->ln_weight, g->ln_bias, g->ln_eps, x);
     op_pointer_head(dev, x, &g->head, r->counts, r->n_questions, out);
     dev->sync();
     return 0;
@@ -2025,7 +2052,7 @@ int glint_layernorm(glint_device* dev, const glint_buffer* x, const glint_tensor
         float eps;
     } push = {static_cast<uint32_t>(d), eps};
     if (kind) dev->run(dev->p_layernorm_w, {whole(x->b), whole(f32_of(weight)), whole(f32_of(bias)), whole(out->b)}, &push, sizeof(push), T);
-    else dev->run(dev->p_layernorm, {whole(x->b), whole(weight->b), whole(bias->b), whole(out->b)}, &push, sizeof(push), T);
+    else op_layernorm(dev, x, weight, bias, eps, out);
     dev->prof_end(ST_NORM);
     return 0;
     GUARD_END(dev)

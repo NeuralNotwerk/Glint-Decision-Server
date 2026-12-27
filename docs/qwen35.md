@@ -16,6 +16,7 @@ A family states how it uses the trunk in one `Use`:
 | Family | Attention | One request is | Read by |
 |---|---|---|---|
 | `decider4b` (Decider-4B, kev) | causal | one branched sequence | pointer head |
+| `strands` | causal | one or more branched sequences | pointer head behind a layer norm |
 | `decider` | causal | one branched sequence | vocabulary rows (option letters) |
 | `intern` | causal | one chain, every question in it | vocabulary rows (answer symbols) |
 | `sensenova` | every row sees every row | one chain a question | a head of 255 rows of its own |
@@ -54,6 +55,7 @@ and `Tokenizer::split_as_qwen2` gives the older ones:
 | Decider-4B | no | 5.16.1 | the file |
 | kev | no (the adapter's copy; its base's has) | 5.17.0 (its lock file) | the adapter's file |
 | decider-2b | no | any 5 | the older split (the same) |
+| strands-decider | no | 5.15 or later | the file |
 | Intern-Decision | yes | 5.14.1 | the older split |
 | SenseNova-Decision | yes | 5.13.1 | the older split |
 

@@ -217,6 +217,13 @@ void op_rmsnorm(glint_device * dev, const __half * x, const float * w, float eps
     launched("rmsnorm");
 }
 
+void op_layernorm(glint_device * dev, const __half * x, const float * w, const float * b, float eps, __half * out, uint64_t rows, uint64_t d) {
+    prof PF(dev, "layernorm");
+    if (!rows) return;
+    glv::layernorm_kernel<__half><<<blocks_for(rows, 256), 256>>>(x, w, b, eps, out, (int64_t) rows, (int) d);
+    launched("layernorm");
+}
+
 void op_quantize(glint_device * dev, const __half * x, const glint_quant * q, uint8_t * codes, float * step, uint64_t rows) {
     prof PF(dev, "quantize");
     if (!rows) return;
@@ -1095,7 +1102,7 @@ int glint_get_features(glint_device * dev, glint_features * f) {
                GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION);
     // no whole forward with features: requests with media are driven at the block level
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION | GLINT_FEATURE_GRAPH_POINTER_LAYERNORM;
     memcpy(f, &mine, mine.struct_size);
     return 0;
 }
@@ -1226,6 +1233,8 @@ struct glint_graph {
     float eps;
     bool pointer = false;
     glint_pointer head{};
+    const glint_tensor * ln_weight = nullptr, * ln_bias = nullptr;  // a layer norm in front of the pointer head, when the model has one
+    float ln_eps = 0;
 };
 // an output norm is optional (a pre-norm block has none); when there is one it must fit
 static bool norm_out_ok(const glint_tensor * n, uint64_t d) { return !n || (n->f && n->rows * n->cols == d); }
@@ -1462,6 +1471,17 @@ int glint_graph_create_pointer(glint_device * dev, const glint_block * const * b
     (*out)->head = *head;
     return 0;
 }
+int glint_graph_create_pointer_layernorm(glint_device * dev, const glint_block * const * blocks, uint64_t n_blocks, const glint_tensor * embed, const glint_tensor * final_norm,
+                                         float eps, const glint_tensor * ln_weight, const glint_tensor * ln_bias, float ln_eps, const glint_pointer * head, glint_graph ** out) {
+    if (!dev || !embed || !ln_weight || !ln_bias) return fail(dev, "glint_graph_create_pointer_layernorm: NULL argument");
+    if (ln_weight->rows * ln_weight->cols != embed->cols || ln_bias->rows * ln_bias->cols != embed->cols || !ln_weight->f || !ln_bias->f)
+        return fail(dev, "glint_graph_create_pointer_layernorm: weight and bias must be [1, d]");
+    if (glint_graph_create_pointer(dev, blocks, n_blocks, embed, final_norm, eps, head, out)) return -1;
+    (*out)->ln_weight = ln_weight;
+    (*out)->ln_bias = ln_bias;
+    (*out)->ln_eps = ln_eps;
+    return 0;
+}
 int glint_graph_load(glint_device * dev, const char *, glint_graph ** out) {
     if (out) *out = nullptr;
     return fail(dev, "cuda backend: no compiled-graph loader (it takes the model as blocks)");
@@ -1522,6 +1542,7 @@ int glint_graph_run_pointer(glint_device * dev, const glint_graph * g, const gli
         }
         op_gather(dev, h, r->rows, n, d, x);
         op_rmsnorm(dev, x, g->final_norm->f, g->eps, nullptr, x, n, d);
+        if (g->ln_weight) op_layernorm(dev, x, g->ln_weight->f, g->ln_bias->f, g->ln_eps, x, n, d);
         prof_report(dev, n);
         op_pointer_head(dev, x, n, d, &g->head, r->counts, r->n_questions, out);
         return 0;

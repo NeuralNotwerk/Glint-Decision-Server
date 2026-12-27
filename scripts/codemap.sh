@@ -24,6 +24,7 @@ map family-decider4b src --filter 'family::decider4b' -n 1
 map family-sensenova src --filter 'family::sensenova' -n 1
 map family-decider   src --filter 'family::decider::' -n 1
 map family-intern     src --filter 'family::intern' -n 1
+map family-strands   src --filter 'family::strands' -n 1
 map media            src --filter 'media::' -n 1
 map gpu              kernels/sycl kernels/hip kernels/cuda kernels/vulkan --rollup 100k
 map backend-cpu      kernels/cpu
