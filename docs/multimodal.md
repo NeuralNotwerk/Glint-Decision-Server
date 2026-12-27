@@ -822,7 +822,8 @@ the bottleneck for a real workload, then option 1 or 2 by the user's call.
 - `glint_graph_run_features` on the device backends: requests with media
   are driven at the block level there.
 - `text`, `number` without a range, `date`: the pointer read-out.
-- Audio (d1-2B has no audio encoder; the Omni checkpoints do).
+- Audio (d1-2B has no audio encoder; the Omni checkpoints do). A request that
+  carries any is refused by name; `docs/d1-omni.md`.
 - The colour conversion of video files against the release's own loader
   (section 3.6): no loader in the reference environment.
 - A memory limit on the FFmpeg process.
