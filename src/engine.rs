@@ -227,7 +227,7 @@ mod tests {
         let b = r.body();
         assert_eq!(b["error"]["type"], "exceed_context_size_error");
         assert_eq!((b["error"]["n_prompt_tokens"].as_u64(), b["error"]["n_ctx"].as_u64()), (Some(40000), Some(32768)));
-        // the phrase nkb's client recognises an over-long input by
+        // the phrase clients recognise an over-long input by
         assert!(b.to_string().contains("exceeds the available context size"));
         assert_eq!(Refusal::Failed(anyhow!("x")).status(), 500);
     }

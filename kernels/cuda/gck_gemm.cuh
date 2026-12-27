@@ -6,7 +6,10 @@
 // s8 x s8 through `mma.sync m16n8k32` and s4 x s4 through `mma.sync m16n8k64` (the long forms: the
 // short ones lose 13-15% of the rate on this card). One kernel serves both: a 4-bit operand is
 // packed nibbles, so a K step of 32 bytes is 32 codes at 8 bits or 64 at 4, and only the
-// instruction differs.
+// instruction differs. Float codes (glint_backend.h, "Float codes") are the third form of it:
+// `mma.sync m16n8k32 f32.e4m3.e4m3` takes the operands of the s8 form and adds into float32
+// registers, from sm_89 on. Ada has no 4-bit float product: a weight of any format is widened to
+// E4M3 bytes at upload, value for value (../glint_float8.h).
 //
 // Layout (private to this backend). Both operands are plain row-major bytes, a row padded with
 // zero codes to a multiple of 128 bytes (`row_bytes`): activations [T][kb], weights [O][kb]. A
@@ -40,14 +43,19 @@
 namespace gck {
 
 constexpr int BK = 128;  // bytes of K per stage: one shared-memory row
+constexpr int BS = 16;   // and of NVFP4 block scales: one per 16 of its 256 4-bit codes
+enum : int { E4M3 = 0x108, NVFP4 = 0x204 };  // the BITS of float codes (GLINT_CODES_*)
 
 // bytes of one packed row of `cols` codes at `bits`, padded to whole stages
 inline uint64_t row_bytes(uint64_t cols, uint32_t bits) {
-    const uint64_t b = bits == 8 ? cols : (cols + 1) / 2;
+    if (bits == NVFP4) return (cols + 2 * BK - 1) / (2 * BK) * (BK + BS);  // all codes, then all scales (gck_nvfp4.cuh)
+    const uint64_t b = bits != 4 ? cols : (cols + 1) / 2;
     return (b + BK - 1) / BK * BK;
 }
 
 enum : int { OUT_F16 = 0, OUT_I32 = 1 };
+template <int BITS> struct acc_of { typedef int type; };
+template <> struct acc_of<E4M3> { typedef float type; };
 
 struct gemm_args {
     const uint8_t * a;      // [T][kb]
@@ -78,10 +86,19 @@ template <int BITS> __device__ __forceinline__ void mma_int(int (&c)[4], const u
         asm volatile("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
                      : "+r"(c[0]), "+r"(c[1]), "+r"(c[2]), "+r"(c[3])
                      : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
+#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ < 900  // the host never lists the pair on later cards
     else
         asm volatile("mma.sync.aligned.m16n8k64.row.col.s32.s4.s4.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
                      : "+r"(c[0]), "+r"(c[1]), "+r"(c[2]), "+r"(c[3])
                      : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
+#endif
+}
+template <int BITS> __device__ __forceinline__ void mma_int(float (&c)[4], const unsigned (&a)[4], const unsigned (&b)[2]) {
+#if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 890
+    asm volatile("mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
+                 : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
+                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
+#endif
 }
 // where the 16-byte piece holding `byte` of row `row` sits in a stage
 __device__ __forceinline__ int sw(int row, int byte) { return row * BK + (byte ^ ((row & 7) << 4)); }
@@ -135,7 +152,7 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
     const int am = lane >> 3, a_row = (lane & 7) + ((am & 1) << 3), a_col = (am >> 1) * 16;
     const int b_row = (lane & 7) + ((lane >> 4) << 3), b_col = ((lane >> 3) & 1) * 16;
 
-    int acc[C::MT][C::MR][4];
+    typename acc_of<BITS>::type acc[C::MT][C::MR][4];
 #pragma unroll
     for (int mt = 0; mt < C::MT; ++mt)
 #pragma unroll
@@ -190,8 +207,8 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
 #pragma unroll
                 for (int mr = 0; mr < C::MR; ++mr) {
                     const int r = row0 + wrw * C::WROW + mr * 8 + c2;
-                    if (r < p.O) orow[r] = acc[mt][mr][2 * h];
-                    if (r + 1 < p.O) orow[r + 1] = acc[mt][mr][2 * h + 1];
+                    if (r < p.O) orow[r] = (int) acc[mt][mr][2 * h];
+                    if (r + 1 < p.O) orow[r + 1] = (int) acc[mt][mr][2 * h + 1];
                 }
             } else {
                 __half *    orow = static_cast<__half *>(p.out) + (int64_t) tk * p.ld;

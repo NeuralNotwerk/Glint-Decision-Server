@@ -233,6 +233,30 @@ levels, and at the graph level on CUDA and Vulkan (SYCL and HIP have none).
   two pairs); all ten questions concerned were within 0.03 of the boundary
   between two levels in float32. The hold was not raised for them.
 
+## The small-float builds
+
+2026-12-27, CPU backend. `fp8` and `mxfp4` were solved from the same kept
+statistics as `w8a8` (every code from GPTQ, none rounded), with FP8 E4M3
+activations. In both, 148 of 148 products are right at every level, within
+2.2e-6 of the exact sum. **Neither is accurate enough to serve.**
+
+| Held-out requests (545 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | File |
+|---|---|---|---|---|---|
+| `w8a8` | 0.0093 | 0.051 | 0.138 | 11 (2.0%) | 586 MB |
+| `fp8` | 0.0222 | 0.104 | 0.210 | 25 (4.6%) | 586 MB |
+| `mxfp4` | 0.0524 | 0.268 | 0.868 | 55 (10.1%) | 411 MB |
+
+- The loss is the format's, not the kernels'. The PyTorch simulation, on the
+  sample of 132 answers, is as far from float32: `w8a8` 0.0077, `fp8` 0.0184,
+  `mxfp4` 0.0533.
+- `fp8` repeats less well too. Its simulation against itself, with every product
+  input moved by a millionth, differs by 0.0195. `gds` against the simulation
+  is 0.0181 (`w8a8`: 0.0088), so inside that noise.
+- No mix of the two helps. On 114 answers from the calibration side, with one
+  kind of input in `mxfp4` and the rest in `fp8`: outputs of attention 0.0299,
+  inputs of the feed-forward 0.0358, its middle 0.0391, inputs of attention
+  0.0401. All of it in `fp8` is 0.0280, all in `mxfp4` 0.0571, `w8a8` 0.0088.
+
 ## Earlier results
 
 All on CPU, with synthetic requests. These show that the pieces fit together;
@@ -289,8 +313,8 @@ with CUDA, and all three with Vulkan; stages and blocks everywhere, the whole
 forward with CUDA and Vulkan). `backend_conformance` 21 of 21 and
 `laya_graph` 2 of 2. Golden sums 28 of 28 on the small `w8a8` model, 28 of 28
 on `w4a4` (not Vulkan, which has no 4-bit pair), 148 of 148 on the smoke
-build of the real model. `w4a8` is refused by name: no device backend has a
-kernel for that pair. A backend's levels give identical bytes.
+build of the real model. `w4a8` is refused by name on these four; Metal runs
+it on the small model. A backend's levels give identical bytes.
 
 The device backends hold activations in float16, so their distance from the
 simulation is compared with the simulation disturbed by float16 rounding (3e-4)
@@ -313,9 +337,29 @@ Neither says anything about the accuracy of a calibrated model.
 
 ## Not yet done
 
-- Only the 8-bit build exists: no equalised or 4-bit one.
+- No equalised build, and none in 4-bit integers. The small-float builds have not run on a card (the products alone have: `docs/builds-matrix.md`).
 - SYCL and HIP have no whole-forward level.
 - The siblings have not been converted or run.
 - `answer_holds` rests on the CPU and six card runs of one set of 545 answers.
 - Real requests with `score` questions or more than ten options: our traffic
   has none.
+
+## Builds: laya
+
+Written by `scripts/builds_matrix.py` from `docs/results/laya.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:laya -->
+Evaluated on 175 held-out real requests, 545 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0093 / 0.051 / 0.138, 11 changed; 317 tokens/s | **runs cleanly** (Arc Pro B70); 0.0087 / 0.041 / 0.086, 14 changed; 22,914 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0090 / 0.046 / 0.095, 11 changed; 37,285 tokens/s | **runs cleanly** (RTX 4090); 0.0090 / 0.051 / 0.106, 16 changed; 26,827 tokens/s | untested by us | **runs cleanly** (Arc Pro B70); 0.0087 / 0.044 / 0.072, 16 changed; 22,914 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0084 / 0.044 / 0.127, 12 changed; 26,188 tokens/s | **runs cleanly** (RTX 4090); 0.0088 / 0.045 / 0.067, 13 changed; 24,174 tokens/s | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built | not built |
+| mixed int4 / int8 | not built | not built | not built | not built | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
+| **fp8** | **runs, fails accuracy** (EPYC 7532, 8 threads of a busy host); 0.0222 / 0.104 / 0.210, 25 changed; 140 tokens/s | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| **mxfp4** | **runs, fails accuracy** (EPYC 7532, 8 threads of a busy host); 0.0524 / 0.268 / 0.868, 55 changed; 124 tokens/s | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built (decoded, not native) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not built (decoded, not native; kernel right on test data, no model run yet) | not built (native, untested by us) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: decoded, not native, and the Metal backend has no small-float products |
+<!-- /builds:laya -->

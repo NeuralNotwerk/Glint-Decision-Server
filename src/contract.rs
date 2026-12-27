@@ -40,6 +40,10 @@ pub enum Question {
     Box { instructions: String },
     /// Every instance of something in the request's one picture; `max` blocks are read.
     Boxes { instructions: String, max: Option<usize> },
+    /// The same as `Box` in the form of a release that answers with corners (SenseNova's `bbox`).
+    Bbox { instructions: String },
+    /// When something happens in the request's one video, `duration` seconds long: its start and end.
+    Span { instructions: String, duration: f64 },
 }
 
 /// Python's `round(x)` of a float: halves to the even neighbour.
@@ -64,14 +68,14 @@ impl Question {
             Question::Choice { criteria, .. } | Question::Multiple { criteria, .. } => criteria.len(),
             Question::Score { criteria, .. } => criteria.len(),
             Question::Estimate { .. } => self.grid().map_or(0, |g| g.2),
-            Question::Box { .. } | Question::Boxes { .. } => 0,
+            Question::Box { .. } | Question::Boxes { .. } | Question::Bbox { .. } | Question::Span { .. } => 0,
         }
     }
 
     /// A typed answer: read at its own slots, without the temperature, and
     /// answered in its own shape.
     pub fn typed(&self) -> bool {
-        matches!(self, Question::Multiple { .. } | Question::Estimate { .. } | Question::Box { .. } | Question::Boxes { .. })
+        matches!(self, Question::Multiple { .. } | Question::Estimate { .. } | Question::Box { .. } | Question::Boxes { .. } | Question::Bbox { .. } | Question::Span { .. })
     }
 
     /// An estimate's grid (low, high, size): `step` apart, 128 values at most.

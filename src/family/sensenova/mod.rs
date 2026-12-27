@@ -1,19 +1,28 @@
-//! SenseNova-Decision-4B: structured text requests, a Qwen3.5 trunk with
+//! SenseNova-Decision-4B: text, pictures or a video, a Qwen3.5 trunk with
 //! non-causal full attention and causal gated-delta-net recurrence (the
-//! shared `family::qwen35`), and a separate 255-row classification head.
+//! shared `family::qwen35`), a separate 255-row classification head, and
+//! heads that read a box or a time span from the hidden states at marker
+//! tokens (`locate`).
 
+pub mod locate;
 pub mod prompt;
+pub mod video;
 
 use super::qwen35::graph::{Ask, Model, ReadOut, Spec, Use};
+use super::qwen35::media::{Reader, Seen, Sight};
 use super::qwen35::softmax;
 use super::qwen35::tokenizer::Tokenizer;
-use super::{Family, Loaded, Prepared, Source, Text};
+use super::vision::{Bounds, Fit};
+use super::{Family, Loaded, Prepared, Source, Text, Visual};
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
 use crate::d1q::SafeTensors;
+use crate::media::decode::{Alpha, Look};
+use crate::media::{self, Item};
 use crate::model::{Level, LinearRef, Trace};
 use anyhow::{anyhow, Result};
-use prompt::Prompt;
+use locate::Heads;
+use prompt::{Footage, Prompt};
 use serde_json::{json, Map, Value};
 use std::sync::atomic::AtomicBool;
 
@@ -63,13 +72,22 @@ impl Family for SenseNova {
 
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let config = release_config(src)?;
-        Ok(Box::new(SenseNovaModel { model: Model::load(dev, file, spec(&config)?, level, uses(&config))? }))
+        let model = Model::load(dev, file, spec(&config)?, level, uses(&config))?;
+        let sight = Sight::load(dev, file, src, model.spec.hidden)?;
+        let heads = match (sight.takes_media(), src.vision) {
+            (Err(_), _) => None,
+            (Ok(()), Some(path)) => Some(Heads::load(&SafeTensors::open(path)?, model.spec.hidden)?),
+            (Ok(()), None) => Some(Heads::load(file, model.spec.hidden)?),
+        };
+        Ok(Box::new(SenseNovaModel { model, sight, heads }))
     }
 }
 
 pub struct SenseNovaText {
     pub prompt: Prompt<Tokenizer>,
     pub max_tokens: usize,
+    reader: Reader,
+    footage: video::Policy,
 }
 
 impl SenseNovaText {
@@ -97,37 +115,135 @@ impl SenseNovaText {
                 return Err(anyhow!("release codebook does not match the tokenizer at {code:?}"));
             }
         }
-        let prompt = Prompt::new(Tokenizer(tok), &ids, max_tokens)?;
-        Ok(SenseNovaText { prompt, max_tokens })
+        let tok = Tokenizer(tok);
+        let least = config["settings"]["image_min_tokens"].as_u64().ok_or_else(|| anyhow!("release config has no settings.image_min_tokens"))?;
+        let most = config["head"]["image_max_pixels"].as_u64().ok_or_else(|| anyhow!("release config has no head.image_max_pixels"))?;
+        let bounds = Bounds { image_pixels: (least as usize * 1024, most as usize), clip_marks: false, fit: Fit::Nearest, ..Bounds::QWEN35 };
+        let reader = Reader::new(&tok, bounds, true, None)?.opened(Look { upright: false, alpha: Alpha::Rgba });
+        let footage = video::Policy::from_config(&config["head"]["temporal"]["video_config"])?;
+        Ok(SenseNovaText { prompt: Prompt::new(tok, &ids, max_tokens)?, max_tokens, reader, footage })
+    }
+}
+
+/// A request's media, seen, and what its questions make of them.
+struct Read {
+    request: prompt::Request,
+    /// The request's pictures by number, or its one video.
+    seen: Vec<Visual>,
+}
+
+impl SenseNovaText {
+    /// The structured form: pictures under names, each seen once however often it is named.
+    fn structured(&self, body: &Value) -> Result<Read, Refusal> {
+        let request = prompt::parse_structured(body)?;
+        let sources: Vec<Value> = body["assets"].as_object().map(|m| m.values().cloned().collect()).unwrap_or_default();
+        let most = self.reader.limits.max_items;
+        let shown = request.asked.iter().map(|a| request.shared.len() + a.pictures.len()).max().unwrap_or(0);
+        if shown > most {
+            return Err(Refusal::Invalid(format!("a question of {shown} pictures; this server takes at most {most} a request")));
+        }
+        if let Some(other) = sources.iter().find(|s| s.get("type").is_some_and(|t| t != "image")) {
+            return Err(Refusal::Invalid(format!("Structured assets must be image objects, not {}", other["type"])));
+        }
+        let items = media::parse(&Map::from_iter([("images".to_string(), Value::Array(sources))]), &self.reader.limits)?;
+        let seen = items.iter().map(|item| {
+            if matches!(item, Item::Image(p) if p.width.max(p.height) > prompt::ASSET_SIDE) {
+                return Err(Refusal::Invalid(format!("Structured images must be at most {} pixels on each side", prompt::ASSET_SIDE)));
+            }
+            self.reader.see(&self.prompt.tok, item).map(|s| s.visual)
+        }).collect::<Result<_, Refusal>>()?;
+        Ok(Read { request, seen })
+    }
+
+    /// The native form: pictures, or one video, as lists.
+    fn native(&self, body: &Value) -> Result<Read, Refusal> {
+        let mut own = crate::contract::body_object(body)?.clone();
+        if let Some(one) = own.remove("image") {
+            if own.contains_key("images") {
+                return Err(Refusal::Invalid("Use image or images separately".into()));
+            }
+            own.insert("images".into(), Value::Array(vec![one]));
+        }
+        let items = if media::present(&own) { media::parse(&own, &self.reader.limits)? } else { Vec::new() };
+        let pictures = items.iter().filter(|i| matches!(i, Item::Image(_))).count();
+        match items.as_slice() {
+            [Item::Video(v)] => {
+                let (visual, prefix, duration) = self.footage.read(&self.reader.processor, v).map_err(|e| Refusal::Invalid(format!("video: {e}")))?;
+                self.reader.fits(&visual)?;
+                Ok(Read { request: prompt::parse_native(body, 0, Some(&Footage { prefix, duration }))?, seen: vec![visual] })
+            }
+            [Item::Clip(_)] => Err(Refusal::Invalid("this model takes a video as its frames, with \"timestamps\" and \"duration\" or \"fps\", not as a file: the release scales a file's frames in the decoder, in a way gds does not reproduce".into())),
+            items if pictures < items.len() => Err(Refusal::Invalid("Use an array of images or a single video per request".into())),
+            items => {
+                let request = prompt::parse_native(body, pictures, None)?;
+                let seen = items.iter().map(|i| self.reader.see(&self.prompt.tok, i).map(|Seen { visual, .. }| visual)).collect::<Result<_, Refusal>>()?;
+                Ok(Read { request, seen })
+            }
+        }
     }
 }
 
 impl Text for SenseNovaText {
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
-        let asked = prompt::parse(body)?;
-        let state = body.get("state").unwrap_or(&Value::Null);
-        let packed = self.prompt.pack(state, &asked)?;
-        let n = asked.len();
-        let questions = asked.into_iter().map(|a| (a.name, a.question)).collect();
+        let structured = prompt::is_structured(crate::contract::body_object(body)?);
+        let Read { request: prompt::Request { shared, asked }, seen } = if structured { self.structured(body)? } else { self.native(body)? };
+        let shared: Vec<usize> = if seen.iter().any(|v| v.kind == super::Kind::Video) { vec![0] } else { shared };
+        // a placeholder a picture, or a pair of a video's frames
+        let lengths = |k: usize| shared.iter().chain(&asked[k].pictures).flat_map(|i| seen[*i].frames.iter().map(|f| f.grid_h * f.grid_w / 4)).collect();
+        let packed = self.prompt.pack(&asked, lengths)?;
+        let mut visuals: Vec<Visual> = shared.iter().map(|i| seen[*i].clone()).collect();
+        for (k, a) in asked.iter().enumerate() {
+            visuals.extend(a.pictures.iter().map(|i| Visual { question: Some(k), ..seen[*i].clone() }));
+        }
         Ok(Prepared {
-            questions,
+            temperatures: vec![1.0; asked.len()],
+            questions: asked.into_iter().map(|a| (a.name, a.question)).collect(),
             sequences: packed.sequences,
             readouts: packed.readouts,
             slot_readouts: Vec::new(),
-            temperatures: vec![1.0; n],
             input_tokens: packed.input_tokens,
-            visuals: Vec::new(),
+            visuals,
         })
     }
     fn max_tokens(&self) -> usize { self.max_tokens }
-    fn limit_tokens(&mut self, n: usize) { self.max_tokens = self.max_tokens.min(n); }
+    fn limit_tokens(&mut self, n: usize) {
+        self.max_tokens = self.max_tokens.min(n);
+        self.prompt.max_tokens = self.prompt.max_tokens.min(n);
+        self.reader.limit_rows(n);
+    }
+    fn media(&mut self, limits: media::Limits) { self.reader.set(limits); }
+    fn capabilities(&self) -> Value {
+        let mut media = self.reader.capabilities();
+        let mut types = vec!["noul", "choice", "score"];
+        if media["served"] == true {
+            types.extend(["box", "bbox", "temporal_grounding"]);
+            media["video"] = json!({"forms": ["frames with timestamps and duration, or with fps"], "max_items": 1, "max_seconds": self.footage.max_seconds});
+            media["structured"] = json!({"assets": true, "max_side": prompt::ASSET_SIDE});
+        }
+        json!({"question_types": types, "max_tokens": self.max_tokens, "media": media})
+    }
     fn answer(&self, q: &Question, p: &[f64]) -> Value {
         let n = p.len();
         let mut best = 0;
         for i in 1..n {
             if p[i] > p[best] { best = i; }
         }
+        // what a localization question's two markers of one kind stand for, whichever way round they came
+        let span = |a: usize, b: usize| (p[a].min(p[b]), p[a].max(p[b]));
         match q {
+            Question::Box { .. } | Question::Bbox { .. } => {
+                let ((x1, x2), (y1, y2)) = (span(0, 2), span(1, 3));
+                if matches!(q, Question::Box { .. }) {
+                    return json!({"type": "box", "box": {"top": y1, "bottom": y2, "left": x1, "right": x2}, "confidence": p[4]});
+                }
+                json!({"type": "bbox", "image": 0, "coordinate_format": "normalized_xyxy", "bbox": {"x1": x1, "y1": y1, "x2": x2, "y2": y2},
+                    "confidence": p[4], "confidence_type": "predicted_iou"})
+            }
+            Question::Span { duration, .. } => {
+                let (from, to) = span(0, 1);
+                json!({"type": "temporal_grounding", "video": 0, "unit": "seconds", "duration": duration, "segment": [from * duration, to * duration],
+                    "normalized_segment": [from, to], "confidence": p[2], "confidence_type": "predicted_temporal_iou"})
+            }
             Question::Noul { .. } => {
                 let true_index = match q {
                     Question::Noul { criteria: Some(c), .. } => c.keys().position(|k| k == "true").unwrap_or(1),
@@ -164,21 +280,40 @@ impl Text for SenseNovaText {
     }
 }
 
-pub struct SenseNovaModel { pub model: Model }
+pub struct SenseNovaModel {
+    pub model: Model,
+    sight: Sight,
+    /// The localization heads, on a server that takes pictures.
+    heads: Option<Heads>,
+}
 
 impl Loaded for SenseNovaModel {
     fn level(&self) -> Level { self.model.level }
     fn device(&self) -> &Device { &self.model.dev }
     fn linear(&self, name: &str) -> Option<(&Weight, LinearRef, &Quant)> { self.model.linear(name) }
     fn linear_names(&self) -> Vec<String> { self.model.linear_names() }
+    fn takes_media(&self) -> Result<(), String> { self.sight.takes_media() }
+    fn vision_features(&self, prep: &Prepared, cancel: Option<&AtomicBool>) -> Result<Option<(usize, usize, Vec<f32>)>> { self.sight.values(prep, cancel) }
 
     fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, mut trace: Option<Trace>) -> Result<Vec<Vec<f64>>> {
+        let features = self.sight.features(prep, cancel)?;
         let mut out = Vec::with_capacity(prep.questions.len());
         for (k, seq) in prep.sequences.iter().enumerate() {
             let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
-            let slots = [seq.ends[0] as i32];
+            let own = self.sight.of_question(features.as_ref(), &prep.visuals, k)?;
+            let placed = match &own {
+                None => self.sight.place(features.as_ref(), prep, &seq.ids)?,
+                Some((features, visuals)) => self.sight.place_these(features.as_ref(), visuals, &seq.ids)?,
+            };
+            let slots: Vec<i32> = seq.slots[0].iter().map(|s| *s as i32).collect();
+            let trace = trace.as_mut().map(|t| &mut **t as Trace);
+            if matches!(prep.questions[k].1, Question::Box { .. } | Question::Bbox { .. } | Question::Span { .. }) {
+                let heads = self.heads.as_ref().ok_or_else(|| anyhow!("a localization question reached a model without its heads"))?;
+                out.push(heads.read(&self.model.forward_with(&ids, &slots, Ask::States, placed.as_ref(), cancel, trace)?)?);
+                continue;
+            }
             let tokens: Vec<i32> = prep.readouts[k].iter().flatten().map(|id| *id as i32).collect();
-            let logits = self.model.forward(&ids, None, &slots, Ask::Head(&tokens), cancel, trace.as_mut().map(|t| &mut **t as Trace))?;
+            let logits = self.model.forward_with(&ids, &slots, Ask::Head(&tokens), placed.as_ref(), cancel, trace)?;
             out.push(probabilities_of(&logits, &prep.readouts[k])?);
         }
         Ok(out)

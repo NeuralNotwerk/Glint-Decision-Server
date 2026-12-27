@@ -1,0 +1,184 @@
+{
+ "model": "Decider-4B",
+ "family": "decider4b",
+ "releases": [
+  {
+   "name": "Decider-4B",
+   "repo": "roudone/Decider-4B",
+   "parameters": 4207062528
+  }
+ ],
+ "doc": "docs/decider4b.md",
+ "evaluation": "853 answers of held-out real requests",
+ "reference": "the release in float32",
+ "builds": {
+  "w8a8": {
+   "simulation": {
+    "mean": 0.0211,
+    "p99": 0.091,
+    "max": 0.131,
+    "changed": 28
+   },
+   "source": "docs/decider4b.md"
+  },
+  "w8a8e": {
+   "simulation": {
+    "mean": 0.0131,
+    "p99": 0.056,
+    "max": 0.087,
+    "changed": 18
+   },
+   "source": "docs/decider4b.md",
+   "published": "NeuralNotwerk/Decider-4B-Glint-d1q"
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8e",
+   "column": "cpu",
+   "card": "EPYC 7532, 16 threads",
+   "verdict": "slow",
+   "against": "float32",
+   "mean": 0.0137,
+   "p99": 0.055,
+   "max": 0.086,
+   "changed": 25,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "w8a8e",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0134,
+   "p99": 0.059,
+   "max": 0.085,
+   "changed": 26,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "w8a8e",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0131,
+   "p99": 0.056,
+   "max": 0.081,
+   "changed": 16,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "w8a8e",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0129,
+   "p99": 0.059,
+   "max": 0.137,
+   "changed": 16,
+   "speed": "20.0 s for the 204 requests (178,326 tokens)",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0133,
+   "p99": 0.058,
+   "max": 0.111,
+   "changed": 14,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0141,
+   "p99": 0.061,
+   "max": 0.082,
+   "changed": 23,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0133,
+   "p99": 0.061,
+   "max": 0.105,
+   "changed": 18,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 16 threads",
+   "verdict": "slow",
+   "against": "float32",
+   "mean": 0.0207,
+   "p99": 0.083,
+   "max": 0.099,
+   "changed": 19,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "runs",
+   "against": "float32",
+   "speed": "35 / 329 / 1,160 ms at 161 / 2,326 / 7,966 tokens",
+   "note": "golden bit-exact; answers compared only with another float run",
+   "source": "kernels/hip/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "runs",
+   "against": "float32",
+   "speed": "25 / 213 / 868 ms at 150 / 2,230 / 7,780 tokens",
+   "note": "golden bit-exact; answers compared only with another float run",
+   "source": "kernels/cuda/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B50",
+   "verdict": "runs",
+   "against": "float32",
+   "speed": "1.3 s at 2,230 tokens",
+   "note": "golden bit-exact; answers compared only with another float run",
+   "source": "kernels/vulkan/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "runs",
+   "against": "float32",
+   "speed": "0.76 s at 2,230 tokens",
+   "note": "golden bit-exact; answers compared only with another float run",
+   "source": "kernels/vulkan/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "runs",
+   "against": "float32",
+   "speed": "0.67 s at 2,230 tokens",
+   "note": "golden bit-exact; answers compared only with another float run",
+   "source": "kernels/vulkan/README.md"
+  }
+ ]
+}

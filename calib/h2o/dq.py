@@ -59,15 +59,16 @@ class Inline:
 class Refused(ValueError): pass
 
 
-def refused_by_gds(body):
-    """What the release takes and gds does not serve (docs/h2o.md, "Not served"): a reason, or None."""
+def refused_by_gds(body, pictures=False):
+    """What the release takes and gds does not serve (docs/h2o.md, "Not served"), and pictures where a script has none: a
+    reason, or None."""
     if not isinstance(body, dict): return None
     kw = body.get("kwargs") if isinstance(body.get("kwargs"), dict) else {}
     if any(str(v).strip().lower() in ("causal", "one-way") for v in (body.get("attention_mode"), kw.get("attention_mode")) if v is not None): return "one-way reading"
     ro = kw["readout"].get("orders") if isinstance(kw.get("readout"), dict) else None
     if ro is not None and (isinstance(ro, bool) or ro != 1): return "readout orders"
     if kw.get("calibrator") not in (None, "residual") or kw.get("calhead") is False: return "calibrator override"
-    if "assets" in body: return "assets"
+    if "assets" in body and not pictures: return "assets"
     qs = body.get("questions")
     for q in qs.values() if isinstance(qs, dict) else []:
         if isinstance(q, dict) and q.get("type") == "noul" and (q.get("threshold") is not None or q.get("noul_threshold") is not None): return "threshold"
@@ -75,14 +76,17 @@ def refused_by_gds(body):
 
 
 class Engine:
-    """What the shim needs of its vLLM. `read` = f(token ids, label token ids) -> (log-probabilities, residual or None)."""
-    def __init__(self, model, tok, read):
-        self.model, self.tok, self._read, self.base, self.prompts = model, tok, read, "", []
+    """What the shim needs of its vLLM. `read` = f(token ids, label token ids) -> (log-probabilities, residual or None).
+    `pictures` = f(token ids, picture URLs, pixel budget) -> the ids with each picture's placeholder at its length."""
+    def __init__(self, model, tok, read, pictures=None):
+        self.model, self.tok, self._read, self.base, self.prompts, self.pictures = model, tok, read, "", [], pictures
     def tokenize(self, text): return self.tok.encode(text, add_special_tokens=False).ids
     def detokenize(self, ids): return self.tok.decode(ids, skip_special_tokens=False)
-    def _run(self, messages, ids, mode, capture):
+    def _run(self, messages, ids, mode, capture, max_pixels=0):
         if mode != "bidirectional": raise RuntimeError("one-way reads are not run here")
         sh = shim_module(); prompt = self.tokenize(sh.chat_text(messages))
+        urls = [p["image_url"]["url"] for m in messages for p in m["content"] if p["type"] == "image_url"]
+        if urls: prompt = self.pictures(prompt, urls, max_pixels)
         if len(prompt) >= MAX_MODEL_LEN: raise sh.Unprocessable("over the server's context limit")
         self.prompts.append((prompt, list(ids)))
         lp, res = self._read(prompt, list(ids))
@@ -93,12 +97,12 @@ class Engine:
         return lp, usage
     def read(self, messages, n, max_pixels=0, item_errors=(), attention_mode=None):
         sh = shim_module(); ids = [self.tokenize(c)[0] for c in sh.LETTERS[:n]]
-        lp, usage = self._run(messages, ids, attention_mode, True)
+        lp, usage = self._run(messages, ids, attention_mode, True, max_pixels)
         return sh.letter_logprobs(list(zip(sh.LETTERS, lp)), n), usage
     def read_wide(self, messages, groups, max_pixels=0, item_errors=(), attention_mode=None):
         # beyond 26 options the release's engine returns no residual: the calibration head does not apply
         sh = shim_module(); ids = [i for _, g in groups for i in g]
-        lp, usage = self._run(messages, ids, attention_mode, False)
+        lp, usage = self._run(messages, ids, attention_mode, False, max_pixels)
         return sh.wide_logprobs(dict(zip(ids, lp)), groups), usage
 
 
@@ -116,22 +120,23 @@ def gds_answer(a, descs):
 
 class Server:
     """The release's shim over an Engine, one contract per mode, as its main() builds them."""
-    def __init__(self, read):
-        sh = shim_module(); self.tok = tokenizer()
+    def __init__(self, read, pictures=None):
+        sh = shim_module(); self.pictures = pictures; self.tok = tokenizer()
         cfg = json.load(open(os.path.join(BUNDLE, "serve_config.json"))); images = "image" in cfg
         self.shims = {}
-        self.engine = Engine(cfg["model"], self.tok, read)
+        self.engine = Engine(cfg["model"], self.tok, read, pictures)
         for m in MODES:
             s = sh.Shim(sh.Contract(cfg, sh.mode_env(m, {"SHIM_CALHEAD_TRACE": "1"}, images)), self.engine)
             s.pool, s.ready, s.max_model_len = Inline(), True, MAX_MODEL_LEN
-            def no_images(): raise sh.Unprocessable("images are not served by gds")
-            s.check_images = no_images
+            def check_images():
+                if pictures is None: raise sh.Unprocessable("this script reads no pictures")
+            s.check_images = check_images
             self.shims[m] = s
         assert self.shims["aa"].c.attention_mode == "bidirectional" and self.shims["aa"].c.calhead is not None, "the shim did not take its two-way reading"
 
     def decide(self, body):
         """The handler's work for one request (h2o_lightning_shim.make_handler). Raises Refused."""
-        sh = shim_module(); why = refused_by_gds(body)
+        sh = shim_module(); why = refused_by_gds(body, self.pictures is not None)
         if why: raise Refused(why)
         self.engine.prompts = []
         try:

@@ -11,6 +11,8 @@
 //! By default the CPU reference backend is built and used. For another:
 //!   GLINT_TEST_BACKEND=/path/to/libglint_x.so [GLINT_TEST_BACKEND_OPT="k=v"] cargo test --release --test laya_graph
 
+mod common;
+
 use glint::backend::{Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
 use glint::family::laya::graph::{Model, Spec};
@@ -26,7 +28,7 @@ fn library() -> PathBuf {
     let out = root.join("target/backends-test");
     let status = std::process::Command::new("make").arg("-C").arg(root.join("kernels/cpu")).arg(format!("OUT={}", out.display())).status().expect("running make");
     assert!(status.success(), "building the CPU backend failed");
-    out.join("libglint_cpu.so")
+    out.join(format!("libglint_cpu{}", std::env::consts::DLL_SUFFIX))
 }
 
 fn options(extra: &str) -> String {
@@ -163,7 +165,13 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("tiny-laya.d1q.safetensors");
     write_model(&path);
-    let st = SafeTensors::open(&path).unwrap();
+    for (build, st) in common::builds(&Device::open(&library(), &options("")).unwrap(), &path) {
+        println!("{build}");
+        levels_and_ways_agree(&st);
+    }
+}
+
+fn levels_and_ways_agree(st: &SafeTensors) {
 
     // questions of 40, 9 and 71 tokens (the window is 8 each way), of types noul, choice, score
     let bounds = [(0usize, 40usize, 2i32), (40, 49, 0), (49, 120, 1)];
@@ -195,7 +203,7 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
         if caps.flags & flag == 0 {
             continue;
         }
-        let m = match Model::load(&dev, &st, spec(), Some(level), true) {
+        let m = match Model::load(&dev, st, spec(), Some(level), true) {
             Ok(m) => m,
             // a backend may offer a level for other families only; the refusal has to say what is missing
             Err(e) => {
@@ -226,7 +234,7 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
     if std::env::var_os("GLINT_TEST_BACKEND").is_none() {
         assert_eq!(ran, [(Level::Stages, true), (Level::Blocks, true), (Level::Graph, true)]);
         // a question changes nothing in another's answer, and its type and its far tokens change its own
-        let m = Model::load(&dev, &st, spec(), None, true).unwrap();
+        let m = Model::load(&dev, st, spec(), None, true).unwrap();
         let mut other = ids.clone();
         other[118] = (other[118] + 1) % 64;
         let moved = m.forward(&other, &types, Some(&group), &all, None, None).unwrap();
@@ -239,7 +247,7 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
         // a backend that lists no branches is driven one question at a time
         let chains = Device::open(&library(), &options("report=chains")).unwrap();
         for level in [Level::Stages, Level::Blocks, Level::Graph] {
-            let m = Model::load(&chains, &st, spec(), Some(level), true).unwrap();
+            let m = Model::load(&chains, st, spec(), Some(level), true).unwrap();
             assert!(!m.packed);
             assert_eq!(&by_rows(&m), want);
         }
@@ -249,7 +257,7 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
             // a level 1 backend misses the float operations around the blocks before the blocks
             let blocks = if report == "level1" { "glint_" } else { "GLINT_BLOCK_ENCODER_" };
             for (level, what) in [(None, "the laya family"), (Some(Level::Stages), "glint_activate"), (Some(Level::Blocks), blocks), (Some(Level::Graph), "GLINT_BLOCK_ENCODER_")] {
-                let why = format!("{:#}", Model::load(&old, &st, spec(), level, true).err().expect("this backend cannot run this model"));
+                let why = format!("{:#}", Model::load(&old, st, spec(), level, true).err().expect("this backend cannot run this model"));
                 assert!(why.contains("does not implement") && why.contains(what) && why.contains("laya"), "{report}: {why}");
             }
         }

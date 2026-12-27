@@ -7,9 +7,10 @@ description: >
   existing model family or needs a new one, port the prompt token for token, build the layer graph
   on the backend ABI (extending the ABI append-only when the model needs an operation no backend
   has), develop each new operation on every supported architecture (CPU, Intel SYCL, AMD HIP,
-  NVIDIA CUDA, Vulkan), convert the weights to each build type (calibrated 8-bit, equalised 8-bit,
-  mixed and full 4-bit, 8-bit float; never rounded), and run the test procedure that proves each
-  build on each backend and card. Use when asked to "add a model to glint", "support <model> in
+  NVIDIA CUDA, Vulkan, Metal), convert the weights to every number format (8-bit and 4-bit integer,
+  FP8, MXFP8, MXFP4, NVFP4; each calibrated, never rounded), and run the test procedure that proves
+  each build on each backend and card. A model is accepted only when every format is supported on
+  every hardware backend. Use when asked to "add a model to glint", "support <model> in
   gds", "port <decision model> to glint", "add a model family", to convert a model to another build
   type, to bring a family up on another backend, or to test a build across the backends.
 ---
@@ -29,7 +30,9 @@ The table lists the families that differ in shape; read the closest one before w
 | `d1` | LiquidAI d1 / LFM3 | non-causal convolution + set-attention trunk, answers from vocabulary logits | `src/family/d1/`, `calib/*.py` |
 | `decider4b` | roudone/Decider-4B | causal Qwen3.5 trunk (gated delta net + gated attention), pointer-head read-out | `src/family/decider4b/`, `calib/decider4b/`, `docs/decider4b.md` |
 | `sensenova`, `pplx` | sensenova/SenseNova-Decision-4B, perplexity-ai/pplx-decider-flash-v1.3 | the same trunk with two-way attention, read by a separate class head | `src/family/qwen35/`, `src/family/pplx/`, `docs/qwen35.md` |
-| `laya` (in progress) | convaiinnovations/laya | ModernBERT encoder, a biased transformer head, scorer at each option's mask; nothing shared between questions | `src/family/laya/`, `calib/laya/` |
+| `lfm2` | LiquidAI/d1-3B | causal LFM2.5 convolutions and attention, d1's question text, a request as one branched sequence | `src/family/lfm2/`, `calib/lfm2/`, `docs/lfm2.md` |
+| `nemotron` | nvidia/NVIDIA-Nemotron-3.5-Decision-8B | Ministral-3 trunk read two ways, one sequence a question | `src/family/nemotron/`, `calib/nemotron/`, `docs/nemotron.md` |
+| `laya` | convaiinnovations/laya | ModernBERT encoder, a biased transformer head, scorer at each option's mask; nothing shared between questions | `src/family/laya/`, `calib/laya/`, `docs/laya.md` |
 
 `docs/decider4b.md` is the record of the second family being added and is the template for the
 document this job ends with.
@@ -41,6 +44,58 @@ Three reference files hold the detail. Read each before the step that uses it:
 | `references/backends.md` | step 4 (an operation no backend has) and step 8: what each architecture is, how to build, run and extend it |
 | `references/builds.md` | step 5: every build type, how to convert to it, which backend can run it |
 | `references/testing.md` | steps 6 to 8: every test, its command, what passing means, and the order to run them |
+
+## Acceptance: all hardware, all number formats
+
+**A model is not accepted into Glint until it is supported on every hardware backend in every
+number format.** Until then it is "in progress": it may sit on a branch or on `main` marked so, but
+it is not listed as supported, not announced, and its repository on Hugging Face is not presented
+as complete.
+
+- **Every backend:** CPU, Intel SYCL, AMD HIP, NVIDIA CUDA, Vulkan (on each vendor) and Metal.
+- **Every format:** 8-bit integer; 4-bit integer (the 4 x 4 mix, and 4-bit weights under 8-bit
+  activations); FP8; MXFP8; MXFP4; NVFP4.
+- **Every format is calibrated.** Each has its own solve from the kept calibration statistics:
+  codes and scale multipliers together. Never round, and never convert one format's result into
+  another.
+- **Supported means:** a calibrated build of that format, served by that backend, bit-exact where
+  the format has an exact check, run on the card, and compared with float32 over the whole
+  evaluation set with the figures recorded.
+- **The CPU backend runs every format, with no exception.** It is the reference every device
+  kernel is judged against, so it needs a kernel for each format however slow: NVFP4 included,
+  weights and activations. A format is not added to any device backend before the CPU has it. On
+  the CPU a missing cell is never a hardware limit; it is unfinished work.
+- **The only cells that may be anything else** are the ones `docs/builds-matrix.md` records as
+  impossible or untestable for the hardware itself, not for the model: a format the hardware has no
+  way to run even decoded, and hardware nobody here has (NVFP4's native path needs an NVIDIA
+  Blackwell card: there the kernel must compile, and `docs/testing-nvfp4-blackwell.md` must cover
+  the model so that a tester can prove it). Where hardware lacks a native type, the decoded path
+  counts and must be proven.
+- **A calibrated build that scores poorly is still built, served and published.** Full 4-bit is
+  the usual case. Accuracy is reported, not used as a gate on existence: the file goes into the
+  model's repository with its measured distance from float32 and the share of decisions changed
+  stated plainly in the card table and in the matrix ("outside limits: mean ..., ... % changed"),
+  never hidden and never described as passing. Do not loosen a limit to make it read better.
+  Before settling for a poor figure, do the work: keep the sensitive layers at a wider format and
+  publish that mix as well, equalise, change the activation format or the scale layout; record
+  every attempt. What is never published is a file that was not calibrated, or one the backend
+  computes wrongly (an exact check that fails is a bug, not a quality level).
+- **The publishing line is 10% of answers changed.** A calibrated build that changes fewer than
+  10% of the evaluation set's answers against float32 is published, whatever its other figures.
+  One at 10% or more is not published as it stands: do the rescue work above to bring a mix of it
+  under the line, and if nothing does, record the best figure in the card table as "not included:
+  ... % changed" and ask the owner. Count answers changed over the whole evaluation set, and state
+  the count and the set size beside the percentage. **A build that rides the line is published:**
+  if any run of it (CPU, the simulation, or any backend and card) is under 10%, it goes up, and its
+  card reports the worst figure seen on any run, not the best.
+- **Media is part of the model.** If the release takes pictures, video or audio, the towers are
+  served and proven on every backend too.
+- **Publishing:** one Hugging Face repository per model, one `.safetensors` file per format, a
+  card table generated from the same results as the README matrix. Every calibrated format goes
+  up, each with its accuracy, whether inside the limits or not.
+
+Plan for this from step 1: keep the per-layer calibration statistics (every other format is solved
+from them), and budget card time for every format, not only the first.
 
 ## Rules that hold throughout
 
@@ -284,7 +339,9 @@ Otherwise: `src/family/<family>/graph.rs`, implementing `Loaded`, and `mod.rs` i
 
 ## Step 5: convert the weights
 
-The 8-bit integer build comes first and must be accepted before any other type is attempted.
+The 8-bit integer build comes first and must be judged before any other type is attempted. Every other
+format is then required, not optional (see "Acceptance"). Keep the calibration statistics: each
+format is solved from them.
 `references/builds.md` has every build type, its conversion commands and where it can run.
 
 `calib/<family>/`, following `calib/decider4b/` (`calibrate.py`, `build.py`, `pack.py`,
@@ -324,9 +381,10 @@ change. Also measure how often the float32 model itself sits near the decision t
 that is undecided on many prompts will change decisions under any 8-bit build, and no arithmetic
 fixes that.
 
-The other types (equalised 8-bit, mixed 4-bit, full 4-bit, 8-bit float) come after the 8-bit
-build is accepted, each calibrated, each judged on the whole evaluation set. A build that fails
-accuracy is recorded as failed, not shipped.
+The other types (equalised 8-bit, mixed 4-bit, full 4-bit, 4-bit weights under 8-bit activations, the
+small floats) come after the 8-bit build has been judged, each calibrated, each judged on the whole
+evaluation set. A build outside the limits is published with its figures, as "Acceptance" says. Never
+published: an uncalibrated file, and one whose products a backend gets wrong.
 
 ## Step 6: prove it on the CPU backend
 
@@ -383,7 +441,9 @@ hot-remove a device. Take a production service down only with the owner's agreem
 
 - `docs/<family>.md`: the model, request to tokens, the trunk, the read-out, integer and float
   parts, ABI needs per level, calibration, results, and what is not served.
-- `README.md`: the family in "Model families", its rows in the state and results tables.
+- `README.md`: the family's row in "Model families", its file in "Converted models". The support matrix comes
+  from `docs/results/<model>.json` through `scripts/builds_matrix.py`; never edit it by hand.
+- `scripts/codemap.sh` and `AGENTS.md`: a map of the family.
 - Each backend's README: its results for this family on each card.
 - The module comment in `src/family/mod.rs`.
 - Commit by explicit path. Never add model files, calibration or evaluation data, or anything
@@ -395,9 +455,16 @@ hot-remove a device. Take a production service down only with the owner's agreem
 - [ ] `gds tokens --expect` passes on real and corner-case requests.
 - [ ] `cargo test --release` passes, including the new conformance cases and the graph test.
 - [ ] Every code solved by GPTQ; pack read-back matches.
-- [ ] Every new operation implemented on CPU, SYCL, HIP, CUDA and Vulkan, or the backend's README
-      says it is missing and `gds` refuses the family there.
-- [ ] Every build type attempted is recorded with its verdict, passed or failed.
+- [ ] Every new operation implemented and proven on CPU, SYCL, HIP, CUDA, Vulkan and Metal.
+- [ ] Every number format (8-bit integer, both 4-bit integer forms, FP8, MXFP8, MXFP4, NVFP4) has
+      a calibrated build that runs correctly on every backend, native or decoded, with its accuracy
+      against float32 recorded, inside the limits or not. The only other cells are the hardware
+      limits recorded in `docs/builds-matrix.md`.
+- [ ] Every build attempted is recorded with its verdict, passed or failed, in
+      `docs/results/<model>.json`; the README matrix is regenerated and shows no gap for this model.
+- [ ] Pictures, video and audio, where the release takes them, proven on every backend.
+- [ ] Calibration statistics kept.
+- [ ] One staged folder for the model: one file per format, card table, recipe.
 - [ ] `gds check --golden` passes on CPU at every level, and on every backend and card claimed.
 - [ ] Whole evaluation set judged against float32 and against the Python simulation on each.
 - [ ] Family holds set from this family's own measured distance.

@@ -4,7 +4,8 @@ d1-3B is LiquidAI's decision model on the LFM2.5 trunk (base
 `LiquidAI/LFM2.5-VL-3B`). It answers the same questions as d1-2B (`noul`,
 `choice`, `score`) with the same words in the prompt, but its trunk is a
 generation older than the LFM3 one the `d1` family runs, and it reads a
-request differently. Only text is served here.
+request differently. Pictures are read when the server has the vision file
+(`--vision`, `docs/multimodal.md`).
 
 ## Licence
 
@@ -57,6 +58,13 @@ question is d1's, and the code is shared (`d1::prompt::Prompt`). What differs fr
 
 `gds tokens --family lfm2 --expect` holds the Rust prompt to the release's own
 runner (`calib/lfm2/tokens_ref.py`).
+
+Pictures head the user turn (`src/family/lfm2/picture.rs`): one of up to 524,288
+pixels as 64 to 256 tokens, a larger one as 2 to 10 tiles of 256 tokens, each
+after a token naming its row and column, and the whole once more.
+`calib/lfm2/media_ref.py` holds tokens and pixels to the release's runner. A
+picture so long that one piece is over 1,024 patches is refused, as the
+release's processor fails on it.
 
 Deliberate differences from the release: a `score` answers the median level,
 as for every family (the release returns the expected level; the
@@ -246,7 +254,26 @@ float16 rounding (3e-4) at every norm:
 
 - No equalised 8-bit build script for this family; the plain build did not need one.
 - No 4-bit or mixed build of the real model.
-- Pictures are refused; the release accepts them.
 - As for d1, `gds` refuses a question whose `instructions` are not text and a
   description of an option that is neither text nor null; the release writes
   them as JSON.
+
+## Builds: d1-3B
+
+Written by `scripts/builds_matrix.py` from `docs/results/d1-3b.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:d1-3b -->
+Evaluated on 85 held-out real requests, 259 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0062 / 0.040 / 0.073, 2 changed; 126 tokens/s | **runs cleanly** (Arc Pro B70); 0.0068 / 0.059 / 0.068, 5 changed; 13,320 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0068 / 0.032 / 0.067, 3 changed; 20,163 tokens/s | **runs cleanly** (RTX 4090); 0.0064 / 0.044 / 0.063, 2 changed; 16,776 tokens/s | untested by us | **runs cleanly** (Arc Pro B70); 0.0059 / 0.037 / 0.057, 3 changed; 5,738 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0066 / 0.044 / 0.060, 2 changed; 8,687 tokens/s | **runs cleanly** (RTX 4090); 0.0059 / 0.033 / 0.036, 5 changed; 6,071 tokens/s | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built | not built |
+| mixed int4 / int8 | not built | not built | not built | not built | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built (decoded, not native) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not built (decoded, not native; kernel right on test data, no model run yet) | not built (native, untested by us) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: decoded, not native, and the Metal backend has no small-float products |
+<!-- /builds:d1-3b -->

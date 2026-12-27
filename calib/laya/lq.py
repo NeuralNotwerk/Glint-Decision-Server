@@ -13,7 +13,7 @@ import json, math, os, sys, time
 import torch, torch.nn as nn, torch.nn.functional as F
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import d1q  # noqa: E402  the format: rotation, quantizer, GPTQ
+import d1q, formats  # noqa: E402  the format: rotation, quantizer, GPTQ
 
 WORK = os.environ.get("LQ_WORK", "/work")
 BUNDLE = os.path.normpath(os.environ.get("LQ_BUNDLE", "."))
@@ -181,14 +181,16 @@ class Group(d1q.Group):
 class QLinear(nn.Module):
     """A linear as an integer GEMM plus its float bias. group.mode: off (the float linear), collect, quant."""
     def __init__(self, lin, group, name): super().__init__(); self.lin, self.group, self.name, self.qweight, self.bias = lin, group, name, None, lin.bias
-    def rotated(self): return d1q.rotate_weight(self.group.pad(self.lin.weight.detach().float()), self.group.s)
+    def weight(self): return self.group.pad(self.lin.weight.detach().float())
+    def rotated(self): return d1q.rotate_weight(self.weight(), self.group.s)
     def forward(self, x):
         g = self.group
         if g.mode == "off": return self.lin(x)
         if g.mode == "collect": g.collect(x); return self.lin(x)
-        xr = d1q.rotate(g.pad(x), g.s)
-        if g.bits: codes, step = d1q.quant_rows(xr, g.alpha, g.bits); xr = codes * step
-        return F.linear(xr, self.rotated() if self.qweight is None else self.qweight, self.bias)
+        x = g.pad(x)
+        if g.bits: _, step, codes = formats.encode(g, x); xr = codes * step
+        else: xr = x if g.plain else d1q.rotate(x, g.s)
+        return F.linear(xr, (self.weight() if g.plain else self.rotated()) if self.qweight is None else self.qweight, self.bias)
 
 
 def wrap(m):
@@ -222,23 +224,22 @@ def install(q, groups, cfg, act_float="", weight_float=""):
     import re
     for ql in q.values():
         g = ql.group; w, a = choose(cfg, g.name); c = torch.load(cache_path(ql.name, w, a))
-        g.mode, g.bits, g.alpha = "quant", None if act_float and re.search(act_float, g.name) else a, c["alpha"]
-        if not (weight_float and re.search(weight_float, g.name)):
-            ql.codes, ql.scale = c["codes"], c["scale"]; ql.qweight = c["codes"].float() * c["scale"][:, None]; ql.lin = None
+        if act_float and re.search(act_float, g.name): a = None
+        if weight_float and re.search(weight_float, g.name): formats.setup(g, w, a, c["alpha"])
+        else: formats.install(ql, w, a, c, keep=True)
 
 
-def container_linears(name, codes, scale):
-    """[(container name, codes, scale)] of one calibrated matrix. The gated feed-forward matrix Wi [2n, d] becomes
+def container_linears(name, c):
+    """[(container name, solved entry)] of one calibrated matrix. The gated feed-forward matrix Wi [2n, d] becomes
     `mlp.act` (the GELU half) and `mlp.gate`, each with rows of zero codes added up to the padded width of Wo's input:
     an exact zero, which GELU and the gate leave a zero."""
-    def grow(c, s):
-        n = pad128(c.shape[0]) - c.shape[0]
-        return (torch.cat([c, c.new_zeros(n, c.shape[1])]), torch.cat([s, s.new_ones(n)])) if n else (c, s)
+    def grow(c):
+        m = c["codes"].shape[0]; n = pad128(m) - m; fill = {"codes": 0, "scale": 1, "block_scale": 1}      # a zero row's block scales: any value
+        return {**c, **{k: torch.cat([c[k], c[k].new_full((n, *c[k].shape[1:]), v)]) for k, v in fill.items() if k in c}} if n else c
     if name.endswith("mlp.Wi"):
-        n = codes.shape[0] // 2
-        return [(name.replace("Wi", half), *grow(codes[o:o + n], scale[o:o + n])) for half, o in (("act", 0), ("gate", n))]
-    if name.endswith("linear1"): return [(name, *grow(codes, scale))]
-    return [(name, codes, scale)]
+        n = c["codes"].shape[0] // 2
+        return [(name.replace("Wi", half), grow(formats.rows_of(c, slice(o, o + n)))) for half, o in (("act", 0), ("gate", n))]
+    return [(name, grow(c) if name.endswith("linear1") else c)]
 
 
 def best_alpha(samples, bits):

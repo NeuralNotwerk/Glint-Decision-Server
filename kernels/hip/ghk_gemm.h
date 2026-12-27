@@ -1,4 +1,4 @@
-// ghk_gemm.h: the integer product for AMD RDNA4 (gfx12, wave32), s8 x s8 and s4 x s4.
+// ghk_gemm.h: the product of codes for AMD RDNA4 (gfx12, wave32): s8 x s8, s4 x s4, and E4M3 x E4M3.
 //
 //   acc[t][o] = sum_k a[t][k] * w[o][k]      exact int32 over the whole K
 //   y[t][o]   = fp16( float(acc) * (scale[o] * step[t]) )        (or the int32 sums themselves)
@@ -9,8 +9,13 @@
 // matrix" below is the codes row-major, one code per byte (s8) or two nibbles per byte, low nibble
 // first (s4), which is how the d1q file and the quantizer store them.
 //
+// Float codes (glint_backend.h, "Float codes") are the same kernel once more: v_wmma_f32_16x16x16_fp8_fp8
+// takes the operands of the iu8 form (the same fragments, the same rate) and adds into float32, so the
+// accumulators are floats and the sum is right to rounding instead of exact. RDNA4 has no 4-bit float
+// product: a weight of any format is widened to E4M3 bytes at upload, value for value (../glint_float8.h).
+//
 // Fragment map of gfx12 (found on the card by ../probe/hip/iprobe.hip, for all three integer
-// forms). With lane l, c = l % 16, h = l / 16:
+// forms; the fp8 form's is the same, libr4d/r4d_fp8_wmma.h, Apache-2.0). With lane l, c = l % 16, h = l / 16:
 //   A operand  lane l holds A[row c][bytes h*8 .. h*8+7] of the instruction's 16 bytes
 //   B operand  lane l holds B[bytes h*8 .. h*8+7][column c]
 //   D          slot j of lane l is D[row h*8 + j][column c]
@@ -42,7 +47,11 @@ namespace ghk {
 typedef int i2v __attribute__((ext_vector_type(2)));
 typedef int i8v __attribute__((ext_vector_type(8)));
 
-enum class Op { s8, s4 };
+typedef float f8a __attribute__((ext_vector_type(8)));
+
+enum class Op { s8, s4, e4m3 };
+template <Op OP> struct acc_of { typedef i8v type; };
+template <> struct acc_of<Op::e4m3> { typedef f8a type; };
 enum class Out { f16, i32 };
 
 constexpr uint32_t kTW = 2, kTA = 4, kWW = 4, kWA = 2;  // tiles a wave (output x token), waves a block
@@ -78,9 +87,10 @@ inline void pack_weight(const uint8_t* src, uint64_t rows, uint64_t kb, uint64_t
 
 
 template <Op OP>
-__device__ __forceinline__ i8v mma(i2v a, i2v b, i8v c) {
+__device__ __forceinline__ typename acc_of<OP>::type mma(i2v a, i2v b, typename acc_of<OP>::type c) {
     // always the _gfx12 builtins: the unsuffixed RDNA3 forms take operands twice as wide
-    if constexpr (OP == Op::s8) return __builtin_amdgcn_wmma_i32_16x16x16_iu8_w32_gfx12(true, a, true, b, c, false);
+    if constexpr (OP == Op::e4m3) return __builtin_amdgcn_wmma_f32_16x16x16_fp8_fp8_w32_gfx12(a, b, c);
+    else if constexpr (OP == Op::s8) return __builtin_amdgcn_wmma_i32_16x16x16_iu8_w32_gfx12(true, a, true, b, c, false);
     else return __builtin_amdgcn_wmma_i32_16x16x32_iu4_w32_gfx12(true, a, true, b, c, false);
 }
 
@@ -113,6 +123,8 @@ template <Op OP, Out OUT>
 __global__ __launch_bounds__(256) void gemm_kernel(const uint8_t* __restrict__ A, const uint8_t* __restrict__ W, void* __restrict__ Cv,
                                                    const float* __restrict__ step, const float* __restrict__ scale, uint32_t M, uint32_t KB,
                                                    uint32_t N, uint32_t a_ld, uint32_t c_ld) {
+    static_assert(OP != Op::e4m3 || OUT == Out::f16, "float codes have no int32 sums");
+    typedef typename acc_of<OP>::type acc_t;
     __shared__ __attribute__((aligned(16))) uint8_t s_a[2][kBM * kPitch];
     const uint32_t tid = threadIdx.x, lane = tid % 32u;
     const uint32_t wave = __builtin_amdgcn_readfirstlane(tid / 32u);
@@ -137,11 +149,11 @@ __global__ __launch_bounds__(256) void gemm_kernel(const uint8_t* __restrict__ A
     const uint32_t arow = wa * kTA * 16u;
     const uint32_t fc = lane & 15u, fk = (lane >> 4) * 8u;
 
-    i8v acc[kTW][kTA];
+    acc_t acc[kTW][kTA];
 #pragma unroll
     for (uint32_t i = 0; i < kTW; ++i)
 #pragma unroll
-        for (uint32_t j = 0; j < kTA; ++j) acc[i][j] = (i8v)(0);
+        for (uint32_t j = 0; j < kTA; ++j) acc[i][j] = (acc_t)(0);
 
     Stage pa = stage_load(asrc);
     Stage w0[kTW], w1[kTW];
@@ -199,7 +211,7 @@ __global__ __launch_bounds__(256) void gemm_kernel(const uint8_t* __restrict__ A
         for (uint32_t i = 0; i < kTW; ++i) {
             const uint32_t n = n0 + (ww * kTW + i) * 16u + fk;
             if (n >= N) continue;
-            const i8v a = acc[i][j];
+            const acc_t a = acc[i][j];
             if constexpr (OUT == Out::i32) {
                 int* dst = (int*) Cv + (size_t) m * c_ld + n;
                 if (n + 8u <= N) {

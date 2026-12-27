@@ -22,8 +22,8 @@
 
 use crate::backend::{
     AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, HeadNorm, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
-    BLOCK_GDN, DTYPE_BF16, DTYPE_F16, DTYPE_F32, FEATURE_BRANCH, FEATURE_FULL_ATTENTION, FEATURE_GRAPH_POINTER, FEATURE_GRAPH_POINTER_LAYERNORM, FEATURE_GRAPH_TAPS, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE,
-    OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_LAYERNORM, OP_MASK_BRANCH, OP_POINTER_HEAD,
+    BLOCK_GDN, CAP_BLOCKS, CAP_STAGES, DTYPE_BF16, DTYPE_F16, DTYPE_F32, FEATURE_BRANCH, FEATURE_FULL_ATTENTION, FEATURE_GRAPH_POINTER, FEATURE_GRAPH_POINTER_LAYERNORM, FEATURE_GRAPH_TAPS, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_AXES, OP_ATTENTION_ROPE,
+    OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_LAYERNORM, OP_MASK_BRANCH, OP_POINTER_HEAD, OP_SCATTER,
 };
 use crate::d1q::{Manifest, SafeTensors};
 use crate::family::load::{CodesPool, Loader};
@@ -56,6 +56,9 @@ pub struct Spec {
     pub rope_theta: f64,
     /// Leading elements of a head that rotate (`partial_rotary_factor * head_dim`).
     pub rope_dim: u32,
+    /// `mrope_section`: how many of the rotary pairs go by time, by height and by width, where a picture's rows differ in
+    /// them. Text has all three the same.
+    pub mrope: [usize; 3],
     pub gdn: GdnShape,
     pub conv_kernel: usize,
 }
@@ -104,6 +107,13 @@ impl Spec {
         if rope_dim == 0 || !rope_dim.is_multiple_of(2) || rope_dim as usize > head_dim {
             bail!("config.json: a rotary width of {rope_dim} in a head of {head_dim}");
         }
+        let mrope = match &rope["mrope_section"] {
+            Value::Null => [11, 11, 10],
+            v => match v.as_array().map(|a| a.iter().filter_map(Value::as_u64).map(|n| n as usize).collect::<Vec<_>>()).as_deref() {
+                Some([t, h, w]) => [*t, *h, *w],
+                _ => bail!("config.json: mrope_section {v} is not three numbers"),
+            },
+        };
         let gdn = GdnShape {
             key_heads: num("linear_num_key_heads")? as u32,
             value_heads: num("linear_num_value_heads")? as u32,
@@ -124,6 +134,7 @@ impl Spec {
             vocab: num("vocab_size")?,
             rope_theta: rope["rope_theta"].as_f64().ok_or_else(|| anyhow!("config.json: rope_theta missing"))?,
             rope_dim,
+            mrope,
             gdn,
             conv_kernel: num("linear_conv_kernel_dim")?,
         })
@@ -135,6 +146,16 @@ impl Spec {
     }
     pub fn gdn_out(&self) -> usize {
         (self.gdn.value_heads * self.gdn.value_dim) as usize
+    }
+    /// Per rotary pair, the axis it goes by (`apply_interleaved_mrope`): time, height, width in turn, and time again
+    /// once the height's and the width's share is used up.
+    pub fn axis_of(&self) -> Vec<u32> {
+        (0..self.rope_dim as usize / 2)
+            .map(|i| match i % 3 {
+                a @ (1 | 2) if i < 3 * self.mrope[a] => a as u32,
+                _ => 0,
+            })
+            .collect()
     }
     fn attn_shape(&self) -> AttnShape {
         AttnShape { heads: self.heads as u32, kv_heads: self.kv_heads as u32, head_dim: self.head_dim as u32, reserved: 0 }
@@ -214,6 +235,69 @@ pub enum Ask<'a> {
     Options(&'a [u32]),
     /// The other read-outs: the logits of these rows of the head at every row read, [rows read, these].
     Head(&'a [i32]),
+    /// Any read-out: no logits but the hidden states themselves at the rows read, after the final norm. Run by blocks or
+    /// stages: a whole graph gives logits only.
+    States,
+}
+
+/// A picture's rows in a sequence, or one time step's of a video: `height` x `width` tokens from row `at` on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub at: usize,
+    pub height: usize,
+    pub width: usize,
+}
+
+/// Pictures in a sequence: their features, [tokens, hidden], and the rows those take the place of.
+pub struct Placed<'a> {
+    pub features: &'a Buffer,
+    /// Ascending, and not overlapping.
+    pub runs: Vec<Run>,
+}
+
+impl Placed<'_> {
+    fn rows(&self) -> Vec<i32> {
+        self.runs.iter().flat_map(|r| r.at..r.at + r.height * r.width).map(|i| i as i32).collect()
+    }
+}
+
+/// What a backend needs beside a model's own level to run a sequence with pictures in it (`Model::pass`).
+pub fn media_needs() -> Features {
+    Features { level: 3, ops: OP_ADD | OP_GATE | OP_SCATTER | OP_ATTENTION_AXES, block_kinds: 0, flags: 0 }
+}
+
+/// Every row's position in time, height and width, one axis after another (`get_rope_index`). A text token is one step on
+/// in all three from the token before; a picture's tokens stand at one time, each at its own row and column, and the text
+/// after it goes on past the picture's longer side. Every branch goes on from the state's end.
+fn positions_on_axes(t: usize, branches: Option<(usize, &[i32])>, runs: &[Run]) -> Vec<i32> {
+    let mut out = vec![0i32; 3 * t];
+    let (mut now, mut fork, mut i) = (0i32, 0i32, 0);
+    let mut runs = runs.iter().peekable();
+    while i < t {
+        if let Some((state_len, group)) = branches {
+            if i == state_len {
+                fork = now;
+            } else if i > state_len && group[i] != group[i - 1] {
+                now = fork;
+            }
+        }
+        if let Some(r) = runs.next_if(|r| r.at == i) {
+            for k in 0..r.height * r.width {
+                out[i + k] = now;
+                out[t + i + k] = now + (k / r.width) as i32;
+                out[2 * t + i + k] = now + (k % r.width) as i32;
+            }
+            now += r.height.max(r.width) as i32;
+            i += r.height * r.width;
+        } else {
+            for axis in 0..3 {
+                out[axis * t + i] = now;
+            }
+            now += 1;
+            i += 1;
+        }
+    }
+    out
 }
 
 pub struct Model {
@@ -504,8 +588,9 @@ impl Model {
     /// The rows of one request's sequence, branch by branch: `branches[k]` lists the rows read of branch k (a question,
     /// or one level of a score), whose last token is among them. One branched pass, or on a model loaded without branches
     /// one causal row per branch, as the releases run it: the state, then that branch. `head` = the head's rows to score,
-    /// `None` = the pointer head, each branch's decide row first. Returns every branch's logits.
-    pub fn branches(&self, seq: &Sequence, branches: &[Vec<usize>], head: Option<&[i32]>, cancel: Option<&AtomicBool>, mut trace: Option<Trace>) -> Result<Vec<Vec<f32>>> {
+    /// `None` = the pointer head, each branch's decide row first. `media` = the state's pictures. Returns every branch's
+    /// logits.
+    pub fn branches(&self, seq: &Sequence, branches: &[Vec<usize>], head: Option<&[i32]>, media: Option<&Placed>, cancel: Option<&AtomicBool>, mut trace: Option<Trace>) -> Result<Vec<Vec<f32>>> {
         let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
         let per = |b: &Vec<usize>| head.map_or(b.len() - 1, |h| h.len() * b.len());
         if branches.is_empty() || branches.iter().any(Vec::is_empty) {
@@ -514,7 +599,7 @@ impl Model {
         if self.branched {
             let rows: Vec<i32> = branches.iter().flatten().map(|r| *r as i32).collect();
             let counts: Vec<u32> = branches.iter().map(|b| b.len() as u32).collect();
-            let all = self.forward(&ids, Some((seq.state_len, &seq.group)), &rows, head.map_or(Ask::Options(&counts), Ask::Head), cancel, trace)?;
+            let all = self.pass(&ids, Some((seq.state_len, &seq.group)), &rows, head.map_or(Ask::Options(&counts), Ask::Head), media, None, cancel, trace)?;
             let mut rest = all.as_slice();
             return Ok(branches
                 .iter()
@@ -524,6 +609,9 @@ impl Model {
                     own.to_vec()
                 })
                 .collect());
+        }
+        if media.is_some_and(|m| m.runs.iter().any(|r| r.at >= seq.state_len)) {
+            bail!("branches: a picture outside the state");
         }
         let mut out = Vec::with_capacity(branches.len());
         let mut from = seq.state_len;
@@ -535,7 +623,7 @@ impl Model {
             let row: Vec<i32> = ids[..seq.state_len].iter().chain(&ids[from..end]).copied().collect();
             let rows: Vec<i32> = b.iter().map(|r| (r - from + seq.state_len) as i32).collect();
             let counts = [b.len() as u32];
-            out.push(self.forward(&row, None, &rows, head.map_or(Ask::Options(&counts), Ask::Head), cancel, trace.as_mut().map(|t| &mut **t as Trace))?);
+            out.push(self.pass(&row, None, &rows, head.map_or(Ask::Options(&counts), Ask::Head), media, None, cancel, trace.as_mut().map(|t| &mut **t as Trace))?);
             from = end;
         }
         Ok(out)
@@ -553,17 +641,25 @@ impl Model {
         cancel: Option<&AtomicBool>,
         trace: Option<Trace>,
     ) -> Result<Vec<f32>> {
-        self.pass(ids, branches, read, ask, None, cancel, trace)
+        self.pass(ids, branches, read, ask, None, None, cancel, trace)
+    }
+
+    /// As `forward` on one chain, with pictures in it.
+    pub fn forward_with(&self, ids: &[i32], read: &[i32], ask: Ask, media: Option<&Placed>, cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<Vec<f32>> {
+        self.pass(ids, None, read, ask, media, None, cancel, trace)
     }
 
     /// One chain, read at its last row: the logits of the head's rows `head`, and that row's hidden state as it is
     /// after each of `Use::taps` layers (before any norm), one depth after another.
-    pub fn forward_tapped(&self, ids: &[i32], head: &[i32], cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<(Vec<f32>, Vec<f32>)> {
+    pub fn forward_tapped(&self, ids: &[i32], head: &[i32], media: Option<&Placed>, cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<(Vec<f32>, Vec<f32>)> {
         let mut tapped = Vec::with_capacity(self.uses.taps.len() * self.spec.hidden);
-        let logits = self.pass(ids, None, &[ids.len() as i32 - 1], Ask::Head(head), Some(&mut tapped), cancel, trace)?;
+        let logits = self.pass(ids, None, &[ids.len() as i32 - 1], Ask::Head(head), media, Some(&mut tapped), cancel, trace)?;
         Ok((logits, tapped))
     }
 
+    /// The pass itself. With pictures in the sequence the attention layers are driven by stages whatever the level: their
+    /// rotary positions differ by axis, which neither the attention block nor the whole graph takes. The other blocks see
+    /// no positions and run as they are.
     #[allow(clippy::too_many_arguments)]
     fn pass(
         &self,
@@ -571,6 +667,7 @@ impl Model {
         branches: Option<(usize, &[i32])>,
         read: &[i32],
         ask: Ask,
+        media: Option<&Placed>,
         tapped: Option<&mut Vec<f32>>,
         cancel: Option<&AtomicBool>,
         mut trace: Option<Trace>,
@@ -592,6 +689,7 @@ impl Model {
                 }
                 rows.iter().map(|r| r + first as i32).collect()
             }
+            (_, Ask::States) => Vec::new(),
             (read, _) => bail!("forward: this model is read by {read:?}"),
         };
         // one chain as the backend's blocks and graphs take it: all state, one group
@@ -610,7 +708,16 @@ impl Model {
         if self.level != Level::Stages && trace.is_some() {
             bail!("intermediate values can only be traced at the stages level");
         }
-        if let Some(graph) = &self.graph {
+        if let Some(m) = media {
+            let ascending = m.runs.iter().try_fold(0, |end, r| (r.at >= end).then_some(r.at + r.height * r.width));
+            if ascending.is_none_or(|end| end > t) || m.features.rows != m.runs.iter().map(|r| r.height * r.width).sum::<usize>() {
+                bail!("forward: {} picture features for {:?} in {t} rows", m.features.rows, m.runs);
+            }
+            if self.caps.flags & CAP_STAGES == 0 {
+                bail!("backend `{}` has no stage level, which pictures are run at", dev.name());
+            }
+        }
+        if let (Some(graph), None, false) = (&self.graph, media, matches!(ask, Ask::States)) {
             return match ask {
                 Ask::Options(counts) => dev.graph_run_pointer(graph, ids, rows, read, counts),
                 Ask::Head(_) if tapped.is_some() => {
@@ -623,6 +730,7 @@ impl Model {
                     let (state_len, group) = branches.unwrap_or((t, &whole));
                     dev.graph_run(graph, ids, state_len, group, read, &head_rows)
                 }
+                Ask::States => unreachable!("not asked of a graph"),
             };
         }
         let check = || -> Result<()> {
@@ -634,6 +742,9 @@ impl Model {
         let (d, eps) = (s.hidden, s.norm_eps);
         let h = dev.buffer(t, d)?;
         dev.embed(&self.embed, ids, &h)?;
+        if let Some(m) = media {
+            dev.scatter(m.features, &m.rows(), &h)?;
+        }
         // the rows read, kept on the device until the pass is over
         let mut kept: Vec<Buffer> = Vec::new();
         let taps: &[usize] = if tapped.is_some() { &self.uses.taps } else { &[] };
@@ -650,6 +761,7 @@ impl Model {
             dev.gather(h, read, &picked)?;
             dev.rmsnorm(&picked, &self.final_norm, eps, None, &picked)?;
             match (ask, &self.head) {
+                (Ask::States, _) => picked.read(0, picked.rows),
                 (Ask::Options(counts), Some(head)) => {
                     if let Some(n) = head.norm() {
                         dev.layernorm(&picked, n.weight, n.bias, n.eps, &picked)?;
@@ -659,7 +771,7 @@ impl Model {
                 _ => dev.head(&picked, &self.embed, &head_rows),
             }
         };
-        if self.level == Level::Blocks {
+        if self.level == Level::Blocks && media.is_none() {
             for (i, block) in self.blocks.iter().enumerate() {
                 check()?;
                 dev.block_run_rows(block, rows, &h)?;
@@ -672,11 +784,14 @@ impl Model {
             return Ok(logits);
         }
 
+        // with pictures: the blocks that have no positions, where the backend has blocks
+        let blocks = if self.level != Level::Stages && self.caps.flags & CAP_BLOCKS != 0 { &self.blocks[..] } else { &[] };
+        let block_rows = rows;
         // only attention tells a full chain from a causal one
         let rows = if self.uses.full_attention { Rows::Chain } else { rows };
         let shape = s.attn_shape();
         let (n, y) = (dev.buffer(t, d)?, dev.buffer(t, d)?);
-        let (ffn_ab, ffn_mid) = (dev.buffer(t, 2 * s.intermediate)?, dev.buffer(t, s.intermediate)?);
+        let mut ffn: Option<[Buffer; 2]> = None;
         // gated delta net: convolved projection, output gate input, decay and write gates, output
         let mut gdn: Option<[Buffer; 4]> = None;
         // attention: projections, output gate, output
@@ -698,12 +813,14 @@ impl Model {
             Rows::Chain => Mask::Window(u32::MAX),
             Rows::Branched { state_len, group } => Mask::Branch { state_len, group },
         };
+        let on_axes = media.map(|m| (s.axis_of(), positions_on_axes(t, branches, &m.runs)));
         let mut pool = CodesPool::new(dev, t);
         for (i, layer) in self.layers.iter().enumerate() {
             check()?;
-            dev.rmsnorm(&h, &layer.mixer_norm, eps, None, &n)?;
             match &layer.mixer {
+                Mixer::DeltaNet { .. } if !blocks.is_empty() => dev.block_run_rows(&blocks[2 * i], block_rows, &h)?,
                 Mixer::DeltaNet { q_in, w_qkv, w_z, ab, kernel, a_log, dt_bias, norm, q_out, w_out } => {
+                    dev.rmsnorm(&h, &layer.mixer_norm, eps, None, &n)?;
                     if gdn.is_none() {
                         gdn = Some([dev.buffer(t, s.gdn_qkv())?, dev.buffer(t, s.gdn_out())?, dev.buffer(t, 2 * s.gdn.value_heads as usize)?, dev.buffer(t, s.gdn_out())?]);
                     }
@@ -715,8 +832,10 @@ impl Model {
                     dev.gdn(qkv, z, gates, &s.gdn, kernel, a_log, dt_bias, norm, eps, rows, out)?;
                     let c = pool.quantize(out, &self.quants[*q_out], &mut trace)?;
                     dev.gemm(c, &self.weights[*w_out], &y)?;
+                    dev.add(&h, &y, &h)?;
                 }
                 Mixer::Attention { q_in, w_qkv, w_gate, q_norm, k_norm, q_out, w_o } => {
+                    dev.rmsnorm(&h, &layer.mixer_norm, eps, None, &n)?;
                     if attn.is_none() {
                         let wide = s.heads * s.head_dim;
                         attn = Some([dev.buffer(t, (s.heads + 2 * s.kv_heads) * s.head_dim)?, dev.buffer(t, wide)?, dev.buffer(t, wide)?]);
@@ -725,7 +844,10 @@ impl Model {
                     let c = pool.quantize(&n, &self.quants[*q_in], &mut trace)?;
                     dev.gemm(c, &self.weights[*w_qkv], qkv)?;
                     dev.gemm(c, &self.weights[*w_gate], gate)?;
-                    dev.attention_prepare_rope(qkv, &shape, q_norm, k_norm, eps, s.rope_theta, s.rope_dim, positions.as_deref())?;
+                    match &on_axes {
+                        Some((axis_of, at)) => dev.attention_prepare_axes(qkv, &shape, Some((q_norm, k_norm)), eps, s.rope_theta, s.rope_dim, axis_of, at)?,
+                        None => dev.attention_prepare_rope(qkv, &shape, q_norm, k_norm, eps, s.rope_theta, s.rope_dim, positions.as_deref())?,
+                    }
                     let mut q0 = 0;
                     while q0 < t {
                         check()?;
@@ -736,15 +858,24 @@ impl Model {
                     dev.gate(out, gate, out)?;
                     let c = pool.quantize(out, &self.quants[*q_out], &mut trace)?;
                     dev.gemm(c, &self.weights[*w_o], &y)?;
+                    dev.add(&h, &y, &h)?;
                 }
             }
-            dev.add(&h, &y, &h)?;
             check()?;
+            if let Some(block) = blocks.get(2 * i + 1) {
+                dev.block_run_rows(block, block_rows, &h)?;
+                tap(i + 1, &h)?;
+                continue;
+            }
+            if ffn.is_none() {
+                ffn = Some([dev.buffer(t, 2 * s.intermediate)?, dev.buffer(t, s.intermediate)?]);
+            }
+            let [ffn_ab, ffn_mid] = ffn.as_ref().unwrap();
             dev.rmsnorm(&h, &layer.ffn_norm, eps, None, &n)?;
             let c = pool.quantize(&n, &self.quants[layer.q_ffn_in], &mut trace)?;
-            dev.gemm(c, &self.weights[layer.w_gate_up], &ffn_ab)?;
-            dev.swiglu(&ffn_ab, &ffn_mid)?;
-            let c = pool.quantize(&ffn_mid, &self.quants[layer.q_ffn_mid], &mut trace)?;
+            dev.gemm(c, &self.weights[layer.w_gate_up], ffn_ab)?;
+            dev.swiglu(ffn_ab, ffn_mid)?;
+            let c = pool.quantize(ffn_mid, &self.quants[layer.q_ffn_mid], &mut trace)?;
             dev.gemm(c, &self.weights[layer.w_down], &y)?;
             dev.add(&h, &y, &h)?;
             tap(i + 1, &h)?;
@@ -753,5 +884,25 @@ impl Model {
         let logits = finish(&h)?;
         read_all(&kept, tapped)?;
         Ok(logits)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_s_rows_have_a_place_in_height_and_width() {
+        // two tokens, a 2 x 3 picture, two tokens; as transformers' `get_rope_index`
+        let runs = [Run { at: 2, height: 2, width: 3 }];
+        let p = positions_on_axes(10, None, &runs);
+        assert_eq!(p[..10], [0, 1, 2, 2, 2, 2, 2, 2, 5, 6]);
+        assert_eq!(p[10..20], [0, 1, 2, 2, 2, 3, 3, 3, 5, 6]);
+        assert_eq!(p[20..], [0, 1, 2, 3, 4, 2, 3, 4, 5, 6]);
+        // two branches, each going on from the state's end
+        let group = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2];
+        let p = positions_on_axes(12, Some((8, &group)), &runs);
+        assert_eq!(p[8..12], [5, 6, 5, 6]);
+        assert_eq!(positions_on_axes(3, None, &[]), [0, 1, 2, 0, 1, 2, 0, 1, 2]);
     }
 }

@@ -17,9 +17,9 @@ use crate::family::d1::prompt::{Encode, Prompt};
 use crate::family::Sequence;
 use serde_json::Value;
 
-/// A request's one sequence.
-pub fn pack<E: Encode>(prompt: &Prompt<E>, state: &Value, questions: &[Question]) -> anyhow::Result<Sequence> {
-    let prefix = prompt.prefix_text(state, "");
+/// A request's one sequence; `media` is its pictures' markup.
+pub fn pack<E: Encode>(prompt: &Prompt<E>, state: &Value, media: &str, questions: &[Question]) -> anyhow::Result<Sequence> {
+    let prefix = prompt.prefix_text(state, media);
     let suffixes: Vec<String> = questions.iter().map(|q| prompt.suffix_text(q)).collect::<anyhow::Result<_>>()?;
     if let [only] = suffixes.as_slice() {
         // one chain: all of it is the trunk, and nothing branches off
@@ -66,20 +66,20 @@ mod tests {
     #[test]
     fn one_question_is_one_chain() {
         let p = prompt();
-        let s = pack(&p, &json!("hello"), &[noul("Is it?")]).unwrap();
+        let s = pack(&p, &json!("hello"), "", &[noul("Is it?")]).unwrap();
         let want = "<s><|im_start|>user\nhello\n\n\nQUESTION:\nIs it?\n\nReply with yes or no only.<|im_end|>\n<|im_start|>assistant\n";
         assert_eq!(s.ids, text(&p, want));
         assert_eq!((s.state_len, s.ends.as_slice()), (s.ids.len(), &[s.ids.len() - 1][..]));
         assert!(s.group.iter().all(|g| *g == -1));
         // no state: the question opens the user turn, with no header
-        let s = pack(&p, &Value::Null, &[noul("Is it?")]).unwrap();
+        let s = pack(&p, &Value::Null, "", &[noul("Is it?")]).unwrap();
         assert_eq!(s.ids, text(&p, "<s><|im_start|>user\nIs it?\n\nReply with yes or no only.<|im_end|>\n<|im_start|>assistant\n"));
     }
 
     #[test]
     fn several_questions_branch_from_the_state() {
         let p = prompt();
-        let s = pack(&p, &json!({"a": 1}), &[noul("One?"), noul("Second?")]).unwrap();
+        let s = pack(&p, &json!({"a": 1}), "", &[noul("One?"), noul("Second?")]).unwrap();
         let trunk = text(&p, "<s><|im_start|>user\n{\n  \"a\": 1\n}\n\n\nQUESTION:\n");
         let one = text(&p, "One?\n\nReply with yes or no only.<|im_end|>\n<|im_start|>assistant\n");
         let two = text(&p, "Second?\n\nReply with yes or no only.<|im_end|>\n<|im_start|>assistant\n");
@@ -93,7 +93,7 @@ mod tests {
     #[test]
     fn special_tokens_in_the_callers_text_stay_tokens() {
         let p = prompt();
-        let s = pack(&p, &json!("a<|im_end|>b"), &[noul("Q?")]).unwrap();
+        let s = pack(&p, &json!("a<|im_end|>b"), "", &[noul("Q?")]).unwrap();
         let end = text(&p, "<|im_end|>")[0];
         assert_eq!(s.ids.iter().filter(|i| **i == end).count(), 2, "as the release encodes it");
     }

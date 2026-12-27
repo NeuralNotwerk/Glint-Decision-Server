@@ -203,14 +203,14 @@ pub fn parse(body: &Value) -> Result<(String, Vec<Asked>), Refusal> {
     let Some(obj) = body.as_object() else {
         return invalid("the request body must be a JSON object with \"state\" and \"questions\"");
     };
-    for key in ["image", "images", "media"] {
-        // the release's text engine refuses "images"; the other two are gds's own names for the same thing
-        match obj.get(key) {
-            None => {}
-            Some(Value::Array(a)) if a.is_empty() => {}
-            Some(Value::Null) if key != "images" => {}
-            Some(_) => return invalid(format!("\"{key}\" is not served for this model: text states only")),
+    // the release would ignore them; nothing sent as a picture is dropped silently here
+    for key in ["image", "video", "videos", "audio"] {
+        if obj.get(key).is_some_and(|v| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty())) {
+            return invalid(format!("\"{key}\" is not taken by this model: it reads a state and the pictures in \"images\" or \"media\""));
         }
+    }
+    if obj.get("images").is_some_and(|v| !v.is_array()) {
+        return invalid("\"images\" is a list");
     }
     if obj.get("model").is_some_and(|m| !m.is_string()) {
         return invalid("\"model\", when given, is text");
@@ -240,10 +240,26 @@ pub struct Packed {
     pub options: Vec<Vec<u32>>,
 }
 
+/// The state's tokens. Pictures (`shown`: each one's tokens) stand inside it, before its text, a line each (`render_image_state`).
+fn state_tokens(tok: &impl EncodeSpans, state: &str, shown: &[Vec<u32>]) -> anyhow::Result<Vec<u32>> {
+    let encode = |t: &str| tok.encode(t).map(|e| e.0);
+    let Some((open, rest)) = state.split_once('\n').filter(|_| !shown.is_empty()) else { return encode(state) };
+    let mut ids = encode(&format!("{open}\n"))?;
+    for (i, picture) in shown.iter().enumerate() {
+        if i > 0 {
+            ids.extend(encode("\n")?);
+        }
+        ids.extend(picture);
+    }
+    // an empty state leaves no line of its own
+    ids.extend(encode(&if rest == "\n</state>\n" { rest.to_string() } else { format!("\n{rest}") })?);
+    Ok(ids)
+}
+
 /// `window`: the most tokens of the state and one question together (the
 /// release's `max_length`).
-pub fn pack(tok: &impl EncodeSpans, state: &str, asked: &[Asked], window: usize, max_tokens: usize) -> Result<Packed, Refusal> {
-    let (state_ids, _) = tok.encode(state).map_err(Refusal::Failed)?;
+pub fn pack(tok: &impl EncodeSpans, state: &str, shown: &[Vec<u32>], asked: &[Asked], window: usize, max_tokens: usize) -> Result<Packed, Refusal> {
+    let state_ids = state_tokens(tok, state, shown).map_err(Refusal::Failed)?;
     let s = state_ids.len();
     let mut questions = Vec::with_capacity(asked.len());
     for a in asked {
@@ -340,6 +356,15 @@ mod tests {
     }
 
     #[test]
+    fn pictures_stand_before_the_state_a_line_each() {
+        let text = |state: &str, shown: &[Vec<u32>]| state_tokens(&Chars, state, shown).unwrap().into_iter().map(|c| char::from_u32(c).unwrap()).collect::<String>();
+        let p = |c: char| vec![c as u32];
+        assert_eq!(text("<state>\nit is on\n</state>\n", &[p('A'), p('B')]), "<state>\nA\nB\nit is on\n</state>\n");
+        assert_eq!(text("<state>\n\n</state>\n", &[p('A')]), "<state>\nA\n</state>\n");
+        assert_eq!(text("<state>\ns\n</state>\n", &[]), "<state>\ns\n</state>\n");
+    }
+
+    #[test]
     fn refuses_what_the_release_refuses() {
         let q = json!({"type": "noul", "instructions": "x"});
         let refused = |body: Value| matches!(parse(&body), Err(Refusal::Invalid(_)));
@@ -351,8 +376,8 @@ mod tests {
         assert!(refused(json!({"state": "s", "questions": {}})));
         assert!(refused(json!({"state": "s", "questions": {"q": q}, "model": null})));
         assert!(refused(json!({"state": "s", "questions": {"q": q}, "images": null})));
-        assert!(refused(json!({"state": "s", "questions": {"q": q}, "images": ["x"]})));
-        assert!(refused(json!({"state": "s", "questions": {"q": q}, "media": [{"type": "image"}]})));
+        assert!(refused(json!({"state": "s", "questions": {"q": q}, "videos": ["x"]})));
+        assert!(refused(json!({"state": "s", "questions": {"q": q}, "image": "x"})));
         let eleven = vec!["a"; 11];
         let many: Map<String, Value> = (0..256).map(|i| (i.to_string(), Value::Null)).collect();
         for q in [
@@ -382,7 +407,7 @@ mod tests {
             "x": {"type": "choice", "instructions": "i", "criteria": {"yes?": null, "é": null}},
             "y": {"type": "score", "instructions": "i", "criteria": ["a", "b"]}}}))
         .unwrap();
-        let p = pack(&Chars, &state, &asked, 4096, 4096).unwrap();
+        let p = pack(&Chars, &state, &[], &asked, 4096, 4096).unwrap();
         let [s] = p.sequences.as_slice() else { panic!("one sequence") };
         assert_eq!(s.state_len, "<state>\nab\n</state>\n".len());
         let at = |r: u32| char::from_u32(s.ids[r as usize]).unwrap();
@@ -398,11 +423,11 @@ mod tests {
         let qs: Map<String, Value> = (0..5).map(|i| (format!("q{i}"), json!({"type": "score", "instructions": "", "criteria": ["a", "b"]}))).collect();
         let (state, asked) = parse(&json!({"state": "ab", "questions": qs})).unwrap();
         let (s, q) = (state.chars().count(), asked[0].text.chars().count());
-        let p = pack(&Chars, &state, &asked, 4096, s + 2 * q).unwrap();
+        let p = pack(&Chars, &state, &[], &asked, 4096, s + 2 * q).unwrap();
         assert_eq!(p.sequences.iter().map(|x| (x.first, x.ends.len(), x.ids.len())).collect::<Vec<_>>(), [(0, 2, s + 2 * q), (2, 2, s + 2 * q), (4, 1, s + q)]);
         assert_eq!(p.options[0], p.options[2]);
-        assert!(pack(&Chars, &state, &asked, s + q, 4096).is_ok());
-        assert!(matches!(pack(&Chars, &state, &asked, s + q - 1, 4096), Err(Refusal::TooLong { tokens, limit }) if tokens == s + q && limit == s + q - 1));
-        assert!(matches!(pack(&Chars, &state, &asked, 4096, s + q - 1), Err(Refusal::TooLong { .. })));
+        assert!(pack(&Chars, &state, &[], &asked, s + q, 4096).is_ok());
+        assert!(matches!(pack(&Chars, &state, &[], &asked, s + q - 1, 4096), Err(Refusal::TooLong { tokens, limit }) if tokens == s + q && limit == s + q - 1));
+        assert!(matches!(pack(&Chars, &state, &[], &asked, 4096, s + q - 1), Err(Refusal::TooLong { .. })));
     }
 }

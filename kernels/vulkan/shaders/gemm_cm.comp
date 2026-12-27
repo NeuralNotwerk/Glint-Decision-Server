@@ -5,10 +5,26 @@
 // loads instead of one load per byte (3x on Intel Xe2).
 //   default   out[t][o] = acc * step[t] * scale[o], stored as FT
 //   -DI32     the raw sums, [padded rows, padded outputs] int32
+//   -DE4M3    8-bit floats on both sides (VK_EXT_shader_float8), float32 sums
+//   -DHALF    float codes held as float16 on both sides, for a device without 8-bit float tiles, float32 sums
 #version 460
 #include "common.glsl"
 #extension GL_KHR_cooperative_matrix : require
 #extension GL_KHR_memory_scope_semantics : require
+#if defined(E4M3)
+#extension GL_EXT_float_e4m3 : require
+#define CT floate4m3_t
+#define ST float
+#define PER 4
+#elif defined(HALF)
+#define CT float16_t
+#define ST float
+#define PER 2
+#else
+#define CT int8_t
+#define ST int32_t
+#define PER 4 // codes a word
+#endif
 layout(constant_id = 0) const uint LS = 16;
 layout(constant_id = 1) const uint TM = 8;
 layout(constant_id = 2) const uint TN = 16;
@@ -29,15 +45,15 @@ layout(binding = 2) writeonly buffer C { int c[]; };
 layout(binding = 2) readonly buffer S { float step_[]; };
 layout(binding = 3) readonly buffer Q { float scale[]; };
 layout(binding = 4) writeonly buffer C { FT c[]; };
-shared int sacc[TM * BM * TN * BN];
+shared ST sacc[TM * BM * TN * BN];
 #endif
 void main() {
     const uint t0 = gl_WorkGroupID.y * TM * BM, o0 = p.O0 + gl_WorkGroupID.x * TN * BN;
-    coopmat<int32_t, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator> acc[BM * BN];
-    [[unroll]] for (uint i = 0; i < BM * BN; i++) acc[i] = coopmat<int32_t, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator>(0);
-    for (uint k = 0; k < p.KW; k += TK / 4) {
-        coopmat<int8_t, gl_ScopeSubgroup, TM, TK, gl_MatrixUseA> ma[BM];
-        coopmat<int8_t, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> mb[BN];
+    coopmat<ST, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator> acc[BM * BN];
+    [[unroll]] for (uint i = 0; i < BM * BN; i++) acc[i] = coopmat<ST, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator>(0);
+    for (uint k = 0; k < p.KW; k += TK / PER) {
+        coopmat<CT, gl_ScopeSubgroup, TM, TK, gl_MatrixUseA> ma[BM];
+        coopmat<CT, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> mb[BN];
         [[unroll]] for (uint i = 0; i < BM; i++) coopMatLoad(ma[i], a, (t0 + i * TM) * p.KW + k, p.KW, gl_CooperativeMatrixLayoutRowMajor);
         [[unroll]] for (uint j = 0; j < BN; j++) coopMatLoad(mb[j], w, (o0 + j * TN) * p.KW + k, p.KW, gl_CooperativeMatrixLayoutColumnMajor);
         [[unroll]] for (uint i = 0; i < BM; i++)

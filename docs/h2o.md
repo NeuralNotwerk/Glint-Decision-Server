@@ -6,10 +6,10 @@ its request server `h2o_lightning_shim.py`, `calhead_head.py`,
 `serve_config.json`) and from HF transformers' `modeling_qwen3_5.py`, and how
 `gds` runs it.
 
-**State: code only.** The prompt, the graph and the read-out are written and
-checked on the CPU backend against the release's own code, with a small random
-model for the graph. No calibrated file of the real model exists yet and
-nothing has run on a card. The list at the end says what is open.
+**State: code, no build.** The prompt, the graph and the read-out are written
+and checked on the CPU backend against the release's own code. For the graph a
+small random model stands in; it also passes on every card. No calibrated file
+of the real model exists yet. The list at the end says what is open.
 
 Licence: Apache-2.0 (H2O.ai), on Qwen/Qwen3.5-4B, Apache-2.0 (Alibaba Cloud).
 Quantizing and redistributing are allowed. A redistributed file has to say it
@@ -135,8 +135,14 @@ made-up cases over all types and modes, 50 of them read twice
 
 ## Not served, and served differently
 
-Refused with HTTP 400, never ignored: pictures (as fields, or in the state as
-a data URL, base64 or an image part), `assets`, `box` and other types,
+Pictures are read when the server has the vision file (`--vision`,
+`docs/multimodal.md`): in the release's fields, in `media`, inside the state as a data
+URL, base64 or an image part, or by name in `assets`. A question whose answer
+is unsure is read again with larger pictures, as in the release, and pictures
+have temperatures of their own.
+
+Refused with HTTP 400, never ignored: a picture by URL, video, `box` (it is
+written out by guided generation) and other types,
 one-way reading (`"attention_mode": "causal"`), `readout.orders` other than 1,
 another `calibrator`, `threshold`, `reason`. `effort` is accepted: every tier
 is the same read.
@@ -208,4 +214,13 @@ together, and nothing about the accuracy of a real build.
   Decider-4B's until two correct runs of a real file are compared.
 - The real model on any card. The small model passes on every one (`docs/qwen35.md`).
 - Speed: nothing is measured.
-- Pictures, which the release serves.
+- Pictures on a real 8-bit file: the tower and prompts are checked against the
+  release, the whole path on a small model.
+
+## Builds: H2O-Lightning-4B
+
+Written by `scripts/builds_matrix.py` from `docs/results/h2o.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:h2o -->
+No build yet: its real model is not calibrated yet.
+<!-- /builds:h2o -->

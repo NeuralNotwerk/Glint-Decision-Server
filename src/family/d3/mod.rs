@@ -1,6 +1,6 @@
 //! The d3 family: vllm-sr/d3-mini and the releases of the same format
 //! (`d3-code-readout-v1`: d3-nano, d3-lite, d3-edge, grafanalabs/gavel-1-nano),
-//! Apache-2.0. Text requests; the releases also read pictures and video.
+//! Apache-2.0. A request's pictures and videos head the user turn (`qwen35::media`).
 //!
 //! - prompt: `prompt.rs`, the Qwen chat template around a state, one question
 //!   and its options, each under a one-token code (`A`, `B`, ..., `JT`).
@@ -19,10 +19,12 @@
 pub mod prompt;
 
 use super::qwen35::graph::{Ask, Model, ReadOut, Spec, Use};
+use super::qwen35::media::{split, Reader, Sight};
 use super::qwen35::softmax;
 use super::qwen35::tokenizer::{Encode, Tokenizer};
 use prompt::Controls;
-use super::{Family, Loaded, Prepared, Source, Text};
+use super::vision::{Bounds, Fit};
+use super::{Family, Kind, Loaded, Prepared, Source, Text};
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
 use crate::d1q::SafeTensors;
@@ -101,6 +103,21 @@ impl Decision {
     }
 }
 
+/// `d3_runtime.py`'s processor settings: pictures of up to 1.6 megapixels; video at two frames a second, at least 4 and
+/// at most 32, each of up to 200,704 pixels.
+const BOUNDS: Bounds = Bounds {
+    image_pixels: (65_536, 1_638_400),
+    video_pixels: (4_096, 200_704 * 32),
+    video_fps: 2.0,
+    frames: (4, 32),
+    frame_tokens: Some(200_704 / 1024),
+    clip_marks: true,
+    even: true,
+    fit: Fit::Torch,
+};
+/// The most tokens all videos of a request may take (`VIDEO_MAX_TOKENS`).
+const VIDEO_TOKENS: usize = 16_384;
+
 /// The trunk as this family uses it: one chain a question, read by a head of its own.
 pub fn uses(full_attention: bool) -> Use {
     Use { who: "the d3 family (Qwen3.5 trunk read by a code matrix)", full_attention, branch: false, read: ReadOut::Classes(prompt::MAX_OPTIONS), taps: Vec::new() }
@@ -129,7 +146,9 @@ impl Family for D3 {
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let arch = arch(src)?;
         let decision = Decision::from_config(&arch)?;
-        Ok(Box::new(D3Model { model: Model::load(dev, file, spec(&arch)?, level, uses(decision.full_attention))? }))
+        let model = Model::load(dev, file, spec(&arch)?, level, uses(decision.full_attention))?;
+        let sight = Sight::load(dev, file, src, model.spec.hidden)?;
+        Ok(Box::new(D3Model { model, sight }))
     }
     /// Not measured for this family yet: SenseNova's, which runs the same
     /// trunk and attention at the same size (`docs/d3.md`, "Not done").
@@ -143,6 +162,7 @@ pub struct D3Text {
     controls: Controls,
     decision: Decision,
     max_tokens: usize,
+    reader: Reader,
 }
 
 impl D3Text {
@@ -164,7 +184,8 @@ impl D3Text {
         // the trunk's positions end here; the release has no limit of its own unless it says so
         let longest = arch["text_config"]["max_position_embeddings"].as_u64().map_or(usize::MAX, |n| n as usize);
         let max_tokens = max_tokens.min(longest).min(decision.max_length.unwrap_or(usize::MAX));
-        Ok(D3Text { tok, controls: controls(&arch)?, decision, max_tokens })
+        let reader = Reader::new(&tok, BOUNDS, true, None)?;
+        Ok(D3Text { reader, tok, controls: controls(&arch)?, decision, max_tokens })
     }
 }
 
@@ -200,7 +221,13 @@ fn answer(q: &Question, p: &[f64]) -> Value {
 impl Text for D3Text {
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
         let (state, asked) = prompt::parse(body)?;
-        let sequences = prompt::pack(&self.tok, self.controls, &state, &asked, &self.decision.codes, self.max_tokens)?;
+        let (shown, visuals) = split(self.reader.read(&self.tok, crate::contract::body_object(body)?)?);
+        let video: usize = visuals.iter().filter(|v| v.kind == Kind::Video).map(|v| v.tokens).sum();
+        if video > VIDEO_TOKENS {
+            return Err(Refusal::Invalid(format!("the videos take {video} tokens; this model takes at most {VIDEO_TOKENS} a request: send fewer or shorter videos")));
+        }
+        let sequences = prompt::pack(&self.tok, self.controls, &shown, &state, &asked, &self.decision.codes, self.max_tokens)?;
+        self.reader.only_ours(&sequences, &visuals)?;
         Ok(Prepared {
             input_tokens: sequences.iter().map(|s| s.ids.len()).sum(),
             sequences,
@@ -208,7 +235,7 @@ impl Text for D3Text {
             slot_readouts: Vec::new(),
             temperatures: vec![self.decision.temperature; asked.len()],
             questions: asked.into_iter().map(|a| (a.name, a.question)).collect(),
-            visuals: Vec::new(),
+            visuals,
         })
     }
     fn max_tokens(&self) -> usize {
@@ -216,6 +243,13 @@ impl Text for D3Text {
     }
     fn limit_tokens(&mut self, n: usize) {
         self.max_tokens = self.max_tokens.min(n);
+        self.reader.limit_rows(n);
+    }
+    fn media(&mut self, limits: crate::media::Limits) {
+        self.reader.set(limits);
+    }
+    fn capabilities(&self) -> Value {
+        json!({"question_types": ["noul", "choice", "score"], "max_tokens": self.max_tokens, "media": self.reader.capabilities()})
     }
     fn answer(&self, q: &Question, p: &[f64]) -> Value {
         answer(q, p)
@@ -224,6 +258,7 @@ impl Text for D3Text {
 
 pub struct D3Model {
     pub model: Model,
+    sight: Sight,
 }
 
 impl Loaded for D3Model {
@@ -239,13 +274,21 @@ impl Loaded for D3Model {
     fn linear_names(&self) -> Vec<String> {
         self.model.linear_names()
     }
+    fn takes_media(&self) -> Result<(), String> {
+        self.sight.takes_media()
+    }
+    fn vision_features(&self, prep: &Prepared, cancel: Option<&AtomicBool>) -> Result<Option<(usize, usize, Vec<f32>)>> {
+        self.sight.values(prep, cancel)
+    }
 
     fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, mut trace: Option<Trace>) -> Result<Vec<Vec<f64>>> {
+        let features = self.sight.features(prep, cancel)?;
         let mut out = Vec::with_capacity(prep.sequences.len());
         for ((seq, rows), temperature) in prep.sequences.iter().zip(&prep.readouts).zip(&prep.temperatures) {
             let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
+            let placed = self.sight.place(features.as_ref(), prep, &seq.ids)?;
             let rows: Vec<i32> = rows.iter().flatten().map(|r| *r as i32).collect();
-            let logits = self.model.forward(&ids, None, &[seq.ends[0] as i32], Ask::Head(&rows), cancel, trace.as_mut().map(|t| &mut **t as Trace))?;
+            let logits = self.model.forward_with(&ids, &[seq.ends[0] as i32], Ask::Head(&rows), placed.as_ref(), cancel, trace.as_mut().map(|t| &mut **t as Trace))?;
             out.push(softmax(&logits, *temperature)?);
         }
         Ok(out)

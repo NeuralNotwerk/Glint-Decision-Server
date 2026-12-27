@@ -12,4 +12,4 @@ if [ -z "$BIN" ]; then
   BIN=$ROOT/$BIN
 fi
 GDS_MOUNTS="-v $(dirname "$BIN"):$(dirname "$BIN"):ro" GDS_ENV="-e GLINT_TEST_BACKEND=/w/build/libglint_cuda.so -e GLINT_TEST_BACKEND_OPT=${1:-}" \
-  "$HERE/run.sh" conf 300 "$BIN" --test-threads=1
+  "$HERE/run.sh" conf 300 "$BIN" --test-threads=1 --nocapture

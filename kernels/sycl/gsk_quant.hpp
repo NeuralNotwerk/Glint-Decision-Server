@@ -119,6 +119,60 @@ sycl::event quantize(sycl::queue & q, const sycl::half * x, uint32_t T, uint32_t
     });
 }
 
+// Float codes: step[t] = max(max|x[t]|, 1e-12) / 448, value = the E4M3 value nearest to x / step, ties to the even code,
+// written as fp16 into the layout the product reads. No rotation. Rows T .. 8 * tiles - 1 get zeros.
+inline sycl::event quantize_e4m3(sycl::queue & q, const sycl::half * x, uint32_t T, uint32_t K, uint32_t tiles, uint8_t * ap, float * step,
+                                 const std::vector<sycl::event> & deps = {}) {
+    using namespace sycl;
+    constexpr int  W = 64;
+    const uint32_t ks = K / 16;
+    return q.parallel_for(range<1>((size_t) tiles * RC), deps, [=](id<1> idx) SYCL_ESIMD_KERNEL {
+        const uint32_t t  = (uint32_t) idx[0];
+        uint8_t *      op = ap + (size_t) (t / RC) * ks * AB + (t % RC) * (AB / RC);
+        if (t >= T) {
+            es::simd<uint8_t, 32> z(0);
+            for (uint32_t d = 0; d < ks; ++d) z.copy_to(op + (size_t) d * AB, es::overaligned_tag<32>{});
+            step[t] = 0.0f;
+            return;
+        }
+        const half * xr = x + (size_t) t * K;
+        es::simd<float, W> top(1e-12f);
+        for (uint32_t k = 0; k < K; k += W) {
+            es::simd<half, W> h;
+            h.copy_from(xr + k, es::overaligned_tag<64>{});
+            es::simd<float, W> v = es::convert<float>(h);
+            top = es::max<float, W>(top, es::abs<float, W>(v));
+        }
+        const float st = (float) es::div_ieee<float, 1>(es::simd<float, 1>(es::hmax<float, float, W>(top)), es::simd<float, 1>(448.0f))[0];
+        step[t]        = st;
+        const es::simd<float, W> stv(st);
+        for (uint32_t k = 0; k < K; k += W) {
+            es::simd<half, W> h;
+            h.copy_from(xr + k, es::overaligned_tag<64>{});
+            es::simd<float, W>    v = es::div_ieee<float, W>(es::convert<float>(h), stv);
+            es::simd<uint32_t, W> u = v.template bit_cast_view<uint32_t>();
+            es::simd<uint32_t, W> a = es::min<uint32_t, W>(u & 0x7FFFFFFFu, es::simd<uint32_t, W>(0x43E00000u));  // |v|, at most 448
+            // from 2^-6 on: the 23-bit fraction rounded to 3 bits; below: a multiple of 2^-9, by adding and taking off 2^14
+            es::simd<uint32_t, W> r = (a + 0x7FFFFu + ((a >> 20) & 1u)) & 0xFFF00000u;
+            es::simd<float, W>    f = a.template bit_cast_view<float>();
+            es::simd<float, W>    s = f + 0x1p14f;
+            s                       = s - 0x1p14f;
+            es::simd<uint32_t, W> su = s.template bit_cast_view<uint32_t>();
+            r.merge(su, a < 0x3C800000u);
+            es::simd<uint32_t, W> sg = u & 0x80000000u;
+            sg.merge(0u, r == 0u);  // zero has one code, 0x00
+            r |= sg;
+            es::simd<float, W> out = r.template bit_cast_view<float>();
+            es::simd<half, W>  oh  = es::convert<half>(out);
+#pragma unroll
+            for (int p = 0; p < W / 16; ++p) {
+                es::simd<half, 16> piece = oh.template select<16, 1>(p * 16);
+                piece.copy_to((half *) (op + (size_t) (k / 16 + p) * AB), es::overaligned_tag<32>{});
+            }
+        }
+    });
+}
+
 // Epilogue on its own (the product kernel can also apply it on store): y[t, o] = float(acc[t, o]) *
 // (scale[o] * step[t]) as fp16. One thread per (token, 16 outputs x 16).
 inline sycl::event scale_out(sycl::queue & q, const int32_t * acc, uint32_t T, uint32_t O, const float * step,

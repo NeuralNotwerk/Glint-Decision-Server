@@ -330,8 +330,7 @@ trunks (Qwen2.5, Qwen3), and full-weight kev checkpoints are refused by `kev_rel
 
 Real requests, CPU. Calibration: 485 requests, 326,368 tokens (19 more were
 refused by the release's own limits). Evaluation: 204 requests the
-calibration did not see (140 claim checks in 70 pairs, 40 soft-fail checks,
-12 title checks, 5 community judgements, 7 bot gates), 178,326 tokens, 853
+calibration did not see, 178,326 tokens, 853
 answers. Reference: the release's code and backbone in float32. Per answer
 the largest probability difference; a decision is a yes/no answer's side of
 0.5 or a choice / score pick.
@@ -343,6 +342,10 @@ the largest probability difference; a decision is a yes/no answer's side of
 | `w8a8e`, Python integer simulation | 0.0131 | 0.056 | 0.087 | 18 (2.1%) |
 | `w8a8e`, `gds` CPU backend | 0.0137 | 0.055 | 0.086 | 25 (2.9%) |
 | d1-2B `w8a8`, for scale (its own 639 requests) | 0.0049 | 0.029 | 0.059 | 0.3% |
+
+Of 174 decisions a caller acts on in these requests, with thresholds fitted for
+d1's answers and used here only as a yardstick, these change: `w8a8` 7
+(simulation) and 6 (CPU backend), `w8a8e` 4 and 7.
 
 Two things to read from it. The 8-bit file of this model sits further from
 its float model than d1's does, equalised or not: 128 eight-bit quantizers in
@@ -368,3 +371,31 @@ against the Python simulation mean 0.0127, 99th percentile 0.056, largest
    float32 backends are the same distance from the float model;
  - `gds check --requests --expect` holds this family to its own figures
    (`Family::answer_holds`).
+
+## Builds: Decider-4B
+
+Written by `scripts/builds_matrix.py` from `docs/results/decider-4b.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:decider-4b -->
+Evaluated on 853 answers of held-out real requests. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|---|
+| **w8a8**<br>simulation against float32: 0.0211 / 0.091 / 0.131, 28 changed | **correct, slow** (EPYC 7532, 16 threads); 0.0207 / 0.083 / 0.099, 19 changed | built, not run here | runs, accuracy not judged (Radeon AI PRO R9700); 35 / 329 / 1,160 ms at 161 / 2,326 / 7,966 tokens; golden bit-exact; answers compared only with another float run | runs, accuracy not judged (RTX 4090); 25 / 213 / 868 ms at 150 / 2,230 / 7,780 tokens; golden bit-exact; answers compared only with another float run | untested by us | runs, accuracy not judged (Arc Pro B50); 1.3 s at 2,230 tokens; golden bit-exact; answers compared only with another float run | runs, accuracy not judged (Radeon AI PRO R9700); 0.76 s at 2,230 tokens; golden bit-exact; answers compared only with another float run | runs, accuracy not judged (RTX 4090); 0.67 s at 2,230 tokens; golden bit-exact; answers compared only with another float run | built; no real model has run on Metal yet |
+| **w8a8e (equalised)**<br>simulation against float32: 0.0131 / 0.056 / 0.087, 18 changed | **correct, slow** (EPYC 7532, 16 threads); 0.0137 / 0.055 / 0.086, 25 changed | **runs cleanly** (Arc Pro B70); 0.0134 / 0.059 / 0.085, 26 changed | **runs cleanly** (Radeon AI PRO R9700); 0.0131 / 0.056 / 0.081, 16 changed | **runs cleanly** (RTX 4090); 0.0129 / 0.059 / 0.137, 16 changed; 20.0 s for the 204 requests (178,326 tokens) | untested by us | **runs cleanly** (Arc Pro B70); 0.0133 / 0.058 / 0.111, 14 changed | **runs cleanly** (Radeon AI PRO R9700); 0.0141 / 0.061 / 0.082, 23 changed | **runs cleanly** (RTX 4090); 0.0133 / 0.061 / 0.105, 18 changed | built; no real model has run on Metal yet |
+| mixed int4 / int8 | not built | not built | not built | not built | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built (decoded, not native) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not built (decoded, not native; kernel right on test data, no model run yet) | not built (native, untested by us) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: decoded, not native, and the Metal backend has no small-float products |
+<!-- /builds:decider-4b -->
+
+## Builds: kev
+
+Written by `scripts/builds_matrix.py` from `docs/results/kev.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:kev -->
+No build yet: its real model is not calibrated yet.
+<!-- /builds:kev -->

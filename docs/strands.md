@@ -79,8 +79,9 @@ serves one contract for every family: a refusal is HTTP 400 (the release: 422);
 a `score` answer is the median level and `confidence` the largest probability
 (the release: the expected level, and a formula with its `ordinal_smoothing`);
 answers are not rounded to four digits; `usage.input_tokens` counts what `gds`
-processes. `images` is refused, as by the release's text engine; so are `image`
-and `media`, which the release would ignore. Two are not deliberate: JSON that
+processes. Pictures (`images` or `media`, at most four) are read when the server
+has the vision file (`--vision`, `docs/multimodal.md`), as by the release's
+vision engine; the tower is the base model's, which the release does not carry. Two are not deliberate: JSON that
 escapes half a surrogate pair is refused here and read by Python, and `NaN` or
 `Infinity` as a bare word is not JSON here and is to Python.
 
@@ -230,3 +231,23 @@ integer sums and the graph test are what judge a backend here.
 - The sibling releases: read, not converted or run.
 - The number of questions in a request has no limit of its own, only the
   server's limit on the body.
+
+## Builds: strands
+
+Written by `scripts/builds_matrix.py` from `docs/results/strands.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:strands -->
+Evaluated on 699 answers of held-out real requests. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 20 threads); 0.0050 / 0.020 / 0.032, 4 changed; 176 tokens/s | **runs cleanly** (Arc Pro B70); 0.0049 / 0.023 / 0.033, 5 changed; 11,892 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0048 / 0.021 / 0.033, 3 changed; 13,076 tokens/s | **runs cleanly** (RTX 4090); 0.0050 / 0.022 / 0.027, 5 changed; 18,789 tokens/s | untested by us | **runs cleanly** (Arc Pro B70); 0.0048 / 0.022 / 0.032, 3 changed; 5,917 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0048 / 0.021 / 0.032, 6 changed; 5,267 tokens/s | **runs cleanly** (RTX 4090); 0.0051 / 0.021 / 0.035, 9 changed; 6,534 tokens/s | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built | not built |
+| mixed int4 / int8 | not built | not built | not built | not built | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built (decoded, not native) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not built (decoded, not native; kernel right on test data, no model run yet) | not built (native, untested by us) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: decoded, not native, and the Metal backend has no small-float products |
+<!-- /builds:strands -->

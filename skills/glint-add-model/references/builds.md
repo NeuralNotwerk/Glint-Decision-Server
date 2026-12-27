@@ -18,8 +18,10 @@ calibration pass.
 | `mixB` | 4-bit x 4-bit on the matrices that tolerate it, 8-bit elsewhere | passes for `d1` (32 of 142 matrices: feed-forward and convolution of the last layers); a few percent faster overall | CPU, SYCL, HIP, CUDA. Not Vulkan |
 | `mixA` | 4-bit on more matrices | fails accuracy for `d1` on every backend | as `mixB` |
 | `w4a4` | 4-bit x 4-bit everywhere | fails accuracy for `d1`; needs training with the quantizer in the loop, which is not built | as `mixB` |
-| E4M3 (`fp8`) | 8-bit float weights, float activations | calibrated and measured for `d1`: slightly less accurate than `w8a8` and 3 to 8 times slower. Not servable | a Vulkan test kernel only |
-| 4-bit float | | not built. Native only on hardware none of the measured cards are | none |
+| `fp8`, `mxfp8`, `mxfp4`, `nvfp4` | small-float weights with E4M3 activations (`nvfp4`: with NVFP4 activations): one format, by element grid and block scale | solver, container and kernels exist; see the listing for which builds exist and pass | `docs/builds-matrix.md` |
+
+`docs/builds-matrix.md` is the listing of every build on every backend. It is written by
+`scripts/builds_matrix.py` from `docs/results/<model>.json`: add a run there, never to a table.
 
 `gds` can be given several `--model` files; it serves the one whose pairs the device lists first.
 A backend lists (8,8) before (4,4) unless told otherwise, so the 8-bit build stays preferred.
@@ -37,8 +39,8 @@ A backend lists (8,8) before (4,4) unless told otherwise, so the 8-bit build sta
     golden.py ...                   # one request: inputs, codes, exact int32 sums
     evalq.py ...                    # exact integer simulation over the evaluation set
 
-Accept it on the evaluation set against float32 (mean, 99th percentile, largest difference,
-decisions changed, production decisions changed) before making any other type.
+Judge it on the evaluation set against float32 (mean, 99th percentile, largest difference,
+decisions changed, and changed among the decisions that are acted on) before making any other type.
 
 ## `w8a8e` (channel equalisation)
 
@@ -69,19 +71,34 @@ measure). Equalisation does nothing for a weight problem.
 - Expect a small whole-request gain. The 4-bit multiply runs at about twice the rate, but only
   the narrowed matrices benefit and the rest of the request is unchanged.
 
-## E4M3 (8-bit float weights)
+## Small floats: `fp8`, `mxfp8`, `mxfp4`, `nvfp4`, and mixes
 
-    build_fp8.py THREADS [NAME_REGEX]      # GPTQ onto scale[row] * E4M3
-    eval_fp8.py ...                        # answers over the evaluation set
+NVFP4 is native on NVIDIA Blackwell only. On every card here it is decoded, or its kernel is not written: never list it as native. Try laya first:
+its `fp8` changed 25 of 545 decisions and its `mxfp4` 55, where `w8a8` changed 11 (`docs/laya.md`).
 
-Serving it needs additions that do not exist yet: a float weight upload and a float GEMM in the
-ABI, a feature bit, and `weight_kind` in the manifest, then a kernel per backend. Raise that
-before starting; do not add provisional exports to a served library.
+Every family's `build.py` takes a format's name in place of the weight bits, and `e4m3` for the activations. The statistics
+are the ones kept from `calibrate.py`, so nothing is calibrated twice:
+
+    build.py THREADS fp8 e4m3 [NAME_REGEX]     # also mxfp8, mxfp4
+    build.py THREADS nvfp4 nvfp4 [NAME_REGEX]  # NVIDIA's NVFP4: both sides, as its hardware needs
+    pack.py CONFIGS.json <name>                # {"fp8": {"default": ["fp8", "e4m3"]},
+                                               #  "mxfp4-fp8": {"default": ["fp8", "e4m3"], "overrides": [["ffn_mid", ["mxfp4", "e4m3"]]]}}
+    golden.py, evalq.py                        # as for integers
+
+- `calib/formats.py` holds the one solver. A format is an element grid (E4M3, E5M2, E2M1) and a scale layout (none, a power of
+  two per 32, an E4M3 number per 16), over one float32 a row. Codes come out of GPTQ. A block's scale is chosen when the
+  loop reaches the block, by the same Hessian-weighted error, on the weights as corrected so far.
+- There is no rotation, so the Hessian is turned back (`unrotate`) from the kept statistics.
+- E4M3 activations carry a relative error of about 2.5% whatever the value's size, some ten times the noise power of rotated int8.
+  Expect `fp8` to sit behind `w8a8` in accuracy at the same file size.
+- One GEMM input has one activation type. An integer and a float weight cannot share an input.
+- The golden file holds outputs, not integer sums, for float products: see `testing.md`.
 
 ## Recording a build
 
-For every build attempted, passed or failed: the configuration, the calibration set's size, the
-evaluation figures against float32 and against the simulation, and the verdict. A failed build
-stays in the record so it is not tried again blind.
+For every build, inside the limits or not: the configuration, the calibration set's size, the
+evaluation figures against float32 and against the simulation, and the verdict, in
+`docs/results/<model>.json`. A build outside the limits is published all the same, with its figures in
+the card and in the matrix (`SKILL.md`, "Acceptance").
 
 Model files, statistics and request files stay outside the repository.

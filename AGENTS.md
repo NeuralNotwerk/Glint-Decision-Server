@@ -11,12 +11,12 @@ describe that commit. Read the smallest map that covers what you are about to ch
 
 | Map | What it covers |
 |---|---|
-| `docs/codemap/interface.md` | The backend interface, one row per function of `kernels/glint_backend.h`: its feature level, the host function that calls it, and the file and line where each of the five backends defines it (empty where one does not). Read this before adding an operation or a backend. |
+| `docs/codemap/interface.md` | The backend interface, one row per function of `kernels/glint_backend.h`: its feature level, the host function that calls it, and the file and line where each of the six backends defines it (empty where one does not). Read this before adding an operation or a backend. |
 | `docs/codemap/project.mmd` | The whole project (`src`, `kernels`, `calib`, `tests`) at function level; cgg coarsens it to modules or files if it ever passes about 100k tokens. Start here for orientation. |
 | `docs/codemap/server.mmd` | The host, every function: HTTP server, request contract, engine, read-out, model files, families, media. |
 | `docs/codemap/server-core.mmd` | The host without the families and the media code: what every family shares. |
 | `docs/codemap/family-d1.mmd` | The d1 family and its direct neighbours. |
-| `docs/codemap/family-qwen35.mmd` | The Qwen3.5 trunk (`src/family/qwen35`) that every family below runs on, and who calls it. |
+| `docs/codemap/family-qwen35.mmd` | The Qwen3.5 trunk (`src/family/qwen35`), and who calls it: every family but `d1`, `lfm2`, `nemotron` and `laya`. |
 | `docs/codemap/family-decider4b.mmd` | The Decider-4B family and its direct neighbours. |
 | `docs/codemap/family-sensenova.mmd` | The SenseNova family and its direct neighbours. |
 | `docs/codemap/family-d3.mmd` | The d3 family and its direct neighbours. |
@@ -26,14 +26,16 @@ describe that commit. Read the smallest map that covers what you are about to ch
 | `docs/codemap/family-h2o.mmd` | The H2O-Lightning family and its direct neighbours. |
 | `docs/codemap/family-pplx.mmd` | The pplx family and its direct neighbours. |
 | `docs/codemap/family-lfm2.mmd` | The lfm2 family (d1-3B, LFM2.5 trunk) and its direct neighbours. |
+| `docs/codemap/family-nemotron.mmd` | The Nemotron family (Ministral-3 trunk) and its direct neighbours. |
 | `docs/codemap/family-laya.mmd` | The Laya family and its direct neighbours. |
 | `docs/codemap/media.mmd` | Picture and video input (`src/media`) and its direct neighbours. |
-| `docs/codemap/gpu.mmd` | The four device backends together (SYCL, HIP, CUDA, Vulkan). |
+| `docs/codemap/gpu.mmd` | The five device backends together (SYCL, HIP, CUDA, Vulkan, Metal). |
 | `docs/codemap/backend-cpu.mmd` | The CPU backend (`kernels/cpu`). |
 | `docs/codemap/backend-sycl.mmd` | The Intel SYCL backend (`kernels/sycl`). |
 | `docs/codemap/backend-hip.mmd` | The AMD HIP backend (`kernels/hip`). |
 | `docs/codemap/backend-cuda.mmd` | The NVIDIA CUDA backend (`kernels/cuda`). |
 | `docs/codemap/backend-vulkan.mmd` | The Vulkan backend (`kernels/vulkan`). |
+| `docs/codemap/backend-metal.mmd` | The Apple Metal backend (`kernels/metal`): the Objective-C++ side, incomplete (cgg loses some functions to its macros) and without the shaders. Tested on one M4 with tiny random models only; no real model has run on it. |
 | `docs/codemap/calib.mmd` | The Python conversion, calibration and reference scripts (`calib`). |
 | `docs/codemap/tests.mmd` | The Rust tests (`tests`). |
 
@@ -69,6 +71,11 @@ Keep to mermaid output; the JSON form of the same graph costs many times the tok
 - **Shared code is other families' code.** A change to the contract, the read-out, the engine or a backend
   library must leave every family's tests and golden checks passing. The maps show who calls what you change.
 - **Quantized weights are solved against calibration data, never rounded.** Every bit width, every build.
+- **A model is accepted only when every number format runs on every backend.** Hardware limits are the only gaps
+  allowed, and the CPU backend runs every format. A calibrated build that answers poorly is published with its figures.
+  In full: "Acceptance" in [the skill](skills/glint-add-model/SKILL.md). No model meets it yet.
+- **Tables between `<!-- builds:... -->` markers are generated** by `scripts/builds_matrix.py` from `docs/results/`.
+  The hook refuses a commit whose tables are out of date.
 - **CPU first.** A model or an operation is proven on the CPU backend against the release's own float model
   before any device backend is written for it.
 

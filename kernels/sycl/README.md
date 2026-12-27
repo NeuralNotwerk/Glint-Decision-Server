@@ -21,7 +21,7 @@ Build and run inside a oneAPI container (no host toolchain needed):
 Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `w4a4=0` (hide the 4 x 4 pair) or `w4a4=1` (list it first; the default lists it after 8 x 8),
 `gemm_cols=<n>`, `pool_mb=<n>`, `profile=1` (per-stage times on stderr, one line per request).
 
-## Measured on an Arc Pro B50 (shared with a production server during every run)
+## Measured on an Arc Pro B50 (shared with another server during every run)
 
 Product rate, 7,680 outputs x K 2,048, x10^9 multiply-accumulates per second:
 
@@ -56,7 +56,7 @@ each branch's first row), so a branched sequence is one launch. The chunked form
 memory-resident S affordable; here it would add a triangular solve and save nothing. Key widths up
 to 256 (8 columns per thread above 128); other widths are zero-padded to the next register layout.
 
-Measured on the same B50, production serving on it, 16 key x 32 value heads of 128 x 128, one call
+Measured on the same B50, still shared, 16 key x 32 value heads of 128 x 128, one call
 of `glint_gdn` (`tests/test_level2`, best of 3):
 
 | rows | whole call | of which the recurrence |
@@ -97,7 +97,7 @@ band every backend lands in on this model (mean 0.0247-0.0256, 99th percentile a
 spread at 8 bits, not this backend's.
 
 Served with `gds serve` at the block level (noul, choice and score questions answered), made-up
-states with three questions, client wall time, best of 6 over two runs, production serving on the
+states with three questions, client wall time, best of 6 over two runs, another server on the
 same card throughout (times of one size varied by up to 2x between runs):
 
 | input tokens | time |
@@ -185,7 +185,7 @@ each release's float32 model (`decider` at its calibrated yes/no temperature of 
 
 Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created with the set mask
 attends over the whole chain, and is refused for any run context but one chain with one group.
-On an Arc Pro B70 (a production decision server on the same card): `backend_conformance` 16 of 16 (the full-attention block held to its stages, told
+On an Arc Pro B70 (another decision server on the same card): `backend_conformance` 16 of 16 (the full-attention block held to its stages, told
 apart from causal attention at this backend's own precision, and its three refusals),
 `qwen35_graph` passes, and the real golden request is bit-exact on 208 of 208 products at
 the stage and block levels. The 106 held-out requests (399 answers, 219,395 tokens, one request at a time) took
@@ -193,9 +193,12 @@ the stage and block levels. The 106 held-out requests (399 answers, 219,395 toke
 against the release's float32 model the answers are at mean 0.0106, 99th percentile 0.065, largest 0.112, 5 decisions changed. The whole-forward level is not implemented on this backend. `docs/sensenova.md` has every backend's row and why two correct runs differ by as much.
 d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
 
+## The shared Qwen3.5 trunk
+
 On an Arc Pro B70, 2026-12-26: `backend_conformance` 17 of 17 and `qwen35_graph` 6 of 6, at stages and blocks. This backend has no
 whole forward, so it lists neither `GLINT_FEATURE_GRAPH_POINTER_LAYERNORM` nor `GLINT_FEATURE_GRAPH_TAPS`; `strands` and `h2o` run at
 the block level.
+
 ## Attention without Q/K norms (op bit 15, block kind 7)
 
 `glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
@@ -204,6 +207,16 @@ the layers of a request ask for the same table (`attn_prepare_table_f` in `gsk_l
 Run on an Arc Pro B70, 2026-12-26: `backend_conformance` 21 of 21, `plain_attention` 3 of 3,
 `nemotron_graph` at stages and blocks, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
+
+## Float codes (fp8, mxfp8, mxfp4, nvfp4)
+
+`GLINT_FEATURE_FLOAT_CODES`. Xe2's `dpas` takes no 8-bit or 4-bit float, so both operands are held as float16, where every value
+of every format is exact: the weight is widened once at upload (`../glint_float8.h`), the activations by the E4M3 quantizer
+(`quantize_e4m3`, `gsk_quant.hpp`). The product is the integer kernel's tiling with `PT::fp16` and float32 sums. It loads all six
+formats, at 16 bits a weight on the card. Expect the float16 rate, 1/1.7 to 1/1.9 of int8 on this hardware. Compiled just in
+time as shipped, and ahead of time for bmg-g21 as a check: the float product compiles without spilling registers.
+Run on an Arc Pro B70, 2026-12-27: every format's products agree with an exact sum (`backend_conformance`). No float build of a
+model has run, and the rate is not measured. The width must be a multiple of 128, as the header says of every quantized one.
 
 ## Pictures and video (ABI feature level 3)
 
@@ -227,17 +240,25 @@ On the Arc Pro B70, d1-2b w8a8, 44 requests with media (14,587 feature rows, 27,
 Text is where it was: the golden check is bit-exact on 142 of 142 products with the vision weights
 loaded.
 
-Proven: the integer sums are bit-exact on all 142 products of the golden vectors (and for the
-4 x 4 and mixed builds against a CPU reference); the host's conformance tests pass. Not yet:
-the whole-graph level is not implemented, and
-`gds check --golden` reports the single golden answer 0.012 away where it holds 0.01.
+## Open
+
+- The whole-graph level is not written.
+- `gds check --golden` on d1-2B reports the single golden answer 0.012 away where it holds 0.01; all 142 products are bit-exact, as
+  are those of the 4 x 4 and mixed builds against a CPU reference.
 
 ## Audio encoder (operation bits 19 and 20, flag bit 10)
 
 What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`), in `gsk_vision.hpp`: `glint_conv2d_depthwise`, `glint_silu`, and
 `glint_conv_gate`, `glint_attention_prepare` and window-mask `glint_attention` on float32 buffers. One work item a value, or a query and
 head; the attention streams its softmax over the window's keys (heads of at most 256 values), meant for a window of 32.
-**Never run**: compiled only.
+Run on an Arc Pro B70 with the real encoder: `docs/d1-omni.md`.
+
+## Towers of the other families (operation bits 21 and 22)
+
+`glint_gelu_tanh` and `glint_attention_prepare_axes`, for the vision towers and picture positions of the Qwen3.5, Qwen3-VL and SigLIP2
+models (`docs/multimodal.md`). Float32 attention takes heads of 16, 32, 64, 72 or 128 values; 72 is SigLIP2's (d1-3B), whose last
+half vector is loaded apart. Run on an Arc Pro B70, 2026-12-27: `backend_conformance` 30 of 30, eight families' towers within 1e-4 of the
+float model, and the picture answers in `docs/multimodal.md`.
 
 ## Encoder section (feature level 4)
 

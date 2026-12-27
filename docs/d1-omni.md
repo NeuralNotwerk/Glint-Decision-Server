@@ -315,7 +315,7 @@ lack, and one is a refusal the release makes too.
 - The small random model with audio, pictures and video answers alike at every
   level a backend has.
 
-## Results before the build (CPU backend only)
+## Checks on the CPU backend, before the build
 
 | Check | Result |
 |---|---|
@@ -360,7 +360,8 @@ the encoder. `gds vision --out` writes the frames `gds` made, and
 `calib/audio_encoder_ref.py` runs the release's encoder on those.
 
 The encoder does about 240 tokens (19 seconds of sound) a second on 8 threads
-of a busy machine. No card has been timed.
+of a busy machine. The cards take 0.9 to 2.0 seconds for 458 seconds of sound
+("On the cards").
 
 ## Not yet done
 
@@ -374,3 +375,23 @@ of a busy machine. No card has been timed.
 - Float WAV of 64 bits, A-law and mu-law WAV, and NumPy files (which the
   release reads from a path) are not taken.
 - `text`, `number` without a range, and `date` questions, as for d1-2B.
+
+## Builds: d1-Omni-2B
+
+Written by `scripts/builds_matrix.py` from `docs/results/d1-omni-2b.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:d1-omni-2b -->
+Evaluated on 86 held-out real requests, 262 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0065 / 0.036 / 0.041, 2 changed; 145 tokens/s | **runs cleanly** (Arc Pro B70); 0.0059 / 0.033 / 0.045, 1 changed; 12,709 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0056 / 0.028 / 0.035, 2 changed; 29,316 tokens/s | **runs cleanly** (RTX 4090); 0.0058 / 0.029 / 0.041, 1 changed; 24,985 tokens/s | untested by us | **runs cleanly** (Arc Pro B70); 0.0060 / 0.042 / 0.045, 3 changed; 8,656 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0062 / 0.044 / 0.054, 6 changed; 12,709 tokens/s | **runs cleanly** (RTX 4090); 0.0057 / 0.032 / 0.034, 5 changed; 8,902 tokens/s | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built | not built |
+| mixed int4 / int8 | not built | not built | not built | not built | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built (decoded, not native) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not built (decoded, not native; kernel right on test data, no model run yet) | not built (native, untested by us) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: decoded, not native, and the Metal backend has no small-float products |
+<!-- /builds:d1-omni-2b -->
