@@ -8,8 +8,9 @@
 //   -DE4M3    8-bit floats on both sides (VK_EXT_shader_float8), float32 sums
 //   -DHALF    float codes held as float16 on both sides, for a device without 8-bit float tiles, float32 sums
 //   -DW4      weights are packed 4-bit codes: byte i of a TK-byte piece holds code i of one K step in its low
-//             nibble and of the next in its high one. Moved to the upper half of a byte a nibble is 16 times its
-//             code, so no sign extension is needed, and the sums are divided by 16, exactly, at the end.
+//             nibble and of the next in its high one, as the number 16 * high + low modulo 256 (so the high nibble is
+//             one less where low is negative). Both codes come out times 16 by arithmetic on whole tiles: indexing a
+//             tile's elements costs 30 times the rate on Intel's driver. The sums are divided by 16, exactly, at the end.
 #version 460
 #include "common.glsl"
 #extension GL_KHR_cooperative_matrix : require
@@ -75,8 +76,10 @@ void main() {
             coopmat<CT, gl_ScopeSubgroup, TM, TK, gl_MatrixUseA> ma[BM];
             coopmat<CT, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> mb[BN];
             [[unroll]] for (uint i = 0; i < BM; i++) coopMatLoad(ma[i], a, (t0 + i * TM) * p.KW + k, p.KW, gl_CooperativeMatrixLayoutRowMajor);
-            [[unroll]] for (uint j = 0; j < BN; j++)
-                for (uint e = 0; e < pk[j].length(); e++) mb[j][e] = h == 0 ? int8_t(int32_t(pk[j][e]) << 4) : int8_t(int32_t(pk[j][e]) & ~15);
+            [[unroll]] for (uint j = 0; j < BN; j++) {
+                const coopmat<CT, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> low = pk[j] * int8_t(16);
+                mb[j] = h == 0 ? low : pk[j] - low / coopmat<CT, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB>(int8_t(16));
+            }
             [[unroll]] for (uint i = 0; i < BM; i++)
                 [[unroll]] for (uint j = 0; j < BN; j++) acc[i * BN + j] = coopMatMulAdd(ma[i], mb[j], acc[i * BN + j]);
         }

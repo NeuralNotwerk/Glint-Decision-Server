@@ -1268,6 +1268,8 @@ int glint_weight_upload(glint_device* dev, uint32_t bits, const void* codes, uin
                 const uint32_t nib = (p[r * rb + c / 2] >> ((c & 1) * 4)) & 0xf;
                 row[c / (2 * span) * span + c % span] |= static_cast<uint8_t>(nib << (c / span % 2 * 4));
             }
+        if (bits == 4 && dev->gemm == Dev::G_COOP) // as 16 * high + low, both signed: gemm_cm.comp takes them apart
+            for (uint64_t i = 0; i < (cols + 2 * span - 1) / (2 * span) * span; i++) row[i] = static_cast<uint8_t>(row[i] - ((row[i] & 8) << 1));
     });
     return 0;
     GUARD_END(dev)
