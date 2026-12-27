@@ -118,8 +118,18 @@ pub fn compare_answer(got: &Value, want: &Value) -> Result<(f64, bool)> {
                 let a = pa.get(k).and_then(Value::as_f64).with_context(|| format!("option {k} missing"))?;
                 worst = worst.max((a - v.as_f64().unwrap_or(0.0)).abs());
             }
-            let key = if kind == "choice" { "choice" } else { "score" };
-            Ok((worst, got[key] != want[key]))
+            if kind == "choice" {
+                return Ok((worst, got["choice"] != want["choice"]));
+            }
+            // A score is a level in some families, compared as it is, and in others an expected value, which never
+            // repeats to the last digit: there the decision is the most probable level.
+            let (a, b) = (got["score"].as_f64().context("score")?, want["score"].as_f64().context("score")?);
+            let whole = a.fract() == 0.0 && b.fract() == 0.0;
+            let top = |p: &serde_json::Map<String, Value>| {
+                let value = |k: &String| p[k].as_f64().unwrap_or(0.0);
+                pb.keys().fold(None, |best: Option<&String>, k| if best.is_none_or(|b| value(k) > value(b)) { Some(k) } else { best }).cloned()
+            };
+            Ok((worst, if whole { a != b } else { top(pa) != top(pb) }))
         }
         // a number estimated on a range: the median's distance in the unit asked; a flip when the median differs
         "number" => {
@@ -563,6 +573,13 @@ mod tests {
         let b = json!({"type": "choice", "choice": "x", "probabilities": {"x": 0.7, "y": 0.3}});
         let (d, flip) = compare_answer(&a, &b).unwrap();
         assert!((d - 0.1).abs() < 1e-12 && !flip);
+        let score = |s: f64, p: [f64; 3]| json!({"type": "score", "score": s, "probabilities": {"0": p[0], "1": p[1], "2": p[2]}});
+        // a level: another level is another decision, whatever the probabilities
+        assert!(compare_answer(&score(1.0, [0.3, 0.3, 0.4]), &score(2.0, [0.3, 0.3, 0.4])).unwrap().1);
+        assert!(!compare_answer(&score(1.0, [0.3, 0.3, 0.4]), &score(1.0, [0.4, 0.3, 0.3])).unwrap().1);
+        // an expected value: another most probable level is
+        assert!(!compare_answer(&score(1.11, [0.29, 0.31, 0.4]), &score(1.1, [0.3, 0.3, 0.4])).unwrap().1);
+        assert!(compare_answer(&score(0.99, [0.4, 0.21, 0.39]), &score(1.01, [0.39, 0.21, 0.4])).unwrap().1);
         assert!(compare_answer(&a, &json!({"type": "noul", "noul": 0.5})).is_err());
     }
 

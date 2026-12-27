@@ -20,6 +20,7 @@ A family states how it uses the trunk in one `Use`:
 | `decider` | causal | one branched sequence | vocabulary rows (option letters) |
 | `intern` | causal | one chain, every question in it | vocabulary rows (answer symbols) |
 | `sensenova` | every row sees every row | one chain a question | a head of 255 rows of its own |
+| `pplx` | every row sees every row | one chain a question, or one for all its questions, as the release's prompt version says | a head of 255 rows of its own |
 | `h2o` | every row sees every row | one chain a question, some read twice | vocabulary rows (option letters), and the hidden state at four depths |
 
 - **Branched** means the state once, then every question continuing from its
@@ -87,6 +88,8 @@ and `Tokenizer::split_as_qwen2` gives the older ones:
 | Intern-Decision | yes | 5.14.1 | the older split |
 | h2o-lightning | yes | 5.19.0, from a folder naming no model class | the file |
 | SenseNova-Decision | yes | 5.13.1 | the older split |
+| pplx-decider-flash, gavel-1-flash | yes | 5.17.0 | the older split |
+| THX-02, LemonDecider | no | 5.17.0 | the older split (the same) |
 
 Measured with transformers 5.7.0, 5.13.1, 5.14.1, 5.17.0, 5.19.0 and 5.27.1; two
 requests of `calib/edge_requests.py` hold each family to its release's own code.

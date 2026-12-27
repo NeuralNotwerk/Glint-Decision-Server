@@ -15,7 +15,7 @@
 use glint::backend::{Caps, Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
 use glint::family::qwen35::graph::{Ask, LayerKind, Model, ReadOut, Spec, Use};
-use glint::family::{decider, decider4b, h2o, intern, sensenova, strands, Sequence};
+use glint::family::{decider, decider4b, h2o, intern, pplx, sensenova, strands, Sequence};
 use glint::model::Level;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -304,6 +304,24 @@ fn sensenova_full_attention_with_a_head_of_its_own() {
         assert!(long.iter().zip(&short).any(|(a, b)| (a - b).abs() > 1e-3), "the rows after a row reach it");
         assert!(m.forward(&ids, None, &[93], Ask::Head(&[16]), None, None).is_err(), "a row past the head");
         assert!(m.forward(&ids, Some((70, &branched().group)), &[93], Ask::Head(&[0]), None, None).is_err(), "no branched sequence");
+        got
+    });
+}
+
+/// The version 3 prompt has every question in one sequence: several rows are read, and none sees less than the whole.
+#[test]
+fn pplx_several_questions_read_from_one_sequence() {
+    every_level("pplx", Shape::Four, pplx::uses(), ["glint_add", "GLINT_BLOCK_GDN", "GLINT_BLOCK_GDN"], &|m, caps| {
+        let (mut ids, rows, classes) = (chain(94), [20, 47, 93], [0, 1, 2, 254]);
+        let read = |ids: &[i32], rows: &[i32]| m.forward(ids, None, rows, Ask::Head(&classes), None, None).unwrap();
+        let got = read(&ids, &rows);
+        assert_eq!(got.len(), rows.len() * classes.len());
+        for (row, own) in rows.iter().zip(got.chunks(classes.len())) {
+            same(caps, &read(&ids, &[*row]), own, &format!("row {row} read alone"));
+        }
+        ids[93] = 11;
+        assert!(read(&ids, &rows)[..4].iter().zip(&got).any(|(a, b)| (a - b).abs() > 1e-3), "the first question sees the end of the sequence");
+        assert!(m.forward(&ids, None, &rows, Ask::Head(&[255]), None, None).is_err(), "a row past the head");
         got
     });
 }

@@ -45,6 +45,10 @@
 //!    `sensenova`, one pass a question, answers read from the vocabulary
 //!    logits of the option letters and corrected on the host by a small head
 //!    that also reads the hidden state at four depths). `docs/h2o.md`.
+//!  - `pplx` (perplexity-ai/pplx-decider-flash-v1.3 and four relatives: the
+//!    trunk and the 255-row head as in `sensenova`, in either of the releases'
+//!    two prompt protocols, one of which puts every question in one sequence).
+//!    `docs/pplx.md`.
 //!
 //! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
 //! above but `d1` runs on, and what those families share (`docs/qwen35.md`).
@@ -59,6 +63,7 @@ pub mod decider4b;
 pub mod h2o;
 pub mod intern;
 pub mod load;
+pub mod pplx;
 pub mod qwen35;
 pub mod sensenova;
 pub mod strands;
@@ -214,7 +219,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 7] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o];
+static FAMILIES: [&dyn Family; 8] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &pplx::Pplx];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -268,6 +273,8 @@ mod tests {
         assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "sensenova", "arch": {"model_type": "sensenova_decision"}"#), None).unwrap().name(), "sensenova");
         assert!(e(&manifest(r#", "family": "sensenova", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "pplx", "arch": {"model_type": "pplx_decider"}"#), None).unwrap().name(), "pplx");
+        assert!(e(&manifest(r#", "family": "pplx", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider");
         assert!(e(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "intern", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "intern");
