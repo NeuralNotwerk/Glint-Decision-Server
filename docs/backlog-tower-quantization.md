@@ -5,9 +5,10 @@ copy of the release's tensors, run on the device backend in float. Only the lang
 quantized. This stays so for now. The acceptance rule's number formats apply to the trunk; a
 tower in each format is this backlog.
 
-**Why it matters.** On picture-heavy requests the float tower is most of the time. Measured on
-d1-2B (`docs/multimodal.md`, section 9.2): 9.9 of 10.9 s on SYCL, 10.2 of 12.0 s on HIP, 5.2 of
-7.0 s on CUDA. An 8-bit integer tower would use the same matrix hardware as the trunk.
+**Why it matters.** With pictures the float tower is most of the time. Over d1-2B's set of
+requests with media (`docs/multimodal.md`, the per-backend table in section 9), the tower took
+9.9 of 10.9 s on SYCL, 10.2 of 12.0 s on HIP and 5.2 of 7.0 s on CUDA. An 8-bit integer tower
+would use the same matrix hardware as the trunk.
 
 **What blocks it: calibration material.** A tower is calibrated the same way as a trunk, by
 solving codes and scales against measured activation statistics, never by rounding. That needs
