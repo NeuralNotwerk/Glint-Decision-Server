@@ -31,6 +31,7 @@ both quant quant.comp
 both rowmax rmsnorm.comp -DROWSTEP -DROWMAX
 both quant_e4m3 quant_e4m3.comp
 both quant_half quant_e4m3.comp -DHALF
+both quant_nvfp4 quant_nvfp4.comp
 both linear linear.comp
 both head linear.comp -DHEAD
 both swiglu swiglu.comp
@@ -74,6 +75,15 @@ both gemm_dot gemm_dot.comp
 one gemm_dot_i32 gemm_dot.comp -DI32
 both gemm_plain gemm_dot.comp -DPLAIN
 one gemm_plain_i32 gemm_dot.comp -DPLAIN -DI32
+# packed 4-bit weights
+both gemm_cm_w4 gemm_cm.comp -DW4
+one gemm_cm_w4_i32 gemm_cm.comp -DW4 -DI32
+both gemm_cm44_w4 gemm_cm.comp -DW4 -DBM=4 -DBN=4
+one gemm_cm44_w4_i32 gemm_cm.comp -DW4 -DI32 -DBM=4 -DBN=4
+both gemm_dot_w4 gemm_dot.comp -DW4
+one gemm_dot_w4_i32 gemm_dot.comp -DW4 -DI32
+both gemm_plain_w4 gemm_dot.comp -DPLAIN -DW4
+one gemm_plain_w4_i32 gemm_dot.comp -DPLAIN -DW4 -DI32
 both gemm_half gemm_dot.comp -DHALF
 both gemm_cm_half gemm_cm.comp -DHALF
 both gemm_cm44_half gemm_cm.comp -DHALF -DBM=4 -DBN=4

@@ -296,6 +296,45 @@ fn capabilities_are_coherent() {
     }
 }
 
+/// Hardware limits are the only gaps a card may have; the CPU has none. Every number format a build can be in runs on
+/// the CPU backend, however slowly.
+#[test]
+fn the_cpu_backend_runs_every_number_format() {
+    if std::env::var_os("GLINT_TEST_BACKEND").is_some() {
+        return;
+    }
+    let caps = device().caps().unwrap();
+    for (w, a) in [(8, 8), (4, 8), (4, 4), (8, 4)] {
+        assert!(caps.runs(w, a), "{w}-bit weights x {a}-bit activations");
+    }
+    let names: Vec<String> = caps.floats.iter().map(|s| s.name().to_string()).collect();
+    for f in ["fp8", "mxfp8", "mxfp4", "nvfp4", "nvfp4 x nvfp4"] {
+        assert!(names.iter().any(|n| n == f), "{f} is not among {names:?}");
+    }
+}
+
+/// A backend may keep packed 4-bit weights in an order that suits the activations they meet: the same weight under
+/// 8-bit, then 4-bit, then 8-bit activations gives the exact sums each time.
+#[test]
+fn a_4_bit_weight_serves_both_activation_widths() {
+    let dev = device();
+    let caps = dev.caps().unwrap();
+    if !caps.runs(4, 8) || !caps.runs(4, 4) {
+        return;
+    }
+    for (t, o, d) in [(9, 37, 256), (130, 300, 384), (33, 512, 128)] {
+        let mut rng = Rng(d as u64);
+        let wc = rng.codes(o * d, 4);
+        let w = dev.weight(4, &pack4(&wc, o, d), o, d, &vec![1.0; o]).unwrap();
+        for bits in [8, 4, 8, 8, 4] {
+            let ac = rng.codes(t * d, bits);
+            let a = dev.codes(t, d, bits).unwrap();
+            a.write(&ac, &vec![1.0; t]).unwrap();
+            assert!(dev.gemm_i32(&a, &w).unwrap() == ref_gemm(&ac, &wc, t, o, d), "[{t}, {o}, {d}] under {bits}-bit activations");
+        }
+    }
+}
+
 #[test]
 fn integer_sums_are_exact_at_every_native_precision() {
     let dev = device();
@@ -387,6 +426,10 @@ fn float_sums_match_exact_arithmetic_in_every_format() {
             let scale: Vec<f32> = (0..o).map(|i| (0.001 + i as f32 * 1e-4) * if i % 2 == 0 { 1.0 } else { -0.5 }).collect();
             let step: Vec<f32> = (0..t).map(|i| 1e-4 + i as f32 * 1e-6).collect();
             let (ac, av) = activation_codes(&mut rng, s.activation, t, d);
+            if d % 128 != 0 && dev.codes(t, d, s.activation).is_err() {
+                println!("{:<13} [{t}, {o}, {d}]: this backend takes widths of whole 128-blocks only", s.name());
+                continue;
+            }
             let w = dev.weight_float(f, &codes, &blocks, o, d, &scale).unwrap();
             let a = dev.codes(t, d, s.activation).unwrap();
             a.write(&ac, &step).unwrap();
@@ -2521,5 +2564,42 @@ fn axes_stages_match_plain_arithmetic() {
     let two = Features { level: 2, ops: (1 << 8) - 1, block_kinds: 0, flags: 0 };
     for (ops, what) in [(OP_GELU_TANH, "glint_gelu_tanh"), (OP_ATTENTION_AXES, "glint_attention_prepare_axes")] {
         assert!(two.missing(&Features { level: 2, ops, block_kinds: 0, flags: 0 }).unwrap().contains(what));
+    }
+}
+
+/// Not a test: how fast each pair the backend lists is multiplied, on the shape of a feed-forward layer. The products are
+/// timed together (the device works through them without waiting), after one run that is not counted.
+/// `cargo test --release --test backend_conformance -- --ignored --nocapture product_rates`
+#[test]
+#[ignore]
+fn product_rates() {
+    let dev = device();
+    let caps = dev.caps().unwrap();
+    let mut rng = Rng(3);
+    let (o, d) = (7680, 2048);
+    let ints = caps.precisions.iter().map(|p| (format!("w{}a{}", p.weight_bits, p.activation_bits), Pair::Int(p.weight_bits as u32, p.activation_bits as u32)));
+    let list: Vec<_> = ints.chain(caps.floats.iter().map(|f| (f.name().to_string(), Pair::Float(f.format, f.activation)))).collect();
+    println!("{}: weight [{o}, {d}], x10^12 multiply-accumulates a second", caps.device_name);
+    for (name, pair) in &list {
+        let (w, q) = (pair.weight(&dev, &mut rng, o, d, &vec![1e-4; o]), pair.quant(&dev, &mut rng, d));
+        let kind = match pair { Pair::Int(_, a) => *a, Pair::Float(_, a) => *a };
+        print!("  {name:<14}");
+        for t in [128, 1024, 4096] {
+            let x = dev.buffer(t, d).unwrap();
+            x.write(&rng.floats(t * d, 1.0)).unwrap();
+            let (a, y) = (dev.codes(t, d, kind).unwrap(), dev.buffer(t, o).unwrap());
+            dev.quantize(&x, &q, &a).unwrap();
+            dev.gemm(&a, &w, &y).unwrap();
+            dev.sync().unwrap();
+            let (mut n, mut each, start) = (0, 1, std::time::Instant::now());
+            while start.elapsed().as_secs_f64() < 0.4 {
+                (0..each).for_each(|_| dev.gemm(&a, &w, &y).unwrap());
+                dev.sync().unwrap();
+                n += each;
+                each = (each * 2).min(16);
+            }
+            print!("  T={t}: {:6.2}", n as f64 * (t * o * d) as f64 / start.elapsed().as_secs_f64() / 1e12);
+        }
+        println!();
     }
 }

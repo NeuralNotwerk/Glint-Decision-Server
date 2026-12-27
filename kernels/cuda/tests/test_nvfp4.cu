@@ -87,7 +87,7 @@ static int check_products(bool native) {
             for (int tile : { TILE_MID, TILE_SMALL, TILE_AUTO }) {
                 dbuf<uint16_t> out(std::vector<uint16_t>(T * ld, 0x5A5A));
                 gemm_args p{};
-                p.a = da.p; p.w = dw.p; p.step = ds.p; p.scale = dc.p; p.out = out.p; p.ld = (int64_t) ld; p.kb = (int64_t) a.kb; p.T = T; p.O = (int) O;
+                p.a = da.p; p.w = dw.p; p.step = ds.p; p.scale = dc.p; p.out = out.p; p.ld = (int64_t) ld; p.kb = p.kw = (int64_t) a.kb; p.T = T; p.O = (int) O;
                 gemm_tuning tu = g_tu; tu.tile = tile;
                 CK(nvfp4_launch(p, tu, native, 0));
                 CK(cudaDeviceSynchronize());
@@ -152,7 +152,7 @@ static void bench(bool has_native, size_t O, size_t K, double secs) {
         printf("T=%-5zu", T);
         for (int native = has_native; native >= 0; --native) {
             gemm_args p{};
-            p.a = da.p; p.w = dw.p; p.step = ds.p; p.scale = dc.p; p.out = out.p; p.ld = (int64_t) O; p.kb = (int64_t) a.kb; p.T = (int) T; p.O = (int) O;
+            p.a = da.p; p.w = dw.p; p.step = ds.p; p.scale = dc.p; p.out = out.p; p.ld = (int64_t) O; p.kb = p.kw = (int64_t) a.kb; p.T = (int) T; p.O = (int) O;
             auto run = [&] { CK(nvfp4_launch(p, g_tu, native != 0, 0)); };
             run(); CK(cudaDeviceSynchronize());
             long n = 0; const double t0 = now_s(); double dt;

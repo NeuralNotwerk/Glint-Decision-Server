@@ -204,4 +204,34 @@ inline void list_formats(const std::vector<glint_float_support>& mine, glint_flo
     for (uint32_t i = 0; i < cap && i < *n; i++) list[i] = mine[i];
 }
 
+// One row of NVFP4 activation codes, `cols` E2M1 codes then a scale byte per 16 of them, as fp16 values (always exact:
+// a product of a 2-bit and a 4-bit significand), and back from the values and the scale bytes. False: not such codes.
+inline bool nvfp4_decode(const uint8_t* codes, uint64_t cols, uint16_t* h) {
+    for (uint64_t k = 0; k < cols; k++) {
+        const uint8_t s = codes[cols + k / NVFP4_BLOCK];
+        if (codes[k] > 0xF || !s || s >= 0x7F) return false;
+        h[k] = 0;
+        to_fp16(e2m1_value(codes[k]) * e4m3_value(s), &h[k]);
+    }
+    return true;
+}
+inline void nvfp4_encode(const uint16_t* h, const uint8_t* scales, uint64_t cols, uint8_t* codes) {
+    for (uint64_t k = 0; k < cols; k++)
+        codes[k] = static_cast<uint8_t>((e2m1_code(fp16_value(h[k] & 0x7FFF) / e4m3_value(scales[k / NVFP4_BLOCK]))) | ((h[k] >> 12) & 8));
+    memcpy(codes + cols, scales, (cols + NVFP4_BLOCK - 1) / NVFP4_BLOCK);
+}
+
+// Packed 4-bit integer codes [rows][(cols + 1) / 2 bytes], low nibble first, as one signed byte a code.
+inline std::vector<int8_t> unpack4(const uint8_t* packed, uint64_t rows, uint64_t cols) {
+    std::vector<int8_t> v(rows * cols);
+    const uint64_t rb = (cols + 1) / 2;
+#pragma omp parallel for schedule(static)
+    for (int64_t r = 0; r < static_cast<int64_t>(rows); r++)
+        for (uint64_t c = 0; c < cols; c++) {
+            const int n = packed[r * rb + c / 2] >> (c % 2 * 4) & 0xF;
+            v[r * cols + c] = static_cast<int8_t>(n > 7 ? n - 16 : n);
+        }
+    return v;
+}
+
 } // namespace glf

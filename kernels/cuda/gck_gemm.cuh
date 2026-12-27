@@ -11,6 +11,14 @@
 // registers, from sm_89 on. Ada has no 4-bit float product: a weight of any format is widened to
 // E4M3 bytes at upload, value for value (../glint_float8.h).
 //
+// Packed 4-bit weights under 8-bit activations (W4A8), and the 4 x 4 product on a card without the 4-bit
+// instruction (S4D; NVIDIA removed it from compute capability 9.0 on), run on the 8-bit instruction with
+// the nibbles widened in registers. A nibble moved to the upper half of its byte is 16 times its code, so
+// one dword of eight nibbles x gives two dwords of bytes, (x << 4) & 0xF0F0F0F0 and x & 0xF0F0F0F0, with no
+// sign extension; the sums come out 16 times too large (256 times at 4 x 4) and are shifted back exactly.
+// No product is larger than an 8 x 8 one's. For W4A8 the nibbles of a weight are paired differently from
+// the 4 x 4 form (relay_kernel, below): byte i of a 16-byte piece holds codes i and i + 16.
+//
 // Layout (private to this backend). Both operands are plain row-major bytes, a row padded with
 // zero codes to a multiple of 128 bytes (`row_bytes`): activations [T][kb], weights [O][kb]. A
 // CTA computes a BT x BR tile of the output. It streams K in stages of 128 bytes: every thread
@@ -45,6 +53,7 @@ namespace gck {
 constexpr int BK = 128;  // bytes of K per stage: one shared-memory row
 constexpr int BS = 16;   // and of NVFP4 block scales: one per 16 of its 256 4-bit codes
 enum : int { E4M3 = 0x108, NVFP4 = 0x204 };  // the BITS of float codes (GLINT_CODES_*)
+enum : int { W4A8 = 0x48, S4D = 0x44 };      // and of the products that widen nibbles in registers
 
 // bytes of one packed row of `cols` codes at `bits`, padded to whole stages
 inline uint64_t row_bytes(uint64_t cols, uint32_t bits) {
@@ -64,7 +73,8 @@ struct gemm_args {
     const float *   scale;  // [O]      (OUT_F16)
     void *          out;    // half or int32 [T][ld]
     int64_t         ld;     // elements between output rows
-    int64_t         kb;     // bytes a row of either operand
+    int64_t         kb;     // bytes a row of the activations
+    int64_t         kw;     // and of the weights
     int             T, O;
     int             stages;     // kb / BK
     int             tok_tiles;  // ceil(T / BT)
@@ -82,7 +92,7 @@ __device__ __forceinline__ void ldsm4(unsigned & r0, unsigned & r1, unsigned & r
     asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];" : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(addr));
 }
 template <int BITS> __device__ __forceinline__ void mma_int(int (&c)[4], const unsigned (&a)[4], const unsigned (&b)[2]) {
-    if (BITS == 8)
+    if (BITS != 4)
         asm volatile("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
                      : "+r"(c[0]), "+r"(c[1]), "+r"(c[2]), "+r"(c[3])
                      : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
@@ -100,6 +110,27 @@ template <int BITS> __device__ __forceinline__ void mma_int(float (&c)[4], const
                  : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
 #endif
 }
+__device__ __forceinline__ unsigned lo16(unsigned x) { return (x << 4) & 0xF0F0F0F0u; }  // 16 x the low nibbles' codes
+__device__ __forceinline__ unsigned hi16(unsigned x) { return x & 0xF0F0F0F0u; }
+__device__ __forceinline__ void ldsm2(unsigned & r0, unsigned & r1, unsigned addr) {
+    asm volatile("ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%0,%1}, [%2];" : "=r"(r0), "=r"(r1) : "r"(addr));
+}
+
+// Re-pairs a weight's nibbles in place, 16 bytes (32 codes) at a time: from two consecutive codes a byte
+// (the file's order, which the 4 x 4 products read) to codes i and i + 16 in byte i (which W4A8 reads), or back.
+__global__ void relay_kernel(uint4 * w, int64_t n, int to_half) {
+    for (int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x; i < n; i += (int64_t) gridDim.x * blockDim.x) {
+        const uint4    v = w[i];
+        const unsigned a[4] = { v.x, v.y, v.z, v.w };
+        unsigned       o[4] = { 0, 0, 0, 0 };
+        for (int c = 0; c < 32; ++c) {
+            const int file = c, half = (c & 15) * 2 + (c >> 4), from = to_half ? file : half, to = to_half ? half : file;
+            o[to >> 3] |= ((a[from >> 3] >> ((from & 7) * 4)) & 0xFu) << ((to & 7) * 4);
+        }
+        w[i] = make_uint4(o[0], o[1], o[2], o[3]);
+    }
+}
+
 // where the 16-byte piece holding `byte` of row `row` sits in a stage
 __device__ __forceinline__ int sw(int row, int byte) { return row * BK + (byte ^ ((row & 7) << 4)); }
 
@@ -144,7 +175,9 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
             if (r < C::BT) {
                 if (tok0 + r < p.T) cp16(as + sw(r, c), p.a + (int64_t) (tok0 + r) * p.kb + k0 + c);
             } else if (row0 + r - C::BT < p.O) {
-                cp16(ws + sw(r - C::BT, c), p.w + (int64_t) (row0 + r - C::BT) * p.kb + k0 + c);
+                // packed under 8-bit activations a stage is 64 bytes of the weight's row
+                if (BITS != W4A8) cp16(ws + sw(r - C::BT, c), p.w + (int64_t) (row0 + r - C::BT) * p.kw + k0 + c);
+                else if (c < BK / 2) cp16(ws + sw(r - C::BT, c), p.w + (int64_t) (row0 + r - C::BT) * p.kw + k0 / 2 + c);
             }
         }
     };
@@ -178,20 +211,44 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
 #pragma unroll
             for (int mt = 0; mt < C::MT; ++mt) ldsm4(a[mt][0], a[mt][1], a[mt][2], a[mt][3], su(as + sw(wtk * C::WTOK + mt * 16 + a_row, ks * 32 + a_col)));
 #pragma unroll
-            for (int mr = 0; mr < C::MR; mr += 2)
-                ldsm4(b[mr][0], b[mr][1], b[mr + 1][0], b[mr + 1][1], su(ws + sw(wrw * C::WROW + mr * 8 + b_row, ks * 32 + b_col)));
+            for (int mr = 0; mr < C::MR; mr += 2) {
+                if (BITS == W4A8) {
+                    unsigned x0, x1;
+                    ldsm2(x0, x1, su(ws + sw(wrw * C::WROW + mr * 8 + (lane & 15), ks * 16)));
+                    b[mr][0] = lo16(x0); b[mr][1] = hi16(x0); b[mr + 1][0] = lo16(x1); b[mr + 1][1] = hi16(x1);
+                } else ldsm4(b[mr][0], b[mr][1], b[mr + 1][0], b[mr + 1][1], su(ws + sw(wrw * C::WROW + mr * 8 + b_row, ks * 32 + b_col)));
+            }
         };
         load(0, af[0], bf[0]);
 #pragma unroll
         for (int ks = 0; ks < BK / 32; ++ks) {
             const int slot = ks & 1;
             if (ks + 1 < BK / 32) load(ks + 1, af[slot ^ 1], bf[slot ^ 1]);
+            if constexpr (BITS == S4D) {  // the low nibbles of both sides, then the high ones
+#pragma unroll
+                for (int half = 0; half < 2; ++half) {
+                    unsigned a8[C::MT][4], b8[C::MR][2];
+#pragma unroll
+                    for (int j = 0; j < C::MT * 4; ++j) a8[j / 4][j % 4] = half ? hi16(af[slot][j / 4][j % 4]) : lo16(af[slot][j / 4][j % 4]);
+#pragma unroll
+                    for (int j = 0; j < C::MR * 2; ++j) b8[j / 2][j % 2] = half ? hi16(bf[slot][j / 2][j % 2]) : lo16(bf[slot][j / 2][j % 2]);
+#pragma unroll
+                    for (int mt = 0; mt < C::MT; ++mt)
+#pragma unroll
+                        for (int mr = 0; mr < C::MR; ++mr) mma_int<8>(acc[mt][mr], a8[mt], b8[mr]);
+                }
+            } else {
 #pragma unroll
             for (int mt = 0; mt < C::MT; ++mt)
 #pragma unroll
                 for (int mr = 0; mr < C::MR; ++mr) mma_int<BITS>(acc[mt][mr], af[slot][mt], bf[slot][mr]);
+            }
         }
     }
+
+    if constexpr (BITS == W4A8 || BITS == S4D)
+#pragma unroll
+        for (int j = 0; j < C::MT * C::MR * 4; ++j) acc[j / (C::MR * 4)][j / 4 % C::MR][j % 4] >>= BITS == S4D ? 8 : 4;
 
     // store: accumulator j of lane (g, q) is token g + 8 * (j / 2), output 2 * q + (j % 2) of its tile
     const int  g = lane >> 2, c2 = 2 * (lane & 3);
