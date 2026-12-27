@@ -330,8 +330,7 @@ trunks (Qwen2.5, Qwen3), and full-weight kev checkpoints are refused by `kev_rel
 
 Real requests, CPU. Calibration: 485 requests, 326,368 tokens (19 more were
 refused by the release's own limits). Evaluation: 204 requests the
-calibration did not see (140 claim checks in 70 pairs, 40 soft-fail checks,
-12 title checks, 5 community judgements, 7 bot gates), 178,326 tokens, 853
+calibration did not see, 178,326 tokens, 853
 answers. Reference: the release's code and backbone in float32. Per answer
 the largest probability difference; a decision is a yes/no answer's side of
 0.5 or a choice / score pick.
@@ -343,6 +342,10 @@ the largest probability difference; a decision is a yes/no answer's side of
 | `w8a8e`, Python integer simulation | 0.0131 | 0.056 | 0.087 | 18 (2.1%) |
 | `w8a8e`, `gds` CPU backend | 0.0137 | 0.055 | 0.086 | 25 (2.9%) |
 | d1-2B `w8a8`, for scale (its own 639 requests) | 0.0049 | 0.029 | 0.059 | 0.3% |
+
+Of 174 decisions a caller acts on in these requests, with thresholds fitted for
+d1's answers and used here only as a yardstick, these change: `w8a8` 7
+(simulation) and 6 (CPU backend), `w8a8e` 4 and 7.
 
 Two things to read from it. The 8-bit file of this model sits further from
 its float model than d1's does, equalised or not: 128 eight-bit quantizers in

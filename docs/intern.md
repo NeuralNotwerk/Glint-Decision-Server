@@ -4,9 +4,10 @@ Intern-Decision-4B is a decision model on the Qwen3.5-4B trunk. The 2B and
 0.8B siblings are the same recipe on the smaller trunks. It answers the
 `/v1/systemone` question types `noul`, `choice` and `score`.
 
-**State: code stage.** The prompt, graph, read-out and conversion scripts
-exist and pass with a small random model on the CPU backend and on every card
-(`docs/qwen35.md`). No build of the real model has been calibrated. "Not yet
+**State:** the 4B has one calibrated 8-bit build (`w8a8`), measured on the CPU
+backend: its products are exact and its answers sit just outside the limits it
+is held to ("Results"). It is not published and has run on no card. The code
+passes with a small random model on every card (`docs/qwen35.md`). "Not yet
 done" at the end lists what is open.
 
 **Licence.** Apache-2.0 (`LICENSE`), derived from Qwen/Qwen3.5-4B, Apache-2.0
@@ -123,8 +124,8 @@ has everything:
 | graph | the same; the read is `glint_graph_create` and `glint_graph_run` |
 
 Neither the pointer head nor branched sequences are needed: a request is one
-chain. The CUDA and Vulkan `glint_graph_run` take these block kinds by reading
-their source; that has not been run.
+chain. A small random model has run at every level each backend has
+(`docs/qwen35.md`).
 
 ## Conversion
 
@@ -154,8 +155,8 @@ solver passed 30 GB at a `down_proj`.
 
 Prompt: `gds tokens` gives the release's token ids for 1,143 real requests
 (1.06 million tokens) and 90 synthetic corner cases. 56 of the real requests
-are refused, all for the 8,192-token limit; they are 56 of the 80 long
-community judgements in those sets.
+are refused, all for the 8,192-token limit; they are 56 of the 80 longest
+requests in those sets.
 
 Graph, on a random four-layer model through the scripts above, CPU backend:
 
@@ -169,22 +170,33 @@ A random four-layer model says that the code computes the right thing. It says
 nothing about how far an 8-bit build of the real model will sit from its float
 form.
 
-Real 4B model: the release's engine answers 15 short requests (6,882 tokens)
-in float32 on the CPU. The calibration pass ran on 6 of them (1,931 tokens)
-for six GEMM inputs of layers 0 and 3, and GPTQ solved the 10 matrices that
-read those inputs, out of 208. So few tokens prove the scripts, not a build:
-those codes are not to be used.
+**The real 4B, `w8a8`.** Calibrated on 226 requests (253,769 tokens); all 208
+matrices solved by GPTQ in 1,699 seconds on the CPU; 4.85 GB. The golden
+request is exact, 208 of 208 sums, at the stage, block and graph levels of the
+CPU backend. Answers on requests the calibration never saw:
+
+| Compared | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| CPU backend against float32 | 264 (87 requests, 219,943 tokens) | 0.0143 | 0.061 | 0.085 | 8 (3.0%) |
+| the same, `score` questions | 120 | 0.0147 | 0.045 | 0.047 | 3 |
+| Python integer simulation against float32 | 135 | 0.0113 | 0.051 | 0.080 | 0 |
+| CPU backend against that simulation | 135 | 0.0140 | 0.096 | 0.110 | 1 |
+
+In all 8 changed decisions the float model's best two options were less than
+0.1 apart. The limits here are d1's (mean 0.01, 1.5% of decisions), because
+this family has none of its own yet; by those the build is outside.
 
 `tests/qwen35_graph.rs` runs the graph on synthetic models of the 4B's and of
 the siblings' shape without any file.
 
 ## Not yet done
 
-- Calibration, solve, packing and evaluation of the real model, any size.
+- Publishing the `w8a8` build with these figures, and every other number
+  format. An equalised 8-bit build is the next one planned.
 - `Family::answer_holds`: the trait's default applies, which is d1's. Expect
   this trunk to need wider ones (`decider4b`'s are about four times wider),
   from its own measurements.
-- The real model on any card.
+- The real model on any card, and any speed.
 - The 2B and 0.8B: configs read, a small model of their shape tested, the
   releases themselves not loaded.
 - Pictures with a real model on a card (the tower and a small random model have

@@ -6,10 +6,10 @@ its request server `h2o_lightning_shim.py`, `calhead_head.py`,
 `serve_config.json`) and from HF transformers' `modeling_qwen3_5.py`, and how
 `gds` runs it.
 
-**State: code only.** The prompt, the graph and the read-out are written and
-checked on the CPU backend against the release's own code, with a small random
-model for the graph. No calibrated file of the real model exists yet and
-nothing has run on a card. The list at the end says what is open.
+**State: code, no build.** The prompt, the graph and the read-out are written
+and checked on the CPU backend against the release's own code. For the graph a
+small random model stands in; it also passes on every card. No calibrated file
+of the real model exists yet. The list at the end says what is open.
 
 Licence: Apache-2.0 (H2O.ai), on Qwen/Qwen3.5-4B, Apache-2.0 (Alibaba Cloud).
 Quantizing and redistributing are allowed. A redistributed file has to say it

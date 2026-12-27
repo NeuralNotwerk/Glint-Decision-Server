@@ -196,7 +196,7 @@ own chain, and it loads on a backend that reports single chains only (tested
 with the CPU backend's `report=chains`). A backend without the flag refuses
 the family at the block and graph levels, naming the flag.
 
-All five backends implement it. `tests/backend_conformance.rs` holds the block
+All six backends implement it. `tests/backend_conformance.rs` holds the block
 to its stages, tells it apart from causal attention at the backend's own first
 precision, and checks the three refusals; it passes on the CPU backend and on
 SYCL (Arc Pro B70), HIP (Radeon AI PRO R9700), CUDA (RTX 4090) and Vulkan (all
@@ -250,7 +250,7 @@ first three questions; purposes take turns, each offering its requests in the
 order of the SHA-256 of their ids; a short part takes requests of at most
 2,500 tokens up to 110,000 tokens, a long part requests of 2,501 to 15,000
 tokens up to another 110,000. That is 106 requests, 399 answers (333 `noul`,
-66 `choice`), 219,395 tokens. Our production traffic has no `score` question,
+66 `choice`), 219,395 tokens. The real requests have no `score` question,
 so none is in either set; `score` is covered by the token checks, by the
 synthetic requests below and by a served request, not by this evaluation.
 
@@ -319,7 +319,7 @@ is inside those holds against float32; `gds check --requests --expect` was run
 for the CPU backend and passes, the card rows were compared from their saved
 answers.
 
-`score`: our traffic has none, so 12 synthetic requests (24 `score` and 12
+`score`: the real requests have none, so 12 synthetic requests (24 `score` and 12
 `choice` questions, 8,488 tokens) were answered on the CPU backend: mean 0.0088
 from float32, largest 0.060. One of the 24 scores changed its most probable
 level (levels 0 and 1, less than 0.03 apart in both runs); no choice changed.

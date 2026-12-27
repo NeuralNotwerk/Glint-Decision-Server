@@ -315,7 +315,7 @@ lack, and one is a refusal the release makes too.
 - The small random model with audio, pictures and video answers alike at every
   level a backend has.
 
-## Results before the build (CPU backend only)
+## Checks on the CPU backend, before the build
 
 | Check | Result |
 |---|---|
@@ -360,7 +360,8 @@ the encoder. `gds vision --out` writes the frames `gds` made, and
 `calib/audio_encoder_ref.py` runs the release's encoder on those.
 
 The encoder does about 240 tokens (19 seconds of sound) a second on 8 threads
-of a busy machine. No card has been timed.
+of a busy machine. The cards take 0.9 to 2.0 seconds for 458 seconds of sound
+("On the cards").
 
 ## Not yet done
 

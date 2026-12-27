@@ -63,7 +63,7 @@ noise, so both are listed at rate 1.
 ## Proven so far (M4, macOS 26.6.2, 2026-12-27)
 
 - `cargo test --release` with this backend: conformance 25 of 25 and every graph test (2 laya, 1 lfm2, 1 nemotron, 3 plain
-  attention, 8 on the Qwen3.5 trunk), with the default options, `float=32`, `gemm=simd`, both, `a4=1`, `a4=1;gemm=simd`,
+  attention, 8 on the Qwen3.5 trunk, all there were), with the default options, `float=32`, `gemm=simd`, both, `a4=1`, `a4=1;gemm=simd`,
   and `copy=1;attn_mb=1;pool_mb=0`. Clean under Metal's API and shader validation.
 - **Golden checks** on a tiny random model of each of 13 releases (`calib/*/tiny.py`, synthetic requests, calibrated): d1,
   d1-Omni, lfm2, laya, decider, decider4b, d3, intern, h2o, pplx, sensenova, strands, nemotron; `w8a8` and `w4a8`; stages, blocks
@@ -79,9 +79,29 @@ noise, so both are listed at rate 1.
 
 ## Measured (the same M4, 10 GPU cores)
 
-**Read these with the clock in mind.** The laptop was on AC power with macOS Low Power Mode switched on, its owner's setting,
-and in use. The product rate of the probe moved between 0.4 and 1.6 x10^12 a second from run to run; a long run sat near the
-lower half. Without Low Power Mode expect more; not measured.
+### Low Power Mode off
+
+The speed to expect of this chip (2026-12-27, AC power). Whole forwards of random stacks at real widths (`tests/bench_stack`, one
+chain), tokens a second:
+
+| Stack | 128 tokens | 512 | 2,048 | 8,192 |
+|---|---|---|---|---|
+| 2B class, Qwen3.5 trunk (24 layers of 2,048), `w8a8` | 821 | 856 | 823 | 789 |
+| the same, 4-bit weights | 830 | 867 | 847 | |
+| the same, `gemm=simd` | 670 | 637 | 440 | |
+| 2B class, d1 trunk (24 layers of 2,048), `w8a8` | 900 | 948 | 924 | 747 |
+| 4B class, Qwen3.5 trunk (32 layers of 2,560), `w8a8` | 339 | 349 | 339 | 315 |
+| the same, 4-bit weights | 337 | 342 | 340 | |
+| CPU backend, 6 threads: 2B Qwen3.5 / 2B d1 / 4B | 185 / 190 / 75 | 185 / 171 / 68 | 167 / 147 / 57 | |
+
+Products, x10^12 a second: int8 x int8 1.54, int8 x int4 1.55, simdgroup matrices 1.41; float16 rows against float16 or bfloat16
+weights 1.79, int4 1.62, FP8 decoded 1.23, MXFP4 1.27, NVFP4 1.27. Ten minutes without a pause (2B class, 512 tokens): 852 tokens a
+second falling to about 775, some 9% below the first minute; macOS recorded no thermal warning.
+
+### Low Power Mode on
+
+The first measurements, with macOS Low Power Mode on and the laptop in use. The product rate of the probe moved between 0.4 and
+1.6 x10^12 a second from run to run; a long run sat near the lower half. Whole forwards are 1.1 to 2.5 times faster with the mode off.
 
 | Product, 768 x 6,144 x 2,048 | x10^12 products/s, full clock | lower clock |
 |---|---|---|
@@ -92,7 +112,7 @@ lower half. Without Low Power Mode expect more; not measured.
 | int8 through MPSMatrixMultiplication | 0.41 | 0.28 |
 | plain int32 arithmetic | 0.31 | |
 
-Whole forwards of random stacks at real widths (`tests/bench_stack`, one chain, best of three or more), Low Power Mode on:
+Whole forwards of random stacks at real widths (`tests/bench_stack`, one chain, best of three or more):
 
 | Stack | 128 tokens | 512 | 2,048 | CPU backend, 6 threads, 512 |
 |---|---|---|---|---|
