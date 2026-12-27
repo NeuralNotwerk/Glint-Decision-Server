@@ -30,7 +30,8 @@ impl Tokenizer {
     /// The split that transformers 5.0 to 5.17 give every `Qwen2Tokenizer`,
     /// whatever the file says: their pattern has no `\p{M}`, and the Qwen3.5
     /// files' has, which tokenizes combining marks (Hindi, Thai, ...)
-    /// otherwise. From 5.19 on the library loads those files with a class of
+    /// otherwise. From 5.18.0 on (read in its source; the oldest
+    /// such version run here is 5.19.0) the library loads those files with a class of
     /// their own (`Qwen3_5Tokenizer`), which keeps the file's pattern. So: for
     /// a family whose release pins one of the older versions.
     pub fn split_as_qwen2(mut self) -> Result<Tokenizer> {

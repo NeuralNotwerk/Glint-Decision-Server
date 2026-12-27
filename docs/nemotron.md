@@ -121,8 +121,8 @@ operation, on a backend without them.
 | backend | state |
 |---|---|
 | CPU | stages, blocks, whole forward: proven, below |
-| SYCL, HIP | stages and blocks: written and compiled, **never run** |
-| CUDA, Vulkan | stages, blocks, whole forward: written and compiled, **never run** |
+| SYCL (Arc Pro B70), HIP (R9700) | stages and blocks: run 2026-12-26 with the small model, 21 of 21 products exact, answers mean 0.0067 to 0.0072 from the simulation |
+| CUDA (RTX 4090), Vulkan (all three cards) | stages, blocks, whole forward: the same |
 
 `tests/plain_attention.rs` (the operation and the block against plain
 arithmetic) and `tests/nemotron_graph.rs` (the family's graph on a synthetic
@@ -193,7 +193,8 @@ count in it) and 16.6 GB for the release's class.
 - No calibration of the real model, so no 8-bit or 4-bit file, no golden check
   of it, and no accuracy figure.
 - No self-test script (`calib/decider4b/selftest.py` has no counterpart here).
-- No run on any card. No timing on any backend.
+- The real model has run on no card. No timing on any backend. The small mixed
+  build (4-bit weights, 8-bit activations) has no kernel on any device backend.
 - `Family::answer_holds` has no value measured for this model; d1's apply.
 - No channel equalisation (`calib/decider4b/eq.py` has no counterpart here).
 - Attention costs the square of the length, and the state is run once per

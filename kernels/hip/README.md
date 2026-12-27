@@ -208,8 +208,9 @@ run at the block level.
 (`docs/nemotron.md`): one block a row computes the row's angles once for all its heads
 (`attn_prepare_table_kernel` in `ghk_float.h`; head_dim at most 512). Stages and blocks, as for
 every family here.
-**Written and compiled, never run on a card.** First run: `cargo test --release --test
-plain_attention` and `--test nemotron_graph` with `GLINT_TEST_BACKEND` set to this library.
+Run on a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 21 of 21, `plain_attention` 3 of 3,
+`nemotron_graph` at stages and blocks, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
+products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
 ## Pictures and video (ABI feature level 3)
 
@@ -238,11 +239,14 @@ loaded.
 Not yet: the whole forward (with or without features); the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
 fp16 step on 0.006% of values (never more).
 
-## Encoder section (feature level 4): written, never run
+## Encoder section (feature level 4)
 
 What the `laya` family needs (`docs/laya.md`): `glint_activate` (`../glint_vision_gpu.h`), the near mask (a window each way inside a
 row's own sequence) and `glint_attention_prepare_rope` without norms, plus the encoder block kinds from
-`../glint_encoder.h`, which is the code the CPU backend runs and its tests cover. The scorer graph returns -1 here. This backend's own part compiles and has not been
-executed on any card. Before it is used: `backend_conformance` and `laya_graph` against this library,
-the older families' tests and golden checks again (the attention and rotary kernels were edited), then
-`gds check --golden` of a calibrated laya build.
+`../glint_encoder.h`, which is the code the CPU backend runs and its tests cover. The scorer graph returns -1 here.
+
+Run on a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 21 of 21, `laya_graph` 2 of 2 at stages and blocks, one question at a
+time and packed. Golden sums: 28 of 28 on the small 8-bit model, and 148 of 148 on a smoke build of the real one (six short
+calibration requests: a proof of the shapes, not of the accuracy). The small full 4-bit build is bit-exact too (28 of 28). The attention and rotary kernels
+were edited for this: the older families' golden checks still pass, and their small models' answers are bit for bit what they
+were before.

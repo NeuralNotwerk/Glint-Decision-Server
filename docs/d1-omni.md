@@ -151,8 +151,9 @@ same requests are within 0.0038. It was deleted.
 - No answers with media were compared on the real model: only the tower's
   features were. The release's float answers for 67 such requests were made
   for that comparison.
-- No device backend has run it. The graph is d1-2B's, so none should need
-  new code; that is an expectation, not a measurement.
+- On cards only the small random model has run (2026-12-26, SYCL, HIP, CUDA and
+  Vulkan on three cards): 31 of 31 products exact at `w8a8`, and at `w4a4` where
+  the backend has the pair; answers mean 0.0032 to 0.0033 from the simulation at `w8a8`.
 - No speed was measured.
 - Audio: the encoder, its projector, its feature extractor and spoken
   questions. The encoder has not been studied beyond its tensor names.

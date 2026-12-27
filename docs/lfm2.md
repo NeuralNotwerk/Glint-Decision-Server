@@ -178,13 +178,27 @@ have to be merged first. `LiquidAI/d1-2B` and `d1-Omni-2B` are LFM3 (`d1`);
 `d1-omni-600M` is an encoder with a centred convolution and fits neither.
 Every tune needs its own calibration.
 
+## On the cards
+
+2026-12-26: Arc Pro B70 with SYCL, R9700 with HIP, RTX 4090 with CUDA, and all
+three with Vulkan; the whole forward with CUDA and Vulkan only.
+`backend_conformance` 21 of 21 and `lfm2_graph` on each. Golden sums: 27 of 27
+on the small `w8a8` model, 27 of 27 on `w4a4` (not Vulkan, which has no 4-bit
+pair), and 166 of 166 on a smoke build of the real model (12 short calibration
+requests, not a file to serve). The mixed small build needs 4-bit weights with
+8-bit activations, which no device backend has: refused by name. Answers of
+the small models against the simulation, beside the simulation disturbed by
+float16 rounding (3e-4) at every norm:
+
+| Build | Device runs (six; three at 4 bits), mean | Largest | Control: mean / largest |
+|---|---|---|---|
+| `w8a8` | 0.0151 to 0.0159 | 0.107 | 0.0159 / 0.082 |
+| `w4a4` | 0.2093 to 0.2121 | 0.857 | 0.264 / 0.790 |
+
 ## Not yet done
 
 - No usable file of the real model exists: no calibration on a real request
   set, no accuracy figures, nothing published.
-- The SYCL, HIP, CUDA and Vulkan code has never run on a card. CUDA, HIP and
-  the Vulkan shaders compile; the SYCL file and the Vulkan host code were not
-  compiled as a whole.
 - No speed measured on anything.
 - No equalised 8-bit build script for this family.
 - Pictures are refused; the release accepts them.

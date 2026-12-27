@@ -158,8 +158,9 @@ model is converted.
   speed and memory. The first four layers went through every step. The
   calibration pass of `sensenova`, the same shapes, peaked at 50.7 GiB, more
   than this port was allowed.
-- **Every device backend.** No card has run this family. It uses only what
-  `sensenova` uses there.
+- **A card run of the real model.** Two small random ones (both prompt
+  versions) ran on every backend on 2026-12-26: 26 of 26 products exact each,
+  answers mean 0.0052 to 0.0077 from the simulation.
 - **`Family::answer_holds`** is `sensenova`'s, not measured here.
 - **The relatives' weights.** Their prompts and configurations load; none of
   their weights was run. LemonDecider needs its own loader in `dq.py`.

@@ -88,10 +88,10 @@ on the B50 at 16 / 32 heads of 128 x 128 (7.6 on the R9700, 5.1 on the RTX 4090;
 
 `glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
 (`docs/nemotron.md`): `rope3.comp` reads a host-made table of cos, sin and the query factor by position.
-Stages, blocks and the whole forward. The installed host's `glslc` compiled the shader; the library
-itself was only syntax-checked, so `build.sh` still has to be run.
-**Written and compiled, never run on a card.** First run: `cargo test --release --test
-plain_attention` and `--test nemotron_graph` with `GLINT_TEST_BACKEND` set to this library.
+Stages, blocks and the whole forward.
+Run on an Arc Pro B70, a Radeon AI PRO R9700 and an RTX 4090, 2026-12-26: `backend_conformance` 21 of 21, `plain_attention` 3 of 3,
+`nemotron_graph` at stages, blocks and whole forward, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
+products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
 ## Pictures and video (ABI feature level 3)
 
@@ -355,11 +355,14 @@ library (`libEGL_nvidia.so.0`; `libGLX_nvidia.so.0` does not load without an X s
   (`../cpu/glint_cpu.cpp` is the reference).
 - Nothing from Oktin.
 
-## Encoder section (feature level 4): written, never run
+## Encoder section (feature level 4)
 
 What the `laya` family needs (`docs/laya.md`): `glint_activate` (`activate.comp`), the near mask (a window each way inside a
 row's own sequence) and `glint_attention_prepare_rope` without norms, plus the encoder block kinds and the scorer graph from
-`../glint_encoder.h`, which is the code the CPU backend runs and its tests cover. This backend's own part compiles and has not been
-executed on any card. Before it is used: `backend_conformance` and `laya_graph` against this library,
-the older families' tests and golden checks again (the attention and rotary kernels were edited), then
-`gds check --golden` of a calibrated laya build.
+`../glint_encoder.h`, which is the code the CPU backend runs and its tests cover.
+
+Run on an Arc Pro B70, a Radeon AI PRO R9700 and an RTX 4090, 2026-12-26: `backend_conformance` 21 of 21, `laya_graph` 2 of 2 at stages, blocks and whole forward, one question at a
+time and packed. Golden sums: 28 of 28 on the small 8-bit model, and 148 of 148 on a smoke build of the real one (six short
+calibration requests: a proof of the shapes, not of the accuracy). The attention and rotary kernels
+were edited for this: the older families' golden checks still pass, and their small models' answers are bit for bit what they
+were before.

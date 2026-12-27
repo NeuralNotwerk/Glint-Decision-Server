@@ -9,8 +9,8 @@ redistributing are allowed with the notices kept.
 It answers `noul`, `choice` and `score` questions. It is the first family
 here whose trunk is an encoder. State of the work: the prompt, the graph, the
 CPU backend and the conversion scripts are done and tested; **no calibrated
-build of the real model exists**, and the GPU code has never been run (see
-"Not yet done").
+build of the real model exists**.
+Every backend has run it on a card, with a small model ("On the cards").
 
 ## Request to tokens
 
@@ -218,6 +218,25 @@ nothing. This says that the
 comparison cannot judge a random model, not that 4-bit builds are fine: that
 is for the real model to show.
 
+**On the cards** (2026-12-26: Arc Pro B70 with SYCL, R9700 with HIP, RTX 4090
+with CUDA, and all three with Vulkan; stages and blocks everywhere, the whole
+forward with CUDA and Vulkan). `backend_conformance` 21 of 21 and
+`laya_graph` 2 of 2. Golden sums 28 of 28 on the small `w8a8` model, 28 of 28
+on `w4a4` (not Vulkan, which has no 4-bit pair), 148 of 148 on the smoke
+build of the real model. `w4a8` is refused by name: no device backend has a
+kernel for that pair. A backend's levels give identical bytes.
+
+The device backends hold activations in float16, so their distance from the
+simulation is compared with the simulation disturbed by float16 rounding (3e-4)
+at every norm:
+
+| Build | Device runs (six; three at 4 bits), mean | Largest | Control: mean / largest |
+|---|---|---|---|
+| `w8a8` | 0.0037 to 0.0041 | 0.122 | 0.0037 / 0.082 |
+| `w4a4` | 0.0349 to 0.0354 | 0.631 | 0.0394 / 0.736 |
+
+Neither says anything about the accuracy of a calibrated model.
+
 ## Other checkpoints
 
 | Repository | Loads as is? | Differs in |
@@ -231,11 +250,11 @@ is for the real model to show.
 - **No calibration.** There is no usable build of the real model at any
   width. The files of the smoke above must not be served.
 - **No accuracy figures** for the real model on real requests, at any width.
-- **Nothing has run on a card.** The SYCL, HIP, CUDA and Vulkan code compiles.
-  SYCL and HIP have no whole-forward level.
+- SYCL and HIP have no whole-forward level.
 - `Family::answer_holds` is d1's. It must be set from two correct runs of the
   calibrated build.
 - The siblings have not been converted or run.
 - No speed figure on a quiet machine.
-- A GPU backend keeps the activations in float16; whether that holds the
-  scores of 11-option questions, which are multiplied by ten, is not known.
+- The GPU backends keep the activations in float16; whether that holds the
+  scores of 11-option questions, which are multiplied by ten, on the calibrated
+  model is not known.

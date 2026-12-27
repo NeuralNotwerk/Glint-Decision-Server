@@ -60,23 +60,23 @@ in bfloat16 only where that changes no value.
 
 | Check | SYCL, HIP (stages, blocks) | CUDA, Vulkan on three cards (stages, blocks, whole forward) |
 |---|---|---|
-| `backend_conformance` | 17 of 17 | 17 of 17 |
-| `qwen35_graph` (every `Use` above) | 6 of 6 | 6 of 6 |
+| `backend_conformance` | 21 of 21 | 21 of 21 |
+| `qwen35_graph` (every `Use` above) | 8 of 8 | 8 of 8 |
 | Golden sums of the real 8-bit files: d1, Decider-4B (plain, equalised), SenseNova | 142, 208, 208, 208: all exact | the same |
-| Golden sums of the small calibrated models: kev, decider, intern, h2o, strands | 26 of 26 each | 26 of 26 each |
+| Golden sums of the small calibrated models: kev, decider, intern, h2o, strands, pplx, d3 | 26 of 26 each (d3-edge's order: 84 of 84) | the same |
 
 4-bit weights with 8-bit activations (the small `strands` mixed build) are
 refused by name on every device backend: none has a native kernel for the pair.
 Vulkan refuses its full 4-bit build too; SYCL, HIP and CUDA run it, 26 of 26.
-No real file of kev, `decider`, `intern`, `strands` or `h2o` exists yet, so
+No calibrated file of kev, `decider`, `intern`, `strands`, `h2o`, `pplx` or `d3` had run here, so
 nothing is known about their accuracy or speed on a card.
 
 ## Which tokenizer
 
 The Qwen3.5 `tokenizer.json` keeps combining marks inside a word
 (`[\p{L}\p{M}]+`). transformers 5.0 to 5.17 ignore that and build their own
-splitter without `\p{M}`; 5.19 and later load the file with a class of its own
-and follow it. On one Hindi and one Thai sentence that is 31 and 16 tokens
+splitter without `\p{M}`; 5.18.0 and later load the file with a class of its own
+and follow it (5.18.0 read in the library's source, not run; 5.19.0 run). On one Hindi and one Thai sentence that is 31 and 16 tokens
 against 19 and 6. So the right tokens depend on the version a release pins,
 and `Tokenizer::split_as_qwen2` gives the older ones:
 
@@ -92,6 +92,18 @@ and `Tokenizer::split_as_qwen2` gives the older ones:
 | d3 | yes | 5.17.0 | the older split, and the tokens only `tokenizer_config.json` lists (`with_added_tokens`) |
 | pplx-decider-flash, gavel-1-flash | yes | 5.17.0 | the older split |
 | THX-02, LemonDecider | no | 5.17.0 | the older split (the same) |
+
+**The tokens a release lists only in `tokenizer_config.json`** (seven audio tokens
+such as `<|audio_start|>`) are missing from the `tokenizer.json` of d3,
+h2o-lightning and SenseNova. Checked with every one of the 33 token texts in a
+state, an instruction, an option and a description (53 requests; transformers 5.7.0, 5.13.1,
+5.17.0 and 5.19.0 for h2o and SenseNova): d3 needs `with_added_tokens`;
+`sensenova` adds them itself, as the release's processor does; h2o's own shim
+quotes all 33 texts before it tokenizes and reads the tokenizer file alone. All
+families on this trunk give their release's ids, 53 of 53. The gap is in Qwen's
+own Qwen3.5 file, so other fine-tunes have it: gavel-1-nano, which loads as d3
+and gets the tokens that way, and torchcast-decision-4b, which has no port and
+would need `with_added_tokens` too.
 
 Measured with transformers 5.7.0, 5.13.1, 5.14.1, 5.17.0, 5.19.0 and 5.27.1; two
 requests of `calib/edge_requests.py` hold each family to its release's own code.
