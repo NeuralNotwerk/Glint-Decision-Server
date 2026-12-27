@@ -12,7 +12,7 @@
 //! have.
 //!
 //! Families here:
-//!  - `d1` (LiquidAI d1 / LFM3: convolution + set-attention trunk, answers
+//!  - `d1` (LiquidAI d1 / LFM3, the omni checkpoints without their audio: convolution + set-attention trunk, answers
 //!    read from vocabulary logits at one position per question);
 //!  - `decider4b` (roudone/Decider-4B: a pre-norm Qwen3.5-4B trunk, 24
 //!    gated-delta-net layers and 8 gated causal attention layers with
@@ -266,6 +266,7 @@ mod tests {
     #[test]
     fn a_file_is_served_only_by_a_family_this_build_has() {
         assert_eq!(of(&manifest(r#", "family": "d1", "arch": {"model_type": "lfm3_vl"}"#), None).unwrap().name(), "d1");
+        assert_eq!(of(&manifest(r#", "family": "d1", "arch": {"model_type": "lfm3_omni"}"#), None).unwrap().name(), "d1");
         assert_eq!(of(&manifest(""), Some("d1")).unwrap().name(), "d1");
         let e = |m: &Manifest, n| of(m, n).err().unwrap().to_string();
         assert!(e(&manifest(""), None).contains("names no model family"));

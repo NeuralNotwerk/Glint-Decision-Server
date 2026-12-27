@@ -188,3 +188,6 @@ Every tune needs its own calibration.
 - No speed measured on anything.
 - No equalised 8-bit build script for this family.
 - Pictures are refused; the release accepts them.
+- As for d1, `gds` refuses a question whose `instructions` are not text and a
+  description of an option that is neither text nor null; the release writes
+  them as JSON.

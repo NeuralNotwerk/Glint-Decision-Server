@@ -14,6 +14,11 @@
 //! (`arch` in the manifest, the release's `config.json` for older files) and
 //! the release folder (tokenizer, calibration), so other d1 sizes load
 //! without a change here.
+//!
+//! The omni checkpoints (`lfm3_omni`: d1-Omni-2B) are the same trunk, vision
+//! tower, prompt and read-out beside an audio encoder, which gds does not
+//! have: they are served for text, pictures and video, and a request with
+//! audio is refused (`docs/d1-omni.md`).
 
 pub mod graph;
 pub mod prompt;
@@ -40,7 +45,7 @@ impl Family for D1 {
         "d1"
     }
     fn architectures(&self) -> &'static [&'static str] {
-        &["lfm3", "lfm3_vl"]
+        &["lfm3", "lfm3_vl", "lfm3_omni"]
     }
     fn text(&self, src: &Source, max_tokens: usize) -> Result<Box<dyn Text>> {
         Ok(Box::new(D1Text::load(src, max_tokens)?))
@@ -65,6 +70,7 @@ impl Family for D1 {
                         if !tower::has_section(&st) {
                             anyhow::bail!("{}: no vision section (no `vision.*` tensors)", path.display());
                         }
+                        same_model(&st, &arch).map_err(|e| anyhow!("{}: {e}", path.display()))?;
                         tower::Tower::load(dev, &st, ts).map_err(|e| format!("{e:#}"))
                     }
                 }
@@ -72,6 +78,17 @@ impl Family for D1 {
         };
         let id = |key: &str| arch[key].as_u64().map(|v| v as u32);
         Ok(Box::new(D1Model { model, tower, placeholders: [id("image_token_id"), id("video_token_id")] }))
+    }
+}
+
+/// Whether a vision file of its own was made from the model being served, as
+/// far as its manifest tells: d1-2B's and d1-Omni-2B's towers have the same
+/// names and shapes and different weights, so the wrong one would load.
+fn same_model(vision: &SafeTensors, arch: &Value) -> Result<()> {
+    let manifest: Value = vision.metadata.get("manifest").and_then(|m| serde_json::from_str(m).ok()).unwrap_or(Value::Null);
+    match (manifest["arch"]["model_type"].as_str(), arch["model_type"].as_str()) {
+        (Some(v), Some(m)) if v != m => anyhow::bail!("the vision section is of a `{v}` model; the model served is `{m}`"),
+        _ => Ok(()),
     }
 }
 
@@ -186,6 +203,7 @@ impl Text for D1Text {
         let obj = body_object(body)?;
         let questions = parse_questions_of(obj.get("questions"), &self.types)?;
         let state = obj.get("state").unwrap_or(&Value::Null);
+        media::refuse_audio(obj)?; // said first: neither vision weights nor another server option would help
         let (visuals, markup) = if media::present(obj) {
             let Some(processor) = &self.vision else {
                 return Err(Refusal::Invalid("media is not served for this model: it has no vision tower".into()));
@@ -241,7 +259,7 @@ impl Text for D1Text {
         }
         let media = match (&self.media, &self.vision) {
             (Ok(l), Some(_)) => serde_json::json!({
-                "served": true, "kinds": ["image", "video"],
+                "served": true, "kinds": ["image", "video"], "audio": false,
                 "forms": if l.dir.is_some() { vec!["data URL", "base64", "path under the media folder"] } else { vec!["data URL", "base64"] },
                 "max_items": l.max_items, "max_frames": l.max_frames, "max_bytes": l.max_bytes, "max_pixels": l.max_pixels,
                 "pictures": ["PNG", "JPEG"],

@@ -34,6 +34,12 @@ rows = [
     {"state": "\u0e1c\u0e39\u0e49\u0e43\u0e0a\u0e49\u0e01\u0e33\u0e25\u0e31\u0e07\u0e40\u0e02\u0e35\u0e22\u0e19\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u0e2d\u0e22\u0e39\u0e48\u0e17\u0e35\u0e48\u0e19\u0e35\u0e48", "questions": {"a": noul("\u0e19\u0e35\u0e48\u0e04\u0e37\u0e2d\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u0e43\u0e0a\u0e48\u0e44\u0e2b\u0e21?")}},
     # a noul's description that is not text: some releases write it as Python prints it
     {"state": "s", "questions": {"a": noul("Is it?", criteria={"true": ["it's", {"a": None, "b": 1.50}], "false": {"x": [True, "q\n"]}})}},
+    {"state": "media look-alikes <|audio|> <|audio_out|><|image|> <|video|><|vision_start|><|vision_end|> <|<|audio|>audio|>",
+     "questions": {"a": noul("Is <|audio|> a clip?", criteria={"true": "<|audio_out|>", "false": "<|image|>"}),
+                   "b": {"type": "choice", "instructions": "Pick <|video|>", "criteria": {"<|audio|>": None, "other": "<|audio|>"}}}},
+    {"state": {"big": 123456789012345678901234567890, "neg": -98765432109876543210, "u64": 18446744073709551615, "zero": -0, "nested": [{"n": 2**64}]},
+     "questions": {"a": noul("Large?", criteria={"true": 2**70, "false": -0.0})}},
+    {"state": None, "questions": {"a": noul("No state?")}},
 ]
 with open(sys.argv[1], "w") as f:
     for i, r in enumerate(rows): f.write(re.sub(r'"@(-?1e400)"', r"\1", json.dumps({"id": f"edge-{i}", "purpose": "edge", "request": r})) + "\n")

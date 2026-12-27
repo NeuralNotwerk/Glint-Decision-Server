@@ -35,6 +35,14 @@ def item(x):
     return media.Media("image", picture(x))
 
 
+def once(feats, sets):
+    """The release runs a request's questions in sets of 16 and its pictures once per set, in one batch: keep one copy,
+    after checking that the others are the same but for float noise."""
+    if sets == 1 or len(feats) % sets: return feats
+    first, *rest = feats.chunk(sets)
+    return first if all((x - first).norm() <= 1e-4 * first.norm() for x in rest) else feats
+
+
 done = {json.loads(l)["id"] for l in open(out)} if os.path.exists(out) else set()
 tensors = {}
 with open(out, "a") as f, torch.inference_mode():
@@ -49,8 +57,9 @@ with open(out, "a") as f, torch.inference_mode():
             f.write(json.dumps({"id": rid, "refused": str(e)}) + "\n"); f.flush(); continue
         # one forward fills the pictures' placeholders, then the videos': the first call of each kind is the request's
         kinds = [k for k in ("image", "video") if any(x.type == k for x in items)]
+        sets = -(-len(req["questions"]) // getattr(m.config, "d1_set_size", 16))
         for kind, feats in zip(kinds, seen):
-            tensors[f"{rid}.{kind}_features"] = feats.contiguous()
+            tensors[f"{rid}.{kind}_features"] = once(feats, sets).contiguous().clone()
         f.write(json.dumps({"id": rid, "answers": answer["answers"], "seconds": round(time.time() - t, 2)}, default=float) + "\n")
         f.flush()
         print(rid, round(time.time() - t, 1), "s", flush=True)

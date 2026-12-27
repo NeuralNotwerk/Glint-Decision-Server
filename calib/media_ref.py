@@ -20,7 +20,7 @@ runner, prompt = importlib.import_module("d1rel.runner"), importlib.import_modul
 media = importlib.import_module("d1rel.media")
 importlib.import_module("d1rel.lfm3")  # registers the answer lead
 cfg = json.load(open(os.path.join(rel, "config.json")))
-if cfg["model_type"].endswith("_vl"):
+if cfg["model_type"].endswith(("_vl", "_omni")):
     importlib.import_module("d1rel.native_" + cfg["model_type"])  # registers the processor classes
 import torch
 from PIL import Image
