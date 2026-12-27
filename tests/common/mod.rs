@@ -6,8 +6,8 @@ use glint::d1q::SafeTensors;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
-/// "fp8", "mxfp4", or "mixed": every third GEMM input's linears in mxfp4 and the others in fp8.
-pub const FLOAT_BUILDS: [&str; 3] = ["fp8", "mxfp4", "mixed"];
+/// "fp8", "mxfp4", "nvfp4" (weights and activations), or "mixed": every third GEMM input's linears in mxfp4 and the others in fp8.
+pub const FLOAT_BUILDS: [&str; 4] = ["fp8", "mxfp4", "nvfp4", "mixed"];
 
 /// Rewrite the 8-bit container `src` as a d1q-2 file with float codes. The values are other random values: only shapes
 /// and structure carry over.
@@ -23,9 +23,11 @@ pub fn as_float(src: &Path, build: &str) -> PathBuf {
     let inputs: Vec<String> = manifest["groups"].as_object().unwrap().keys().cloned().collect();
     let small = |input: &str| match build {
         "fp8" => false,
-        "mxfp4" => true,
+        "mxfp4" | "nvfp4" => true,
         _ => inputs.iter().position(|g| g == input).unwrap() % 3 == 0,
     };
+    let nvfp4 = build == "nvfp4";
+    let block = if nvfp4 { 16 } else { 32 };
     let linears = manifest["linears"].as_object().unwrap().clone();
     for (name, e) in &st.entries {
         let bytes = st.bytes(name, &e.dtype).unwrap().0;
@@ -48,20 +50,23 @@ pub fn as_float(src: &Path, build: &str) -> PathBuf {
             let codes: Vec<u8> = (0..rows * cols.div_ceil(2)).map(|i| bytes[i]).collect();
             put(name, "U8", &[rows, cols.div_ceil(2)], &codes);
             // a row of padding stays zero whatever its block scales
-            let blocks: Vec<u8> = (0..rows * cols.div_ceil(32)).map(|i| 124 + (bytes[(i * 31) % bytes.len()] % 7)).collect();
-            put(&format!("{linear}.block_scale"), "U8", &[rows, cols.div_ceil(32)], &blocks);
+            let blocks: Vec<u8> = (0..rows * cols.div_ceil(block))
+                .map(|i| bytes[(i * 31) % bytes.len()])
+                .map(|b| if nvfp4 { 0x2c + b % 0x1c } else { 124 + b % 7 }) // E4M3 0.19 to 1.9, or powers of two about 1
+                .collect();
+            put(&format!("{linear}.block_scale"), "U8", &[rows, cols.div_ceil(block)], &blocks);
         } else {
             let codes: Vec<u8> = bytes.iter().map(|c| if c & 0x7f == 0x7f { c - 1 } else { *c }).collect();
             put(name, "U8", &e.shape, &codes);
         }
     }
     for g in manifest["groups"].as_object_mut().unwrap().values_mut() {
-        *g = json!({"act_bits": 8, "act_kind": "e4m3", "width": g["width"]});
+        *g = json!({"act_bits": if nvfp4 { 4 } else { 8 }, "act_kind": if nvfp4 { "nvfp4" } else { "e4m3" }, "width": g["width"]});
     }
     for l in manifest["linears"].as_object_mut().unwrap().values_mut() {
         let four = small(l["input"].as_str().unwrap());
         l["weight_bits"] = json!(if four { 4 } else { 8 });
-        l["weight_kind"] = if four { json!({"element": "e2m1", "block": 32, "block_scale": "e8m0"}) } else { json!({"element": "e4m3"}) };
+        l["weight_kind"] = if four { json!({"element": "e2m1", "block": block, "block_scale": if nvfp4 { "e4m3" } else { "e8m0" }}) } else { json!({"element": "e4m3"}) };
     }
     manifest["format"] = json!("d1q-2");
     header.insert("__metadata__".into(), json!({"manifest": manifest.to_string()}));

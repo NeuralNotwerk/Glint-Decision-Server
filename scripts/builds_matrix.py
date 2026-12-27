@@ -22,10 +22,11 @@ RESULTS = ROOT / "docs/results"
 
 ROWS = {
     "w8a8": "w8a8", "w8a8e": "w8a8e (equalised)", "w8a4-mix": "mixed int4 / int8", "w4a4": "w4a4", "fp8": "fp8", "mxfp8": "mxfp8",
-    "mxfp4": "mxfp4", "mxfp4-fp8": "mxfp4 + fp8", "nvfp4": "nvfp4 (native on NVIDIA Blackwell only)",
+    "mxfp4": "mxfp4", "mxfp4-fp8": "mxfp4 + fp8", "nvfp4": "nvfp4, weights and activations (native on NVIDIA Blackwell only)",
 }
 COLUMNS = {
-    "cpu": "CPU", "sycl": "SYCL (Intel)", "hip": "HIP (AMD)", "cuda": "CUDA (NVIDIA)", "vulkan-intel": "Vulkan, Intel",
+    "cpu": "CPU", "sycl": "SYCL (Intel)", "hip": "HIP (AMD)", "cuda": "CUDA (NVIDIA, to Ada)", "cuda-blackwell": "CUDA, Blackwell",
+    "vulkan-intel": "Vulkan, Intel",
     "vulkan-amd": "Vulkan, AMD", "vulkan-nvidia": "Vulkan, NVIDIA", "metal": "Metal (Apple)",
 }
 FLOATS = ("fp8", "mxfp8", "mxfp4", "mxfp4-fp8", "nvfp4")
@@ -39,8 +40,10 @@ def hardware(row, col):
         return "not supported: the Metal backend has no small-float products", True
     if col == "metal" and row in ("w8a4-mix", "w4a4"):
         return "not supported: the Metal backend has no product for 4-bit activations", True
-    if row == "nvfp4" and col in ("hip", "cuda", "vulkan-amd", "vulkan-nvidia"):
-        return "not offered: not native here, and its block scales do not fit the 8-bit float path", True
+    if row == "nvfp4" and col not in ("cpu", "cuda", "cuda-blackwell"):
+        return "not offered: not native here, and 4-bit float activations are not written", True
+    if row in ("w8a4-mix", "w4a4") and col == "cuda-blackwell":
+        return "not supported: NVIDIA removed the 4-bit integer product after Ada", True
     return "", False
 
 
@@ -67,8 +70,11 @@ def cell(d, row, col):
     build = d["builds"].get(row)
     if build is None:
         if row == "nvfp4":
-            return "not built (would be decoded, not native)" if col == "cpu" else "not built (would be decoded, not native; kernel written, never run on a card)"
+            return {"cpu": "not built (decoded, not native)", "cuda": "not built (decoded, not native; kernel written, never run on a card)",
+                    "cuda-blackwell": "not built (native, untested by us)"}[col]
         return "not built (kernel written, never run on a card)" if row in FLOATS and col != "cpu" else "not built"
+    if col == "cuda-blackwell":
+        return "native, untested by us" + ("; the build itself fails accuracy" if build.get("fails") else "") if row == "nvfp4" else "untested by us"
     if build.get("fails"):
         return "not run: the build itself fails accuracy"
     return "built; no real model has run on Metal yet" if col == "metal" else "built, not run here"

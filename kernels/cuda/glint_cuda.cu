@@ -37,6 +37,7 @@
 #include "gck_gdn.cuh"
 #include "gck_gemm.cuh"
 #include "gck_ops.cuh"
+#include "gck_nvfp4.cuh"
 
 #define GLV_HALF __half
 #define GLV_H2F(h) __half2float(h)
@@ -81,6 +82,7 @@ struct glint_device {
     cublasHandle_t cb = nullptr;
     gemm_tuning    tu;
     bool           list_w4a4 = false, host_tables = false, profile = false, attn_blas = false;
+    bool           nvfp4_native = false;  // the NVFP4 product by the block-scaled tensor-core instruction (gck_nvfp4.cuh)
     uint64_t       ffn_rows = 2048, gdn_rows = 1024, attn_bytes = (uint64_t) 128 << 20;
 
     // Request memory (buffers, codes, scratch) is recycled by size class: allocation is slow
@@ -234,6 +236,7 @@ void op_quantize(glint_device * dev, const __half * x, const glint_quant * q, ui
     if (!rows) return;
     const int64_t kb = (int64_t) row_bytes(q->cols, q->bits);
     if (q->bits == E4M3) quantize_e4m3_kernel<<<(unsigned) rows, ROW_THREADS>>>(x, codes, step, (int) q->cols, kb);
+    else if (q->bits == NVFP4) quantize_nvfp4_kernel<<<(unsigned) rows, ROW_THREADS>>>(x, codes, step, (int) q->cols, kb);
     else if (q->bits == 8) quantize_kernel<8><<<(unsigned) rows, ROW_THREADS>>>(x, q->signs, q->alpha, codes, step, (int) q->cols, kb);
     else quantize_kernel<4><<<(unsigned) rows, ROW_THREADS>>>(x, q->signs, q->alpha, codes, step, (int) q->cols, kb);
     launched("quantize");
@@ -243,11 +246,16 @@ template <int OUT> void op_gemm(glint_device * dev, const uint8_t * a, const flo
     if (!rows) return;
     gemm_args p{};
     p.a = a; p.w = w->w; p.step = step; p.scale = w->scale; p.out = out; p.ld = (int64_t) ld; p.kb = (int64_t) w->kb; p.T = (int) rows; p.O = (int) w->rows;
-    if constexpr (OUT == OUT_F16)
+    if constexpr (OUT == OUT_F16) {
+        if (w->bits == NVFP4) {
+            ck(nvfp4_launch(p, dev->tu, dev->nvfp4_native, 0), "NVFP4 product");
+            return;
+        }
         if (w->bits == E4M3) {
             ck(gemm_launch<E4M3, OUT>(p, dev->tu, 0), "float product");
             return;
         }
+    }
     ck(w->bits == 8 ? gemm_launch<8, OUT>(p, dev->tu, 0) : gemm_launch<4, OUT>(p, dev->tu, 0), "integer product");
 }
 
@@ -627,6 +635,7 @@ int glint_open(const char * options, glint_device ** out) {
     try {
         dev = new glint_device();
         int         w4a4 = -1;
+        bool        decode = false;
         std::string opts = options ? options : "";
         for (size_t at = 0; at < opts.size();) {
             size_t end = opts.find(';', at);
@@ -639,6 +648,7 @@ int glint_open(const char * options, glint_device ** out) {
             if (key == "device") dev->ordinal = atoi(val.c_str());
             else if (key == "tables" && (val == "host" || val == "device")) dev->host_tables = val == "host";
             else if (key == "w4a4") w4a4 = atoi(val.c_str()) != 0;
+            else if (key == "nvfp4" && (val == "auto" || val == "decode")) decode = val == "decode";
             else if (key == "profile") dev->profile = atoi(val.c_str()) != 0;
             else if (key == "tile" && (val == "auto" || val == "big" || val == "mid" || val == "small"))
                 dev->tu.tile = val == "big" ? TILE_BIG : val == "mid" ? TILE_MID : val == "small" ? TILE_SMALL : TILE_AUTO;
@@ -648,7 +658,7 @@ int glint_open(const char * options, glint_device ** out) {
             else if (key == "gdn_rows" && atoll(val.c_str()) > 0) dev->gdn_rows = (uint64_t) atoll(val.c_str());
             else if (key == "attn_mb" && atoll(val.c_str()) > 0) dev->attn_bytes = (uint64_t) atoll(val.c_str()) << 20;
             else if (key == "pool_mb") dev->pool_cap = (size_t) atoll(val.c_str()) << 20;
-            else throw std::runtime_error("cuda backend: unknown option or value '" + kv + "' (known: device, tables, w4a4, tile, group, attn, ffn_rows, gdn_rows, attn_mb, pool_mb, profile)");
+            else throw std::runtime_error("cuda backend: unknown option or value '" + kv + "' (known: device, tables, w4a4, nvfp4, tile, group, attn, ffn_rows, gdn_rows, attn_mb, pool_mb, profile)");
         }
         int count = 0;
         ck(cudaGetDeviceCount(&count), "cudaGetDeviceCount");
@@ -661,6 +671,15 @@ int glint_open(const char * options, glint_device ** out) {
         // documented as removed from 9.0: never list the pair elsewhere, whatever the option says.
         const bool has_s4 = dev->cc_major == 8 || (dev->cc_major == 7 && dev->cc_minor >= 5);
         dev->list_w4a4 = has_s4 && w4a4 != 0;
+        if (!decode && dev->cc_major == 12) {  // asked of the code that runs here: a library built for other cards has no such kernel
+            int * d = nullptr, has = 0;
+            ck(cudaMalloc(&d, sizeof(int)), "device allocation");
+            nvfp4_native_probe<<<1, 1>>>(d);
+            const cudaError_t e = cudaMemcpy(&has, d, sizeof(int), cudaMemcpyDeviceToHost);
+            cudaFree(d);
+            ck(e, "NVFP4 probe");
+            dev->nvfp4_native = has != 0;
+        }
         int l2 = 0;
         cudaDeviceGetAttribute(&l2, cudaDevAttrL2CacheSize, dev->ordinal);
         dev->tu.l2_bytes = l2; dev->tu.sms = dev->prop.multiProcessorCount;
@@ -788,9 +807,40 @@ int glint_weight_upload(glint_device * dev, uint32_t bits, const void * codes, u
     })
 }
 static bool has_e4m3(const glint_device * dev) { return dev->cc_major > 8 || (dev->cc_major == 8 && dev->cc_minor >= 9); }
+// NVFP4 weights stay as they are, in rows of codes and scales (gck_nvfp4.cuh).
+static int upload_nvfp4(glint_device * dev, const uint8_t * codes, const uint8_t * bs, uint64_t rows, uint64_t cols, const float * scale, glint_weight ** out) {
+    if (!bs) return fail(dev, "glint_weight_upload_float: block scales are missing");
+    GUARD(dev, {
+        const uint64_t kb = row_bytes(cols, NVFP4), rb = (cols + 1) / 2, nb = (cols + 15) / 16, at = kb / (BK + BS) * BK;
+        for (uint64_t i = 0; i < rows * nb; ++i)
+            if (bs[i] >= 0x7F) return fail(dev, "glint_weight_upload_float: a block scale is not a number, or is negative");
+        std::vector<uint8_t> pw(rows * kb, 0);
+        for (uint64_t r = 0; r < rows; ++r) {
+            memcpy(&pw[r * kb], codes + r * rb, rb);
+            if (cols & 1) pw[r * kb + rb - 1] &= 0x0F;
+            memcpy(&pw[r * kb + at], bs + r * nb, nb);
+        }
+        const std::vector<float> sc(scale, scale + rows);
+        auto * w = new glint_weight{ rows, cols, kb, NVFP4, nullptr, nullptr };
+        try {
+            ck(cudaMalloc(&w->w, pw.size()), "device allocation for a weight");
+            ck(cudaMalloc(&w->scale, rows * 4), "device allocation");
+            ck(cudaMemcpy(w->w, pw.data(), pw.size(), cudaMemcpyHostToDevice), "weight upload");
+            ck(cudaMemcpy(w->scale, sc.data(), rows * 4, cudaMemcpyHostToDevice), "weight upload");
+        } catch (...) {
+            cudaFree(w->w); cudaFree(w->scale);
+            delete w;
+            throw;
+        }
+        *out = w;
+        return 0;
+    })
+}
 int glint_weight_upload_float(glint_device * dev, const glint_float_format * format, const void * codes, const void * block_scales, uint64_t rows,
                               uint64_t cols, const float * scale, glint_weight ** out) {
     if (!dev || !format || !codes || !scale || !out) return fail(dev, "glint_weight_upload_float: NULL argument");
+    const bool nvfp4 = format->element == GLINT_ELEMENT_E2M1 && format->scale_type == GLINT_SCALE_E4M3 && format->block == glf::NVFP4_BLOCK && !format->reserved;
+    if (nvfp4 && rows && cols) return upload_nvfp4(dev, (const uint8_t *) codes, (const uint8_t *) block_scales, rows, cols, scale, out);
     if (!has_e4m3(dev)) return fail(dev, "glint_weight_upload_float: this device has no 8-bit float matrix instruction (compute capability 8.9 or later has)");
     if (!rows || !cols) return fail(dev, "glint_weight_upload_float: empty weight");
     std::vector<uint8_t> e;
@@ -803,10 +853,12 @@ int glint_weight_upload_float(glint_device * dev, const glint_float_format * for
 }
 int glint_get_float_formats(glint_device * dev, glint_float_support * list, uint32_t cap, uint32_t * n) {
     if (!dev || !n || (cap && !list)) return fail(dev, "glint_get_float_formats: NULL argument");
-    // mxfp8 as far as a row's blocks fit E4M3 together; nvfp4 block scales do not (a product of two 4-bit significands)
+    // mxfp8 as far as a row's blocks fit E4M3 together. nvfp4 weights against E4M3 codes are not offered: their block
+    // scales do not fold into E4M3, and no NVIDIA card multiplies the pair as it is.
     const uint32_t a = GLINT_CODES_E4M3;
     std::vector<glint_float_support> mine;
     if (has_e4m3(dev)) mine = { { glf::FP8, a, 8, 1, 0 }, { glf::MXFP8, a, 8, 1, 0 }, { glf::MXFP4, a, 8, 1, 0 }, { glf::FP4, a, 8, 1, 0 } };
+    mine.push_back({ glf::NVFP4, GLINT_CODES_NVFP4, 4, dev->nvfp4_native ? 1u : 0u, 0 });
     glf::list_formats(mine, list, cap, n);
     return 0;
 }
@@ -819,9 +871,9 @@ void glint_weight_free(glint_device * dev, glint_weight * w) {
 }
 
 int glint_quant_upload(glint_device * dev, const int8_t * signs, uint64_t cols, float alpha, uint32_t bits, glint_quant ** out) {
-    if (!dev || !out || (!signs && bits != E4M3)) return fail(dev, "glint_quant_upload: NULL argument");
-    if (bits == E4M3) {
-        if (!has_e4m3(dev)) return fail(dev, "glint_quant_upload: this device has no 8-bit float matrix instruction");
+    if (!dev || !out || (!signs && bits != E4M3 && bits != NVFP4)) return fail(dev, "glint_quant_upload: NULL argument");
+    if (bits == E4M3 || bits == NVFP4) {
+        if (bits == E4M3 && !has_e4m3(dev)) return fail(dev, "glint_quant_upload: this device has no 8-bit float matrix instruction");
         if (!cols || cols % 128) return fail(dev, "glint_quant_upload: width must be a multiple of 128");
         *out = new glint_quant{ cols, bits, 0.0f, nullptr };
         return 0;
@@ -878,7 +930,7 @@ void glint_buffer_free(glint_device * dev, glint_buffer * b) {
 }
 int glint_codes_alloc(glint_device * dev, uint64_t rows, uint64_t cols, uint32_t bits, glint_codes ** out) {
     if (!dev || !out) return fail(dev, "glint_codes_alloc: NULL argument");
-    if (bits != 8 && bits != 4 && bits != E4M3) return fail(dev, "glint_codes_alloc: bits must be 8, 4 or GLINT_CODES_E4M3");
+    if (bits != 8 && bits != 4 && bits != E4M3 && bits != NVFP4) return fail(dev, "glint_codes_alloc: bits must be 8, 4 or a GLINT_CODES_*");
     if (!cols) return fail(dev, "glint_codes_alloc: zero columns");
     GUARD(dev, {
         const uint64_t kb = row_bytes(cols, bits);
@@ -942,7 +994,12 @@ int glint_codes_read(glint_device * dev, const glint_codes * c, int8_t * codes, 
         for (uint64_t t = 0; t < c->rows; ++t) {
             const uint8_t * src = &pa[t * c->kb];
             int8_t *        dst = codes + t * c->cols;
-            if (c->bits != 4) memcpy(dst, src, c->cols);
+            if (c->bits == NVFP4) {
+                const uint64_t w = c->cols + (c->cols + 15) / 16;
+                dst = codes + t * w;
+                for (uint64_t k = 0; k < c->cols; ++k) dst[k] = (int8_t) ((src[k / 2] >> (4 * (k & 1))) & 0xF);
+                memcpy(dst + c->cols, src + c->kb / (BK + BS) * BK, w - c->cols);
+            } else if (c->bits != 4) memcpy(dst, src, c->cols);
             else
                 for (uint64_t k = 0; k < c->cols; ++k) {
                     const int v = (src[k / 2] >> (4 * (k & 1))) & 0xF;
@@ -959,7 +1016,16 @@ int glint_codes_write(glint_device * dev, glint_codes * c, const int8_t * codes,
         const bool fl = c->bits == E4M3;
         const int  lo = c->bits == 4 ? -8 : -128, hi = c->bits == 4 ? 7 : 127;
         std::vector<uint8_t> pa(c->rows * c->kb, 0);
-        for (uint64_t t = 0; t < c->rows; ++t)
+        const uint64_t nb = (c->cols + 15) / 16;
+        for (uint64_t t = 0; c->bits == NVFP4 && t < c->rows; ++t) {
+            const uint8_t * src = (const uint8_t *) codes + t * (c->cols + nb);
+            uint8_t *       dst = &pa[t * c->kb];
+            for (uint64_t k = 0; k < c->cols + nb; ++k)
+                if (src[k] > (k < c->cols ? 0xF : 0x7E)) return fail(dev, "glint_codes_write: not an NVFP4 code or block scale");
+            for (uint64_t k = 0; k < c->cols; ++k) dst[k / 2] |= (uint8_t) (src[k] << (4 * (k & 1)));
+            memcpy(dst + c->kb / (BK + BS) * BK, src + c->cols, nb);
+        }
+        for (uint64_t t = 0; c->bits != NVFP4 && t < c->rows; ++t)
             for (uint64_t k = 0; k < c->cols; ++k) {
                 const int v = codes[t * c->cols + k];
                 if (v < lo || v > hi || (fl && (v & 0x7F) == 0x7F)) return fail(dev, "glint_codes_write: code outside the buffer's width");
@@ -1020,7 +1086,7 @@ int glint_quantize(glint_device * dev, const glint_buffer * x, const glint_quant
 static int gemm_check(glint_device * dev, const glint_codes * a, const glint_weight * w, const char * who) {
     if (!dev || !a || !w) return fail(dev, std::string(who) + ": NULL argument");
     if (a->cols != w->cols) return fail(dev, std::string(who) + ": activation width does not match the weight");
-    if (a->bits != w->bits) return fail(dev, std::string(who) + ": weight and activation codes differ; this backend multiplies 8x8, 4x4 and E4M3 x E4M3 only");
+    if (a->bits != w->bits) return fail(dev, std::string(who) + ": weight and activation codes differ; this backend multiplies 8x8, 4x4, E4M3 x E4M3 and NVFP4 x NVFP4 only");
     if (a->bits == 4 && !(dev->cc_major == 8 || (dev->cc_major == 7 && dev->cc_minor >= 5))) return fail(dev, std::string(who) + ": this device has no integer 4-bit matrix instruction");
     return 0;
 }
@@ -1036,7 +1102,7 @@ int glint_gemm(glint_device * dev, const glint_codes * a, const glint_weight * w
 }
 int glint_gemm_i32(glint_device * dev, const glint_codes * a, const glint_weight * w, int32_t * out) {
     if (gemm_check(dev, a, w, "glint_gemm_i32")) return -1;
-    if (a->bits == E4M3) return fail(dev, "glint_gemm_i32: float codes have no integer sums");
+    if (a->bits == E4M3 || a->bits == NVFP4) return fail(dev, "glint_gemm_i32: float codes have no integer sums");
     if (!out) return fail(dev, "glint_gemm_i32: NULL out");
     GUARD(dev, {
         const size_t n = a->rows * w->rows;
@@ -1233,7 +1299,7 @@ int glint_get_features(glint_device * dev, glint_features * f) {
                        (1ull << GLINT_BLOCK_PLAIN_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_FFN);
     // no whole forward with features: requests with media are driven at the block level
     mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION | GLINT_FEATURE_UNGATED | GLINT_FEATURE_GRAPH_POINTER_LAYERNORM | GLINT_FEATURE_GRAPH_TAPS | GLINT_FEATURE_GRAPH_SCORER | GLINT_FEATURE_CAUSAL_F32;
-    if (has_e4m3(dev)) mine.flags |= GLINT_FEATURE_FLOAT_CODES;
+    mine.flags |= GLINT_FEATURE_FLOAT_CODES;
     memcpy(f, &mine, mine.struct_size);
     return 0;
 }

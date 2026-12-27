@@ -350,9 +350,10 @@ fn run() -> Result<bool> {
             }
             for f in &c.floats {
                 println!(
-                    "float format:     {} weights x E4M3 activations, {}, {} bits per weight on the device, relative rate {}",
+                    "float format:     {} weights x {} activations, {}, {} bits per weight on the device, relative rate {}",
                     f.format.name(),
-                    if f.native != 0 { "multiplied as E4M3" } else { "multiplied as a wider float" },
+                    backend::codes_name(f.activation),
+                    if f.native != 0 { "by a matrix instruction for 8-bit or 4-bit floats" } else { "multiplied as a wider float" },
                     f.weight_bits,
                     if f.relative_rate > 0.0 { f.relative_rate.to_string() } else { "not measured".into() }
                 );

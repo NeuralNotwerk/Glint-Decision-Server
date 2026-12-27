@@ -128,5 +128,5 @@ fn mask_kinds_are_distinct_and_the_hosts_match_the_header() {
 fn float_code_numbers_are_distinct_and_the_hosts_match_the_header() {
     check_numbers("ELEMENT", &[("E4M3", ELEMENT_E4M3), ("E5M2", ELEMENT_E5M2), ("E2M1", ELEMENT_E2M1)]);
     check_numbers("SCALE", &[("NONE", SCALE_NONE), ("E8M0", SCALE_E8M0), ("E4M3", SCALE_E4M3)]);
-    check_numbers("CODES", &[("E4M3", CODES_E4M3)]);
+    check_numbers("CODES", &[("E4M3", CODES_E4M3), ("NVFP4", CODES_NVFP4)]);
 }
