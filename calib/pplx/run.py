@@ -1,0 +1,12 @@
+"""Runs one of ../sensenova's scripts on this family's adapter (dq.py here): the trunk, its GEMM inputs, the solver and
+the container are the same, so the scripts are not copied.
+
+  DQ_BUNDLE=<release snapshot> DQ_WORK=<work folder> run.py SCRIPT [ARGS...]
+  SCRIPT: calibrate | build | pack | golden | evalq | ref      (each script's own docstring has its arguments)"""
+import os, runpy, sys
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import dq  # noqa: F401  registers this adapter as `dq` before the script imports one
+name = sys.argv[1] if len(sys.argv) > 1 else ""
+if name not in ("calibrate", "build", "pack", "golden", "evalq", "ref"): sys.exit(__doc__)
+path = os.path.join(os.path.dirname(HERE), "sensenova", name + ".py"); sys.argv = [path] + sys.argv[2:]
+runpy.run_path(path, run_name="__main__")

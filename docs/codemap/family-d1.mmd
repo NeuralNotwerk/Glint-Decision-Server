@@ -182,26 +182,28 @@ flowchart LR
   N176["glint_decision_server::family::load::Loader&lt;'a&gt;::weight"]
   N177["glint_decision_server::family::Source&lt;'_&gt;::read"]
   N178["glint_decision_server::family::Source&lt;'_&gt;::arch"]
-  N179["glint_decision_server::family::sensenova::SenseNovaText::load"]
-  N180["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
-  N181["glint_decision_server::run"]
-  N182["glint_decision_server::media::clip::Clip::frames"]
-  N183["glint_decision_server::media::parse"]
-  N184["glint_decision_server::media::present"]
-  N185["glint_decision_server::media::resample::Rgb::new"]
-  N186["glint_decision_server::media::resample::pillow_bicubic"]
-  N187["glint_decision_server::media::resample::torch_bicubic"]
-  N188["glint_decision_server::model::Level::flag"]
-  N189["glint_decision_server::pyjson::dumps_indent2"]
-  N190["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
-  N191["glint_decision_server::readout::Calibration::load"]
-  N192["glint_decision_server::readout::Calibration::temperature"]
-  N193["glint_decision_server::readout::Grid::step"]
-  N194["glint_decision_server::readout::Grid::value"]
-  N195["glint_decision_server::readout::answer_typed"]
-  N196["glint_decision_server::readout::probabilities"]
-  N197["glint_decision_server::server::capabilities"]
-  N198["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N179["glint_decision_server::family::pplx::&lt;Pplx as Family&gt;::text"]
+  N180["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::new"]
+  N181["glint_decision_server::family::sensenova::SenseNovaText::load"]
+  N182["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
+  N183["glint_decision_server::run"]
+  N184["glint_decision_server::media::clip::Clip::frames"]
+  N185["glint_decision_server::media::parse"]
+  N186["glint_decision_server::media::present"]
+  N187["glint_decision_server::media::resample::Rgb::new"]
+  N188["glint_decision_server::media::resample::pillow_bicubic"]
+  N189["glint_decision_server::media::resample::torch_bicubic"]
+  N190["glint_decision_server::model::Level::flag"]
+  N191["glint_decision_server::pyjson::dumps_indent2"]
+  N192["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
+  N193["glint_decision_server::readout::Calibration::load"]
+  N194["glint_decision_server::readout::Calibration::temperature"]
+  N195["glint_decision_server::readout::Grid::step"]
+  N196["glint_decision_server::readout::Grid::value"]
+  N197["glint_decision_server::readout::answer_typed"]
+  N198["glint_decision_server::readout::probabilities"]
+  N199["glint_decision_server::server::capabilities"]
+  N200["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N4 --> N3
   N35 --> N33
   N36 --> N37
@@ -319,7 +321,7 @@ flowchart LR
   N163 --> N157
   N163 --> N164
   N178 --> N177
-  N194 --> N193
+  N196 --> N195
   N32 --> N41
   N32 -->|?| N76
   N44 --> N2
@@ -331,7 +333,7 @@ flowchart LR
   N44 -->|?| N67
   N49 --> N42
   N49 --> N2
-  N49 -->|2x| N188
+  N49 -->|2x| N190
   N49 -->|3x| N1
   N49 --> N43
   N49 --> N173
@@ -368,39 +370,40 @@ flowchart LR
   N62 --> N45
   N62 -->|2x| N178
   N62 -->|2x| N177
-  N62 --> N191
-  N62 --> N190
+  N62 --> N193
+  N62 --> N192
   N62 -->|?| N86
   N62 -->|?| N166
   N62 -->|?| N168
   N62 -->|?| N170
   N62 -->|?| N180
+  N62 -->|?| N182
   N62 --> N95
   N62 --> N142
   N64 --> N40
   N64 --> N39
-  N64 --> N184
-  N64 --> N183
+  N64 --> N186
+  N64 --> N185
   N64 --> N156
   N64 --> N106
   N64 --> N98
-  N64 --> N192
-  N68 --> N195
+  N64 --> N194
+  N68 --> N197
   N70 -->|?| N3
   N70 -->|?| N137
   N73 --> N51
   N74 --> N52
   N76 --> N70
   N77 --> N53
-  N77 --> N196
-  N92 --> N194
+  N77 --> N198
+  N92 --> N196
   N92 --> N33
   N92 --> N34
-  N93 --> N194
+  N93 --> N196
   N96 --> N35
-  N96 -->|?2x| N193
+  N96 -->|?2x| N195
   N100 --> N35
-  N101 -->|?| N189
+  N101 -->|?| N191
   N113 -->|?5x| N96
   N113 -->|4x| N36
   N114 -->|?3x| N100
@@ -442,18 +445,18 @@ flowchart LR
   N136 -->|?2x| N19
   N136 -->|?| N25
   N137 --> N23
-  N151 --> N186
-  N151 --> N187
-  N153 --> N182
-  N154 --> N187
+  N151 --> N188
+  N151 --> N189
+  N153 --> N184
+  N154 --> N189
   N159 -->|?7x| N147
   N159 -->|?2x| N146
   N160 -->|?5x| N149
   N160 -->|?| N148
-  N161 --> N185
+  N161 --> N187
   N161 -->|?| N150
   N161 -->|?| N151
-  N164 --> N185
+  N164 --> N187
   N163 -->|?| N152
   N163 -->|?| N145
   N165 --> N178
@@ -462,37 +465,47 @@ flowchart LR
   N165 -->|?| N168
   N165 -->|?| N170
   N165 -->|?| N180
+  N165 -->|?| N182
   N167 -->|?| N86
   N167 -->|?| N166
   N167 -->|?| N168
   N167 -->|?| N170
   N167 -->|?| N180
+  N167 -->|?| N182
   N169 -->|?| N86
   N169 -->|?| N166
   N169 -->|?| N168
   N169 -->|?| N170
   N169 -->|?| N180
+  N169 -->|?| N182
   N174 --> N6
   N179 -->|?| N86
   N179 -->|?| N166
   N179 -->|?| N168
   N179 -->|?| N170
   N179 -->|?| N180
-  N181 -->|?2x| N2
-  N181 -->|?2x| N67
-  N181 --> N32
-  N195 --> N35
-  N197 -->|?| N69
-  N198 -->|entry| N112
-  N198 -->|entry| N113
-  N198 -->|entry| N114
-  N198 -->|entry| N115
-  N198 -->|entry| N116
-  N198 -->|entry| N117
-  N198 -->|entry| N118
-  N198 -->|entry| N120
-  N198 -->|entry| N121
-  N198 -->|entry| N159
-  N198 -->|entry| N160
-  N198 -->|entry| N161
-  N198 -->|entry| N163
+  N179 -->|?| N182
+  N181 -->|?| N86
+  N181 -->|?| N166
+  N181 -->|?| N168
+  N181 -->|?| N170
+  N181 -->|?| N180
+  N181 -->|?| N182
+  N183 -->|?2x| N2
+  N183 -->|?2x| N67
+  N183 --> N32
+  N197 --> N35
+  N199 -->|?| N69
+  N200 -->|entry| N112
+  N200 -->|entry| N113
+  N200 -->|entry| N114
+  N200 -->|entry| N115
+  N200 -->|entry| N116
+  N200 -->|entry| N117
+  N200 -->|entry| N118
+  N200 -->|entry| N120
+  N200 -->|entry| N121
+  N200 -->|entry| N159
+  N200 -->|entry| N160
+  N200 -->|entry| N161
+  N200 -->|entry| N163

@@ -14,7 +14,8 @@ This is a new family, not another build of `decider4b`: its structured prompt,
 independent non-causal question sequences and separate classification head
 differ from the existing families. This document records the release behavior,
 the implementation and the measurements of the calibrated 8-bit build on the
-CPU backend and on every device backend.
+CPU backend and on every device backend. That build is published as
+[NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q).
 
 ## Request to tokens
 
@@ -308,8 +309,11 @@ answers.
 
 `score`: our traffic has none, so 12 synthetic requests (24 `score` and 12
 `choice` questions, 8,488 tokens) were answered on the CPU backend: mean 0.0088
-from float32, largest 0.060, no modal level or choice changed. They were not
-run on the cards; the read-out arithmetic there is the same host code.
+from float32, largest 0.060. One of the 24 scores changed its most probable
+level (levels 0 and 1, less than 0.03 apart in both runs); no choice changed.
+This page said before that no level had. The 12 requests were not run on the
+cards; the read-out arithmetic there is the same
+host code.
 
 **Speed.** Device time for the 106 requests (219,395 tokens), one request at a
 time; a request's questions run one after another:
