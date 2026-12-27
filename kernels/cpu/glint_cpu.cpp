@@ -16,8 +16,8 @@
 // avx-vnni|avx512-vnni|neon|neon-dotprod", and "report=all|chains|level1|level2":
 // what glint_get_features lists (everything; everything but branched
 // sequences; nothing beyond feature level 1; with "report=level2", nothing of
-// feature level 3 or the encoder section; with "report=level3", nothing of the
-// encoder section). The operations themselves stay,
+// feature level 3, the encoder section or the audio encoders'; with
+// "report=level3", nothing of those last two). The operations themselves stay,
 // so the host's handling of a lesser backend can be tested against the oracle.
 
 #include "../glint_backend.h"
@@ -756,6 +756,7 @@ int glint_head(glint_device* dev, const glint_buffer* x, const glint_tensor* tab
 int glint_get_features(glint_device* dev, glint_features* f) {
     if (!dev || !f) return fail(dev, "glint_get_features: NULL argument");
     if (f->struct_size < 2 * sizeof(uint32_t)) return fail(dev, "glint_get_features: struct_size too small");
+    const uint64_t audio_ops = GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU;
     const uint64_t encoder_ops = GLINT_OP_ACTIVATE | GLINT_OP_MASK_NEAR | GLINT_OP_ROPE_NO_NORM;
     const uint64_t encoder_blocks = (1ull << GLINT_BLOCK_ENCODER_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_FFN);
     glint_features mine{};
@@ -764,18 +765,18 @@ int glint_get_features(glint_device* dev, glint_features* f) {
     mine.ops = GLINT_OP_ADD | GLINT_OP_LINEAR_BIAS | GLINT_OP_ATTENTION_ROPE | GLINT_OP_GATE | GLINT_OP_GDN |
                GLINT_OP_POINTER_HEAD | GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH | GLINT_OP_SCATTER | GLINT_OP_LAYERNORM |
                GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL | GLINT_OP_CONV_BRANCH | GLINT_OP_ATTENTION_TABLE |
-               encoder_ops;
+               encoder_ops | audio_ops;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) |
                        (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION) | (1ull << GLINT_BLOCK_CONV_BRANCH) |
                        (1ull << GLINT_BLOCK_PLAIN_ATTENTION) | encoder_blocks;
     mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_GRAPH_FEATURES |
                  GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION | GLINT_FEATURE_GRAPH_POINTER_LAYERNORM | GLINT_FEATURE_GRAPH_TAPS |
-                 GLINT_FEATURE_UNGATED | GLINT_FEATURE_GRAPH_SCORER;
-    if (dev->report == 3 || dev->report == 4) { // nothing of the encoder section
+                 GLINT_FEATURE_UNGATED | GLINT_FEATURE_GRAPH_SCORER | GLINT_FEATURE_CAUSAL_F32;
+    if (dev->report == 3 || dev->report == 4) { // nothing of the encoder section or the audio encoders'
         mine.feature_level = GLINT_ABI_FEATURE_LEVEL_3;
-        mine.ops &= ~encoder_ops;
+        mine.ops &= ~(encoder_ops | audio_ops);
         mine.block_kinds &= ~encoder_blocks;
-        mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_GRAPH_SCORER);
+        mine.flags &= ~static_cast<uint64_t>(GLINT_FEATURE_GRAPH_SCORER | GLINT_FEATURE_CAUSAL_F32);
     }
     if (dev->report == 3) { // "report=level2"
         mine.feature_level = GLINT_ABI_FEATURE_LEVEL_2;
@@ -1663,6 +1664,52 @@ int glint_graph_run_scorer(glint_device* dev, const glint_graph* g, const glint_
     glenc::scorer_run(dev, g->score, r, out);
     return 0;
     GUARD_END(dev)
+}
+
+/* ------------------------------------------------------------ audio encoders */
+
+int glint_conv2d_depthwise(glint_device* dev, const glint_buffer* x, const glint_tensor* kernel, const glint_tensor* bias, uint32_t height, uint32_t width,
+                           uint32_t stride, glint_buffer* out) {
+    if (!dev || !x || !kernel || !bias || !out) return fail(dev, "glint_conv2d_depthwise: NULL argument");
+    const int64_t H = height, W = width, S = stride;
+    const uint64_t C = kernel->rows;
+    if (!H || !W || !S || x->rows != static_cast<uint64_t>(H * W) || x->cols != C) return fail(dev, "glint_conv2d_depthwise: x must be [height * width, kernel.rows]");
+    int64_t K = 1;
+    while (static_cast<uint64_t>(K * K) < kernel->cols) K += 2;
+    if (static_cast<uint64_t>(K * K) != kernel->cols) return fail(dev, "glint_conv2d_depthwise: kernel must be [C, K * K] with K odd");
+    if (bias->rows * bias->cols != C) return fail(dev, "glint_conv2d_depthwise: bias must be [1, C]");
+    const int64_t OH = (H + S - 1) / S, OW = (W + S - 1) / S, half = K / 2;
+    if (out == x || out->rows != static_cast<uint64_t>(OH * OW) || out->cols != C)
+        return fail(dev, "glint_conv2d_depthwise: out must be [ceil(height / stride) * ceil(width / stride), C] and not x");
+#pragma omp parallel for num_threads(dev->threads) if (OH * OW > 8)
+    for (int64_t p = 0; p < OH * OW; p++) {
+        const int64_t y = p / OW * S, xx = p % OW * S;
+        float* o = &out->v[p * C];
+        for (uint64_t c = 0; c < C; c++) o[c] = 0.0f;
+        for (int64_t i = 0; i < K; i++) {
+            const int64_t yy = y + i - half;
+            if (yy < 0 || yy >= H) continue;
+            for (int64_t j = 0; j < K; j++) {
+                const int64_t xj = xx + j - half;
+                if (xj < 0 || xj >= W) continue;
+                const float* src = &x->v[(yy * W + xj) * C];
+                for (uint64_t c = 0; c < C; c++) o[c] += kernel->v[c * K * K + i * K + j] * src[c];
+            }
+        }
+        for (uint64_t c = 0; c < C; c++) o[c] += bias->v[c];
+    }
+    return 0;
+}
+
+int glint_silu(glint_device* dev, const glint_buffer* x, glint_buffer* out) {
+    if (!dev || !x || !out) return fail(dev, "glint_silu: NULL argument");
+    if (out->rows != x->rows || out->cols != x->cols) return fail(dev, "glint_silu: out must have x's shape");
+    const int64_t n = static_cast<int64_t>(x->v.size());
+    const float* v = x->v.data();
+    float* o = out->v.data();
+#pragma omp parallel for num_threads(dev->threads) if (n > (1 << 14))
+    for (int64_t i = 0; i < n; i++) o[i] = v[i] * (1.0f / (1.0f + std::exp(-v[i])));
+    return 0;
 }
 
 } // extern "C"

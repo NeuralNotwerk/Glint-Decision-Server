@@ -46,6 +46,10 @@ pub const OP_ACTIVATE: u64 = 1 << 16;
 pub const OP_MASK_NEAR: u64 = 1 << 17;
 pub const OP_ROPE_NO_NORM: u64 = 1 << 18;
 pub const FEATURE_GRAPH_SCORER: u64 = 1 << 9;
+// audio encoders: two operations looked up together, and three existing ones on float32 buffers
+pub const OP_CONV2D_DEPTHWISE: u64 = 1 << 19;
+pub const OP_SILU: u64 = 1 << 20;
+pub const FEATURE_CAUSAL_F32: u64 = 1 << 10;
 
 pub const OP_ADD: u64 = 1 << 0;
 pub const OP_LINEAR_BIAS: u64 = 1 << 1;
@@ -141,7 +145,9 @@ impl Features {
 
     /// The first thing in `needs` this backend lacks, by its header name.
     pub fn missing(&self, needs: &Features) -> Option<String> {
-        const OPS: [(u64, &str); 19] = [
+        const OPS: [(u64, &str); 21] = [
+            (OP_CONV2D_DEPTHWISE, "the strided depthwise 2-D convolution (glint_conv2d_depthwise)"),
+            (OP_SILU, "the SiLU activation (glint_silu)"),
             (OP_CONV_BRANCH, "the gated convolution over a branched sequence (glint_conv_gate_branch)"),
             (OP_ATTENTION_TABLE, "the rotary embedding by frequency table (glint_attention_prepare_table)"),
             (OP_ACTIVATE, "the activation with bias (glint_activate)"),
@@ -173,7 +179,8 @@ impl Features {
             (BLOCK_GDN, "the gated-delta-net block (GLINT_BLOCK_GDN)"),
             (BLOCK_GATED_ATTENTION, "the gated attention block (GLINT_BLOCK_GATED_ATTENTION)"),
         ];
-        const FLAGS: [(u64, &str); 10] = [
+        const FLAGS: [(u64, &str); 11] = [
+            (FEATURE_CAUSAL_F32, "causal convolution and windowed attention in float32 buffers (GLINT_FEATURE_CAUSAL_F32)"),
             (FEATURE_GRAPH_TAPS, "the whole forward with hidden states read between blocks (GLINT_FEATURE_GRAPH_TAPS)"),
             (FEATURE_GRAPH_POINTER_LAYERNORM, "a layer norm in front of a graph's pointer head (GLINT_FEATURE_GRAPH_POINTER_LAYERNORM)"),
             (FEATURE_UNGATED, "the attention block without a gate (GLINT_FEATURE_UNGATED)"),
@@ -797,6 +804,11 @@ type GraphRunTaps = unsafe extern "C" fn(Dev, H, *const RawRequest, *const RawTa
 type ConvGateBranch = unsafe extern "C" fn(Dev, H, H, *const RawContext, H) -> i32;
 type PrepareTable = unsafe extern "C" fn(Dev, H, *const AttnShape, *const RawRope, *const i32) -> i32;
 /// The functions of the encoder section; present together or not at all.
+struct FnsAudio {
+    conv2d_depthwise: unsafe extern "C" fn(Dev, H, H, H, u32, u32, u32, H) -> i32,
+    silu: unsafe extern "C" fn(Dev, H, H) -> i32,
+}
+
 struct FnsEncoder {
     activate: unsafe extern "C" fn(Dev, H, u32, H, H) -> i32,
     graph_create_scorer: unsafe extern "C" fn(Dev, *const H, u64, *const RawScorer, *mut H) -> i32,
@@ -811,6 +823,7 @@ struct Inner {
     conv_gate_branch: Option<ConvGateBranch>,
     prepare_table: Option<PrepareTable>,
     encoder: Option<FnsEncoder>,
+    audio: Option<FnsAudio>,
     dev: Dev,
     name: String,
     // Never unloaded: device runtimes (OpenMP here, SYCL / CUDA / HIP elsewhere)
@@ -968,6 +981,12 @@ impl Device {
             } else {
                 None
             };
+            // The audio encoders' operations: told by the first.
+            let audio = if lib.get::<unsafe extern "C" fn()>(b"glint_conv2d_depthwise\0").is_ok() {
+                Some(FnsAudio { conv2d_depthwise: sym!(lib, "glint_conv2d_depthwise"), silu: sym!(lib, "glint_silu") })
+            } else {
+                None
+            };
             let abi = (fns.abi_version)();
             if abi != ABI_VERSION {
                 bail!("backend {} speaks ABI {abi}, this gds speaks {ABI_VERSION}", library.display());
@@ -979,7 +998,7 @@ impl Device {
                 let why = CStr::from_ptr((fns.last_error)(std::ptr::null_mut())).to_string_lossy().into_owned();
                 bail!("backend `{name}` could not open a device: {why}");
             }
-            Ok(Device(Arc::new(Inner { fns, fns2, fns3, conv_gate_branch, prepare_table, encoder, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
+            Ok(Device(Arc::new(Inner { fns, fns2, fns3, conv_gate_branch, prepare_table, encoder, audio, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
         }
     }
 
@@ -1029,9 +1048,13 @@ impl Device {
             raw.block_kinds &= !((1 << BLOCK_ENCODER_ATTENTION) | (1 << BLOCK_ENCODER_FFN));
             raw.flags &= !FEATURE_GRAPH_SCORER;
         }
+        const AUDIO_OPS: u64 = OP_CONV2D_DEPTHWISE | OP_SILU;
+        if self.0.audio.is_none() {
+            raw.ops &= !AUDIO_OPS;
+        }
         if self.0.fns3.is_none() {
             // a library without the level 3 symbols has none of level 3, whatever it reports
-            raw.ops &= ((1 << 8) - 1) | OP_CONV_BRANCH | OP_ATTENTION_TABLE | ENCODER_OPS;
+            raw.ops &= ((1 << 8) - 1) | OP_CONV_BRANCH | OP_ATTENTION_TABLE | ENCODER_OPS | AUDIO_OPS;
             raw.flags &= !FEATURE_GRAPH_FEATURES;
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.buffer_alloc_f32.is_some()) {
@@ -1634,6 +1657,25 @@ impl Device {
             (self.0.fns.graph_create)(self.0.dev, raw.as_ptr(), raw.len() as u64, embed.h, final_norm.h, eps, &mut h)
         })?;
         Ok(Graph { dev: self.clone(), h, width: embed.cols })
+    }
+
+    // ---------------------------------------------------- audio encoders
+
+    fn audio(&self) -> Result<&FnsAudio> {
+        self.0.audio.as_ref().ok_or_else(|| anyhow!("backend `{}` has no audio encoder operations (glint_conv2d_depthwise)", self.0.name))
+    }
+
+    /// The strided depthwise 2-D convolution with bias over a `height` x `width` grid in raster order.
+    #[allow(clippy::too_many_arguments)]
+    pub fn conv2d_depthwise(&self, x: &Buffer, kernel: &Tensor, bias: &Tensor, height: usize, width: usize, stride: usize, out: &Buffer) -> Result<()> {
+        let f = self.audio()?;
+        self.check("conv2d_depthwise", unsafe { (f.conv2d_depthwise)(self.0.dev, x.h, kernel.h, bias.h, height as u32, width as u32, stride as u32, out.h) })
+    }
+
+    /// out = x * sigmoid(x). `out` may be `x`.
+    pub fn silu(&self, x: &Buffer, out: &Buffer) -> Result<()> {
+        let f = self.audio()?;
+        self.check("silu", unsafe { (f.silu)(self.0.dev, x.h, out.h) })
     }
 
     // ------------------------------------------- feature level 3: vision

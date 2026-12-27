@@ -14,152 +14,159 @@ The host (`src/backend.rs`) loads one backend library at run time and looks up e
   library does not define it. A definition may still refuse at run time what it does not support:
   what a library really serves is what it reports through `glint_get_caps` and `glint_get_features`.
 
-64 functions. Defined: cpu 64, sycl 63, hip 63, cuda 64, vulkan 64.
+66 functions. Defined: cpu 66, sycl 65, hip 65, cuda 66, vulkan 66.
 
 ## Life cycle and capabilities
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_abi_version` | 148 | 1 | `open:881` | `glint_cpu.cpp:196` | `glint_sycl.cpp:203` | `glint_hip.hip:182` | `glint_cuda.cu:610` | `glint_vulkan.cpp:881` |
-| `glint_backend_name` | 151 | 1 | `open:881` | `glint_cpu.cpp:197` | `glint_sycl.cpp:204` | `glint_hip.hip:183` | `glint_cuda.cu:611` | `glint_vulkan.cpp:882` |
-| `glint_open` | 157 | 1 | `open:881` | `glint_cpu.cpp:199` | `glint_sycl.cpp:211` | `glint_hip.hip:186` | `glint_cuda.cu:614` | `glint_vulkan.cpp:884` |
-| `glint_close` | 160 | 1 | `drop:827` | `glint_cpu.cpp:244` | `glint_sycl.cpp:237` | `glint_hip.hip:235` | `glint_cuda.cu:670` | `glint_vulkan.cpp:1047` |
-| `glint_last_error` | 164 | 1 | `open:881`, `check:990` | `glint_cpu.cpp:246` | `glint_sycl.cpp:205` | `glint_hip.hip:184` | `glint_cuda.cu:612` | `glint_vulkan.cpp:1064` |
-| `glint_get_caps` | 212 | 1 | `caps:998` | `glint_cpu.cpp:248` | `glint_sycl.cpp:251` | `glint_hip.hip:248` | `glint_cuda.cu:685` | `glint_vulkan.cpp:1066` |
-| `glint_sync` | 215 | 1 | `sync:1080` | `glint_cpu.cpp:281` | `glint_sycl.cpp:280` | `glint_hip.hip:273` | `glint_cuda.cu:709` | `glint_vulkan.cpp:1091` |
+| `glint_abi_version` | 148 | 1 | `open:894` | `glint_cpu.cpp:196` | `glint_sycl.cpp:203` | `glint_hip.hip:182` | `glint_cuda.cu:610` | `glint_vulkan.cpp:890` |
+| `glint_backend_name` | 151 | 1 | `open:894` | `glint_cpu.cpp:197` | `glint_sycl.cpp:204` | `glint_hip.hip:183` | `glint_cuda.cu:611` | `glint_vulkan.cpp:891` |
+| `glint_open` | 157 | 1 | `open:894` | `glint_cpu.cpp:199` | `glint_sycl.cpp:211` | `glint_hip.hip:186` | `glint_cuda.cu:614` | `glint_vulkan.cpp:893` |
+| `glint_close` | 160 | 1 | `drop:840` | `glint_cpu.cpp:244` | `glint_sycl.cpp:237` | `glint_hip.hip:235` | `glint_cuda.cu:670` | `glint_vulkan.cpp:1063` |
+| `glint_last_error` | 164 | 1 | `open:894`, `check:1009` | `glint_cpu.cpp:246` | `glint_sycl.cpp:205` | `glint_hip.hip:184` | `glint_cuda.cu:612` | `glint_vulkan.cpp:1080` |
+| `glint_get_caps` | 212 | 1 | `caps:1017` | `glint_cpu.cpp:248` | `glint_sycl.cpp:251` | `glint_hip.hip:248` | `glint_cuda.cu:685` | `glint_vulkan.cpp:1082` |
+| `glint_sync` | 215 | 1 | `sync:1103` | `glint_cpu.cpp:281` | `glint_sycl.cpp:280` | `glint_hip.hip:273` | `glint_cuda.cu:709` | `glint_vulkan.cpp:1107` |
 
 ## Uploads (model load). Layouts are the d1q file's own; a backend repacks
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_tensor_upload` | 227 | 1 | `tensor:1087` | `glint_cpu.cpp:285` | `glint_sycl.cpp:286` | `glint_hip.hip:279` | `glint_cuda.cu:715` | `glint_vulkan.cpp:1101` |
-| `glint_tensor_free` | 229 | 1 |  | `glint_cpu.cpp:312` | `glint_sycl.cpp:309` | `glint_hip.hip:297` | `glint_cuda.cu:746` | `glint_vulkan.cpp:1150` |
-| `glint_weight_upload` | 237 | 1 | `weight:1105` | `glint_cpu.cpp:314` | `glint_sycl.cpp:315` | `glint_hip.hip:303` | `glint_cuda.cu:754` | `glint_vulkan.cpp:1159` |
-| `glint_weight_free` | 240 | 1 |  | `glint_cpu.cpp:339` | `glint_sycl.cpp:350` | `glint_hip.hip:328` | `glint_cuda.cu:781` | `glint_vulkan.cpp:1200` |
-| `glint_quant_upload` | 244 | 1 | `quant:1117` | `glint_cpu.cpp:341` | `glint_sycl.cpp:356` | `glint_hip.hip:334` | `glint_cuda.cu:789` | `glint_vulkan.cpp:1209` |
-| `glint_quant_free` | 246 | 1 |  | `glint_cpu.cpp:363` | `glint_sycl.cpp:368` | `glint_hip.hip:348` | `glint_cuda.cu:811` | `glint_vulkan.cpp:1229` |
+| `glint_tensor_upload` | 227 | 1 | `tensor:1110` | `glint_cpu.cpp:285` | `glint_sycl.cpp:286` | `glint_hip.hip:279` | `glint_cuda.cu:715` | `glint_vulkan.cpp:1117` |
+| `glint_tensor_free` | 229 | 1 |  | `glint_cpu.cpp:312` | `glint_sycl.cpp:309` | `glint_hip.hip:297` | `glint_cuda.cu:746` | `glint_vulkan.cpp:1166` |
+| `glint_weight_upload` | 237 | 1 | `weight:1128` | `glint_cpu.cpp:314` | `glint_sycl.cpp:315` | `glint_hip.hip:303` | `glint_cuda.cu:754` | `glint_vulkan.cpp:1175` |
+| `glint_weight_free` | 240 | 1 |  | `glint_cpu.cpp:339` | `glint_sycl.cpp:350` | `glint_hip.hip:328` | `glint_cuda.cu:781` | `glint_vulkan.cpp:1216` |
+| `glint_quant_upload` | 244 | 1 | `quant:1140` | `glint_cpu.cpp:341` | `glint_sycl.cpp:356` | `glint_hip.hip:334` | `glint_cuda.cu:789` | `glint_vulkan.cpp:1225` |
+| `glint_quant_free` | 246 | 1 |  | `glint_cpu.cpp:363` | `glint_sycl.cpp:368` | `glint_hip.hip:348` | `glint_cuda.cu:811` | `glint_vulkan.cpp:1245` |
 
 ## Buffers (per request)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_buffer_alloc` | 252 | 1 | `buffer:1127` | `glint_cpu.cpp:367` | `glint_sycl.cpp:375` | `glint_hip.hip:355` | `glint_cuda.cu:820` | `glint_vulkan.cpp:1237` |
-| `glint_buffer_free` | 253 | 1 |  | `glint_cpu.cpp:378` | `glint_sycl.cpp:395` | `glint_hip.hip:371` | `glint_cuda.cu:836` | `glint_vulkan.cpp:1260` |
-| `glint_codes_alloc` | 256 | 1 | `codes:1144` | `glint_cpu.cpp:384` | `glint_sycl.cpp:400` | `glint_hip.hip:376` | `glint_cuda.cu:841` | `glint_vulkan.cpp:1266` |
-| `glint_codes_free` | 257 | 1 |  | `glint_cpu.cpp:398` | `glint_sycl.cpp:409` | `glint_hip.hip:388` | `glint_cuda.cu:859` | `glint_vulkan.cpp:1276` |
-| `glint_buffer_read` | 261 | 1 | `read:1828` | `glint_cpu.cpp:400` | `glint_sycl.cpp:415` | `glint_hip.hip:394` | `glint_cuda.cu:865` | `glint_vulkan.cpp:1285` |
-| `glint_buffer_write` | 263 | 1 | `write:1834` | `glint_cpu.cpp:406` | `glint_sycl.cpp:431` | `glint_hip.hip:410` | `glint_cuda.cu:881` | `glint_vulkan.cpp:1300` |
-| `glint_codes_read` | 265 | 1 | `read:1845` | `glint_cpu.cpp:411` | `glint_sycl.cpp:445` | `glint_hip.hip:424` | `glint_cuda.cu:895` | `glint_vulkan.cpp:1312` |
-| `glint_codes_write` | 266 | 1 | `write:1852` | `glint_cpu.cpp:417` | `glint_sycl.cpp:466` | `glint_hip.hip:443` | `glint_cuda.cu:917` | `glint_vulkan.cpp:1324` |
+| `glint_buffer_alloc` | 252 | 1 | `buffer:1150` | `glint_cpu.cpp:367` | `glint_sycl.cpp:375` | `glint_hip.hip:355` | `glint_cuda.cu:820` | `glint_vulkan.cpp:1253` |
+| `glint_buffer_free` | 253 | 1 |  | `glint_cpu.cpp:378` | `glint_sycl.cpp:395` | `glint_hip.hip:371` | `glint_cuda.cu:836` | `glint_vulkan.cpp:1276` |
+| `glint_codes_alloc` | 256 | 1 | `codes:1167` | `glint_cpu.cpp:384` | `glint_sycl.cpp:400` | `glint_hip.hip:376` | `glint_cuda.cu:841` | `glint_vulkan.cpp:1282` |
+| `glint_codes_free` | 257 | 1 |  | `glint_cpu.cpp:398` | `glint_sycl.cpp:409` | `glint_hip.hip:388` | `glint_cuda.cu:859` | `glint_vulkan.cpp:1292` |
+| `glint_buffer_read` | 261 | 1 | `read:1870` | `glint_cpu.cpp:400` | `glint_sycl.cpp:415` | `glint_hip.hip:394` | `glint_cuda.cu:865` | `glint_vulkan.cpp:1301` |
+| `glint_buffer_write` | 263 | 1 | `write:1876` | `glint_cpu.cpp:406` | `glint_sycl.cpp:431` | `glint_hip.hip:410` | `glint_cuda.cu:881` | `glint_vulkan.cpp:1316` |
+| `glint_codes_read` | 265 | 1 | `read:1887` | `glint_cpu.cpp:411` | `glint_sycl.cpp:445` | `glint_hip.hip:424` | `glint_cuda.cu:895` | `glint_vulkan.cpp:1328` |
+| `glint_codes_write` | 266 | 1 | `write:1894` | `glint_cpu.cpp:417` | `glint_sycl.cpp:466` | `glint_hip.hip:443` | `glint_cuda.cu:917` | `glint_vulkan.cpp:1340` |
 
 ## Level 1: stage operations
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_embed` | 273 | 1 | `embed:1152` | `glint_cpu.cpp:429` | `glint_sycl.cpp:480` | `glint_hip.hip:506` | `glint_cuda.cu:938` | `glint_vulkan.cpp:1345` |
-| `glint_rmsnorm` | 279 | 1 | `rmsnorm:1157` | `glint_cpu.cpp:439` | `glint_sycl.cpp:508` | `glint_hip.hip:520` | `glint_cuda.cu:956` | `glint_vulkan.cpp:1359` |
-| `glint_quantize` | 284 | 1 | `quantize:1162` | `glint_cpu.cpp:465` | `glint_sycl.cpp:536` | `glint_hip.hip:546` | `glint_cuda.cu:973` | `glint_vulkan.cpp:1385` |
-| `glint_gemm` | 289 | 1 | `gemm:1166` | `glint_cpu.cpp:497` | `glint_sycl.cpp:570` | `glint_hip.hip:580` | `glint_cuda.cu:988` | `glint_vulkan.cpp:1398` |
-| `glint_gemm_i32` | 293 | 1 | `gemm_i32:1171` | `glint_cpu.cpp:511` | `glint_sycl.cpp:595` | `glint_hip.hip:593` | `glint_cuda.cu:998` | `glint_vulkan.cpp:1412` |
-| `glint_linear` | 297 | 1 | `linear:1177` | `glint_cpu.cpp:519` | `glint_sycl.cpp:640` | `glint_hip.hip:637` | `glint_cuda.cu:1027` | `glint_vulkan.cpp:1454` |
-| `glint_swiglu` | 301 | 1 | `swiglu:1181` | `glint_cpu.cpp:530` | `glint_sycl.cpp:611` | `glint_hip.hip:607` | `glint_cuda.cu:1037` | `glint_vulkan.cpp:1469` |
-| `glint_conv_gate` | 308 | 1 | `conv_gate:1185` | `glint_cpu.cpp:544` | `glint_sycl.cpp:650` | `glint_hip.hip:652` | `glint_cuda.cu:1052` | `glint_vulkan.cpp:1485` |
-| `glint_attention_prepare` | 327 | 1 | `attention_prepare:1190` | `glint_cpu.cpp:574` | `glint_sycl.cpp:658` | `glint_hip.hip:666` | `glint_cuda.cu:1073` | `glint_vulkan.cpp:1513` |
-| `glint_attention` | 357 | 1 | `attention:1207` | `glint_cpu.cpp:616` | `glint_sycl.cpp:698` | `glint_hip.hip:690` | `glint_cuda.cu:1085` | `glint_vulkan.cpp:1529` |
-| `glint_gather` | 362 | 1 | `gather:1244` | `glint_cpu.cpp:727` | `glint_sycl.cpp:498` | `glint_hip.hip:512` | `glint_cuda.cu:946` | `glint_vulkan.cpp:1556` |
-| `glint_head` | 369 | 1 | `head:1249` | `glint_cpu.cpp:737` | `glint_sycl.cpp:824` | `glint_hip.hip:795` | `glint_cuda.cu:1136` | `glint_vulkan.cpp:1581` |
+| `glint_embed` | 273 | 1 | `embed:1175` | `glint_cpu.cpp:429` | `glint_sycl.cpp:480` | `glint_hip.hip:506` | `glint_cuda.cu:938` | `glint_vulkan.cpp:1361` |
+| `glint_rmsnorm` | 279 | 1 | `rmsnorm:1180` | `glint_cpu.cpp:439` | `glint_sycl.cpp:508` | `glint_hip.hip:520` | `glint_cuda.cu:956` | `glint_vulkan.cpp:1375` |
+| `glint_quantize` | 284 | 1 | `quantize:1185` | `glint_cpu.cpp:465` | `glint_sycl.cpp:536` | `glint_hip.hip:546` | `glint_cuda.cu:973` | `glint_vulkan.cpp:1401` |
+| `glint_gemm` | 289 | 1 | `gemm:1189` | `glint_cpu.cpp:497` | `glint_sycl.cpp:570` | `glint_hip.hip:580` | `glint_cuda.cu:988` | `glint_vulkan.cpp:1414` |
+| `glint_gemm_i32` | 293 | 1 | `gemm_i32:1194` | `glint_cpu.cpp:511` | `glint_sycl.cpp:595` | `glint_hip.hip:593` | `glint_cuda.cu:998` | `glint_vulkan.cpp:1428` |
+| `glint_linear` | 297 | 1 | `linear:1200` | `glint_cpu.cpp:519` | `glint_sycl.cpp:640` | `glint_hip.hip:637` | `glint_cuda.cu:1027` | `glint_vulkan.cpp:1470` |
+| `glint_swiglu` | 301 | 1 | `swiglu:1204` | `glint_cpu.cpp:530` | `glint_sycl.cpp:611` | `glint_hip.hip:607` | `glint_cuda.cu:1037` | `glint_vulkan.cpp:1485` |
+| `glint_conv_gate` | 308 | 1 | `conv_gate:1208` | `glint_cpu.cpp:544` | `glint_sycl.cpp:650` | `glint_hip.hip:652` | `glint_cuda.cu:1052` | `glint_vulkan.cpp:1501` |
+| `glint_attention_prepare` | 327 | 1 | `attention_prepare:1213` | `glint_cpu.cpp:574` | `glint_sycl.cpp:661` | `glint_hip.hip:669` | `glint_cuda.cu:1082` | `glint_vulkan.cpp:1530` |
+| `glint_attention` | 357 | 1 | `attention:1230` | `glint_cpu.cpp:616` | `glint_sycl.cpp:701` | `glint_hip.hip:694` | `glint_cuda.cu:1102` | `glint_vulkan.cpp:1546` |
+| `glint_gather` | 362 | 1 | `gather:1267` | `glint_cpu.cpp:727` | `glint_sycl.cpp:498` | `glint_hip.hip:512` | `glint_cuda.cu:946` | `glint_vulkan.cpp:1579` |
+| `glint_head` | 369 | 1 | `head:1272` | `glint_cpu.cpp:737` | `glint_sycl.cpp:838` | `glint_hip.hip:809` | `glint_cuda.cu:1165` | `glint_vulkan.cpp:1604` |
 
 ## Level 2: blocks
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_block_create` | 440 | 1 | `block:1436` | `glint_cpu.cpp:1181` | `glint_sycl.cpp:1275` | `glint_hip.hip:1238` | `glint_cuda.cu:1332` | `glint_vulkan.cpp:1880` |
-| `glint_block_free` | 441 | 1 |  | `glint_cpu.cpp:1237` | `glint_sycl.cpp:1319` | `glint_hip.hip:1290` | `glint_cuda.cu:1424` | `glint_vulkan.cpp:1931` |
-| `glint_block_run` | 451 | 1 | `block_run:1570`, `block_run_rows:1579` | `glint_cpu.cpp:1242` | `glint_sycl.cpp:1341` | `glint_hip.hip:1317` | `glint_cuda.cu:1576` | `glint_vulkan.cpp:1936` |
+| `glint_block_create` | 440 | 1 | `block:1459` | `glint_cpu.cpp:1182` | `glint_sycl.cpp:1291` | `glint_hip.hip:1254` | `glint_cuda.cu:1362` | `glint_vulkan.cpp:1903` |
+| `glint_block_free` | 441 | 1 |  | `glint_cpu.cpp:1238` | `glint_sycl.cpp:1335` | `glint_hip.hip:1306` | `glint_cuda.cu:1454` | `glint_vulkan.cpp:1954` |
+| `glint_block_run` | 451 | 1 | `block_run:1593`, `block_run_rows:1602` | `glint_cpu.cpp:1243` | `glint_sycl.cpp:1357` | `glint_hip.hip:1333` | `glint_cuda.cu:1606` | `glint_vulkan.cpp:1959` |
 
 ## Level 3: whole forward
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_graph_create` | 464 | 1 | `graph:1630` | `glint_cpu.cpp:1349` | `glint_sycl.cpp:1446` | `glint_hip.hip:1423` | `glint_cuda.cu:1589` | `glint_vulkan.cpp:1947` |
-| `glint_graph_load` | 472 |  |  | `glint_cpu.cpp:1382` | `glint_sycl.cpp:1450` | `glint_hip.hip:1427` | `glint_cuda.cu:1624` | `glint_vulkan.cpp:1960` |
-| `glint_graph_free` | 473 | 1 |  | `glint_cpu.cpp:1386` | `glint_sycl.cpp:1451` | `glint_hip.hip:1444` | `glint_cuda.cu:1628` | `glint_vulkan.cpp:1964` |
-| `glint_graph_run` | 487 | 1 | `graph_run:1757` | `glint_cpu.cpp:1425` | `glint_sycl.cpp:1452` | `glint_hip.hip:1445` | `glint_cuda.cu:1633` | `glint_vulkan.cpp:1969` |
+| `glint_graph_create` | 464 | 1 | `graph:1653` | `glint_cpu.cpp:1350` | `glint_sycl.cpp:1462` | `glint_hip.hip:1439` | `glint_cuda.cu:1619` | `glint_vulkan.cpp:1970` |
+| `glint_graph_load` | 472 |  |  | `glint_cpu.cpp:1383` | `glint_sycl.cpp:1466` | `glint_hip.hip:1443` | `glint_cuda.cu:1654` | `glint_vulkan.cpp:1983` |
+| `glint_graph_free` | 473 | 1 |  | `glint_cpu.cpp:1387` | `glint_sycl.cpp:1467` | `glint_hip.hip:1460` | `glint_cuda.cu:1658` | `glint_vulkan.cpp:1987` |
+| `glint_graph_run` | 487 | 1 | `graph_run:1799` | `glint_cpu.cpp:1426` | `glint_sycl.cpp:1468` | `glint_hip.hip:1461` | `glint_cuda.cu:1663` | `glint_vulkan.cpp:1992` |
 
 ## Feature level 2 (append-only; GLINT_ABI_VERSION stays 1)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_get_features` | 548 | 2 | `features:1019` | `glint_cpu.cpp:756` | `glint_sycl.cpp:847` | `glint_hip.hip:822` | `glint_cuda.cu:1150` | `glint_vulkan.cpp:2033` |
+| `glint_get_features` | 548 | 2 | `features:1038` | `glint_cpu.cpp:756` | `glint_sycl.cpp:861` | `glint_hip.hip:836` | `glint_cuda.cu:1179` | `glint_vulkan.cpp:2056` |
 
 ## Level 1: stage operations added at feature level 2
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_add` | 597 | 2 | `add:1260` | `glint_cpu.cpp:800` | `glint_sycl.cpp:866` | `glint_hip.hip:841` | `glint_cuda.cu:1169` | `glint_vulkan.cpp:2057` |
-| `glint_linear_bias` | 601 | 2 | `linear_bias:1265` | `glint_cpu.cpp:812` | `glint_sycl.cpp:891` | `glint_hip.hip:873` | `glint_cuda.cu:1185` | `glint_vulkan.cpp:2085` |
-| `glint_attention_prepare_rope` | 622 | 2 | `attention_prepare_rope:1272`, `attention_rope:1377` | `glint_cpu.cpp:824` | `glint_sycl.cpp:906` | `glint_hip.hip:1052` | `glint_cuda.cu:1203` | `glint_vulkan.cpp:2101` |
-| `glint_gate` | 628 | 2 | `gate:1304` | `glint_cpu.cpp:908` | `glint_sycl.cpp:880` | `glint_hip.hip:860` | `glint_cuda.cu:1249` | `glint_vulkan.cpp:2073` |
-| `glint_gdn` | 691 | 2 | `gdn:1311` | `glint_cpu.cpp:987` | `glint_sycl.cpp:1001` | `glint_hip.hip:1139` | `glint_cuda.cu:1261` | `glint_vulkan.cpp:2135` |
-| `glint_pointer_head` | 717 | 2 | `pointer_head:1344` | `glint_cpu.cpp:1085` | `glint_sycl.cpp:1048` | `glint_hip.hip:1188` | `glint_cuda.cu:1289` | `glint_vulkan.cpp:2164` |
+| `glint_add` | 597 | 2 | `add:1283` | `glint_cpu.cpp:801` | `glint_sycl.cpp:882` | `glint_hip.hip:857` | `glint_cuda.cu:1199` | `glint_vulkan.cpp:2081` |
+| `glint_linear_bias` | 601 | 2 | `linear_bias:1288` | `glint_cpu.cpp:813` | `glint_sycl.cpp:907` | `glint_hip.hip:889` | `glint_cuda.cu:1215` | `glint_vulkan.cpp:2109` |
+| `glint_attention_prepare_rope` | 622 | 2 | `attention_prepare_rope:1295`, `attention_rope:1400` | `glint_cpu.cpp:825` | `glint_sycl.cpp:922` | `glint_hip.hip:1068` | `glint_cuda.cu:1233` | `glint_vulkan.cpp:2125` |
+| `glint_gate` | 628 | 2 | `gate:1327` | `glint_cpu.cpp:909` | `glint_sycl.cpp:896` | `glint_hip.hip:876` | `glint_cuda.cu:1279` | `glint_vulkan.cpp:2097` |
+| `glint_gdn` | 691 | 2 | `gdn:1334` | `glint_cpu.cpp:988` | `glint_sycl.cpp:1017` | `glint_hip.hip:1155` | `glint_cuda.cu:1291` | `glint_vulkan.cpp:2159` |
+| `glint_pointer_head` | 717 | 2 | `pointer_head:1367` | `glint_cpu.cpp:1086` | `glint_sycl.cpp:1064` | `glint_hip.hip:1204` | `glint_cuda.cu:1319` | `glint_vulkan.cpp:2188` |
 
 ## Level 3: a whole forward read by a pointer head
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_graph_create_pointer` | 799 | 2 | `graph_pointer:1586` | `glint_cpu.cpp:1362` | `glint_sycl.cpp:1453` | `glint_hip.hip:1431` | `glint_cuda.cu:1604` | `glint_vulkan.cpp:2178` |
-| `glint_graph_run_pointer` | 818 | 2 | `graph_run_pointer:1608` | `glint_cpu.cpp:1429` | `glint_sycl.cpp:1463` | `glint_hip.hip:1441` | `glint_cuda.cu:1691` | `glint_vulkan.cpp:2208` |
+| `glint_graph_create_pointer` | 799 | 2 | `graph_pointer:1609` | `glint_cpu.cpp:1363` | `glint_sycl.cpp:1469` | `glint_hip.hip:1447` | `glint_cuda.cu:1634` | `glint_vulkan.cpp:2202` |
+| `glint_graph_run_pointer` | 818 | 2 | `graph_run_pointer:1631` | `glint_cpu.cpp:1430` | `glint_sycl.cpp:1479` | `glint_hip.hip:1457` | `glint_cuda.cu:1721` | `glint_vulkan.cpp:2232` |
 
 ## Feature level 3 (append-only; GLINT_ABI_VERSION stays 1)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_scatter` | 884 | 3 | `scatter:1642` | `glint_cpu.cpp:1454` | `glint_sycl.cpp:1082` | `glint_hip.hip:890` | `glint_cuda.cu:1725` | `glint_vulkan.cpp:2248` |
-| `glint_layernorm` | 891 | 3 | `layernorm:1651` | `glint_cpu.cpp:1464` | `glint_sycl.cpp:1103` | `glint_hip.hip:912` | `glint_cuda.cu:1749` | `glint_vulkan.cpp:2269` |
-| `glint_gelu` | 896 | 3 | `gelu:1657` | `glint_cpu.cpp:1486` | `glint_sycl.cpp:1118` | `glint_hip.hip:929` | `glint_cuda.cu:1767` | `glint_vulkan.cpp:2290` |
-| `glint_merge_rows` | 901 | 3 | `merge_rows:1663` | `glint_cpu.cpp:1497` | `glint_sycl.cpp:1131` | `glint_hip.hip:944` | `glint_cuda.cu:1783` | `glint_vulkan.cpp:2305` |
-| `glint_conv2d_gate` | 919 | 3 | `conv2d_gate:1669` | `glint_cpu.cpp:1513` | `glint_sycl.cpp:1146` | `glint_hip.hip:961` | `glint_cuda.cu:1801` | `glint_vulkan.cpp:2318` |
-| `glint_attention_prepare_axial` | 938 | 3 | `attention_prepare_axial:1676` | `glint_cpu.cpp:1559` | `glint_sycl.cpp:1166` | `glint_hip.hip:982` | `glint_cuda.cu:1824` | `glint_vulkan.cpp:2340` |
-| `glint_graph_run_features` | 951 | 3 | `graph_run_features:1699` | `glint_cpu.cpp:1604` | `glint_sycl.cpp:1210` | `glint_hip.hip:1023` | `glint_cuda.cu:1865` | `glint_vulkan.cpp:2377` |
+| `glint_scatter` | 884 | 3 | `scatter:1684` | `glint_cpu.cpp:1455` | `glint_sycl.cpp:1098` | `glint_hip.hip:906` | `glint_cuda.cu:1755` | `glint_vulkan.cpp:2272` |
+| `glint_layernorm` | 891 | 3 | `layernorm:1693` | `glint_cpu.cpp:1465` | `glint_sycl.cpp:1119` | `glint_hip.hip:928` | `glint_cuda.cu:1779` | `glint_vulkan.cpp:2293` |
+| `glint_gelu` | 896 | 3 | `gelu:1699` | `glint_cpu.cpp:1487` | `glint_sycl.cpp:1134` | `glint_hip.hip:945` | `glint_cuda.cu:1797` | `glint_vulkan.cpp:2314` |
+| `glint_merge_rows` | 901 | 3 | `merge_rows:1705` | `glint_cpu.cpp:1498` | `glint_sycl.cpp:1147` | `glint_hip.hip:960` | `glint_cuda.cu:1813` | `glint_vulkan.cpp:2329` |
+| `glint_conv2d_gate` | 919 | 3 | `conv2d_gate:1711` | `glint_cpu.cpp:1514` | `glint_sycl.cpp:1162` | `glint_hip.hip:977` | `glint_cuda.cu:1831` | `glint_vulkan.cpp:2342` |
+| `glint_attention_prepare_axial` | 938 | 3 | `attention_prepare_axial:1718` | `glint_cpu.cpp:1560` | `glint_sycl.cpp:1182` | `glint_hip.hip:998` | `glint_cuda.cu:1854` | `glint_vulkan.cpp:2364` |
+| `glint_graph_run_features` | 951 | 3 | `graph_run_features:1741` | `glint_cpu.cpp:1605` | `glint_sycl.cpp:1226` | `glint_hip.hip:1039` | `glint_cuda.cu:1895` | `glint_vulkan.cpp:2401` |
 
 ## Float32 buffers (level 3, optional: GLINT_FEATURE_BUFFER_F32)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_buffer_alloc_f32` | 988 |  |  | `glint_cpu.cpp:380` | `glint_sycl.cpp:386` | `glint_hip.hip:363` | `glint_cuda.cu:828` | `glint_vulkan.cpp:1247` |
+| `glint_buffer_alloc_f32` | 988 |  |  | `glint_cpu.cpp:380` | `glint_sycl.cpp:386` | `glint_hip.hip:363` | `glint_cuda.cu:828` | `glint_vulkan.cpp:1263` |
 
 ## A pointer graph with a layer norm in front of its head
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_graph_create_pointer_layernorm` | 1007 |  |  | `glint_cpu.cpp:1370` | `glint_sycl.cpp:1458` | `glint_hip.hip:1436` | `glint_cuda.cu:1613` | `glint_vulkan.cpp:2195` |
+| `glint_graph_create_pointer_layernorm` | 1007 |  |  | `glint_cpu.cpp:1371` | `glint_sycl.cpp:1474` | `glint_hip.hip:1452` | `glint_cuda.cu:1643` | `glint_vulkan.cpp:2219` |
 
 ## A whole forward that also returns hidden states from between the blocks
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_graph_run_taps` | 1036 |  |  | `glint_cpu.cpp:1391` |  |  | `glint_cuda.cu:1637` | `glint_vulkan.cpp:1973` |
+| `glint_graph_run_taps` | 1036 |  |  | `glint_cpu.cpp:1392` |  |  | `glint_cuda.cu:1667` | `glint_vulkan.cpp:1996` |
 
 ## Pre-norm causal convolution trunks (optional; append-only)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_conv_gate_branch` | 1061 |  |  | `glint_cpu.cpp:946` | `glint_sycl.cpp:986` | `glint_hip.hip:1115` | `glint_cuda.cu:1059` | `glint_vulkan.cpp:1498` |
+| `glint_conv_gate_branch` | 1061 |  |  | `glint_cpu.cpp:947` | `glint_sycl.cpp:1002` | `glint_hip.hip:1131` | `glint_cuda.cu:1068` | `glint_vulkan.cpp:1515` |
 
 ## Attention without Q/K norms, gate or a derived frequency (append-only,
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_attention_prepare_table` | 1115 |  |  | `glint_cpu.cpp:869` | `glint_sycl.cpp:1215` | `glint_hip.hip:1093` | `glint_cuda.cu:1226` | `glint_vulkan.cpp:2118` |
+| `glint_attention_prepare_table` | 1115 |  |  | `glint_cpu.cpp:870` | `glint_sycl.cpp:1231` | `glint_hip.hip:1109` | `glint_cuda.cu:1256` | `glint_vulkan.cpp:2142` |
 
 ## The encoder section (append-only; GLINT_ABI_VERSION stays 1)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
 |---|---|---|---|---|---|---|---|---|
-| `glint_activate` | 1216 | 3 | `activate:1371` | `glint_cpu.cpp:1626` | `glint_sycl.cpp:1466` | `glint_hip.hip:1450` | `glint_cuda.cu:1870` | `glint_vulkan.cpp:2383` |
-| `glint_graph_create_scorer` | 1283 | 3 | `graph_scorer:1387` | `glint_cpu.cpp:1648` | `glint_sycl.cpp:1482` | `glint_hip.hip:1468` | `glint_cuda.cu:1888` | `glint_vulkan.cpp:2402` |
-| `glint_graph_run_scorer` | 1304 | 3 | `graph_run_scorer:1413` | `glint_cpu.cpp:1659` | `glint_sycl.cpp:1486` | `glint_hip.hip:1472` | `glint_cuda.cu:1900` | `glint_vulkan.cpp:2414` |
+| `glint_activate` | 1216 | 3 | `activate:1394` | `glint_cpu.cpp:1627` | `glint_sycl.cpp:1517` | `glint_hip.hip:1505` | `glint_cuda.cu:1941` | `glint_vulkan.cpp:2447` |
+| `glint_graph_create_scorer` | 1283 | 3 | `graph_scorer:1410` | `glint_cpu.cpp:1649` | `glint_sycl.cpp:1533` | `glint_hip.hip:1523` | `glint_cuda.cu:1959` | `glint_vulkan.cpp:2466` |
+| `glint_graph_run_scorer` | 1304 | 3 | `graph_run_scorer:1436` | `glint_cpu.cpp:1660` | `glint_sycl.cpp:1537` | `glint_hip.hip:1527` | `glint_cuda.cu:1971` | `glint_vulkan.cpp:2478` |
+
+## Audio encoders (append-only, optional: no feature level)
+
+| Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan |
+|---|---|---|---|---|---|---|---|---|
+| `glint_conv2d_depthwise` | 1335 | 3 | `conv2d_depthwise:1670` | `glint_cpu.cpp:1671` | `glint_sycl.cpp:1482` | `glint_hip.hip:1466` | `glint_cuda.cu:1901` | `glint_vulkan.cpp:2407` |
+| `glint_silu` | 1340 |  |  | `glint_cpu.cpp:1704` | `glint_sycl.cpp:1503` | `glint_hip.hip:1489` | `glint_cuda.cu:1925` | `glint_vulkan.cpp:2430` |
 
 ## Declared in the header but not resolved by the host
 
-`glint_graph_load`, `glint_buffer_alloc_f32`, `glint_graph_create_pointer_layernorm`, `glint_graph_run_taps`, `glint_conv_gate_branch`, `glint_attention_prepare_table`
+`glint_graph_load`, `glint_buffer_alloc_f32`, `glint_graph_create_pointer_layernorm`, `glint_graph_run_taps`, `glint_conv_gate_branch`, `glint_attention_prepare_table`, `glint_silu`

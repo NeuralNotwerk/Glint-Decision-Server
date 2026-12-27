@@ -20,7 +20,8 @@ release's own code or its float32 model under HF transformers):
 | Inputs | pictures (PNG, JPEG: inline, or a path under `--media-dir`); video as frames with `fps`; video files (MP4 / MOV, WebM / Matroska) when the server is started with `--ffmpeg` |
 | Question types | `noul`, `choice`, `score` over any media; `box`, `boxes` (one picture); and, with or without media, multiple choice and a number estimated on a range |
 | Endpoints | `POST /v1/systemone` (now with media), `POST /v1/systemone/batch`, `POST /v1/tokens`, `GET /v1/capabilities`; `/health`, `/v1/models` as before |
-| Not served | the reads from the state (`text`, `number` without a range, `date`); audio; remote URLs; multipart upload; any device backend (level 3 exists on the CPU backend only) |
+| Audio | on d1-Omni-2B only: clips in `media` or `audios`, and questions asked aloud (`docs/d1-omni.md`) |
+| Not served | the reads from the state (`text`, `number` without a range, `date`); remote URLs; multipart upload; any device backend (level 3 exists on the CPU backend only) |
 
 ## 1. Survey
 
@@ -118,6 +119,10 @@ core refuses the rest with HTTP 400.
   (`data_base64` and `base64` are read as `data`; an OpenAI-style
   `{"type": "image_url", "image_url": {"url": "data:..."}}` too).
   Formats: PNG and JPEG, told by the bytes, not by the label.
+- An audio clip (d1-Omni-2B) is `{"type": "audio", "data": ...}` in `media`,
+  a data URL, OpenAI's `input_audio`, or an item of `audios`; WAV, or with
+  `--ffmpeg` a compressed file. A question's `instructions` may be one too.
+  `docs/d1-omni.md` has the forms and formats.
 - **No remote fetch.** Any `http:`, `https:`, `file:` or other URL scheme is
   refused with HTTP 400. gds never opens a connection on a caller's word:
   a decision server sits inside the network its callers want to reach.
@@ -152,7 +157,9 @@ core refuses the rest with HTTP 400.
   | `--max-tokens` | 32,768 | the whole sequence, picture tokens included (`exceed_context_size_error`, as for text) |
   | `--max-video-bytes` | 32 MiB | one video file |
   | `--max-video-seconds` | 300 | one video file's length, as its container states it |
-  | `--video-timeout` | 60 s | one run of the decoder before it is killed |
+  | `--max-audio-bytes` | 32 MiB | one audio clip |
+  | `--max-audio-seconds` | 300 | one audio clip's length |
+  | `--video-timeout` | 60 s | one run of the decoder, for video or audio, before it is killed |
 
   `--max-frames` bounds a video file too: the frames the model samples from
   it (d1: 2 a second, so 32 seconds at the default). `--max-image-pixels`
@@ -725,6 +732,16 @@ missing operation (`GET /v1/capabilities` says so too).
    held as text is. The reference files are made once on CPU
    (`calib/vision_ref.py`) and serve every backend.
 
+**For an audio encoder** (d1-Omni-2B) a backend needs three things more, all in
+the header's last section: `glint_conv2d_depthwise` and `glint_silu`
+(`GLINT_OP_CONV2D_DEPTHWISE`, `GLINT_OP_SILU`; exported together), and
+`GLINT_FEATURE_CAUSAL_F32`: `glint_conv_gate`, `glint_attention_prepare` and
+`glint_attention` under the window mask without a gate, on float32 buffers. The
+host asks for them only when it is given audio weights; without them it serves
+everything else and refuses audio, naming what is missing. Largest shapes: a
+piece of 66 tokens, so 16,896 rows of 256 in the first convolution, and 32 keys a
+query in the attention.
+
 ### 9.1 Float16 buffers do not hold the tower
 
 Measured on CPU with a scratch copy of the reference backend that rounds
@@ -822,8 +839,8 @@ the bottleneck for a real workload, then option 1 or 2 by the user's call.
 - `glint_graph_run_features` on the device backends: requests with media
   are driven at the block level there.
 - `text`, `number` without a range, `date`: the pointer read-out.
-- Audio (d1-2B has no audio encoder; the Omni checkpoints do). A request that
-  carries any is refused by name; `docs/d1-omni.md`.
+- Audio on a card: written and compiled for every backend, run on none
+  (`docs/d1-omni.md`, "Not yet done").
 - The colour conversion of video files against the release's own loader
   (section 3.6): no loader in the reference environment.
 - A memory limit on the FFmpeg process.

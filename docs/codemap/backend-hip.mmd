@@ -135,57 +135,59 @@ flowchart LR
   N129["glint_graph_run_pointer"]
   N130["glint_graph_free"]
   N131["glint_graph_run"]
-  N132["glint_activate"]
-  N133["glint_graph_create_scorer"]
-  N134["glint_graph_run_scorer"]
-  N135["now_s @ bench_f16.hip"]
-  N136["main @ bench_f16.hip"]
-  N137["Lib::GLINT_FN @ test_hip.cpp:32"]
-  N138["Lib::load"]
-  N139["Lib::GLINT_FN @ test_hip.cpp:47"]
-  N140["Lib::must"]
-  N141["Lib::has"]
-  N142["now_s @ test_hip.cpp"]
-  N143["Rng::Rng"]
-  N144["Rng::next"]
-  N145["Rng::codes"]
-  N146["Rng::unit"]
-  N147["pack4"]
-  N148["unpack4"]
-  N149["ref_gemm"]
-  N150["ref_dot"]
-  N151["f2h"]
-  N152["h2f"]
-  N153["half_cmp"]
-  N154["up_weight"]
-  N155["run_random"]
-  N156["run_golden"]
-  N157["run_bench"]
-  N158["run_attn"]
-  N159["main @ test_hip.cpp"]
-  N160["&lt;framework-entry&gt;::lifecycle::hip::ghk::quantize_kernel ⟨framework entry callback⟩"]
-  N161["&lt;framework-entry&gt;::lifecycle::hip::ghk::rmsnorm_kernel ⟨framework entry callback⟩"]
-  N162["&lt;framework-entry&gt;::lifecycle::hip::ghk::swiglu_kernel ⟨framework entry callback⟩"]
-  N163["&lt;framework-entry&gt;::lifecycle::hip::ghk::conv_gate_kernel ⟨framework entry callback⟩"]
-  N164["&lt;framework-entry&gt;::lifecycle::hip::ghk::conv_gate_branch_kernel ⟨framework entry callback⟩"]
-  N165["&lt;framework-entry&gt;::lifecycle::hip::ghk::rows_kernel ⟨framework entry callback⟩"]
-  N166["&lt;framework-entry&gt;::lifecycle::hip::ghk::linear_kernel ⟨framework entry callback⟩"]
-  N167["&lt;framework-entry&gt;::lifecycle::hip::ghk::head_kernel ⟨framework entry callback⟩"]
-  N168["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_kernel ⟨framework entry callback⟩"]
-  N169["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_row_kernel ⟨framework entry callback⟩"]
-  N170["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_table_kernel ⟨framework entry callback⟩"]
-  N171["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_pack_kernel ⟨framework entry callback⟩"]
-  N172["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_kernel ⟨framework entry callback⟩"]
-  N173["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_scalar_kernel ⟨framework entry callback⟩"]
-  N174["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_pre_kernel ⟨framework entry callback⟩"]
-  N175["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_seq128_kernel ⟨framework entry callback⟩"]
-  N176["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_seq_kernel ⟨framework entry callback⟩"]
-  N177["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_post_kernel ⟨framework entry callback⟩"]
-  N178["&lt;framework-entry&gt;::lifecycle::hip::ghk::add_kernel ⟨framework entry callback⟩"]
-  N179["&lt;framework-entry&gt;::lifecycle::hip::ghk::gate_kernel ⟨framework entry callback⟩"]
-  N180["&lt;framework-entry&gt;::lifecycle::hip::ghk::pointer_proj_kernel ⟨framework entry callback⟩"]
-  N181["&lt;framework-entry&gt;::lifecycle::hip::ghk::pointer_score_kernel ⟨framework entry callback⟩"]
-  N182["&lt;framework-entry&gt;::lifecycle::hip::ghk::gemm_kernel ⟨framework entry callback⟩"]
+  N132["glint_conv2d_depthwise"]
+  N133["glint_silu"]
+  N134["glint_activate"]
+  N135["glint_graph_create_scorer"]
+  N136["glint_graph_run_scorer"]
+  N137["now_s @ bench_f16.hip"]
+  N138["main @ bench_f16.hip"]
+  N139["Lib::GLINT_FN @ test_hip.cpp:32"]
+  N140["Lib::load"]
+  N141["Lib::GLINT_FN @ test_hip.cpp:47"]
+  N142["Lib::must"]
+  N143["Lib::has"]
+  N144["now_s @ test_hip.cpp"]
+  N145["Rng::Rng"]
+  N146["Rng::next"]
+  N147["Rng::codes"]
+  N148["Rng::unit"]
+  N149["pack4"]
+  N150["unpack4"]
+  N151["ref_gemm"]
+  N152["ref_dot"]
+  N153["f2h"]
+  N154["h2f"]
+  N155["half_cmp"]
+  N156["up_weight"]
+  N157["run_random"]
+  N158["run_golden"]
+  N159["run_bench"]
+  N160["run_attn"]
+  N161["main @ test_hip.cpp"]
+  N162["&lt;framework-entry&gt;::lifecycle::hip::ghk::quantize_kernel ⟨framework entry callback⟩"]
+  N163["&lt;framework-entry&gt;::lifecycle::hip::ghk::rmsnorm_kernel ⟨framework entry callback⟩"]
+  N164["&lt;framework-entry&gt;::lifecycle::hip::ghk::swiglu_kernel ⟨framework entry callback⟩"]
+  N165["&lt;framework-entry&gt;::lifecycle::hip::ghk::conv_gate_kernel ⟨framework entry callback⟩"]
+  N166["&lt;framework-entry&gt;::lifecycle::hip::ghk::conv_gate_branch_kernel ⟨framework entry callback⟩"]
+  N167["&lt;framework-entry&gt;::lifecycle::hip::ghk::rows_kernel ⟨framework entry callback⟩"]
+  N168["&lt;framework-entry&gt;::lifecycle::hip::ghk::linear_kernel ⟨framework entry callback⟩"]
+  N169["&lt;framework-entry&gt;::lifecycle::hip::ghk::head_kernel ⟨framework entry callback⟩"]
+  N170["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_kernel ⟨framework entry callback⟩"]
+  N171["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_row_kernel ⟨framework entry callback⟩"]
+  N172["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_table_kernel ⟨framework entry callback⟩"]
+  N173["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_pack_kernel ⟨framework entry callback⟩"]
+  N174["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_kernel ⟨framework entry callback⟩"]
+  N175["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_scalar_kernel ⟨framework entry callback⟩"]
+  N176["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_pre_kernel ⟨framework entry callback⟩"]
+  N177["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_seq128_kernel ⟨framework entry callback⟩"]
+  N178["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_seq_kernel ⟨framework entry callback⟩"]
+  N179["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_post_kernel ⟨framework entry callback⟩"]
+  N180["&lt;framework-entry&gt;::lifecycle::hip::ghk::add_kernel ⟨framework entry callback⟩"]
+  N181["&lt;framework-entry&gt;::lifecycle::hip::ghk::gate_kernel ⟨framework entry callback⟩"]
+  N182["&lt;framework-entry&gt;::lifecycle::hip::ghk::pointer_proj_kernel ⟨framework entry callback⟩"]
+  N183["&lt;framework-entry&gt;::lifecycle::hip::ghk::pointer_score_kernel ⟨framework entry callback⟩"]
+  N184["&lt;framework-entry&gt;::lifecycle::hip::ghk::gemm_kernel ⟨framework entry callback⟩"]
   N3 --> N0
   N3 --> N2
   N4 --> N2
@@ -307,24 +309,24 @@ flowchart LR
   N92 --> N91
   N92 --> N53
   N93 -->|3x| N51
-  N93 --> N55
+  N93 --> N56
   N93 --> N54
-  N93 --> N53
-  N94 -->|5x| N51
-  N94 --> N55
+  N93 -->|2x| N53
+  N94 -->|4x| N51
   N94 --> N54
   N94 --> N79
+  N94 --> N53
   N94 --> N80
-  N96 -->|11x| N51
+  N96 -->|12x| N51
   N96 --> N56
-  N96 -->|2x| N54
+  N96 -->|3x| N54
+  N96 -->|4x| N53
   N96 -->|4x| N44
   N96 -->|2x| N46
   N96 -->|6x| N45
   N96 --> N95
   N96 --> N42
   N96 --> N41
-  N96 -->|3x| N53
   N97 -->|4x| N51
   N97 --> N55
   N97 --> N54
@@ -456,45 +458,52 @@ flowchart LR
   N128 --> N51
   N129 --> N51
   N131 --> N51
-  N132 -->|5x| N51
-  N132 --> N55
+  N132 -->|6x| N51
+  N132 --> N56
   N132 --> N54
-  N132 --> N53
-  N133 --> N51
-  N134 --> N51
-  N136 -->|6x| N135
-  N138 --> N140
-  N145 --> N144
-  N146 --> N144
-  N153 -->|2x| N151
-  N154 -->|2x| N140
-  N154 --> N147
-  N155 -->|2x| N145
-  N155 -->|2x| N146
-  N155 --> N154
-  N155 -->|7x| N140
-  N155 --> N149
-  N155 --> N153
-  N156 --> N141
-  N156 --> N148
-  N156 -->|13x| N140
-  N156 --> N152
+  N133 -->|3x| N51
+  N133 --> N56
+  N133 --> N54
+  N133 -->|2x| N53
+  N134 -->|5x| N51
+  N134 --> N55
+  N134 --> N54
+  N134 --> N53
+  N135 --> N51
+  N136 --> N51
+  N138 -->|6x| N137
+  N140 --> N142
+  N147 --> N146
+  N148 --> N146
+  N155 -->|2x| N153
+  N156 -->|2x| N142
   N156 --> N149
-  N156 --> N153
-  N157 -->|2x| N145
-  N157 --> N154
-  N157 -->|10x| N140
-  N157 -->|2x| N144
-  N157 -->|2x| N150
-  N157 -->|6x| N142
-  N158 -->|4x| N146
-  N158 -->|13x| N140
-  N158 -->|2x| N142
-  N159 -->|2x| N138
-  N159 --> N155
+  N157 -->|2x| N147
+  N157 -->|2x| N148
+  N157 --> N156
+  N157 -->|7x| N142
+  N157 --> N151
+  N157 --> N155
+  N158 --> N143
+  N158 --> N150
+  N158 -->|13x| N142
+  N158 --> N154
+  N158 --> N151
+  N158 --> N155
+  N159 -->|2x| N147
   N159 --> N156
-  N159 --> N157
-  N159 --> N158
+  N159 -->|10x| N142
+  N159 -->|2x| N146
+  N159 -->|2x| N152
+  N159 -->|6x| N144
+  N160 -->|4x| N148
+  N160 -->|13x| N142
+  N160 -->|2x| N144
+  N161 -->|2x| N140
+  N161 --> N157
+  N161 --> N158
+  N161 --> N159
+  N161 --> N160
   N81 --> N48
   N84 -->|2x| N48
   N85 --> N48
@@ -504,7 +513,7 @@ flowchart LR
   N92 --> N48
   N93 --> N48
   N94 --> N48
-  N96 -->|2x| N48
+  N96 -->|3x| N48
   N99 -->|2x| N48
   N100 --> N48
   N101 --> N48
@@ -519,37 +528,39 @@ flowchart LR
   N115 --> N48
   N116 --> N48
   N132 --> N48
+  N133 --> N48
+  N134 --> N48
   N66 --> N27
   N66 --> N28
   N66 --> N29
   N66 -->|2x| N30
   N73 --> N28
-  N155 --> N143
-  N157 --> N143
-  N158 --> N143
-  N160 -->|entry| N3
-  N161 -->|entry| N4
-  N162 -->|entry| N5
-  N163 -->|entry| N6
-  N164 -->|entry| N7
-  N165 -->|entry| N8
-  N166 -->|entry| N10
-  N167 -->|entry| N11
-  N168 -->|entry| N12
-  N169 -->|entry| N13
-  N170 -->|entry| N14
-  N171 -->|entry| N15
-  N172 -->|entry| N17
-  N173 -->|entry| N18
-  N174 -->|entry| N19
-  N175 -->|entry| N20
-  N176 -->|entry| N21
-  N177 -->|entry| N22
-  N178 -->|entry| N23
-  N179 -->|entry| N24
-  N180 -->|entry| N25
-  N181 -->|entry| N26
-  N182 -->|entry| N35
+  N157 --> N145
+  N159 --> N145
+  N160 --> N145
+  N162 -->|entry| N3
+  N163 -->|entry| N4
+  N164 -->|entry| N5
+  N165 -->|entry| N6
+  N166 -->|entry| N7
+  N167 -->|entry| N8
+  N168 -->|entry| N10
+  N169 -->|entry| N11
+  N170 -->|entry| N12
+  N171 -->|entry| N13
+  N172 -->|entry| N14
+  N173 -->|entry| N15
+  N174 -->|entry| N17
+  N175 -->|entry| N18
+  N176 -->|entry| N19
+  N177 -->|entry| N20
+  N178 -->|entry| N21
+  N179 -->|entry| N22
+  N180 -->|entry| N23
+  N181 -->|entry| N24
+  N182 -->|entry| N25
+  N183 -->|entry| N26
+  N184 -->|entry| N35
   N80 -->|?dispatch| N13
   N80 -->|?dispatch| N12
   N81 -->|?dispatch| N8

@@ -16,10 +16,10 @@
 //! written in the prompt as its time and its tokens.
 //!
 //! The omni checkpoints' processor (`processing_lfm3_omni.py`) is the same
-//! but for the arithmetic of a pair's time (`omni_times`), and its audio,
-//! which gds does not serve.
+//! but for the arithmetic of a pair's time (`omni_times`), and its audio
+//! (`mel`).
 
-use crate::family::{Frame, Visual};
+use crate::family::{Frame, Kind, Visual};
 use crate::media::resample::{pillow_bicubic, torch_bicubic};
 use crate::media::clip::Clip;
 use crate::media::{Item, Rgb, Video};
@@ -282,7 +282,7 @@ impl Processor {
         let frame = self.patches(&vec![&sized; self.temporal]);
         let tokens = frame.grid_h * frame.grid_w / (self.merge * self.merge);
         let markup = format!("{}{}{}", self.vision_start, self.image_token.repeat(tokens), self.vision_end);
-        Ok((Visual { video: false, frames: vec![frame] }, markup))
+        Ok((Visual { kind: Kind::Image, frames: vec![frame], mel: None, tokens, question: None }, markup))
     }
 
     /// A video's frames as the tower takes them, and their markup: each pair
@@ -332,6 +332,7 @@ impl Processor {
         }
         let sized: Vec<Rgb> = chosen.iter().map(|f| torch_bicubic(f, w, h)).collect();
         let mut frames = Vec::with_capacity(sized.len() / self.temporal);
+        let mut all = 0;
         let mut markup = self.vision_start.clone();
         for (k, pair) in sized.chunks(self.temporal).enumerate() {
             let frame = self.patches(&pair.iter().collect::<Vec<_>>());
@@ -340,25 +341,20 @@ impl Processor {
             let time = if self.omni_times { (first + last) / (2.0 * fps) } else { (first / fps + last / fps) / 2.0 };
             markup.push_str(&format!("<{time:.1} seconds>{}{}{}", self.vision_start, self.video_token.repeat(tokens), self.vision_end));
             frames.push(frame);
+            all += tokens;
         }
         markup.push_str(&self.vision_end);
-        Ok((Visual { video: true, frames }, markup))
+        Ok((Visual { kind: Kind::Video, frames, mel: None, tokens: all, question: None }, markup))
     }
 
-    pub fn process(&self, items: &[Item], most_frames: usize) -> Result<(Vec<Visual>, String), String> {
-        let mut visuals = Vec::with_capacity(items.len());
-        let mut markup = String::new();
-        for (i, item) in items.iter().enumerate() {
-            let (v, m) = match item {
-                Item::Image(p) => self.image(p),
-                Item::Video(v) => self.video(v),
-                Item::Clip(c) => self.clip(c, most_frames),
-            }
-            .map_err(|e| format!("media[{i}]: {e}"))?;
-            visuals.push(v);
-            markup.push_str(&m);
+    /// A picture or a video as the prompt and the tower take it; a video file is sampled within `most_frames`.
+    pub fn item(&self, item: &Item, most_frames: usize) -> Result<(Visual, String), String> {
+        match item {
+            Item::Image(p) => self.image(p),
+            Item::Video(v) => self.video(v),
+            Item::Clip(c) => self.clip(c, most_frames),
+            Item::Audio(_) => Err("an audio clip is not a picture".into()),
         }
-        Ok((visuals, markup))
     }
 }
 
@@ -442,7 +438,7 @@ pub(crate) mod tests {
         let (v, markup) = p.video(&clip).unwrap();
         // 5 frames at 0.5 a second: all five sampled, a sixth repeats the last: 3 pairs
         assert_eq!(v.frames.len(), 3);
-        assert!(v.video);
+        assert_eq!(v.kind, Kind::Video);
         assert!(markup.starts_with("<|vision_start|><1.0 seconds><|vision_start|><|video|>"), "{}", &markup[..60]);
         assert!(markup.contains("<|vision_end|><5.0 seconds><|vision_start|>") && markup.contains("<8.0 seconds>"));
         assert!(markup.ends_with("<|video|><|vision_end|><|vision_end|>"));

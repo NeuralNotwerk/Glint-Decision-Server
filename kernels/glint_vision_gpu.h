@@ -1,6 +1,7 @@
 // ABI feature level 3 (glint_backend.h, final sections) as kernels in the CUDA dialect, shared by
 // the HIP and CUDA backends: the six vision stages on either kind of buffer, and the float stages a
-// vision tower uses on float32 buffers (linear, RMSNorm, add, SwiGLU, set-mask attention).
+// vision tower uses on float32 buffers (linear, RMSNorm, add, SwiGLU, set-mask attention); and what an
+// audio encoder adds (a strided depthwise convolution, SiLU, the causal stages on float32 buffers).
 //
 // A vision tower does not survive float16 buffers (docs/multimodal.md, section 9), so it runs in
 // float32 buffers (glint_buffer_alloc_f32): float32 in device memory and in registers. Constants
@@ -305,6 +306,108 @@ __global__ __launch_bounds__(256) void softmax32_kernel(float* __restrict__ s, c
     }
     const float f = red[0] > 0.0f ? 1.0f / red[0] : 0.0f;
     for (int j = tid; j < T; j += 256) r[j] *= f;
+}
+
+// ---- audio encoders (glint_backend.h, "Audio encoders"): two stages on either kind of buffer, and
+// the three causal stages on float32 buffers (GLINT_FEATURE_CAUSAL_F32) ----
+
+// Depthwise K x K convolution with a stride and a bias over a grid in raster order; one thread a
+// value. kernel [C, K * K]: the float32 copy kf when the tensor has one, else kh; bias float [C].
+template <class E>
+__global__ void conv2d_depthwise_kernel(const E* x, const float* kf, const GLV_HALF* kh, const float* bias, E* out, int H, int W, int stride, int C, int K) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    const int     ow = (W + stride - 1) / stride, oh = (H + stride - 1) / stride, half = K / 2;
+    if (i >= (int64_t) oh * ow * C) return;
+    const int64_t p = i / C;
+    const int     c = (int) (i - p * C), y = (int) (p / ow) * stride - half, xx = (int) (p % ow) * stride - half;
+    float s = 0.0f;
+    for (int a = 0; a < K; ++a) {
+        if (y + a < 0 || y + a >= H) continue;
+        for (int b = 0; b < K; ++b) {
+            if (xx + b < 0 || xx + b >= W) continue;
+            const int64_t ki = (int64_t) c * K * K + a * K + b;
+            s += (kf ? kf[ki] : GLV_H2F(kh[ki])) * ld(x, ((int64_t) (y + a) * W + xx + b) * C + c);
+        }
+    }
+    st(out, i, s + bias[c]);
+}
+
+// silu(x) = x * sigmoid(x). out may be x.
+template <class E> __global__ void silu_kernel(const E* x, E* out, int64_t n) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const float v = ld(x, i);
+    st(out, i, v / (1.0f + expf(-v)));
+}
+
+// The gated causal convolution: out = B * conv(C * X), bcx [T, 3d] = B, C, X, kernel float [d, K]
+// oldest tap first, rows before the first contribute 0. One thread a value.
+__global__ void conv_gate32_kernel(const float* bcx, const float* kernel, float* out, int64_t T, int d, int K) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= T * d) return;
+    const int64_t t = i / d, c = i - t * d;
+    float s = 0.0f;
+    for (int k = 0; k < K; ++k) {
+        const int64_t r = t - (K - 1) + k;
+        if (r >= 0) s += kernel[c * K + k] * (bcx[r * 3 * d + c] * bcx[r * 3 * d + 2 * d + c]);
+    }
+    out[i] = bcx[t * 3 * d + d + c] * s;
+}
+
+// Attention step 1 in place: RMS-normalise each Q and K head and rotate it by its row (pos0 + t).
+// inv: float [D / 2], the angle rates. One thread a head vector.
+__global__ void attn_prepare32_kernel(float* qkv, const float* qn, const float* kn, const float* inv, float pos0, float eps, int64_t T, int cols, int H, int Hk,
+                                      int D) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= T * (H + Hk)) return;
+    const int64_t t = i / (H + Hk);
+    const int     h = (int) (i - t * (H + Hk)), hd = D / 2;
+    float* const  v = qkv + t * cols + (int64_t) h * D;
+    const float*  w = h < H ? qn : kn;
+    float s0 = 0.0f, s1 = 0.0f;
+    for (int k = 0; k < D; k += 2) { s0 += v[k] * v[k]; s1 += v[k + 1] * v[k + 1]; }
+    const float r = 1.0f / sqrtf((s0 + s1) / (float) D + eps), pos = pos0 + (float) t;
+    for (int k = 0; k < hd; ++k) {
+        const float a = w[k] * (v[k] * r), b = w[k + hd] * (v[k + hd] * r), ang = pos * inv[k];
+        const float c = cosf(ang), s = sinf(ang);
+        v[k] = a * c - b * s;
+        v[k + hd] = b * c + a * s;
+    }
+}
+
+// Causal attention within a window: query i sees keys i - window < j <= i. One thread a query and
+// head, over at most `window` keys: a softmax kept relative to the largest score so far, so the
+// scores are computed once. For short windows (a speech encoder's 32); D <= WIN_MAX_D.
+constexpr int WIN_MAX_D = 256;
+__global__ void attn_window32_kernel(const float* __restrict__ qkv, float* __restrict__ out, int64_t q0, int64_t nq, int cols, int H, int Hk, int D, uint32_t window) {
+    const int64_t n = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (n >= nq * H) return;
+    const int64_t i = q0 + n / H, lo = i + 1 > (int64_t) window ? i + 1 - (int64_t) window : 0;
+    const int     h = (int) (n % H), kv = h / (H / Hk);
+    const float*  q = qkv + i * cols + (int64_t) h * D;
+    const float   scale = 1.0f / sqrtf((float) D);
+    float acc[WIN_MAX_D];
+    for (int d = 0; d < D; ++d) acc[d] = 0.0f;
+    float top = 0.0f, sum = 0.0f;
+    for (int64_t j = lo; j <= i; ++j) {
+        const float* k = qkv + j * cols + (int64_t) (H + kv) * D;
+        const float* v = k + (int64_t) Hk * D;
+        float s = 0.0f;
+        for (int d = 0; d < D; ++d) s += q[d] * k[d];
+        s *= scale;
+        if (j == lo) top = s;
+        if (s > top) {
+            const float f = expf(top - s);
+            for (int d = 0; d < D; ++d) acc[d] *= f;
+            sum *= f;
+            top = s;
+        }
+        const float e = expf(s - top);
+        sum += e;
+        for (int d = 0; d < D; ++d) acc[d] += e * v[d];
+    }
+    float* const o = out + i * (int64_t) H * D + (int64_t) h * D;
+    for (int d = 0; d < D; ++d) o[d] = acc[d] / sum;
 }
 
 }  // namespace glv

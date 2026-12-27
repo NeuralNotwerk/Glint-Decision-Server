@@ -1303,6 +1303,51 @@ typedef struct glint_scorer_request {
  * multiplies its rounding. */
 int glint_graph_run_scorer(glint_device* dev, const glint_graph* graph, const glint_scorer_request* req, float* out);
 
+/* ======================================================================== */
+/* Audio encoders (append-only, optional: no feature level)                  */
+/* ======================================================================== */
+/* What a speech encoder adds to the vision path (the omni checkpoints of the
+ * d1 family: a log-mel picture through strided 2-D convolutions, then causal
+ * gated convolutions and attention over a window). All float, nothing
+ * quantized, and run in float32 buffers for the reason a vision tower is.
+ *
+ * Two operations and one flag. The two symbols are looked up together: a
+ * library that exports glint_conv2d_depthwise exports glint_silu too, and
+ * one without them is used as before (requests with audio are refused on it
+ * with the name of what is missing). Each is reported by its own bit.
+ *
+ * What such an encoder reuses unchanged: glint_linear_bias (also for a
+ * convolution over one input channel, whose taps the host lays out as rows),
+ * glint_merge_rows, glint_rmsnorm, glint_linear, glint_swiglu, glint_add,
+ * glint_layernorm, glint_gelu, glint_scatter. */
+
+#define GLINT_OP_CONV2D_DEPTHWISE (1ull << 19) /* glint_features.ops: glint_conv2d_depthwise */
+#define GLINT_OP_SILU             (1ull << 20) /* glint_features.ops: glint_silu */
+
+/* A plain (ungated) depthwise K x K convolution with a stride and a bias.
+ * x [height * width, C], rows in RASTER order: grid position (y, x) is row
+ * y * width + x (not the merge-block order of glint_conv2d_gate).
+ * kernel [C, K * K] with K odd, row-major [down][across]; bias [1, C].
+ * With s = stride, h = K / 2 and out's grid ceil(height / s) x ceil(width / s):
+ *   out[y][x][c] = bias[c] + sum_{i,j<K} kernel[c][i * K + j] * x[y * s + i - h][x * s + j - h][c]
+ * positions outside the grid contribute 0. out must not alias x. Buffers of
+ * either kind (GLINT_FEATURE_BUFFER_F32), both of one. */
+int glint_conv2d_depthwise(glint_device* dev, const glint_buffer* x, const glint_tensor* kernel, const glint_tensor* bias,
+                           uint32_t height, uint32_t width, uint32_t stride, glint_buffer* out);
+
+/* out[r][c] = silu(x[r][c]),  silu(v) = v * sigmoid(v). out may alias x.
+ * Buffers of either kind, both of one. */
+int glint_silu(glint_device* dev, const glint_buffer* x, glint_buffer* out);
+
+/* glint_features.flags: three operations above also take float32 buffers
+ * (glint_buffer_alloc_f32), computing in float32 from input to output:
+ *   glint_conv_gate
+ *   glint_attention_prepare
+ *   glint_attention with GLINT_MASK_WINDOW and gate == NULL
+ * The rule for mixed calls is that of GLINT_FEATURE_BUFFER_F32. A backend
+ * whose working precision is float32 sets it as well. */
+#define GLINT_FEATURE_CAUSAL_F32 (1ull << 10)
+
 #ifdef __cplusplus
 }
 #endif

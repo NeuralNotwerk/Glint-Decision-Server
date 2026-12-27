@@ -355,6 +355,13 @@ library (`libEGL_nvidia.so.0`; `libGLX_nvidia.so.0` does not load without an X s
   (`../cpu/glint_cpu.cpp` is the reference).
 - Nothing from Oktin.
 
+## Audio encoder (operation bits 19 and 20, flag bit 10)
+
+What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`): `conv2d_depthwise.comp`, `silu.comp`, `attn_window32.comp` (a softmax
+streamed over the window's keys, heads of at most 256 values), the float32 build of `conv.comp`, and `axial.comp -DROW0` for the text
+rotation in float32 buffers. **Not run on a card.** On Mesa's llvmpipe, a software device (option `cpu=1`): `backend_conformance` 24 of
+24, also with `float=32`; the real encoder on 41 requests within 6.2e-6 of the release.
+
 ## Encoder section (feature level 4)
 
 What the `laya` family needs (`docs/laya.md`): `glint_activate` (`activate.comp`), the near mask (a window each way inside a

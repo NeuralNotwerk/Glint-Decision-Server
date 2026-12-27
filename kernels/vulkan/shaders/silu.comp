@@ -1,0 +1,14 @@
+// silu(x) = x * sigmoid(x), element-wise. dst may be x.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols; } p;
+layout(binding = 0) readonly buffer X { FT x[]; };
+layout(binding = 1) buffer O { FT dst[]; };
+void main() {
+    const uint c = gl_GlobalInvocationID.x, r = gl_GlobalInvocationID.y;
+    if (c >= p.cols) return;
+    const uint e = r * p.cols + c;
+    const float v = float(x[e]);
+    dst[e] = FT(v / (1.0 + exp(-v)));
+}

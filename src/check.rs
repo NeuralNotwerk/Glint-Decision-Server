@@ -11,7 +11,7 @@
 
 use crate::d1q::SafeTensors;
 use crate::engine::{Engine, Refusal};
-use crate::family::{Prepared, Text};
+use crate::family::{Kind, Prepared, Text};
 use crate::model::Level;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
@@ -600,8 +600,8 @@ mod tests {
 /// back to back and their grids `[1, h, w]`, the videos' likewise `[t, h, w]`.
 fn pixel_view(prep: &Prepared) -> [(Vec<f32>, Vec<i64>); 2] {
     let mut out = [(Vec::new(), Vec::new()), (Vec::new(), Vec::new())];
-    for v in &prep.visuals {
-        let (px, grid) = &mut out[v.video as usize];
+    for v in prep.visuals.iter().filter(|v| v.kind != Kind::Audio) {
+        let (px, grid) = &mut out[v.kind as usize];
         for f in &v.frames {
             px.extend_from_slice(&f.pixels);
         }
@@ -610,12 +610,16 @@ fn pixel_view(prep: &Prepared) -> [(Vec<f32>, Vec<i64>); 2] {
     out
 }
 
-/// `gds media`: each request's tokens and pixel tensors against the release's
+/// `gds media`: each request's tokens, pixel tensors and mel frames against the release's
 /// own processor (`calib/media_ref.py`). Tokens, grids and the pixels of
 /// lossless pictures must be equal; a request whose media include a lossy
 /// picture (JPEG, named so in the request) may differ by `lossy_levels`
-/// 8-bit levels, because two correct JPEG decoders do.
-pub fn media(text: &dyn Text, path: &Path, expect: &Path, expect_pixels: &Path, lossy_levels: f64) -> Result<bool> {
+/// 8-bit levels, because two correct JPEG decoders do. A clip's mel frames
+/// (`<id>.audio<k>.mel`, [frames, bands]) are held to `mel_tolerance` on
+/// every value above the noise of the reference's own float32 transform:
+/// values more than 9 decades of power (90 dB) under their clip's loudest are
+/// counted and shown, not judged.
+pub fn media(text: &dyn Text, path: &Path, expect: &Path, expect_pixels: &Path, lossy_levels: f64, mel_tolerance: f64) -> Result<bool> {
     let rows = read_jsonl(path)?;
     let reqs = requests_of(&rows);
     let expected: HashMap<String, Value> = read_jsonl(expect)?.into_iter().filter_map(|r| Some((r["id"].as_str()?.to_string(), r))).collect();
@@ -623,6 +627,8 @@ pub fn media(text: &dyn Text, path: &Path, expect: &Path, expect_pixels: &Path, 
     let (mut bad, mut refused, mut tokens, mut values, mut slots) = (0usize, 0usize, 0usize, 0usize, 0usize);
     // per kind (lossless, lossy): requests, differing values, the largest difference in levels
     let mut stats = [(0usize, 0usize, 0f64); 2];
+    // clips, values judged, the largest difference among them, values in the reference's noise, the largest there
+    let mut heard = (0usize, 0usize, 0f64, 0usize, 0f64);
     for (id, _, body) in &reqs {
         let Some(want) = expected.get(id) else {
             eprintln!("  {id}: not in the reference");
@@ -696,6 +702,39 @@ pub fn media(text: &dyn Text, path: &Path, expect: &Path, expect_pixels: &Path, 
                 }
             }
         }
+        for (k, mel) in prep.visuals.iter().filter_map(|v| v.mel.as_ref()).enumerate() {
+            let name = format!("{id}.audio{k}.mel");
+            if !tensors.has(&name) {
+                eprintln!("  {id}: {name} is not in the reference");
+                ok = false;
+                continue;
+            }
+            let want = tensors.f32(&name)?;
+            if want.len() != mel.values.len() {
+                eprintln!("  {id}: clip {k}: {} mel values here, {} in the reference", mel.values.len(), want.len());
+                ok = false;
+                continue;
+            }
+            heard.0 += 1;
+            let mut worst = 0f64;
+            // one unit is four decades of power: 9 decades are 2.25
+            let quiet = want.iter().copied().fold(f32::MIN, f32::max) - 2.25;
+            for (a, b) in mel.values.iter().zip(&want) {
+                let d = (*a as f64 - *b as f64).abs();
+                if *b >= quiet {
+                    heard.1 += 1;
+                    worst = worst.max(d);
+                } else {
+                    heard.3 += 1;
+                    heard.4 = heard.4.max(d);
+                }
+            }
+            heard.2 = heard.2.max(worst);
+            if worst > mel_tolerance {
+                eprintln!("  {id}: clip {k}: mel values differ from the reference by up to {worst:.2e}");
+                ok = false;
+            }
+        }
         let s = &mut stats[lossy as usize];
         s.0 += 1;
         s.1 += differing;
@@ -710,16 +749,40 @@ pub fn media(text: &dyn Text, path: &Path, expect: &Path, expect_pixels: &Path, 
     println!("media: {} requests, {refused} refused here as in the reference, {tokens} tokens, {slots} answer positions, {values} pixel values compared", reqs.len());
     println!("  lossless pictures: {} requests, {} values differ, largest difference {:.3} levels (must be 0)", stats[0].0, stats[0].1, stats[0].2);
     println!("  lossy pictures:    {} requests, {} values differ, largest difference {:.3} levels (allowed {lossy_levels})", stats[1].0, stats[1].1, stats[1].2);
+    if heard.0 > 0 {
+        println!("  audio: {} clips, {} mel values, largest difference {:.2e} (allowed {mel_tolerance:.0e}); {} more in the reference's own rounding noise, largest difference {:.2e}", heard.0, heard.1, heard.2, heard.3, heard.4);
+    }
     println!("media: {}", if bad == 0 { "PASS" } else { "FAIL" });
     Ok(bad == 0)
 }
 
-/// `gds vision`: the vision features of each request's media against the
+/// A `.safetensors` file of float32 matrices.
+fn write_tensors(path: &Path, tensors: &[(String, [usize; 2], Vec<f32>)]) -> Result<()> {
+    let (mut head, mut at) = (serde_json::Map::new(), 0usize);
+    for (name, shape, values) in tensors {
+        let end = at + values.len() * 4;
+        head.insert(name.clone(), serde_json::json!({"dtype": "F32", "shape": shape, "data_offsets": [at, end]}));
+        at = end;
+    }
+    let mut text = serde_json::to_vec(&head)?;
+    text.resize(text.len().next_multiple_of(8), b' ');
+    let mut f = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| path.display().to_string())?);
+    f.write_all(&(text.len() as u64).to_le_bytes())?;
+    f.write_all(&text)?;
+    for v in tensors.iter().flat_map(|(_, _, values)| values) {
+        f.write_all(&v.to_le_bytes())?;
+    }
+    Ok(f.flush()?)
+}
+
+/// `gds vision`: the picture, video and audio features of each request's media against the
 /// release's float model (`calib/vision_ref.py`), before any language layer.
 /// Per request: the relative error of the whole feature matrix
 /// (|ours - theirs| / |theirs|, Euclidean), the largest absolute difference
-/// and the lowest cosine of any one token's feature row.
-pub fn vision(engine: &Engine, path: &Path, expect: &Path, hold_rel: f64) -> Result<bool> {
+/// and the lowest cosine of any one token's feature row. `out` keeps ours under
+/// the reference's names, with each clip's mel frames (`calib/audio_encoder_ref.py` reads those).
+pub fn vision(engine: &Engine, path: &Path, expect: &Path, out: Option<&Path>, hold_rel: f64) -> Result<bool> {
+    let mut kept: Vec<(String, [usize; 2], Vec<f32>)> = Vec::new();
     let rows = read_jsonl(path)?;
     let reqs = requests_of(&rows);
     let tensors = SafeTensors::open(expect)?;
@@ -741,19 +804,30 @@ pub fn vision(engine: &Engine, path: &Path, expect: &Path, hold_rel: f64) -> Res
             bail!("this model family has no vision features to check");
         };
         seconds += t0.elapsed().as_secs_f64();
-        // ours are in media order; the reference keeps pictures and videos apart
-        let patches: usize = prep.visuals.iter().flat_map(|v| &v.frames).map(|f| f.grid_h * f.grid_w).sum();
-        let block = patches / n.max(1);
+        // ours are in media order; the reference keeps the kinds apart
         let mut at = 0;
-        let mut ours: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
+        let mut ours: [Vec<f32>; 3] = Default::default();
         for v in &prep.visuals {
-            let len = v.frames.iter().map(|f| f.grid_h * f.grid_w / block).sum::<usize>() * cols;
-            ours[v.video as usize].extend_from_slice(&got[at..at + len]);
+            let len = v.tokens * cols;
+            ours[v.kind as usize].extend_from_slice(&got[at..at + len]);
             at += len;
+        }
+        if at != n * cols {
+            bail!("request {id}: {n} feature rows for {} placeholder tokens", at / cols);
+        }
+        if out.is_some() {
+            for (mine, name) in ours.iter().zip(["image_features", "video_features", "audio_features"]) {
+                if !mine.is_empty() {
+                    kept.push((format!("{id}.{name}"), [mine.len() / cols, cols], mine.clone()));
+                }
+            }
+            for (k, mel) in prep.visuals.iter().filter_map(|v| v.mel.as_ref()).enumerate() {
+                kept.push((format!("{id}.audio{k}.mel"), [mel.frames, mel.values.len() / mel.frames.max(1)], mel.values.clone()));
+            }
         }
         let (mut num, mut den, mut abs, mut cos) = (0f64, 0f64, 0f64, 1f64);
         let mut ok = true;
-        for (mine, name) in ours.iter().zip(["image_features", "video_features"]) {
+        for (mine, name) in ours.iter().zip(["image_features", "video_features", "audio_features"]) {
             let name = format!("{id}.{name}");
             if mine.is_empty() {
                 continue;
@@ -795,7 +869,10 @@ pub fn vision(engine: &Engine, path: &Path, expect: &Path, hold_rel: f64) -> Res
             bad += 1;
         }
     }
-    println!("vision: {done} requests with media, {tokens} feature rows, {:.1} s in the tower", seconds);
+    if let Some(path) = out {
+        write_tensors(path, &kept)?;
+    }
+    println!("vision: {done} requests with media, {tokens} feature rows, {:.1} s in the encoders", seconds);
     println!(
         "  relative error of the features: mean {:.3e}, worst {worst_rel:.3e} (held to {hold_rel:.1e}); largest absolute difference {worst_abs:.3e}; lowest cosine of a row {worst_cos:.7}",
         sum_rel / done.max(1) as f64

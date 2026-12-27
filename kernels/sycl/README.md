@@ -222,6 +222,13 @@ Proven: the integer sums are bit-exact on all 142 products of the golden vectors
 the whole-graph level is not implemented, and
 `gds check --golden` reports the single golden answer 0.012 away where it holds 0.01.
 
+## Audio encoder (operation bits 19 and 20, flag bit 10)
+
+What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`), in `gsk_vision.hpp`: `glint_conv2d_depthwise`, `glint_silu`, and
+`glint_conv_gate`, `glint_attention_prepare` and window-mask `glint_attention` on float32 buffers. One work item a value, or a query and
+head; the attention streams its softmax over the window's keys (heads of at most 256 values), meant for a window of 32.
+**Never run**: compiled only.
+
 ## Encoder section (feature level 4)
 
 What the `laya` family needs (`docs/laya.md`): `glint_activate` (`gsk_vision.hpp`), the near mask (a window each way inside a

@@ -50,6 +50,10 @@ both gelu gelu.comp
 both activate activate.comp
 both conv2d conv2d.comp
 both axial axial.comp
+both conv2d_depthwise conv2d_depthwise.comp
+both silu silu.comp
+one axial_row axial.comp -DROW0
+one attn_window32 attn_window32.comp
 one gemm32_w gemm32.comp -DF16 -DWH
 one gemm32_f gemm32.comp
 one softmax32 softmax32.comp

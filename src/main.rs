@@ -40,7 +40,7 @@ struct Media {
     /// Folder that {"path": ...} media items are read from. Without it, paths are refused
     #[arg(long)]
     media_dir: Option<PathBuf>,
-    /// Most media items in one request (a video counts once)
+    /// Most media items in one request (a video counts once, a spoken question too)
     #[arg(long, default_value_t = 8)]
     max_media: usize,
     /// Most frames in one video
@@ -52,7 +52,7 @@ struct Media {
     /// Largest picture or video frame, in decoded pixels (width x height)
     #[arg(long, default_value_t = 40_000_000)]
     max_image_pixels: usize,
-    /// The ffmpeg program (ffprobe beside it), run as a separate process to decode video files. Without it, a video is taken as its frames only
+    /// The ffmpeg program (ffprobe beside it), run as a separate process to decode video files and compressed audio. Without it, a video is taken as its frames only and audio as WAV
     #[arg(long)]
     ffmpeg: Option<PathBuf>,
     /// Largest video file, in bytes
@@ -61,9 +61,15 @@ struct Media {
     /// Longest video file, in seconds
     #[arg(long, default_value_t = 300.0)]
     max_video_seconds: f64,
-    /// Longest one decode of a video file may take, in seconds
+    /// Longest one decode of a video or audio file may take, in seconds
     #[arg(long, default_value_t = 60.0)]
     video_timeout: f64,
+    /// Largest audio clip, in bytes
+    #[arg(long, default_value_t = 32 << 20)]
+    max_audio_bytes: usize,
+    /// Longest audio clip, in seconds
+    #[arg(long, default_value_t = 300.0)]
+    max_audio_seconds: f64,
 }
 
 impl Media {
@@ -80,6 +86,10 @@ impl Media {
                 max_seconds: self.max_video_seconds,
                 timeout: self.video_timeout,
             }),
+            max_audio_bytes: self.max_audio_bytes,
+            max_audio_seconds: self.max_audio_seconds,
+            pictures: Ok(()),
+            audio: Ok(()),
         }
     }
 }
@@ -109,9 +119,12 @@ struct Load {
     /// The model family, for a file whose manifest does not name one
     #[arg(long)]
     family: Option<String>,
-    /// The model's vision section, when the model file has none (calib/vision_pack.py writes it). Without one, media is refused
+    /// The model's vision section, when the model file has none (calib/vision_pack.py writes it). Without one, pictures and video are refused
     #[arg(long)]
     vision: Option<PathBuf>,
+    /// The model's audio section, likewise (calib/audio_pack.py writes it). Without one, audio is refused
+    #[arg(long)]
+    audio: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -162,7 +175,7 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
-    /// Compare the vision features of each request's media with the release's float model
+    /// Compare the features of each request's pictures, video and audio with the release's float model
     Vision {
         #[command(flatten)]
         load: Load,
@@ -174,8 +187,11 @@ enum Command {
         /// Largest relative error of a request's features
         #[arg(long, default_value_t = 1e-3)]
         tolerance: f64,
+        /// Write the features computed here, and each clip's mel frames, to this .safetensors
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
-    /// Compare each request's tokens and pixel tensors with the release's own processor
+    /// Compare each request's tokens, pixel tensors and mel frames with the release's own processor
     Media {
         #[command(flatten)]
         release: Release,
@@ -193,6 +209,9 @@ enum Command {
         /// Largest difference a pixel value may show, in 8-bit levels, for pictures stored lossy (JPEG); lossless pictures must be equal
         #[arg(long, default_value_t = 0.0)]
         lossy_levels: f64,
+        /// Largest difference a mel value may show, of a scale where 1 is a factor of 10,000 in power
+        #[arg(long, default_value_t = 1e-3)]
+        mel_tolerance: f64,
     },
     /// Describe a backend's device: precisions, preferred level and build
     Backend {
@@ -225,6 +244,7 @@ fn load(l: &Load) -> Result<Engine> {
             family: l.family.as_deref(),
             level: Level::parse(&l.level)?,
             vision: l.vision.as_deref(),
+            audio: l.audio.as_deref(),
             media: l.release.media.limits(),
         },
     )?;
@@ -264,18 +284,18 @@ fn run() -> Result<bool> {
             Ok(ok)
         }
         Command::Tokens { release, family, requests, expect, out } => {
-            let mut text = family::find(&family)?.text(&Source { manifest: None, release: &release.release, vision: None }, release.max_tokens)?;
-            text.media(Ok(release.media.limits()));
+            let mut text = family::find(&family)?.text(&Source { manifest: None, release: &release.release, vision: None, audio: None }, release.max_tokens)?;
+            text.media(release.media.limits());
             glint::check::tokens(text.as_ref(), &requests, expect.as_deref(), out.as_deref())
         }
-        Command::Vision { load: l, requests, expect, tolerance } => {
+        Command::Vision { load: l, requests, expect, tolerance, out } => {
             let engine = load(&l)?;
-            glint::check::vision(&engine, &requests, &expect, tolerance)
+            glint::check::vision(&engine, &requests, &expect, out.as_deref(), tolerance)
         }
-        Command::Media { release, family, requests, expect, expect_pixels, lossy_levels } => {
-            let mut text = family::find(&family)?.text(&Source { manifest: None, release: &release.release, vision: None }, release.max_tokens)?;
-            text.media(Ok(release.media.limits()));
-            glint::check::media(text.as_ref(), &requests, &expect, &expect_pixels, lossy_levels)
+        Command::Media { release, family, requests, expect, expect_pixels, lossy_levels, mel_tolerance } => {
+            let mut text = family::find(&family)?.text(&Source { manifest: None, release: &release.release, vision: None, audio: None }, release.max_tokens)?;
+            text.media(release.media.limits());
+            glint::check::media(text.as_ref(), &requests, &expect, &expect_pixels, lossy_levels, mel_tolerance)
         }
         Command::Backend { backend, backend_dir, backend_opt } => {
             let dev = open(&backend, backend_dir.as_ref(), &backend_opt)?;

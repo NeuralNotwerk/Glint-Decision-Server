@@ -39,6 +39,8 @@ pub struct Options<'a> {
     pub level: Option<Level>,
     /// The vision section, when it is a file of its own.
     pub vision: Option<&'a Path>,
+    /// The audio section, likewise.
+    pub audio: Option<&'a Path>,
     /// What requests may carry as media (count, size, the folder paths are read from).
     pub media: crate::media::Limits,
 }
@@ -51,25 +53,28 @@ impl Engine {
         let st = SafeTensors::open(&model_file)?;
         let manifest = Manifest::from_file(&st)?;
         let family = family::of(&manifest, o.family).with_context(|| model_file.display().to_string())?;
-        let src = Source { manifest: Some(&manifest), release: o.release, vision: o.vision };
+        let src = Source { manifest: Some(&manifest), release: o.release, vision: o.vision, audio: o.audio };
         let mut text = family.text(&src, o.max_tokens)?;
         let model = family.load(dev, &st, &src, o.level).with_context(|| format!("loading {}", model_file.display()))?;
         if caps.max_rows > 0 {
             text.limit_tokens(caps.max_rows as usize);
         }
-        let media = model.takes_media();
+        let limits = crate::media::Limits { pictures: model.takes_media(), audio: model.takes_audio(), ..o.media.clone() };
         if let Some(files) = &o.media.files {
             files.check().map_err(|e| anyhow::anyhow!("--ffmpeg: {e}"))?;
         }
-        match &media {
-            Ok(()) => {
-                // float32 buffers where the backend has them: float16 buffers do not hold the tower to its reference
-                let bits = if dev.features()?.flags & crate::backend::FEATURE_BUFFER_F32 != 0 { 32 } else { caps.float_bits };
-                eprintln!("gds: media is served (the vision tower runs in float{bits} on the {} backend)", dev.name())
+        for (what, served) in [("media", &limits.pictures), ("audio", &limits.audio)] {
+            match served {
+                Ok(()) => {
+                    // float32 buffers where the backend has them: float16 buffers do not hold the encoders to their reference
+                    let bits = if dev.features()?.flags & crate::backend::FEATURE_BUFFER_F32 != 0 { 32 } else { caps.float_bits };
+                    let encoder = if what == "audio" { "audio encoder" } else { "vision tower" };
+                    eprintln!("gds: {what} is served (the {encoder} runs in float{bits} on the {} backend)", dev.name())
+                }
+                Err(why) => eprintln!("gds: {what} is not served: {why}"),
             }
-            Err(why) => eprintln!("gds: media is not served: {why}"),
         }
-        text.media(media.map(|()| o.media.clone()));
+        text.media(limits);
         let model_name = o.model_name.clone().or_else(|| manifest.model.clone()).unwrap_or_else(|| {
             let stem = model_file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             stem.trim_end_matches(".safetensors").to_string()
@@ -151,12 +156,18 @@ impl Engine {
         let media: Vec<Value> = prep
             .visuals
             .iter()
-            .map(|v| {
-                json!({
-                    "type": if v.video { "video" } else { "image" },
+            .map(|v| match &v.mel {
+                Some(mel) => json!({
+                    "type": v.kind.name(),
+                    "frames": mel.frames,
+                    "tokens": v.tokens,
+                    "question": v.question.map(|q| prep.questions[q].0.as_str()),
+                }),
+                None => json!({
+                    "type": v.kind.name(),
                     "frames": v.frames.len(),
                     "patch_grid": v.frames.first().map(|f| json!([f.grid_h, f.grid_w])),
-                })
+                }),
             })
             .collect();
         Ok(json!({

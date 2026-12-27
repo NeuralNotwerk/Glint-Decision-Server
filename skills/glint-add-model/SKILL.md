@@ -216,6 +216,10 @@ All on CPU, outside the repository:
   transformers does with the tokenizer file depends on its version and on whether the folder names a
   model class. Numbers beyond a 64-bit float (`1e400`): some releases refuse them, others write
   `inf` or `Infinity`. `calib/edge_requests.py` has requests for both.
+- Spell out **every** added token of the tokenizer, not only `<|im_end|>`, in every caller field, and
+  see which ids come out. A release that neutralises its special tokens often lets the others
+  through (`<think>`, `<tool_call>`), and the publisher's server may differ from its package:
+  look at both, say in the document which one gds follows. `references/testing.md`, section 2.
 - Decide how a request maps to forward passes (`Prepared::sequences`). A non-causal model packs
   questions after the state in sets; a causal one can run the state once and branch every
   question from its end. Keep a way to force the release's own layout, for comparison.

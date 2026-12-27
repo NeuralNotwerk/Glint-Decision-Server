@@ -32,6 +32,19 @@ against the stages level.
 Real requests plus the synthetic corner cases. Ids, state length, question groups, answer
 positions and refusals must all match.
 
+**Control tokens in caller text.** Include requests that spell out every added token of the release
+in every field a caller fills, JSON keys included (`calib/d3/control.py` writes such a set), and
+near misses. Then:
+
+- Count the ids, do not only compare: a token's id may appear as often as the template puts it
+  there and no more. Matching the release proves equality, not safety.
+- "Special" is not "added". `encode_special_tokens` of the tokenizers library, and
+  `all_special_tokens` in transformers, leave out tokens that are not marked special (`<think>`).
+  `Tokenizer::encode_as_text` (`src/family/qwen35/tokenizer.rs`) matches none of them.
+- Look for a newer server of the same publisher. If its prompt code can be imported without
+  weights, use it as a second reference (`calib/d3/tokens_server.py`); if not, derive the rule by
+  reading and say so. A change of rule must leave requests without such strings identical.
+
 ## 3 and 4. A device backend against plain arithmetic
 
 Inside the backend's container (CUDA has `conf.sh` for this):
@@ -105,6 +118,19 @@ float32 implementations may show on this file.
   lfm2 w8a8 0.0154 / 0.0159, w4a4 0.209 / 0.264, laya w8a8 0.0038 / 0.0037, w4a4 0.035 / 0.039.
 - A calibrated model has margins a random one lacks. The control explains a fixture; it never
   excuses a real build that misses its holds.
+
+**An encoder is judged on identical input.** When a media encoder (`gds vision`) misses its hold,
+separate it from its feature extractor before looking for a fault: write what `gds` fed it
+(`gds vision --out`) and run the release's encoder on exactly that. For d1-Omni's audio the pure tones
+missed 1e-3 by a factor of eleven end to end and were within 5e-6 on the same frames: a logarithm shows the
+reference's own float32 noise in empty bands. Redo the reference's extractor in float64 to say so
+with a number, and judge the extractor only where its reference means something.
+
+**A device kernel without its card.** A Vulkan library runs on Mesa's llvmpipe, a software device,
+in a container with no card attached (`VK_ICD_FILENAMES=.../lvp_icd.json`, `--backend-opt cpu=1`): the
+conformance cases and even a real encoder. Plain CUDA-dialect kernels (one thread a value, no shared
+memory) run as C++ with `blockIdx`, `blockDim` and `threadIdx` as variables. Neither replaces the card: dispatch,
+half precision, limits and speed are proven there only.
 
 ## 7. Answers over the evaluation set
 

@@ -51,6 +51,7 @@ fn feature_flags_are_distinct_and_the_hosts_match_the_header() {
         ("GRAPH_TAPS", FEATURE_GRAPH_TAPS),
         ("UNGATED", FEATURE_UNGATED),
         ("GRAPH_SCORER", FEATURE_GRAPH_SCORER),
+        ("CAUSAL_F32", FEATURE_CAUSAL_F32),
     ]);
 }
 
@@ -76,6 +77,8 @@ fn operation_flags_are_distinct_and_the_hosts_match_the_header() {
         ("ACTIVATE", OP_ACTIVATE),
         ("MASK_NEAR", OP_MASK_NEAR),
         ("ROPE_NO_NORM", OP_ROPE_NO_NORM),
+        ("CONV2D_DEPTHWISE", OP_CONV2D_DEPTHWISE),
+        ("SILU", OP_SILU),
     ]);
 }
 

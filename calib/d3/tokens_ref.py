@@ -1,4 +1,5 @@
 """The release's own token ids for a request file, for `gds tokens --family d3 --expect`. Loads no weights.
+Control tokens spelled out in caller text are read as characters; with DQ_CONTROLS=release, as the package itself does.
 
   DQ_BUNDLE=<release snapshot> tokens_ref.py REQUESTS.jsonl OUT.jsonl
 """

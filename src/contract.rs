@@ -2,8 +2,8 @@
 //! questions a caller may ask, and how a request is refused.
 //!
 //! Served question types: `noul`, `choice` (single), `score`. The typed
-//! answers (text / number / date / box / boxes, multiple choice) and media are
-//! refused.
+//! answers (text / number / date / box / boxes, multiple choice), spoken
+//! questions and media are refused unless a family names them (`Types`).
 
 use serde_json::{json, Map, Value};
 
@@ -96,7 +96,13 @@ pub struct Types {
     pub slots: bool,
     /// `box` and `boxes`; the most blocks a `boxes` question's `max` may ask.
     pub boxes: Option<usize>,
+    /// Spoken questions: `instructions` as an audio item.
+    pub spoken: bool,
 }
+
+/// Stands in a question's `instructions` for a clip the family reads itself:
+/// a private-use character no written question is taken for.
+pub const SPOKEN: &str = "\u{e000}";
 
 impl Types {
     pub fn served(&self) -> String {
@@ -140,7 +146,8 @@ pub fn parse_question_of(q: &Value, types: &Types) -> Result<Question, Invalid> 
     }
     let instructions = match o.get("instructions") {
         Some(Value::String(s)) if !s.trim().is_empty() => s.clone(),
-        Some(Value::Object(_)) => return invalid("spoken \"instructions\" (media) are not served by gds; send the question as text"),
+        Some(Value::Object(_)) if types.spoken => SPOKEN.to_string(),
+        Some(Value::Object(_)) => return invalid("spoken \"instructions\" (media) are not served for this model; send the question as text"),
         _ => return invalid("\"instructions\" must be the question as non-empty text"),
     };
     let multiple = match o.get("multiple") {
@@ -298,7 +305,7 @@ pub fn body_object(body: &Value) -> Result<&Map<String, Value>, Refusal> {
 pub fn parse_body(body: &Value) -> Result<(&Value, Named), Refusal> {
     let obj = body_object(body)?;
     if crate::media::present(obj) {
-        return Err(Refusal::Invalid("media is not served for this model: text states only".into()));
+        return Err(Refusal::Invalid("media (pictures, video, audio) is not served for this model: text states only".into()));
     }
     let questions = parse_questions(obj.get("questions"))?;
     Ok((obj.get("state").unwrap_or(&Value::Null), questions))
