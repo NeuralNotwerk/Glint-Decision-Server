@@ -9,8 +9,10 @@ redistributing are allowed with the notices kept.
 It answers `noul`, `choice` and `score` questions. It is the first family
 here whose trunk is an encoder. State of the work: the prompt, the graph, the
 CPU backend and the conversion scripts are done and tested, and the root
-checkpoint has a calibrated 8-bit build ("The calibrated 8-bit build").
-Every backend has run it on a card, with a small model ("On the cards").
+checkpoint has a calibrated 8-bit build ("The calibrated 8-bit build"),
+published as
+[NeuralNotwerk/laya-Glint-d1q](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q)
+and run on a card by every backend.
 
 ## Request to tokens
 

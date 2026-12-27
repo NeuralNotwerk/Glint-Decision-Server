@@ -25,6 +25,7 @@ BUNDLE = os.environ.get("DQ_BUNDLE", "")
 REPO = "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16"
 REV = os.path.basename(os.path.normpath(BUNDLE))
 LAYOUT = "state_sees_own_question"      # the release's default: one two-way sequence per question
+STREAM = bool(os.environ.get("DQ_STREAM"))     # hidden states in a mapped file, the feed-forward product in place: same bits, less memory
 BATCH_TOKENS = int(os.environ.get("DQ_BATCH_TOKENS", "400000"))
 
 
@@ -103,6 +104,9 @@ class Decider:
         with torch.device("meta"): layer = self.mm.Ministral3DecoderLayer(self.config, i)
         layer.load_state_dict({k: self.w(f"model.layers.{i}.{k}") for k in layer.state_dict()}, strict=True, assign=True)
         layer.self_attn.is_causal = False
+        if STREAM:
+            def forward(x, m=layer.mlp): h = m.act_fn(m.gate_proj(x)); h *= m.up_proj(x); return m.down_proj(h)
+            layer.mlp.forward = forward
         return layer.eval()
 
     def run(self, seqs, wrap=None, first=0, hidden=None):
@@ -110,13 +114,18 @@ class Decider:
         linears; it returns (before a sequence, after the layer) callbacks. `hidden`: every sequence's state before layer `first`,
         to continue an interrupted run."""
         hs = hidden
-        if hs is None: emb = self.w("model.embed_tokens.weight", torch.bfloat16); hs = [emb[torch.tensor(s)].float()[None] for s in seqs]; del emb
+        if hs is None: emb = self.w("model.embed_tokens.weight", torch.bfloat16); hs = (emb[torch.tensor(s)].float()[None] for s in seqs)
+        if STREAM: hs = self.mapped(hs, seqs)
+        elif hidden is None: hs = list(hs)
+        emb = None
         for i in range(first, self.config.num_hidden_layers):
             layer = self.layer(i); before, after = wrap(i, layer) if wrap else (None, None)
             for k, h in enumerate(hs):
                 pos = torch.arange(h.shape[1])[None]
                 if before: before(k)
-                hs[k] = layer(h, attention_mask=None, position_ids=pos, position_embeddings=self.rotary(h, pos))
+                y = layer(h, attention_mask=None, position_ids=pos, position_embeddings=self.rotary(h, pos))
+                if STREAM: h[:] = y; del y
+                else: hs[k] = y
             if after: after()
             if self.watch: self.watch(i, hs)
             del layer
@@ -125,6 +134,14 @@ class Decider:
             logits = self.norm(h[0, -1:]).float() @ self.head.T
             if not torch.isfinite(logits).all(): raise RuntimeError("non-finite logits")
             out.append(logits[0])
+        return out
+
+    def mapped(self, hs, seqs):
+        """The hidden states as views of one mapped file (removed from the folder at once, gone with the process)."""
+        d, n = self.config.hidden_size, sum(map(len, seqs)); os.makedirs(WORK, exist_ok=True); path = os.path.join(WORK, f"hidden.{os.getpid()}.bin")
+        open(path, "wb").close(); os.truncate(path, 4 * n * d); flat = torch.from_file(path, shared=True, size=n * d, dtype=torch.float32).view(1, n, d); os.unlink(path)
+        out, at = [], 0
+        for h in hs: out.append(flat[:, at:at + h.shape[1]]); out[-1][:] = h; at += h.shape[1]
         return out
 
     def answers(self, requests, wrap=None):

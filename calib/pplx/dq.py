@@ -78,9 +78,11 @@ class Deciding:
     """The release's `Decider` on CPU in float32, with the attributes ../sensenova's scripts read of theirs."""
     def __init__(self, threads=None):
         self.protocol, model = release()
+        if STREAM: load = model._backbone; model._backbone = lambda path, config, dtype: load(path, config, torch.bfloat16)
         self.dec = model.Decider.from_pretrained(BUNDLE, device="cpu", cpu_threads=threads or 8)
         self.limit = config()["decision"]["max_length"]
         self.dec.backbone.visual = None          # text only: its memory is not needed
+        if STREAM: lean(self.dec.backbone)
         self.model = types.SimpleNamespace(model=self.dec.backbone, lm_head=self.dec.readout)
         self.proc = types.SimpleNamespace(encode=lambda r: [(c.keys, types.SimpleNamespace(inputs={"input_ids": c.input_ids})) for c in self.dec.encoder.plan(r, self.limit)])
         self.groups = {}
@@ -93,6 +95,10 @@ class Deciding:
             for key, logits in zip(c.keys, self.dec.reference_logits([c])[0], strict=True):
                 out.append((key, (torch.tensor(logits) / self.dec.temperature).softmax(-1).tolist()))
         return out, {"input_tokens": sum(c.length for c in chunks), "output_tokens": 0}
+
+    def passes(self, request):
+        """For calibrate_layers.py: (tokens, the release's own pass of them), one a sequence."""
+        return [(c.length, lambda c=c: self.dec.reference_logits([c])) for c in self.dec.encoder.plan(request, self.limit)]
 
     def answer(self, request):
         rows, usage = self.probabilities(request)
