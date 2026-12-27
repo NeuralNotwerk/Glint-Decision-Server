@@ -839,11 +839,11 @@ int glint_get_features(glint_device * dev, glint_features * f) {
     mine.feature_level = GLINT_ABI_FEATURE_LEVEL_3;
     mine.ops = GLINT_OP_ADD | GLINT_OP_LINEAR_BIAS | GLINT_OP_ATTENTION_ROPE | GLINT_OP_GATE | GLINT_OP_GDN | GLINT_OP_POINTER_HEAD | GLINT_OP_MASK_BRANCH |
                GLINT_OP_GDN_BRANCH | GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE |
-               GLINT_OP_ATTENTION_AXIAL;
+               GLINT_OP_ATTENTION_AXIAL | GLINT_OP_CONV_BRANCH;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) |
-                       (1ull << GLINT_BLOCK_GATED_ATTENTION);
+                       (1ull << GLINT_BLOCK_GATED_ATTENTION) | (1ull << GLINT_BLOCK_CONV_BRANCH);
     // no graph level, so neither whole forward (pointer head, vision features)
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION | GLINT_FEATURE_UNGATED;
     memcpy(f, &mine, mine.struct_size);
     return 0;
 }
@@ -944,7 +944,44 @@ void chain_of(const glint_run_context * ctx, uint64_t T, std::vector<int32_t> & 
         if (pos) (*pos)[t] = pred[t] < 0 ? (int32_t) (ctx ? ctx->pos0 : 0) : (*pos)[pred[t]] + 1;
     }
 }
+
+// The chain on the device (pred_dev, flags_dev), uploaded once per request: every layer that follows it
+// walks the same one. Returns the state's length, at most T.
+uint64_t chain_upload(glint_device * dev, const glint_run_context * ctx, uint64_t T) {
+    const uint64_t state = (ctx && ctx->state_len < T) ? ctx->state_len : T;
+    std::vector<int32_t> pred, flags(T, 0);
+    chain_of(ctx, T, pred, nullptr);
+    for (uint64_t t = state; t < T; ++t)
+        if (pred[t] == (int32_t) state - 1) flags[t] |= state ? 1 : 4;
+    if (state && state < T) flags[state - 1] |= 2;
+    if (pred != dev->seq_pred || flags != dev->seq_flags) {
+        dev->disown(dev->pred_dev); dev->pred_dev = nullptr;
+        dev->disown(dev->flags_dev); dev->flags_dev = nullptr;
+        dev->seq_pred.clear(); dev->seq_flags.clear();
+        dev->pred_dev = dev->own<int32_t>(T);
+        dev->flags_dev = dev->own<int32_t>(T);
+        dev->q.memcpy(dev->pred_dev, pred.data(), T * 4);
+        dev->q.memcpy(dev->flags_dev, flags.data(), T * 4).wait_and_throw();
+        dev->seq_pred = pred; dev->seq_flags = flags;
+    }
+    return state;
+}
 }  // namespace
+
+int glint_conv_gate_branch(glint_device * dev, const glint_buffer * bcx, const glint_tensor * kernel, const glint_run_context * ctx, glint_buffer * out) {
+    if (!dev || !bcx || !kernel || !out) return fail(dev, "glint_conv_gate_branch: NULL argument");
+    if (!ctx || ctx->state_len >= bcx->rows) return glint_conv_gate(dev, bcx, kernel, out);
+    NO_F32(dev, "glint_conv_gate_branch", bcx, out);
+    if (bcx->cols != 3 * kernel->rows || out->rows != bcx->rows || out->cols != kernel->rows || kernel->cols < 1) return fail(dev, "glint_conv_gate_branch: shape mismatch");
+    if (out->p == bcx->p) return fail(dev, "glint_conv_gate_branch: out must not alias bcx");
+    if (!ctx->group) return fail(dev, "glint_conv_gate_branch: a branched sequence needs group ids for the rows after the state");
+    GUARD(dev, {
+        prof PF(dev, "conv_gate");
+        chain_upload(dev, ctx, bcx->rows);
+        conv_gate_branch_f(dev->q, bcx->p, kernel->h, dev->pred_dev, out->p, bcx->rows, kernel->rows, kernel->cols);
+        return 0;
+    })
+}
 
 int glint_gdn(glint_device * dev, const glint_buffer * qkv, const glint_buffer * z, const glint_buffer * ab, const glint_gdn_shape * s,
               const glint_tensor * kernel, const glint_tensor * a_log, const glint_tensor * dt_bias, const glint_tensor * norm, float eps,
@@ -969,23 +1006,7 @@ int glint_gdn(glint_device * dev, const glint_buffer * qkv, const glint_buffer *
         while (N < Dk) N *= 2;
         const uint32_t G = N > 128 ? 8 : 16, Dvp = (uint32_t) ((Dv + G - 1) / G * G);
         const bool     whole = Dk % 128 == 0 && Dv % 128 == 0;  // every head is whole 128-channel blocks
-        // the chain, uploaded once per request: every recurrence layer walks the same one
-        const uint64_t state = (ctx && ctx->state_len < T) ? ctx->state_len : T;
-        std::vector<int32_t> pred, flags(T, 0);
-        chain_of(ctx, T, pred, nullptr);
-        for (uint64_t t = state; t < T; ++t)
-            if (pred[t] == (int32_t) state - 1) flags[t] |= state ? 1 : 4;
-        if (state && state < T) flags[state - 1] |= 2;
-        if (pred != dev->seq_pred || flags != dev->seq_flags) {
-            dev->disown(dev->pred_dev); dev->pred_dev = nullptr;
-            dev->disown(dev->flags_dev); dev->flags_dev = nullptr;
-            dev->seq_pred.clear(); dev->seq_flags.clear();
-            dev->pred_dev = dev->own<int32_t>(T);
-            dev->flags_dev = dev->own<int32_t>(T);
-            dev->q.memcpy(dev->pred_dev, pred.data(), T * 4);
-            dev->q.memcpy(dev->flags_dev, flags.data(), T * 4).wait_and_throw();
-            dev->seq_pred = pred; dev->seq_flags = flags;
-        }
+        const uint64_t state = chain_upload(dev, ctx, T);
         gdn_args a{ qkv->p, z->p, ab->p, kernel->h, a_log->f, dt_bias->f, norm->f, dev->pred_dev, dev->flags_dev,
                     dev->take<float>(Hk * T * 2 * N), dev->take<float>(T * Hv * Dvp), dev->take<float>(T * Hv * 2),
                     whole ? dev->take<float>(K * C) : nullptr, state && state < T ? dev->take<float>(Hv * Dvp * N) : nullptr, out->p,
@@ -1186,7 +1207,7 @@ int glint_block_create(glint_device * dev, uint32_t kind, const void * desc, gli
     *out = nullptr;
     auto * b = new glint_block{};
     b->kind = kind;
-    if (kind == GLINT_BLOCK_CONV) b->conv = *(const glint_conv_block *) desc;
+    if (kind == GLINT_BLOCK_CONV || kind == GLINT_BLOCK_CONV_BRANCH) b->conv = *(const glint_conv_block *) desc;
     else if (kind == GLINT_BLOCK_ATTENTION) b->attn = *(const glint_attention_block *) desc;
     else if (kind == GLINT_BLOCK_FFN) b->ffn = *(const glint_ffn_block *) desc;
     else if (kind == GLINT_BLOCK_GDN) {
@@ -1199,7 +1220,7 @@ int glint_block_create(glint_device * dev, uint32_t kind, const void * desc, gli
     } else if (kind == GLINT_BLOCK_GATED_ATTENTION) {
         b->gattn = *(const glint_gated_attention_block *) desc;
         const auto & c = b->gattn;
-        if (!(c.norm_in && c.q_in && c.w_qkv && c.w_gate && c.q_norm && c.k_norm && c.q_out && c.w_o) ||
+        if (!(c.norm_in && c.q_in && c.w_qkv && c.q_norm && c.k_norm && c.q_out && c.w_o) ||
             (c.mask_kind != GLINT_MASK_SET && c.mask_kind != GLINT_MASK_BRANCH && c.mask_kind != GLINT_MASK_WINDOW)) {
             delete b;
             return fail(dev, "glint_block_create: a NULL handle or an unknown mask kind in the gated-attention block");
@@ -1260,8 +1281,8 @@ int glint_block_run(glint_device * dev, const glint_block * block, const glint_r
             glint_codes *  codes = s.quant(n, c.q_in);
             glint_buffer * qkv = s.buf(T, c.w_qkv->rows);
             must(dev, glint_gemm(dev, codes, c.w_qkv, qkv));
-            glint_buffer * gate = s.buf(T, c.w_gate->rows);
-            must(dev, glint_gemm(dev, codes, c.w_gate, gate));
+            glint_buffer * gate = c.w_gate ? s.buf(T, c.w_gate->rows) : nullptr;
+            if (gate) must(dev, glint_gemm(dev, codes, c.w_gate, gate));
             const bool branch = c.mask_kind == GLINT_MASK_BRANCH;
             const bool full = c.mask_kind == GLINT_MASK_SET;
             if (full) { // full attention: one complete sequence; anything else is refused, never read as this case
@@ -1277,16 +1298,17 @@ int glint_block_run(glint_device * dev, const glint_block * block, const glint_r
             glint_mask     mask{ c.mask_kind, c.window, full ? 0 : (branch ? ctx->state_len : 0), (full || branch) ? ctx->group : nullptr };
             glint_buffer * y = s.buf(T, (uint64_t) c.shape.heads * c.shape.head_dim);
             must(dev, glint_attention(dev, qkv, nullptr, &c.shape, &mask, 0, T, y));
-            must(dev, glint_gate(dev, y, gate, y));
+            if (gate) must(dev, glint_gate(dev, y, gate, y));
             must(dev, glint_gemm(dev, s.quant(y, c.q_out), c.w_o, n));
             residual(c.norm_out, c.eps);
-        } else if (block->kind == GLINT_BLOCK_CONV) {
+        } else if (block->kind == GLINT_BLOCK_CONV || block->kind == GLINT_BLOCK_CONV_BRANCH) {
             const auto & c = block->conv;
             must(dev, glint_rmsnorm(dev, h, c.norm_in, c.eps, nullptr, n));
             glint_buffer * bcx = s.buf(T, c.w_in->rows);
             must(dev, glint_gemm(dev, s.quant(n, c.q_in), c.w_in, bcx));
             glint_buffer * y = s.buf(T, c.kernel->rows);
-            must(dev, glint_conv_gate(dev, bcx, c.kernel, y));
+            if (block->kind == GLINT_BLOCK_CONV_BRANCH) must(dev, glint_conv_gate_branch(dev, bcx, c.kernel, ctx, y));
+            else must(dev, glint_conv_gate(dev, bcx, c.kernel, y));
             must(dev, glint_gemm(dev, s.quant(y, c.q_out), c.w_out, n));
             residual(c.norm_out, c.eps);
         } else if (block->kind == GLINT_BLOCK_ATTENTION) {

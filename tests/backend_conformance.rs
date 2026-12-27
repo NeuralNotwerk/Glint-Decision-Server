@@ -583,7 +583,7 @@ fn blocks_and_graph_equal_the_stages_they_stand_for() {
         window,
     };
     let blocks = vec![
-        dev.block(&BlockDesc::Conv { norm_in: &norms[0], q_in: &q_cin, w_in: &w_in, kernel: &kernel, q_out: &q_cout, w_out: &w_out, norm_out: &norms[1], eps }).unwrap(),
+        dev.block(&BlockDesc::Conv { norm_in: &norms[0], q_in: &q_cin, w_in: &w_in, kernel: &kernel, q_out: &q_cout, w_out: &w_out, norm_out: Some(&norms[1]), eps, branch: false }).unwrap(),
         dev.block(&attn(2, None)).unwrap(),
         dev.block(&attn(4, Some(5))).unwrap(),
         dev.block(&BlockDesc::Ffn { norm_in: &norms[6], q_in: &q_fin, w_ab: &w_ab, q_mid: &q_mid, w_out: &w_2, norm_out: Some(&norms[7]), eps }).unwrap(),
@@ -1063,7 +1063,7 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
                 norm_in: &norms[1],
                 q_in: &q_ain,
                 w_qkv: &w_qkv,
-                w_gate: &w_gate,
+                w_gate: Some(&w_gate),
                 q_norm: &qn,
                 k_norm: &kn,
                 q_out: &q_aout,
@@ -1193,7 +1193,7 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
     if f.flags & FEATURE_FULL_ATTENTION != 0 {
         let block_with = |w_o: &Weight, full: bool| {
             dev.block(&BlockDesc::GatedAttention {
-                norm_in: &norms[1], q_in: &q_ain, w_qkv: &w_qkv, w_gate: &w_gate, q_norm: &qn, k_norm: &kn, q_out: &q_aout, w_o,
+                norm_in: &norms[1], q_in: &q_ain, w_qkv: &w_qkv, w_gate: Some(&w_gate), q_norm: &qn, k_norm: &kn, q_out: &q_aout, w_o,
                 eps, shape, rope_theta: 10_000_000.0, rope_dim: 16, branch: false, full,
             })
             .unwrap()
@@ -1284,6 +1284,221 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
         assert!(dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[2, 1], &tapped).is_err(), "taps out of order");
         assert!(dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[1], &[t as i32]).is_err(), "a tapped row past the last");
     }
+}
+
+// ---------------------------------- pre-norm convolution trunks (optional pieces)
+
+#[test]
+fn branched_convolution_continues_from_the_state() {
+    let dev = device();
+    let f = dev.features().unwrap();
+    if f.ops & OP_CONV_BRANCH == 0 {
+        println!("skipped: the backend does not list GLINT_OP_CONV_BRANCH");
+        return;
+    }
+    let (t, c) = (120usize, 48usize);
+    let mut rng = Rng(303);
+    let bcx = rng.floats(t * 3 * c, 1.5);
+    for k in [3usize, 7, 1] {
+        let kernel = rng.floats(c * k, 0.8);
+        let kt = dev.tensor_f32(&kernel, c, k).unwrap();
+        let run = |bcx: &[f32], rows: Rows| -> Vec<f32> {
+            let n = bcx.len() / (3 * c);
+            let (ib, ob) = (dev.buffer(n, 3 * c).unwrap(), dev.buffer(n, c).unwrap());
+            ib.write(bcx).unwrap();
+            dev.conv_gate_branch(&ib, &kt, rows, &ob).unwrap();
+            ob.read(0, n).unwrap()
+        };
+        let want = |pred: &[Option<usize>]| -> Vec<f32> {
+            let mut out = vec![0f32; t * c];
+            for i in 0..t {
+                for ch in 0..c {
+                    let (mut s, mut p) = (0f64, Some(i));
+                    for n in 0..k {
+                        let Some(r) = p else { break };
+                        s += kernel[ch * k + k - 1 - n] as f64 * (bcx[r * 3 * c + ch] * bcx[r * 3 * c + 2 * c + ch]) as f64;
+                        p = pred[r];
+                    }
+                    out[i * c + ch] = (s * bcx[i * 3 * c + c + ch] as f64) as f32;
+                }
+            }
+            out
+        };
+        // a chain is glint_conv_gate
+        let chain: Vec<Option<usize>> = (0..t).map(|i| i.checked_sub(1)).collect();
+        let got = run(&bcx, Rows::Chain);
+        assert_close(&got, &want(&chain), tol(&dev), "branched convolution over a single chain");
+        let (ib, ob) = (dev.buffer(t, 3 * c).unwrap(), dev.buffer(t, c).unwrap());
+        ib.write(&bcx).unwrap();
+        dev.conv_gate(&ib, &kt, &ob).unwrap();
+        assert_close(&got, &ob.read(0, t).unwrap(), tol(&dev), "a chain against glint_conv_gate");
+        assert!(dev.conv_gate_branch(&ib, &kt, Rows::Chain, &dev.buffer(t, c + 1).unwrap()).is_err(), "shapes must agree");
+        // states longer than, shorter than and without the convolution's reach; branches of one row up
+        for (state_len, ends) in [(70usize, vec![100usize, 101, 103, 120]), (2, vec![3, 60, 120]), (1, vec![2, 3, 120]), (0, vec![5, 120])] {
+            let group: Vec<i32> = (0..t).map(|i| if i < state_len { -1 } else { 1 + ends.iter().position(|e| i < *e).unwrap() as i32 }).collect();
+            let (pred, _) = ref_chain(state_len, &group);
+            let got = run(&bcx, Rows::Branched { state_len, group: &group });
+            assert_close(&got, &want(&pred), tol(&dev), &format!("branched convolution, K {k}, state {state_len}"));
+            for b in 1..=ends.len() as i32 {
+                let rows = chain_rows(state_len, &group, b);
+                let alone = run(&take_rows(&bcx, 3 * c, &rows), Rows::Chain);
+                assert_close(&alone, &take_rows(&got, c, &rows), tol(&dev), "a branch against its own single chain");
+            }
+        }
+    }
+}
+
+#[test]
+fn prenorm_convolution_and_ungated_attention_blocks_equal_their_stages() {
+    let dev = device();
+    let (caps, f) = (dev.caps().unwrap(), dev.features().unwrap());
+    let kinds = (1 << BLOCK_CONV) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
+    let ops = OP_ADD | OP_ATTENTION_ROPE;
+    if caps.flags & CAP_STAGES == 0 || caps.flags & CAP_BLOCKS == 0 || f.ops & ops != ops || f.block_kinds & kinds != kinds
+        || f.flags & (FEATURE_PRENORM | FEATURE_UNGATED) != FEATURE_PRENORM | FEATURE_UNGATED
+    {
+        println!("skipped: the backend does not list pre-norm and ungated blocks");
+        return;
+    }
+    let p = caps.precisions[0];
+    let (wb, ab) = (p.weight_bits as u32, p.activation_bits as u32);
+    let alpha = if ab == 8 { 0.031 } else { 0.335 };
+    let (d, inter, t, eps) = (256usize, 384usize, 90usize, 1e-5f32);
+    let (heads, kv, dim) = (8usize, 2usize, 32usize);
+    let shape = AttnShape { heads: heads as u32, kv_heads: kv as u32, head_dim: dim as u32, reserved: 0 };
+    let qkv_cols = (heads + 2 * kv) * dim;
+    let mut rng = Rng(61);
+    let mut weight = |o: usize, i: usize| {
+        let codes = rng.codes(o * i, wb);
+        let scale: Vec<f32> = (0..o).map(|r| 4e-4 + (r % 7) as f32 * 1e-5).collect();
+        if wb == 4 { dev.weight(4, &pack4(&codes, o, i), o, i, &scale) } else { dev.weight(8, as_bytes(&codes), o, i, &scale) }.unwrap()
+    };
+    let (w_in, w_out, w_qkv, w_o, w_ab, w_2) = (weight(3 * d, d), weight(d, d), weight(qkv_cols, d), weight(d, heads * dim), weight(2 * inter, d), weight(d, inter));
+    let mut rng = Rng(62);
+    let mut quant = |n: usize| dev.quant(&rng.signs(n), alpha, ab).unwrap();
+    let (q_cin, q_cout, q_ain, q_aout, q_fin, q_mid) = (quant(d), quant(d), quant(d), quant(heads * dim), quant(d), quant(inter));
+    let mut rng = Rng(63);
+    let mut norm = |n: usize| dev.tensor_f32(&rng.floats(n, 1.0).iter().map(|v| 1.0 + 0.2 * v).collect::<Vec<_>>(), 1, n).unwrap();
+    let norms: Vec<Tensor> = (0..4).map(|_| norm(d)).collect();
+    let (qn, kn) = (norm(dim), norm(dim));
+    let mut rng = Rng(64);
+    let kernel = dev.tensor_f32(&rng.floats(d * 3, 0.7), d, 3).unwrap();
+    let table = dev.tensor_f32(&rng.floats(50 * d, 1.0), 50, d).unwrap();
+    let ids: Vec<i32> = (0..t as i32).map(|i| (i * 7) % 50).collect();
+    let tokens = [3, 49, 0, 11];
+    // a state of 70 rows, then questions of 12, 1 and 7
+    let state_len = 70;
+    let group: Vec<i32> = (0..t).map(|i| if i < 70 { -1 } else if i < 82 { 1 } else if i < 83 { 2 } else { 3 }).collect();
+    let slots = [81, 82, 89];
+    let fused_tol = if caps.flags & CAP_REFERENCE != 0 { tol(&dev) } else { 0.1 };
+
+    let blocks = |branch: bool| {
+        vec![
+            dev.block(&BlockDesc::Conv { norm_in: &norms[0], q_in: &q_cin, w_in: &w_in, kernel: &kernel, q_out: &q_cout, w_out: &w_out, norm_out: None, eps, branch }).unwrap(),
+            dev.block(&BlockDesc::GatedAttention {
+                norm_in: &norms[1],
+                q_in: &q_ain,
+                w_qkv: &w_qkv,
+                w_gate: None,
+                q_norm: &qn,
+                k_norm: &kn,
+                q_out: &q_aout,
+                w_o: &w_o,
+                eps,
+                shape,
+                rope_theta: 1_000_000.0,
+                rope_dim: dim as u32,
+                branch,
+                full: false,
+            })
+            .unwrap(),
+            dev.block(&BlockDesc::Ffn { norm_in: &norms[2], q_in: &q_fin, w_ab: &w_ab, q_mid: &q_mid, w_out: &w_2, norm_out: None, eps }).unwrap(),
+        ]
+    };
+    let stages = |ids: &[i32], seq: Rows, slots: &[i32]| -> (Vec<f32>, Vec<f32>) {
+        let t = ids.len();
+        let (h, n, y) = (dev.buffer(t, d).unwrap(), dev.buffer(t, d).unwrap(), dev.buffer(t, d).unwrap());
+        dev.embed(&table, ids, &h).unwrap();
+        let quantize = |x: &Buffer, q: &Quant| {
+            let c = dev.codes(t, q.cols, q.bits).unwrap();
+            dev.quantize(x, q, &c).unwrap();
+            c
+        };
+        dev.rmsnorm(&h, &norms[0], eps, None, &n).unwrap();
+        let (bcx, g) = (dev.buffer(t, 3 * d).unwrap(), dev.buffer(t, d).unwrap());
+        dev.gemm(&quantize(&n, &q_cin), &w_in, &bcx).unwrap();
+        match seq {
+            Rows::Chain => dev.conv_gate(&bcx, &kernel, &g).unwrap(),
+            _ => dev.conv_gate_branch(&bcx, &kernel, seq, &g).unwrap(),
+        }
+        dev.gemm(&quantize(&g, &q_cout), &w_out, &y).unwrap();
+        dev.add(&h, &y, &h).unwrap();
+        dev.rmsnorm(&h, &norms[1], eps, None, &n).unwrap();
+        let (qkv, a) = (dev.buffer(t, qkv_cols).unwrap(), dev.buffer(t, heads * dim).unwrap());
+        dev.gemm(&quantize(&n, &q_ain), &w_qkv, &qkv).unwrap();
+        match seq {
+            Rows::Chain => {
+                dev.attention_prepare_rope(&qkv, &shape, &qn, &kn, eps, 1_000_000.0, dim as u32, None).unwrap();
+                dev.attention(&qkv, None, &shape, &Mask::Window(u32::MAX), 0, t, &a).unwrap();
+            }
+            Rows::Branched { state_len, group } => {
+                let (_, pos) = ref_chain(state_len, group);
+                dev.attention_prepare_rope(&qkv, &shape, &qn, &kn, eps, 1_000_000.0, dim as u32, Some(&pos)).unwrap();
+                dev.attention(&qkv, None, &shape, &Mask::Branch { state_len, group }, 0, t, &a).unwrap();
+            }
+        }
+        dev.gemm(&quantize(&a, &q_aout), &w_o, &y).unwrap();
+        dev.add(&h, &y, &h).unwrap();
+        dev.rmsnorm(&h, &norms[2], eps, None, &n).unwrap();
+        let (abuf, mid) = (dev.buffer(t, 2 * inter).unwrap(), dev.buffer(t, inter).unwrap());
+        dev.gemm(&quantize(&n, &q_fin), &w_ab, &abuf).unwrap();
+        dev.swiglu(&abuf, &mid).unwrap();
+        dev.gemm(&quantize(&mid, &q_mid), &w_2, &y).unwrap();
+        dev.add(&h, &y, &h).unwrap();
+        let picked = dev.buffer(slots.len(), d).unwrap();
+        dev.gather(&h, slots, &picked).unwrap();
+        dev.rmsnorm(&picked, &norms[3], eps, None, &picked).unwrap();
+        (h.read(0, t).unwrap(), dev.head(&picked, &table, &tokens).unwrap())
+    };
+    let run = |ids: &[i32], seq: Rows, slots: &[i32]| {
+        let (want_h, want_logits) = stages(ids, seq, slots);
+        assert!(want_h.iter().all(|v| v.is_finite()) && want_logits.iter().any(|v| *v != 0.0));
+        let bl = blocks(matches!(seq, Rows::Branched { .. }));
+        let hb = dev.buffer(ids.len(), d).unwrap();
+        dev.embed(&table, ids, &hb).unwrap();
+        for b in &bl {
+            dev.block_run_rows(b, seq, &hb).unwrap();
+        }
+        assert_close(&hb.read(0, ids.len()).unwrap(), &want_h, fused_tol, "hidden state after the blocks");
+        if caps.flags & CAP_WHOLE_FORWARD != 0 {
+            let graph = dev.graph(&bl, &table, &norms[3], eps).unwrap();
+            let (state_len, group) = match seq {
+                Rows::Chain => (ids.len(), vec![-1; ids.len()]),
+                Rows::Branched { state_len, group } => (state_len, group.to_vec()),
+            };
+            let got = dev.graph_run(&graph, ids, state_len, &group, slots, &tokens).unwrap();
+            assert_close(&got, &want_logits, fused_tol, "logits from the whole forward");
+        }
+        want_logits
+    };
+    let mut by_chain = Vec::new();
+    for b in 1..=3 {
+        let keep = chain_rows(state_len, &group, b);
+        let chain_ids: Vec<i32> = keep.iter().map(|i| ids[*i]).collect();
+        by_chain.extend(run(&chain_ids, Rows::Chain, &[keep.len() as i32 - 1]));
+    }
+    if f.ops & (OP_CONV_BRANCH | OP_MASK_BRANCH) == OP_CONV_BRANCH | OP_MASK_BRANCH && f.block_kinds & (1 << BLOCK_CONV_BRANCH) != 0 && f.flags & FEATURE_BRANCH != 0 {
+        let together = run(&ids, Rows::Branched { state_len, group: &group }, &slots);
+        assert_close(&together, &by_chain, 0.1, "one branched pass against one chain per question");
+    }
+    // the plain convolution block never follows the branches, whatever the run context says (the d1 family relies on it)
+    let plain = &blocks(false)[0];
+    let (a, b) = (dev.buffer(t, d).unwrap(), dev.buffer(t, d).unwrap());
+    dev.embed(&table, &ids, &a).unwrap();
+    dev.embed(&table, &ids, &b).unwrap();
+    dev.block_run_rows(plain, Rows::Branched { state_len, group: &group }, &a).unwrap();
+    dev.block_run_rows(plain, Rows::Chain, &b).unwrap();
+    assert_close(&a.read(0, t).unwrap(), &b.read(0, t).unwrap(), fused_tol, "GLINT_BLOCK_CONV runs straight down the rows");
 }
 
 // ------------------------------------------------- feature level 3 (vision)

@@ -1,5 +1,7 @@
 // Gated causal depthwise convolution: bcx [T, 3C] = B, C, X; kernel [C, K].
 //   out[t][c] = C[t][c] * sum_i kernel[c][i] * (B * X)[t - (K - 1) + i][c]
+// BRANCH (glint_conv_gate_branch): a tap reads the row so many steps back along the row's own chain,
+// pred [T] being the row before each row (-1: none); the taps add up in the same order.
 #version 460
 #include "common.glsl"
 layout(local_size_x = 64) in;
@@ -7,12 +9,20 @@ layout(push_constant) uniform P { uint C, K; } p;
 layout(binding = 0) readonly buffer X { FT bcx[]; };
 layout(binding = 1) readonly buffer W { FT kern[]; };
 layout(binding = 2) writeonly buffer O { FT dst[]; };
+#ifdef BRANCH
+layout(binding = 3) readonly buffer R { int pred[]; };
+#endif
 void main() {
     const uint c = gl_GlobalInvocationID.x, t = gl_GlobalInvocationID.y;
     if (c >= p.C) return;
     float s = 0.0;
     for (uint i = 0; i < p.K; i++) {
+#ifdef BRANCH
+        int src = int(t);
+        for (uint back = p.K - 1 - i; back > 0 && src >= 0; back--) src = pred[src];
+#else
         const int src = int(t) - int(p.K - 1) + int(i);
+#endif
         if (src < 0) continue;
         const uint b = uint(src) * 3 * p.C + c;
         s += float(kern[c * p.K + i]) * (float(bcx[b]) * float(bcx[b + 2 * p.C]));

@@ -1,0 +1,190 @@
+# The `lfm2` family: LiquidAI/d1-3B
+
+d1-3B is LiquidAI's decision model on the LFM2.5 trunk (base
+`LiquidAI/LFM2.5-VL-3B`). It answers the same questions as d1-2B (`noul`,
+`choice`, `score`) with the same words in the prompt, but its trunk is a
+generation older than the LFM3 one the `d1` family runs, and it reads a
+request differently. Only text is served here.
+
+## Licence
+
+"LFM Open License v1.0" (the model card says `license: other`,
+`license_name: lfm1.0`), the same text as d1-2B's. What it says about a
+converted file:
+
+- section 2 allows derivative works and their distribution, so quantizing and
+  redistributing are allowed;
+- section 4 asks that recipients get a copy of the licence, that changed files
+  say prominently that they were changed, and that copyright, patent,
+  trademark and attribution notices are kept (the release has no `NOTICE`
+  file; some tunes do, and it must then be passed on);
+- section 5: commercial use is licensed only to a legal entity whose annual
+  revenue is below 10 million US dollars; qualified non-profits are exempt
+  from that threshold for non-commercial and research use;
+- section 7 gives no trademark rights beyond naming the origin.
+
+The revenue limit goes with the weights: anyone who serves or publishes a
+converted file has to pass it on. `calib/lfm2/pack.py` writes the licence and
+the statement of changes into the container's manifest.
+
+## Request to tokens
+
+    <|startoftext|><|im_start|>user
+    the state
+
+
+    QUESTION:
+    Is the sky blue?
+
+    Reply with yes or no only.<|im_end|>
+    <|im_start|>assistant
+
+Without a state the question's text follows `user` directly. The text of a
+question is d1's, and the code is shared (`d1::prompt::Prompt`). What differs from d1:
+
+- **Packing.** d1 packs all questions behind the state and lets a set mask
+  keep them apart. Here the state is one token sequence and every question is
+  tokenized by itself and continues from the state's end: a branched sequence
+  (`kernels/glint_backend.h`). A request with one question is tokenized as one
+  string, which can merge tokens across the joint, as the release does.
+- **Nothing before the answer.** d1 puts `<think></think>` there.
+- **Special tokens in the caller's text are not escaped**, because the release
+  does not (the token check has such requests). A state that contains `<|im_end|>` is read as that token, so a
+  caller's text can end the turn. d1 and decider4b prevent this; a service
+  that passes on untrusted text should strip `<|...|>` first.
+- **No calibration.** The temperature is 1. A `calibration.json` in the
+  release folder is read if a tune has one in d1's format.
+
+`gds tokens --family lfm2 --expect` holds the Rust prompt to the release's own
+runner (`calib/lfm2/tokens_ref.py`).
+
+Deliberate differences from the release: a `score` answers the median level,
+as for every family (the release returns the expected level; the
+probabilities are the same); a logit that is not finite is an error (the
+release returns NaN); a packed request is limited by `--max-tokens` (the
+release has no limit).
+
+## The trunk, and what is shared with `d1`
+
+Width 2048, 30 layers (22 convolution, 8 attention), vocabulary 128,000, the
+output table tied to the embedding.
+
+    h += mixer(rmsnorm(h))
+    h += w2(silu(w1 n) * (w3 n)),   n = rmsnorm(h)
+
+| Part | d1 (LFM3) | lfm2 (LFM2.5) | Backend operation |
+|---|---|---|---|
+| Gated causal depthwise convolution | 7 taps, straight down all rows | 3 taps, restarts from the state's end for every question | same arithmetic; `glint_conv_gate_branch` for the branches (new) |
+| Feed-forward (SwiGLU) | 7680 wide | 10752 wide | same |
+| RMSNorm, norm of each query and key head | yes | yes | same |
+| Norm after each half ("sandwich") | yes | no | pre-norm blocks (`norm_out == NULL`), as decider4b |
+| Attention heads | 16 of 128, 4 key/value | 32 of 64, 8 key/value | same |
+| Gate per attention head | yes | none | gated-attention block with `w_gate == NULL` (new) |
+| Mask | set mask, some layers windowed | full causal along the branch | the branch mask, as decider4b |
+| Rotary embedding | half of each head | the whole head, base 10^6 | `glint_attention_prepare_rope` |
+| Read-out | vocabulary logits of the option tokens | the same | same |
+
+## ABI
+
+One operation (bit 14), one block kind (6) and one flag (bit 8) were added
+(section "Pre-norm causal convolution trunks" of the header):
+
+- `glint_conv_gate_branch`, `GLINT_OP_CONV_BRANCH`: the gated convolution
+  whose taps follow the row's own chain;
+- `GLINT_BLOCK_CONV_BRANCH`: the convolution block that uses it;
+- `GLINT_FEATURE_UNGATED`: the gated-attention block accepts no gate.
+
+None is needed to run the model: a backend without them is driven from its
+stage operations, one row per question. `GLINT_LFM2_ROWS=1` forces that.
+
+## Integer and float
+
+Integer (`d1q`), 166 matrices over 120 GEMM inputs: every weight matrix of
+every layer.
+
+| GEMM input | Matrices |
+|---|---|
+| `L{i}.conv_in` | `conv.in_proj` (6144 x 2048) |
+| `L{i}.conv_out` | `conv.out_proj` (2048 x 2048) |
+| `L{i}.attn_in` | `q_proj` (2048 x 2048), `k_proj`, `v_proj` (512 x 2048) |
+| `L{i}.attn_out` | `out_proj` (2048 x 2048) |
+| `L{i}.ffn_in` | `w1`, `w3` (10752 x 2048) |
+| `L{i}.ffn_mid` | `w2` (2048 x 10752) |
+
+Float: the embedding, the RMSNorms, the convolution taps, the attention
+products.
+
+## Conversion
+
+`calib/lfm2/`, on CPU, with the release's own model code. `LQ_BUNDLE` is the
+release's snapshot folder, `LQ_WORK` the folder for everything written.
+
+    selftest.py 6 REQUESTS.jsonl 0 2             # before any long run
+    calibrate.py 6 CALIB.jsonl '^L([0-9]|1[0-4])\.'   # in parts: see its header
+    calibrate.py 6 CALIB.jsonl '^L(1[5-9]|2[0-9])\.'
+    build.py 6 8 8                                # GPTQ; no weight is rounded
+    pack.py CONFIGS.json w8a8
+    golden.py CONFIGS.json w8a8 EVAL.jsonl ID
+    evalq.py 6 EVAL.jsonl CONFIGS.json w8a8       # the integer model's answers
+    ref.py 6 EVAL.jsonl OUT.jsonl                 # the float model's answers
+
+`tiny.py` writes a small random model in the release's layout for trying the
+whole chain. Its answers are chaotic: moving the embeddings by one part in
+10^7 changes them as much as going from the Python simulation to `gds` does,
+so judge a fixture by its integer sums and by the first layers, not by
+answers.
+
+## Results so far
+
+- Tokens: identical to the release's runner on 1,143 real requests
+  (1,401,462 tokens) and 29 synthetic corner cases.
+- Small random models (five layers, all 8-bit, all 4-bit and mixed): 27 of 27
+  matrix products bit-exact on the CPU backend; the answers of 94 requests
+  are bit-identical at the stage, block and whole-forward levels, with
+  branches and with one row per question.
+- The same fixtures against the Python simulation, mean and largest
+  difference of 314 answers: 8-bit 0.0085 / 0.048, mixed 0.0057 / 0.034, 4-bit
+  0.039 / 0.45. The 4-bit one is over `gds check`'s limits. The simulation
+  against itself with the 10^-7 change above (114 answers): 8-bit 0.0076 /
+  0.038, 4-bit 0.030 / 0.48.
+- The real model in float32 on 12 short requests: the release's one pass for
+  all questions equals one pass per question within 2.2e-6, and the rotated
+  float products equal the plain ones within 4.1e-7. The release asks for
+  transformers 5.14 or later; these runs used 5.7.0 (torch 2.11.0, tokenizers
+  0.22.2), which its code accepts. The tokens of the corner cases, combining
+  marks included, are the same under 5.7.0, 5.17.0 and 5.23.0.
+- The real model as an 8-bit file calibrated on only those 12 requests (1,056
+  tokens; a test of the path, not a build to use): 166 of 166 matrix products
+  bit-exact on the CPU backend, answers bit-identical at every level with
+  branches and without. Its 44 answers are at mean 0.0047, largest 0.011,
+  from the float32 model, but on the very requests it was calibrated on, so
+  this says nothing about accuracy.
+- Conversion cost at 6 threads: 19.2 GB of memory at most in parts of six
+  layers, 30 to 75 seconds of GPTQ a layer.
+
+## Tunes that use this family
+
+By file hashes and configuration on Hugging Face on 2026-12-26; none was
+downloaded or run. Same shapes, same `prompt.py`, bfloat16 weights:
+
+- `yannelli/d1-3b-cli-command-risk`, its `-v1.5`, and
+  `yannelli/d1-3b-code-review-decisions`: the same tokenizer file too;
+- `heath0xFF/touch-grass-v0`, `WasamiKirua/liquid-d1-3b-memory-gate`: another
+  `tokenizer.json`, so run the token check; both have a `NOTICE`.
+
+Needs work: `OceanLabs/Coral-2-3B` (its own model class and configuration
+name), `OceanLabs/Coral-2-3B-fast` (its own prompt and runner). LoRA adapters
+have to be merged first. `LiquidAI/d1-2B` and `d1-Omni-2B` are LFM3 (`d1`);
+`d1-omni-600M` is an encoder with a centred convolution and fits neither.
+Every tune needs its own calibration.
+
+## Not yet done
+
+- No usable file of the real model exists: no calibration on a real request
+  set, no accuracy figures, nothing published.
+- The SYCL, HIP, CUDA and Vulkan code has never run on a card. CUDA, HIP and
+  the Vulkan shaders compile; the SYCL file and the Vulkan host code were not
+  compiled as a whole.
+- No speed measured on anything.
+- No equalised 8-bit build script for this family.
+- Pictures are refused; the release accepts them.

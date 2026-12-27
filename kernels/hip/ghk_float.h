@@ -176,6 +176,25 @@ __global__ void conv_gate_kernel(const _Float16* __restrict__ bcx, const float* 
     O[idx] = (_Float16) (s * (float) bcx[(size_t) t * 3u * C + C + c]);
 }
 
+// The same over a branched sequence (glint_conv_gate_branch): a tap reads the row so many steps back
+// along the row's own chain, pred [T] being the row before each row (-1: none). Taps add up in the
+// order above, so a chain gives the same bits either way.
+__global__ void conv_gate_branch_kernel(const _Float16* __restrict__ bcx, const float* __restrict__ kernel, const int32_t* __restrict__ pred,
+                                        _Float16* __restrict__ O, uint32_t T, uint32_t C, uint32_t K) {
+    const size_t idx = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= (size_t) T * C) return;
+    const uint32_t t = (uint32_t) (idx / C), c = (uint32_t) (idx % C);
+    float s = 0.0f;
+    for (uint32_t i = 0; i < K; ++i) {
+        int32_t src = (int32_t) t;
+        for (uint32_t back = K - 1u - i; back > 0 && src >= 0; --back) src = pred[src];
+        if (src < 0) continue;
+        const _Float16* r = bcx + (size_t) src * 3u * C;
+        s += kernel[(size_t) c * K + i] * ((float) r[c] * (float) r[2u * C + c]);
+    }
+    O[idx] = (_Float16) (s * (float) bcx[(size_t) t * 3u * C + C + c]);
+}
+
 // out[r] = table[ids[r]]
 __global__ void rows_kernel(const _Float16* __restrict__ table, const int32_t* __restrict__ ids, _Float16* __restrict__ O, uint32_t n,
                             uint32_t d) {

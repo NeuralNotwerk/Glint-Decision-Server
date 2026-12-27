@@ -146,6 +146,25 @@ __global__ void conv_gate_kernel(const __half * __restrict__ bcx, const float * 
     out[i] = __float2half_rn(s * __half2float(bcx[t * 3 * C + C + c]));
 }
 
+// The same over a branched sequence (glint_conv_gate_branch): a tap reads the row so many steps back
+// along the row's own chain, pred [T] being the row before each row (-1: none). The taps add up in
+// conv_gate_kernel's order, so a chain gives the same bits either way.
+__global__ void conv_gate_branch_kernel(const __half * __restrict__ bcx, const float * __restrict__ kernel, const int * __restrict__ pred, __half * __restrict__ out, int64_t rows,
+                                        int C, int K) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= rows * C) return;
+    const int64_t t = i / C, c = i - t * C;
+    float         s = 0.0f;
+    for (int j = 0; j < K; ++j) {
+        int64_t src = t;
+        for (int back = K - 1 - j; back > 0 && src >= 0; --back) src = pred[src];
+        if (src < 0) continue;
+        const __half * r = bcx + src * 3 * C;
+        s += kernel[c * K + j] * (__half2float(r[c]) * __half2float(r[2 * C + c]));
+    }
+    out[i] = __float2half_rn(s * __half2float(bcx[t * 3 * C + C + c]));
+}
+
 // glint_attention_prepare: one head vector (query or key) of one row a warp. inv [D / 2] are the
 // rotation frequencies as the reference computes them (zero past rope_angles).
 __global__ void attn_prepare_kernel(__half * qkv, int64_t rows, int cols, int H, int Hk, int D, const float * __restrict__ qn, const float * __restrict__ kn, float eps,

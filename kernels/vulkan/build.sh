@@ -32,6 +32,7 @@ both linear linear.comp
 both head linear.comp -DHEAD
 both swiglu swiglu.comp
 both conv conv.comp
+both conv_branch conv.comp -DBRANCH
 both headnorm headnorm.comp
 both rope rope.comp
 both softmax softmax.comp

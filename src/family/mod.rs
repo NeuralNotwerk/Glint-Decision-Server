@@ -49,9 +49,13 @@
 //!    trunk and the 255-row head as in `sensenova`, in either of the releases'
 //!    two prompt protocols, one of which puts every question in one sequence).
 //!    `docs/pplx.md`.
+//!  - `lfm2` (LiquidAI d1-3B / LFM2.5: pre-norm causal convolutions and
+//!    ungated causal attention, d1's question text and vocabulary read, a
+//!    request as one branched sequence). `docs/lfm2.md` has the model, how it
+//!    differs from `d1` layer by layer, and what a backend implements.
 //!
 //! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
-//! above but `d1` runs on, and what those families share (`docs/qwen35.md`).
+//! above but `d1` and `lfm2` runs on, and what those families share (`docs/qwen35.md`).
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
@@ -62,6 +66,7 @@ pub mod decider;
 pub mod decider4b;
 pub mod h2o;
 pub mod intern;
+pub mod lfm2;
 pub mod load;
 pub mod pplx;
 pub mod qwen35;
@@ -219,7 +224,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 8] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &pplx::Pplx];
+static FAMILIES: [&dyn Family; 9] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &pplx::Pplx, &lfm2::Lfm2];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -279,5 +284,9 @@ mod tests {
         assert!(e(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "intern", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "intern");
         assert!(e(&manifest(r#", "family": "intern", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "lfm2", "arch": {"model_type": "lfm2_vl"}"#), None).unwrap().name(), "lfm2");
+        // the two LiquidAI trunks are not interchangeable
+        assert!(e(&manifest(r#", "family": "lfm2", "arch": {"model_type": "lfm3_vl"}"#), None).contains("no graph for architecture"));
+        assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "lfm2_vl"}"#), None).contains("no graph for architecture"));
     }
 }

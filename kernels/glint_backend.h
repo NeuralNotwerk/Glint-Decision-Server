@@ -1036,6 +1036,47 @@ typedef struct glint_taps {
 int glint_graph_run_taps(glint_device* dev, const glint_graph* graph, const glint_forward_request* req,
                          const glint_taps* taps, float* out);
 
+/* ======================================================================== */
+/* Pre-norm causal convolution trunks (optional; append-only)                */
+/* ======================================================================== */
+/* What a trunk of causal short convolutions and ungated causal attention
+ * (LFM2: the `lfm2` family) adds to feature level 2. Three independent
+ * pieces, each reported on its own; a backend with none of them still runs
+ * such a model at the stage level, one single chain per question.
+ *
+ * Nothing above changes meaning. In particular glint_conv_gate and
+ * GLINT_BLOCK_CONV keep running straight down the rows whatever the run
+ * context says: the d1 family packs questions one after another and was
+ * trained with the convolution running across them. */
+
+/* glint_conv_gate over a branched sequence. With pred(t) as defined under
+ * "Branched sequences" and h[t] = B[t] * X[t]:
+ *   out[t][c] = C[t][c] * sum_{n<K} kernel[c][K-1-n] * h[pred^n(t)][c]
+ * a missing predecessor contributing 0. So the first rows of every branch
+ * read the state's last rows, never another branch's. ctx NULL, or
+ * state_len >= T: a single chain, which is glint_conv_gate exactly.
+ * `out` must not alias `bcx`. Looked up on its own; reported by
+ * GLINT_OP_CONV_BRANCH. */
+#define GLINT_OP_CONV_BRANCH (1ull << 14) /* glint_features.ops: glint_conv_gate_branch */
+int glint_conv_gate_branch(glint_device* dev, const glint_buffer* bcx, const glint_tensor* kernel,
+                           const glint_run_context* ctx, glint_buffer* out);
+
+/* The convolution block over a branched sequence: `desc` is a
+ * glint_conv_block, F is the same with glint_conv_gate_branch under the run
+ * context in place of glint_conv_gate. norm_out may be NULL
+ * (GLINT_FEATURE_PRENORM). Reported by its bit in glint_features.block_kinds. */
+#define GLINT_BLOCK_CONV_BRANCH 6u
+
+/* glint_features.flags: GLINT_BLOCK_GATED_ATTENTION accepts w_gate == NULL,
+ * an attention block without an output gate:
+ *   F(n) = gemm(quantize(A, q_out), w_o)
+ * and everything else as documented for the kind. */
+#define GLINT_FEATURE_UNGATED (1ull << 8)
+
+/* A graph made by glint_graph_create may hold these blocks and
+ * GLINT_BLOCK_GATED_ATTENTION with GLINT_MASK_BRANCH: glint_graph_run gives
+ * every block the run context {pos0 = 0, state_len, group} of its request. */
+
 #ifdef __cplusplus
 }
 #endif

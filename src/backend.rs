@@ -53,6 +53,13 @@ pub const OP_MERGE_ROWS: u64 = 1 << 11;
 pub const OP_CONV2D_GATE: u64 = 1 << 12;
 pub const OP_ATTENTION_AXIAL: u64 = 1 << 13;
 
+/// The convolution block over a branched sequence.
+pub const BLOCK_CONV_BRANCH: u32 = 6;
+/// `glint_conv_gate_branch`, looked up on its own.
+pub const OP_CONV_BRANCH: u64 = 1 << 14;
+/// `GLINT_BLOCK_GATED_ATTENTION` without a gate (`w_gate == NULL`).
+pub const FEATURE_UNGATED: u64 = 1 << 8;
+
 pub const FEATURE_PRENORM: u64 = 1 << 0;
 pub const FEATURE_BRANCH: u64 = 1 << 1;
 pub const FEATURE_GRAPH_POINTER: u64 = 1 << 2;
@@ -122,7 +129,8 @@ impl Features {
 
     /// The first thing in `needs` this backend lacks, by its header name.
     pub fn missing(&self, needs: &Features) -> Option<String> {
-        const OPS: [(u64, &str); 14] = [
+        const OPS: [(u64, &str); 15] = [
+            (OP_CONV_BRANCH, "the gated convolution over a branched sequence (glint_conv_gate_branch)"),
             (OP_SCATTER, "the row scatter (glint_scatter)"),
             (OP_LAYERNORM, "layer normalisation (glint_layernorm)"),
             (OP_GELU, "the GELU activation (glint_gelu)"),
@@ -138,16 +146,18 @@ impl Features {
             (OP_MASK_BRANCH, "the branch mask (GLINT_MASK_BRANCH)"),
             (OP_GDN_BRANCH, "the gated-delta-net stage over a branched sequence (GLINT_OP_GDN_BRANCH)"),
         ];
-        const KINDS: [(u32, &str); 5] = [
+        const KINDS: [(u32, &str); 6] = [
+            (BLOCK_CONV_BRANCH, "the convolution block over a branched sequence (GLINT_BLOCK_CONV_BRANCH)"),
             (BLOCK_CONV, "the convolution block (GLINT_BLOCK_CONV)"),
             (BLOCK_ATTENTION, "the attention block (GLINT_BLOCK_ATTENTION)"),
             (BLOCK_FFN, "the feed-forward block (GLINT_BLOCK_FFN)"),
             (BLOCK_GDN, "the gated-delta-net block (GLINT_BLOCK_GDN)"),
             (BLOCK_GATED_ATTENTION, "the gated attention block (GLINT_BLOCK_GATED_ATTENTION)"),
         ];
-        const FLAGS: [(u64, &str); 8] = [
+        const FLAGS: [(u64, &str); 9] = [
             (FEATURE_GRAPH_TAPS, "the whole forward with hidden states read between blocks (GLINT_FEATURE_GRAPH_TAPS)"),
             (FEATURE_GRAPH_POINTER_LAYERNORM, "a layer norm in front of a graph's pointer head (GLINT_FEATURE_GRAPH_POINTER_LAYERNORM)"),
+            (FEATURE_UNGATED, "the attention block without a gate (GLINT_FEATURE_UNGATED)"),
             (FEATURE_BUFFER_F32, "float32 buffers (GLINT_FEATURE_BUFFER_F32)"),
             (FEATURE_GRAPH_FEATURES, "the whole forward with vision features (GLINT_FEATURE_GRAPH_FEATURES)"),
             (FEATURE_PRENORM, "pre-norm blocks (GLINT_FEATURE_PRENORM)"),
@@ -424,7 +434,20 @@ struct RawRequest {
 
 /// What one block computes, in handles already on the device.
 pub enum BlockDesc<'a> {
-    Conv { norm_in: &'a Tensor, q_in: &'a Quant, w_in: &'a Weight, kernel: &'a Tensor, q_out: &'a Quant, w_out: &'a Weight, norm_out: &'a Tensor, eps: f32 },
+    /// `norm_out: None` is a pre-norm block (feature level 2). `branch`: the
+    /// convolution follows the run context's branched sequence
+    /// (`GLINT_BLOCK_CONV_BRANCH`), else it runs straight down the rows.
+    Conv {
+        norm_in: &'a Tensor,
+        q_in: &'a Quant,
+        w_in: &'a Weight,
+        kernel: &'a Tensor,
+        q_out: &'a Quant,
+        w_out: &'a Weight,
+        norm_out: Option<&'a Tensor>,
+        eps: f32,
+        branch: bool,
+    },
     Attention {
         norm_in: &'a Tensor,
         q_in: &'a Quant,
@@ -460,12 +483,13 @@ pub enum BlockDesc<'a> {
         eps: f32,
         shape: GdnShape,
     },
-    /// A pre-norm attention block with a per-element gate (feature level 2).
+    /// A pre-norm attention block with a per-element gate (feature level 2),
+    /// or without one (`w_gate: None`, `FEATURE_UNGATED`).
     GatedAttention {
         norm_in: &'a Tensor,
         q_in: &'a Quant,
         w_qkv: &'a Weight,
-        w_gate: &'a Weight,
+        w_gate: Option<&'a Weight>,
         q_norm: &'a Tensor,
         k_norm: &'a Tensor,
         q_out: &'a Quant,
@@ -575,11 +599,14 @@ struct Fns3 {
 
 type GraphCreatePointerLayernorm = unsafe extern "C" fn(Dev, *const H, u64, H, H, f32, H, H, f32, *const RawPointer, *mut H) -> i32;
 type GraphRunTaps = unsafe extern "C" fn(Dev, H, *const RawRequest, *const RawTaps, *mut f32) -> i32;
+type ConvGateBranch = unsafe extern "C" fn(Dev, H, H, *const RawContext, H) -> i32;
 
 struct Inner {
     fns: Fns,
     fns2: Option<Fns2>,
     fns3: Option<Fns3>,
+    /// Optional, looked up on its own (`GLINT_OP_CONV_BRANCH`).
+    conv_gate_branch: Option<ConvGateBranch>,
     dev: Dev,
     name: String,
     // Never unloaded: device runtimes (OpenMP here, SYCL / CUDA / HIP elsewhere)
@@ -725,6 +752,7 @@ impl Device {
             } else {
                 None
             };
+            let conv_gate_branch = lib.get::<ConvGateBranch>(b"glint_conv_gate_branch\0").ok().map(|f| *f);
             let abi = (fns.abi_version)();
             if abi != ABI_VERSION {
                 bail!("backend {} speaks ABI {abi}, this gds speaks {ABI_VERSION}", library.display());
@@ -736,7 +764,7 @@ impl Device {
                 let why = CStr::from_ptr((fns.last_error)(std::ptr::null_mut())).to_string_lossy().into_owned();
                 bail!("backend `{name}` could not open a device: {why}");
             }
-            Ok(Device(Arc::new(Inner { fns, fns2, fns3, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
+            Ok(Device(Arc::new(Inner { fns, fns2, fns3, conv_gate_branch, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
         }
     }
 
@@ -781,7 +809,7 @@ impl Device {
         self.check("get_features", unsafe { (f.get_features)(self.0.dev, &mut raw) })?;
         if self.0.fns3.is_none() {
             // a library without the level 3 symbols has none of level 3, whatever it reports
-            raw.ops &= (1 << 8) - 1;
+            raw.ops &= ((1 << 8) - 1) | OP_CONV_BRANCH;
             raw.flags &= !FEATURE_GRAPH_FEATURES;
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.buffer_alloc_f32.is_some()) {
@@ -792,6 +820,9 @@ impl Device {
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.graph_run_taps.is_some()) {
             raw.flags &= !FEATURE_GRAPH_TAPS;
+        }
+        if self.0.conv_gate_branch.is_none() {
+            raw.ops &= !OP_CONV_BRANCH;
         }
         Ok(Features { level: raw.feature_level, ops: raw.ops, block_kinds: raw.block_kinds, flags: raw.flags })
     }
@@ -1053,6 +1084,16 @@ impl Device {
         })
     }
 
+    /// The gated convolution over a chain or a branched sequence: every
+    /// branch continues from the state's last rows (`GLINT_OP_CONV_BRANCH`).
+    pub fn conv_gate_branch(&self, bcx: &Buffer, kernel: &Tensor, rows: Rows, out: &Buffer) -> Result<()> {
+        let Some(f) = self.0.conv_gate_branch else {
+            bail!("backend `{}` has no convolution over a branched sequence (glint_conv_gate_branch)", self.0.name);
+        };
+        let ctx = self.context(rows, bcx.rows)?;
+        self.check("conv_gate_branch", unsafe { f(self.0.dev, bcx.h, kernel.h, &ctx, out.h) })
+    }
+
     /// The pointer read: per question, logits of its options. `x` holds each
     /// question's decide row then its option rows; `counts[i]` = 1 + options.
     pub fn pointer_head(&self, x: &Buffer, head: &Pointer, counts: &[u32]) -> Result<Vec<f32>> {
@@ -1086,9 +1127,11 @@ impl Device {
         let mut h: H = std::ptr::null_mut();
         let rc = unsafe {
             match *desc {
-                BlockDesc::Conv { norm_in, q_in, w_in, kernel, q_out, w_out, norm_out, eps } => {
-                    let raw = RawConv { norm_in: norm_in.h, q_in: q_in.h, w_in: w_in.h, kernel: kernel.h, q_out: q_out.h, w_out: w_out.h, norm_out: norm_out.h, eps };
-                    (self.0.fns.block_create)(self.0.dev, BLOCK_CONV, (&raw as *const RawConv).cast(), &mut h)
+                BlockDesc::Conv { norm_in, q_in, w_in, kernel, q_out, w_out, norm_out, eps, branch } => {
+                    let norm_out = norm_out.map_or(std::ptr::null_mut(), |t| t.h);
+                    let raw = RawConv { norm_in: norm_in.h, q_in: q_in.h, w_in: w_in.h, kernel: kernel.h, q_out: q_out.h, w_out: w_out.h, norm_out, eps };
+                    let kind = if branch { BLOCK_CONV_BRANCH } else { BLOCK_CONV };
+                    (self.0.fns.block_create)(self.0.dev, kind, (&raw as *const RawConv).cast(), &mut h)
                 }
                 BlockDesc::Attention { norm_in, q_in, w_qkv, gate, q_norm, k_norm, q_out, w_o, norm_out, eps, shape, rope_theta, rope_angles, window } => {
                     let raw = RawAttn {
@@ -1140,7 +1183,7 @@ impl Device {
                         norm_in: norm_in.h,
                         q_in: q_in.h,
                         w_qkv: w_qkv.h,
-                        w_gate: w_gate.h,
+                        w_gate: w_gate.map_or(std::ptr::null_mut(), |w| w.h),
                         q_norm: q_norm.h,
                         k_norm: k_norm.h,
                         q_out: q_out.h,
