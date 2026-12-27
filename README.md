@@ -441,6 +441,8 @@ All but `d1`, `lfm2`, `nemotron` and `laya` share one [Qwen3.5 trunk](docs/qwen3
 6. The reads from the state (`text`, `date`, open `number`), and accuracy on real speech and real photographs.
 7. A fully 4-bit integer build that stays close to its float model. That needs training with the quantizers in the loop.
 8. Rockchip NPUs.
+9. Quantized vision and audio towers. They stay float for now; what is missing is calibration material:
+   [docs/backlog-tower-quantization.md](docs/backlog-tower-quantization.md).
 
 ## What is in the repository
 
