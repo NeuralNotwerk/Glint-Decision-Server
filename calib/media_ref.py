@@ -5,10 +5,11 @@
 As tokens_ref.py, with the release's media reader (media.py, its processor) and no model: per request, every packed
 sequence (ids, state length, each token's question, every answer slot of every question) and, per question and
 slot, the answer tokens in OUT.jsonl, and what the processor hands the vision tower in OUT.safetensors: `<id>.pixel_values` and
-`<id>.image_grid_thw` for its pictures, `<id>.pixel_values_videos` and `<id>.video_grid_thw` for its videos.
+`<id>.image_grid_thw` for its pictures, `<id>.pixel_values_videos` and `<id>.video_grid_thw` for its videos, and
+`<id>.audio<k>.mel` [frames, bands] for each clip, the request's media first and then its spoken questions.
 
 A request is in gds's JSON: `media` items are data URLs, `{"type": "image", "path": ...}` under MEDIA_DIR, or
-`{"type": "video", "fps": f, "frames": [...]}`. Each picture reaches the release as `Image.open` gives it.
+`{"type": "video", "fps": f, "frames": [...]}`; audio items and spoken questions as ref_audio.py reads them. Each picture reaches the release as `Image.open` gives it.
 
 The pixels depend on the machine: torchvision resizes 8-bit pictures in integers on a processor with AVX2 and in
 float elsewhere. The first output line says which this run was."""
@@ -20,12 +21,13 @@ runner, prompt = importlib.import_module("d1rel.runner"), importlib.import_modul
 media = importlib.import_module("d1rel.media")
 importlib.import_module("d1rel.lfm3")  # registers the answer lead
 cfg = json.load(open(os.path.join(rel, "config.json")))
-if cfg["model_type"].endswith("_vl"):
+if cfg["model_type"].endswith(("_vl", "_omni")):
     importlib.import_module("d1rel.native_" + cfg["model_type"])  # registers the processor classes
 import torch
 from PIL import Image
 from safetensors.torch import save_file
 from transformers import AutoTokenizer
+import ref_audio
 tok = AutoTokenizer.from_pretrained(rel, trust_remote_code=False)
 
 
@@ -49,6 +51,7 @@ def picture(item):
 def item(m):
     if isinstance(m, dict) and m.get("type") == "video":
         return media.Media("video", [picture(f) for f in m["frames"]], fps=m.get("fps"))
+    if ref_audio.is_audio(m): return ref_audio.clip(media, m, media_dir)
     return media.Media("image", picture(m))
 
 
@@ -63,16 +66,20 @@ with open(out, "w") as f:
     for i, line in enumerate(open(src)):
         row = json.loads(line); req = row.get("request", row); rid = row.get("id", str(i))
         try:
-            for q in req["questions"].values(): prompt.check_question(q, tok)
-            qs = [prompt.as_question(q) for q in req["questions"].values()]
+            asked, aloud = ref_audio.questions(media, req["questions"], media_dir)
+            for q in asked.values(): prompt.check_question(q, tok)
+            qs = [prompt.as_question(q) for q in asked.values()]
             items = [item(m) for m in req.get("media") or []]
             seqs = r._sequences([(req.get("state"), qs, items)])
         except Exception as e:  # what the release refuses, gds must refuse
             f.write(json.dumps({"id": rid, "refused": f"{type(e).__name__}: {e}"}) + "\n"); n += 1
             continue
         for key, value in seqs[0][6].items():
-            if torch.is_tensor(value):
+            if torch.is_tensor(value) and key not in ("input_features", "feature_attention_mask"):
                 tensors[f"{rid}.{key}"] = value.contiguous()
+        clips = [x for x in items if x.type == "audio"] + aloud
+        for k, part in enumerate(r.media.encode(clips)[1] if clips else []):
+            tensors[f"{rid}.audio{k}.mel"] = torch.as_tensor(part["input_features"])[0].T.contiguous().clone()
         f.write(json.dumps({"id": rid,
                             "sequences": [{"ids": s[2], "state": s[3], "group": s[4], "ends": [e[0] for e in s[5]],
                                            "slots": s[5]} for s in seqs],

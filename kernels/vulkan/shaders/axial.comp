@@ -6,7 +6,13 @@
 #version 460
 #include "common.glsl"
 layout(local_size_x = 8, local_size_y = 8) in;
+#ifdef ROW0 // the table is the text rotation's, kept across requests: the first row's place in it
+layout(push_constant) uniform P { uint cols, D, H, NH, T, flags; float eps; uint row0; } p;
+#define ROW (p.row0 + t)
+#else
 layout(push_constant) uniform P { uint cols, D, H, NH, T, flags; float eps; } p;
+#define ROW t
+#endif
 layout(binding = 0) buffer X { FT qkv[]; };
 layout(binding = 1) readonly buffer QN { FT qn[]; };
 layout(binding = 2) readonly buffer KN { FT kn[]; };
@@ -31,7 +37,7 @@ void main() {
             a = (isq ? float(qn[k]) : float(kn[k])) * (a * r);
             b = (isq ? float(qn[k + hd]) : float(kn[k + hd])) * (b * r);
         }
-        const float c = cs[t * p.D + k], s = cs[t * p.D + hd + k];
+        const float c = cs[ROW * p.D + k], s = cs[ROW * p.D + hd + k];
         qkv[base + k] = FT(a * c - b * s);
         qkv[base + k + hd] = FT(b * c + a * s);
     }

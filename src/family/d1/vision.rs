@@ -14,8 +14,12 @@
 //! (`fps`), all sized together under one pixel budget for the clip, paired
 //! in time (the last repeated when odd). Each pair is one grid of patches,
 //! written in the prompt as its time and its tokens.
+//!
+//! The omni checkpoints' processor (`processing_lfm3_omni.py`) is the same
+//! but for the arithmetic of a pair's time (`omni_times`), and its audio
+//! (`mel`).
 
-use crate::family::{Frame, Visual};
+use crate::family::{Frame, Kind, Visual};
 use crate::media::resample::{pillow_bicubic, torch_bicubic};
 use crate::media::clip::Clip;
 use crate::media::{Item, Rgb, Video};
@@ -43,6 +47,10 @@ pub struct Processor {
     pub vision_end: String,
     pub image_token_id: u32,
     pub video_token_id: u32,
+    /// A pair's time as the omni processor computes it, (i + j) / (2 fps),
+    /// not as the vision-language one does, (i / fps + j / fps) / 2: the two
+    /// round to a different tenth of a second now and then.
+    pub omni_times: bool,
 }
 
 const MAX_RATIO: f64 = 200.0;
@@ -115,6 +123,9 @@ impl Processor {
         if vp["cap_pixels_per_frame"].as_bool() == Some(true) {
             bail!("video_processor.cap_pixels_per_frame is set: gds reproduces the uncapped sizing this release was trained with");
         }
+        if pc["vision_markers"].as_bool() == Some(false) {
+            bail!("processor_config.json turns vision_markers off: gds writes the markup with them");
+        }
         let lv = levels(ip, "image_processor")?;
         if levels(vp, "video_processor")? != lv {
             bail!("the video processor normalises differently from the image processor");
@@ -136,6 +147,7 @@ impl Processor {
             vision_end: "<|vision_end|>".into(),
             image_token_id: id("image_token_id")?,
             video_token_id: id("video_token_id")?,
+            omni_times: arch["model_type"].as_str() == Some("lfm3_omni"),
         }))
     }
 
@@ -270,7 +282,7 @@ impl Processor {
         let frame = self.patches(&vec![&sized; self.temporal]);
         let tokens = frame.grid_h * frame.grid_w / (self.merge * self.merge);
         let markup = format!("{}{}{}", self.vision_start, self.image_token.repeat(tokens), self.vision_end);
-        Ok((Visual { video: false, frames: vec![frame] }, markup))
+        Ok((Visual { kind: Kind::Image, frames: vec![frame], mel: None, tokens, question: None }, markup))
     }
 
     /// A video's frames as the tower takes them, and their markup: each pair
@@ -320,33 +332,29 @@ impl Processor {
         }
         let sized: Vec<Rgb> = chosen.iter().map(|f| torch_bicubic(f, w, h)).collect();
         let mut frames = Vec::with_capacity(sized.len() / self.temporal);
+        let mut all = 0;
         let mut markup = self.vision_start.clone();
         for (k, pair) in sized.chunks(self.temporal).enumerate() {
             let frame = self.patches(&pair.iter().collect::<Vec<_>>());
             let tokens = frame.grid_h * frame.grid_w / (self.merge * self.merge);
-            let at = |i: usize| picked[k * self.temporal + i] as f64 / fps;
-            let time = (at(0) + at(self.temporal - 1)) / 2.0;
+            let (first, last) = (picked[k * self.temporal] as f64, picked[(k + 1) * self.temporal - 1] as f64);
+            let time = if self.omni_times { (first + last) / (2.0 * fps) } else { (first / fps + last / fps) / 2.0 };
             markup.push_str(&format!("<{time:.1} seconds>{}{}{}", self.vision_start, self.video_token.repeat(tokens), self.vision_end));
             frames.push(frame);
+            all += tokens;
         }
         markup.push_str(&self.vision_end);
-        Ok((Visual { video: true, frames }, markup))
+        Ok((Visual { kind: Kind::Video, frames, mel: None, tokens: all, question: None }, markup))
     }
 
-    pub fn process(&self, items: &[Item], most_frames: usize) -> Result<(Vec<Visual>, String), String> {
-        let mut visuals = Vec::with_capacity(items.len());
-        let mut markup = String::new();
-        for (i, item) in items.iter().enumerate() {
-            let (v, m) = match item {
-                Item::Image(p) => self.image(p),
-                Item::Video(v) => self.video(v),
-                Item::Clip(c) => self.clip(c, most_frames),
-            }
-            .map_err(|e| format!("media[{i}]: {e}"))?;
-            visuals.push(v);
-            markup.push_str(&m);
+    /// A picture or a video as the prompt and the tower take it; a video file is sampled within `most_frames`.
+    pub fn item(&self, item: &Item, most_frames: usize) -> Result<(Visual, String), String> {
+        match item {
+            Item::Image(p) => self.image(p),
+            Item::Video(v) => self.video(v),
+            Item::Clip(c) => self.clip(c, most_frames),
+            Item::Audio(_) => Err("an audio clip is not a picture".into()),
         }
-        Ok((visuals, markup))
     }
 }
 
@@ -430,7 +438,7 @@ pub(crate) mod tests {
         let (v, markup) = p.video(&clip).unwrap();
         // 5 frames at 0.5 a second: all five sampled, a sixth repeats the last: 3 pairs
         assert_eq!(v.frames.len(), 3);
-        assert!(v.video);
+        assert_eq!(v.kind, Kind::Video);
         assert!(markup.starts_with("<|vision_start|><1.0 seconds><|vision_start|><|video|>"), "{}", &markup[..60]);
         assert!(markup.contains("<|vision_end|><5.0 seconds><|vision_start|>") && markup.contains("<8.0 seconds>"));
         assert!(markup.ends_with("<|video|><|vision_end|><|vision_end|>"));
@@ -439,6 +447,11 @@ pub(crate) mod tests {
         let dim = p.patch_dim();
         assert_eq!(last.pixels[..256], last.pixels[256..512]);
         assert_eq!(last.pixels.len(), last.grid_h * last.grid_w * dim);
+        // frames 468 and 483 of a 30 a second clip: 15.85 s, which the two processors' arithmetic rounds apart
+        let small = Rgb::new(32, 32, vec![0; 32 * 32 * 3]);
+        let time = |p: &Processor| p.sampled_video(&[468, 483], &[&small, &small], 30.0).unwrap().1[16..30].to_string();
+        assert_eq!(time(&p), "<15.9 seconds>");
+        assert_eq!(time(&Processor { omni_times: true, ..p.clone() }), "<15.8 seconds>");
         let no_rate = Video { fps: None, ..clip.clone() };
         assert!(p.video(&no_rate).unwrap_err().contains("fps"));
     }

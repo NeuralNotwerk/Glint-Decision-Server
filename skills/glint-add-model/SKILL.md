@@ -21,13 +21,15 @@ nothing about any one model. Everything a model decides for itself sits behind t
 in `src/family/mod.rs`: how a request becomes tokens, what graph runs on the device, how answers
 are read. Device backends are shared libraries behind one C ABI, `kernels/glint_backend.h`.
 
-Two families exist and are the worked examples. Read the one closer to the new model before
-writing anything:
+The table lists the families that differ in shape; read the closest one before writing anything
+(`src/family/mod.rs` lists them all):
 
 | Family | Model | Shape | Read |
 |---|---|---|---|
 | `d1` | LiquidAI d1 / LFM3 | non-causal convolution + set-attention trunk, answers from vocabulary logits | `src/family/d1/`, `calib/*.py` |
 | `decider4b` | roudone/Decider-4B | causal Qwen3.5 trunk (gated delta net + gated attention), pointer-head read-out | `src/family/decider4b/`, `calib/decider4b/`, `docs/decider4b.md` |
+| `sensenova`, `pplx` | sensenova/SenseNova-Decision-4B, perplexity-ai/pplx-decider-flash-v1.3 | the same trunk with two-way attention, read by a separate class head | `src/family/qwen35/`, `src/family/pplx/`, `docs/qwen35.md` |
+| `laya` (in progress) | convaiinnovations/laya | ModernBERT encoder, a biased transformer head, scorer at each option's mask; nothing shared between questions | `src/family/laya/`, `calib/laya/` |
 
 `docs/decider4b.md` is the record of the second family being added and is the template for the
 document this job ends with.
@@ -214,6 +216,10 @@ All on CPU, outside the repository:
   transformers does with the tokenizer file depends on its version and on whether the folder names a
   model class. Numbers beyond a 64-bit float (`1e400`): some releases refuse them, others write
   `inf` or `Infinity`. `calib/edge_requests.py` has requests for both.
+- Spell out **every** added token of the tokenizer, not only `<|im_end|>`, in every caller field, and
+  see which ids come out. A release that neutralises its special tokens often lets the others
+  through (`<think>`, `<tool_call>`), and the publisher's server may differ from its package:
+  look at both, say in the document which one gds follows. `references/testing.md`, section 2.
 - Decide how a request maps to forward passes (`Prepared::sequences`). A non-causal model packs
   questions after the state in sets; a causal one can run the state once and branch every
   question from its end. Keep a way to force the release's own layout, for comparison.

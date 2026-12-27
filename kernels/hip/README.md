@@ -202,6 +202,15 @@ d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
 On a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 17 of 17 and `qwen35_graph` 6 of 6, at stages and blocks. This backend
 has no whole forward, so it lists neither `GLINT_FEATURE_GRAPH_POINTER_LAYERNORM` nor `GLINT_FEATURE_GRAPH_TAPS`; `strands` and `h2o`
 run at the block level.
+## Attention without Q/K norms (op bit 15, block kind 7)
+
+`glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
+(`docs/nemotron.md`): one block a row computes the row's angles once for all its heads
+(`attn_prepare_table_kernel` in `ghk_float.h`; head_dim at most 512). Stages and blocks, as for
+every family here.
+Run on a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 21 of 21, `plain_attention` 3 of 3,
+`nemotron_graph` at stages and blocks, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
+products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
 ## Pictures and video (ABI feature level 3)
 
@@ -229,3 +238,25 @@ loaded.
 
 Not yet: the whole forward (with or without features); the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
 fp16 step on 0.006% of values (never more).
+
+## Audio encoder (operation bits 19 and 20, flag bit 10)
+
+What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`), in `../glint_vision_gpu.h`, shared with CUDA:
+`glint_conv2d_depthwise`, `glint_silu`, and `glint_conv_gate`, `glint_attention_prepare` and window-mask `glint_attention` on float32
+buffers. One thread a value, or a head vector; the attention streams its softmax over the window's keys in registers (heads of at
+most 256 values), which is meant for a window of 32 and not for a long one.
+
+**Not run on a card**: compiled only. The kernels' arithmetic was run as plain C++ on the host against double precision (within 2e-6);
+their dispatch was not.
+
+## Encoder section (feature level 4)
+
+What the `laya` family needs (`docs/laya.md`): `glint_activate` (`../glint_vision_gpu.h`), the near mask (a window each way inside a
+row's own sequence) and `glint_attention_prepare_rope` without norms, plus the encoder block kinds from
+`../glint_encoder.h`, which is the code the CPU backend runs and its tests cover. The scorer graph returns -1 here.
+
+Run on a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 21 of 21, `laya_graph` 2 of 2 at stages and blocks, one question at a
+time and packed. Golden sums: 28 of 28 on the small 8-bit model, and 148 of 148 on a smoke build of the real one (six short
+calibration requests: a proof of the shapes, not of the accuracy). The small full 4-bit build is bit-exact too (28 of 28). The attention and rotary kernels
+were edited for this: the older families' golden checks still pass, and their small models' answers are bit for bit what they
+were before.

@@ -32,6 +32,19 @@ against the stages level.
 Real requests plus the synthetic corner cases. Ids, state length, question groups, answer
 positions and refusals must all match.
 
+**Control tokens in caller text.** Include requests that spell out every added token of the release
+in every field a caller fills, JSON keys included (`calib/d3/control.py` writes such a set), and
+near misses. Then:
+
+- Count the ids, do not only compare: a token's id may appear as often as the template puts it
+  there and no more. Matching the release proves equality, not safety.
+- "Special" is not "added". `encode_special_tokens` of the tokenizers library, and
+  `all_special_tokens` in transformers, leave out tokens that are not marked special (`<think>`).
+  `Tokenizer::encode_as_text` (`src/family/qwen35/tokenizer.rs`) matches none of them.
+- Look for a newer server of the same publisher. If its prompt code can be imported without
+  weights, use it as a second reference (`calib/d3/tokens_server.py`); if not, derive the rule by
+  reading and say so. A change of rule must leave requests without such strings identical.
+
 ## 3 and 4. A device backend against plain arithmetic
 
 Inside the backend's container (CUDA has `conf.sh` for this):
@@ -65,6 +78,18 @@ scaled so the difference is visible at the backend's own first precision and flo
 backend that lists 4-bit first, or keeps float16 buffers, gets different test tensors, and an
 absolute threshold tuned on the CPU backend fails there for no fault of the backend.
 
+**Look between the layers.** "N of N bit-exact" says nothing about the float path from one product
+to the next, so look at it on its own:
+
+    GLINT_CHECK_VERBOSE=1 gds check ... --golden <golden file> --level stages
+
+prints, for every GEMM input in the order of the pass, the share of codes the run itself produced
+that differ from the golden pass. Read that column from the top: at the first input it must be zero or a handful
+of ties, and it must grow slowly with depth. A jump at one input names the layer, and which half of
+it, where the fault is (rotary embedding, mask, norm, gate, residual); a wrong path shows tens of
+percent there from the first layer that uses it. Do this on the CPU backend before any card: later
+layers decorrelate even between two correct runs.
+
 `tests/model_file.rs` does the same at every level from `cargo test` when given a model:
 
     GLINT_TEST_MODEL=<file> GLINT_TEST_RELEASE=<folder> ... cargo test --release --test model_file -- --ignored
@@ -73,6 +98,39 @@ A tiny random model is a test of sums, levels and code paths, not of answers. At
 can move by 0.9 on a card that works in float16 with every integer sum exact. Before calling that a
 kernel fault, run the control: the Python simulation with its GEMM inputs and outputs rounded to
 float16 moves them as far.
+
+**The noise floor by perturbation.** The other control needs no second backend: run the Python
+simulation against itself with a relative disturbance of 1e-7 (about one float32 step) on the
+output of the embedding, and again on the output of every norm. That is the distance two correct
+float32 implementations may show on this file.
+
+- Run it for **each width separately**: 8-bit passing says nothing about 4-bit. Print the same
+  figures as `gds check` (mean, 99th percentile, largest, decisions changed) on the same requests.
+- `gds` at the control's distance: the fixture cannot judge the answers; say so and rely on the
+  sums, the conformance cases and the per-layer view. `gds` clearly above it: repeat at 1e-6. If
+  `gds` lies between the two, it is float noise entering at many places; above both, look for a
+  fault.
+- Seen so far on small random models, mean of `gds` / control at every norm at 1e-7 / at 1e-6:
+  lfm2 4-bit 0.038 / 0.029 / 0.057, d1-Omni 4-bit 0.0111 / 0.0080 / 0.0158, laya w4a8 0.0021 /
+  0.0019 / not run.
+- **A half-precision backend (SYCL, HIP, CUDA) has a floor of its own.** Disturb by 3e-4 (fp16
+  rounding) at every norm and compare the card with that. Seen on SYCL, mean of card / control:
+  lfm2 w8a8 0.0154 / 0.0159, w4a4 0.209 / 0.264, laya w8a8 0.0038 / 0.0037, w4a4 0.035 / 0.039.
+- A calibrated model has margins a random one lacks. The control explains a fixture; it never
+  excuses a real build that misses its holds.
+
+**An encoder is judged on identical input.** When a media encoder (`gds vision`) misses its hold,
+separate it from its feature extractor before looking for a fault: write what `gds` fed it
+(`gds vision --out`) and run the release's encoder on exactly that. For d1-Omni's audio the pure tones
+missed 1e-3 by a factor of eleven end to end and were within 5e-6 on the same frames: a logarithm shows the
+reference's own float32 noise in empty bands. Redo the reference's extractor in float64 to say so
+with a number, and judge the extractor only where its reference means something.
+
+**A device kernel without its card.** A Vulkan library runs on Mesa's llvmpipe, a software device,
+in a container with no card attached (`VK_ICD_FILENAMES=.../lvp_icd.json`, `--backend-opt cpu=1`): the
+conformance cases and even a real encoder. Plain CUDA-dialect kernels (one thread a value, no shared
+memory) run as C++ with `blockIdx`, `blockDim` and `threadIdx` as variables. Neither replaces the card: dispatch,
+half precision, limits and speed are proven there only.
 
 ## 7. Answers over the evaluation set
 

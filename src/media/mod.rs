@@ -5,14 +5,18 @@
 //! is inline (a `data:` URL or base64) or, only when the server was started
 //! with a media folder, a file under that folder. Nothing is ever fetched:
 //! any URL other than `data:` is refused. A video is its frames, or, when
-//! the server was started with `--ffmpeg`, a video file (`clip`).
+//! the server was started with `--ffmpeg`, a video file (`clip`). An audio
+//! clip is a WAV file, or with `--ffmpeg` one of the usual compressed formats
+//! (`sound`); a question may be one (`spoken`).
 //!
-//! What a family does with the pictures (its processor's sizes, patches and
-//! placeholder tokens) is the family's; see `family::d1::vision`.
+//! What a family does with them (its processor's sizes, patches, spectrogram
+//! and placeholder tokens) is the family's; see `family::d1::vision` and
+//! `family::d1::mel`.
 
 pub mod clip;
 pub mod decode;
 pub mod resample;
+pub mod sound;
 
 use crate::contract::Refusal;
 pub use resample::Rgb;
@@ -34,11 +38,20 @@ pub struct Limits {
     pub dir: Option<PathBuf>,
     /// How video files are decoded; None: a video is taken as its frames only.
     pub files: Option<clip::Files>,
+    /// One audio clip's encoded bytes.
+    pub max_audio_bytes: usize,
+    /// One audio clip's length in seconds.
+    pub max_audio_seconds: f64,
+    /// Whether pictures and videos are taken; else why not.
+    pub pictures: Result<(), String>,
+    /// Whether audio is taken; else why not.
+    pub audio: Result<(), String>,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_items: 8, max_frames: 64, max_bytes: 16 << 20, max_pixels: 40_000_000, dir: None, files: None }
+        Limits { max_items: 8, max_frames: 64, max_bytes: 16 << 20, max_pixels: 40_000_000, dir: None, files: None,
+            max_audio_bytes: 32 << 20, max_audio_seconds: 300.0, pictures: Ok(()), audio: Ok(()) }
     }
 }
 
@@ -49,6 +62,7 @@ pub enum Item {
     Video(Video),
     /// A video file, probed; the family decodes the frames it samples.
     Clip(clip::Clip),
+    Audio(sound::Sound),
 }
 
 #[derive(Clone, Debug)]
@@ -98,27 +112,33 @@ pub fn base64(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The bytes of an inline picture: a `data:<type>;base64,` URL or bare base64.
-fn inline(text: &str, limits: &Limits, what: &str) -> Result<Vec<u8>, Refusal> {
+/// A kind of file as refusals name it: what one is called and a data URL's type.
+type Named = (&'static str, &'static str);
+const PICTURE: Named = ("picture", "image/png");
+const VIDEO: Named = ("video file", "video/mp4");
+const CLIP: Named = ("audio clip", "audio/wav");
+
+/// The bytes of an inline file: a `data:<type>;base64,` URL or bare base64.
+fn inline(text: &str, max_bytes: usize, (kind, mime): Named, what: &str) -> Result<Vec<u8>, Refusal> {
     let body = match text.strip_prefix("data:") {
         Some(rest) => {
             let Some((header, body)) = rest.split_once(',') else {
-                return invalid(format!("{what}: a data URL is `data:image/png;base64,<data>`"));
+                return invalid(format!("{what}: a data URL is `data:{mime};base64,<data>`"));
             };
             if !header.ends_with(";base64") {
-                return invalid(format!("{what}: a data URL must be base64 (`data:image/png;base64,<data>`)"));
+                return invalid(format!("{what}: a data URL must be base64 (`data:{mime};base64,<data>`)"));
             }
             body
         }
         None => text,
     };
     // 4 characters hold 3 bytes: refuse before decoding what cannot fit
-    if body.len() / 4 * 3 > limits.max_bytes + 3 {
-        return invalid(format!("{what}: larger than the {} bytes this server takes for one picture", limits.max_bytes));
+    if body.len() / 4 * 3 > max_bytes + 3 {
+        return invalid(format!("{what}: larger than the {max_bytes} bytes this server takes for one {kind}"));
     }
     match base64(body) {
-        Some(bytes) if bytes.len() <= limits.max_bytes => Ok(bytes),
-        Some(_) => invalid(format!("{what}: larger than the {} bytes this server takes for one picture", limits.max_bytes)),
+        Some(bytes) if bytes.len() <= max_bytes => Ok(bytes),
+        Some(_) => invalid(format!("{what}: larger than the {max_bytes} bytes this server takes for one {kind}")),
         None => invalid(format!("{what}: not valid base64 (standard alphabet, padded, no line breaks)")),
     }
 }
@@ -178,15 +198,11 @@ fn video_file(o: &Map<String, Value>, limits: &Limits, what: &str) -> Result<cli
     if !text.starts_with("data:") && has_scheme(text) {
         return invalid(format!("{what}: this server does not fetch URLs; send the video inline as a data URL (`data:video/mp4;base64,<data>`)"));
     }
-    let wide = Limits { max_bytes: files.max_bytes, ..limits.clone() };
     let clip = if *key == "path" {
         let full = in_dir(text, limits, what, "video", files.max_bytes)?;
         clip::Clip::from_path(&full, files, limits.max_pixels)
     } else {
-        let bytes = inline(text, &wide, what).map_err(|e| match e {
-            Refusal::Invalid(m) => Refusal::Invalid(m.replace("one picture", "one video file").replace("data:image/png", "data:video/mp4")),
-            other => other,
-        })?;
+        let bytes = inline(text, files.max_bytes, VIDEO, what)?;
         clip::Clip::from_bytes(&bytes, files, limits.max_pixels)
     };
     clip.map_err(|e| Refusal::Invalid(format!("{what}: {e}")))
@@ -205,7 +221,7 @@ fn picture(v: &Value, limits: &Limits, what: &str) -> Result<Rgb, Refusal> {
     let bytes = match v {
         Value::String(s) => {
             remote(s)?;
-            inline(s, limits, what)?
+            inline(s, limits.max_bytes, PICTURE, what)?
         }
         Value::Object(o) => {
             let text = |k: &str| o.get(k).and_then(|x| x.as_str().or_else(|| x.get("url").and_then(Value::as_str)));
@@ -221,7 +237,7 @@ fn picture(v: &Value, limits: &Limits, what: &str) -> Result<Rgb, Refusal> {
                 [k] => match text(k) {
                     Some(s) => {
                         remote(s)?;
-                        inline(s, limits, what)?
+                        inline(s, limits.max_bytes, PICTURE, what)?
                     }
                     None => return invalid(format!("{what}: {k:?} holds a data URL or base64 text")),
                 },
@@ -273,8 +289,96 @@ fn video(o: &Map<String, Value>, limits: &Limits, what: &str) -> Result<Video, R
     Ok(Video { frames: decoded, fps: number(o, "fps", what)?, timestamps, duration: number(o, "duration", what)? })
 }
 
+/// Whether a media item is audio: by its type, by the key that holds it, or
+/// by its data URL's label.
+fn is_audio(v: &Value) -> bool {
+    let labelled = |v: &Value| v.as_str().is_some_and(|s| s.get(..11).is_some_and(|h| h.eq_ignore_ascii_case("data:audio/")));
+    match v {
+        Value::Object(o) => {
+            o.get("type").and_then(Value::as_str).is_some_and(|t| AUDIO.contains(&t))
+                || AUDIO.iter().any(|k| o.contains_key(*k))
+                || o.values().any(|x| labelled(x) || x.get("url").is_some_and(labelled))
+        }
+        other => labelled(other),
+    }
+}
+
+/// The names an audio clip goes by, as an item's type or key and as a list of its own in a request.
+const AUDIO: [&str; 5] = ["audio", "audios", "audio_url", "input_audio", "sampling_rate"];
+
+/// Refuses, naming the place, a request that carries audio anywhere media may
+/// be when this server takes none: said before anything about pictures, and
+/// never left out, since an answer that ignored a clip would look like one
+/// that heard it.
+fn refuse_audio(body: &Map<String, Value>, why: &str) -> Result<(), Refusal> {
+    let refuse = |what: String| invalid(format!("{what}: audio is not served: {why}"));
+    if let Some(k) = AUDIO.iter().find(|k| named(body.get(**k))) {
+        return refuse(format!("\"{k}\""));
+    }
+    for key in ["media", "images", "videos"] {
+        if let Some(i) = body.get(key).and_then(Value::as_array).and_then(|a| a.iter().position(is_audio)) {
+            return refuse(format!("{key}[{i}]"));
+        }
+    }
+    Ok(())
+}
+
+/// One audio clip from its JSON: a string (a data URL or base64), an object
+/// with `data` / `data_base64` / `base64` / `url` / `audio` / `audio_url`
+/// (inline only) or `path`, or `{"input_audio": {"data": ..., "format": ...}}`.
+/// The format is told by the file's bytes, not by what the request calls it.
+fn audio_clip(v: &Value, limits: &Limits, what: &str) -> Result<sound::Sound, Refusal> {
+    if let Err(why) = &limits.audio {
+        return invalid(format!("{what}: audio is not served: {why}"));
+    }
+    const FORM: &str = "{\"type\": \"audio\", \"data\": \"data:audio/wav;base64,...\"}";
+    let (key, text) = match v {
+        Value::String(s) => ("data", s.as_str()),
+        Value::Object(o) => {
+            let given: Vec<&str> = ["data", "data_base64", "base64", "url", "audio", "audio_url", "input_audio", "path"].into_iter().filter(|k| o.contains_key(*k)).collect();
+            let [key] = given.as_slice() else {
+                return invalid(format!("{what}: give exactly one of \"data\" (an audio file as a data URL or base64) or \"path\""));
+            };
+            let inner = &o[*key];
+            if inner.is_array() {
+                return invalid(format!("{what}: a waveform's numbers are not taken; send the clip as a WAV file, {FORM}"));
+            }
+            match inner.as_str().or_else(|| inner.get("url").and_then(Value::as_str)).or_else(|| inner.get("data").and_then(Value::as_str)) {
+                Some(s) => (*key, s),
+                None => return invalid(format!("{what}: {key:?} holds a data URL or base64 text")),
+            }
+        }
+        _ => return invalid(format!("{what}: an audio clip is a data URL, or an object such as {FORM}")),
+    };
+    if !text.starts_with("data:") && has_scheme(text) {
+        return invalid(format!("{what}: this server does not fetch URLs; send the clip inline as a data URL (`data:audio/wav;base64,<data>`)"));
+    }
+    let bounds = sound::Bounds { max_seconds: limits.max_audio_seconds };
+    let sound = if key == "path" {
+        let full = in_dir(text, limits, what, "audio", limits.max_audio_bytes)?;
+        sound::Sound::from_path(&full, limits.files.as_ref(), bounds)
+    } else {
+        sound::Sound::from_bytes(&inline(text, limits.max_audio_bytes, CLIP, what)?, limits.files.as_ref(), bounds)
+    };
+    sound.map_err(|e| Refusal::Invalid(format!("{what}: {e}")))
+}
+
+/// A question asked aloud: its `instructions` as an audio item.
+pub fn spoken(v: &Value, limits: &Limits, what: &str) -> Result<sound::Sound, Refusal> {
+    if !is_audio(v) {
+        return invalid(format!("{what}: a question is text, or an audio clip: {{\"type\": \"audio\", \"data\": \"data:audio/wav;base64,...\"}}"));
+    }
+    audio_clip(v, limits, what)
+}
+
 fn item(v: &Value, kind: Option<&str>, limits: &Limits, what: &str) -> Result<Item, Refusal> {
     let named = v.get("type").and_then(Value::as_str);
+    if matches!(named, Some("audio" | "audio_url" | "input_audio")) || (named.is_none() && (kind == Some("audio") || is_audio(v))) {
+        return Ok(Item::Audio(audio_clip(v, limits, what)?));
+    }
+    if let Err(why) = &limits.pictures {
+        return invalid(why.clone());
+    }
     match named.or(kind) {
         Some("video") => match v.as_object() {
             Some(o) if o.contains_key("frames") || o.get("video").is_some_and(Value::is_array) => Ok(Item::Video(video(o, limits, what)?)),
@@ -287,15 +391,20 @@ fn item(v: &Value, kind: Option<&str>, limits: &Limits, what: &str) -> Result<It
             }
             None => invalid(format!("{what}: a video is an object with its \"frames\", or with a video file as \"data\" or \"path\"")),
         },
-        Some("audio") => invalid(format!("{what}: audio is not served")),
         Some("image" | "image_url") | None => Ok(Item::Image(picture(v, limits, what)?)),
-        Some(other) => invalid(format!("{what}: \"type\" {other:?} is not a media type (image, video)")),
+        Some(other) => invalid(format!("{what}: \"type\" {other:?} is not a media type (image, video, audio)")),
     }
 }
 
 /// A request body's media, decoded, in order: `media`, or the items of
-/// `images` then those of `videos`. Empty when the request has none.
+/// `images`, then those of `videos`, then those of `audios`. Empty when the request has none.
 pub fn parse(body: &Map<String, Value>, limits: &Limits) -> Result<Vec<Item>, Refusal> {
+    if let Err(why) = &limits.audio {
+        refuse_audio(body, why)?;
+    }
+    if let Some(k) = AUDIO.iter().find(|k| **k != "audios" && named(body.get(**k))) {
+        return invalid(format!("\"{k}\": audio clips are items of \"media\" ({{\"type\": \"audio\", \"data\": ...}}) or of \"audios\""));
+    }
     let list = |key: &str| -> Result<&[Value], Refusal> {
         match body.get(key) {
             None | Some(Value::Null) => Ok(&[]),
@@ -303,11 +412,11 @@ pub fn parse(body: &Map<String, Value>, limits: &Limits) -> Result<Vec<Item>, Re
             Some(_) => invalid(format!("\"{key}\" is a list")),
         }
     };
-    let (media, images, videos) = (list("media")?, list("images")?, list("videos")?);
-    if !media.is_empty() && (!images.is_empty() || !videos.is_empty()) {
-        return invalid("give \"media\", or \"images\" and \"videos\", not both");
+    let (media, images, videos, audios) = (list("media")?, list("images")?, list("videos")?, list("audios")?);
+    if !media.is_empty() && !(images.is_empty() && videos.is_empty() && audios.is_empty()) {
+        return invalid("give \"media\", or \"images\", \"videos\" and \"audios\", not both");
     }
-    let count = media.len() + images.len() + videos.len();
+    let count = media.len() + images.len() + videos.len() + audios.len();
     if count > limits.max_items {
         return invalid(format!("{count} media items; this server takes at most {} a request", limits.max_items));
     }
@@ -321,12 +430,23 @@ pub fn parse(body: &Map<String, Value>, limits: &Limits) -> Result<Vec<Item>, Re
     for (i, v) in videos.iter().enumerate() {
         out.push(item(v, Some("video"), limits, &format!("videos[{i}]"))?);
     }
+    for (i, v) in audios.iter().enumerate() {
+        out.push(item(v, Some("audio"), limits, &format!("audios[{i}]"))?);
+    }
     Ok(out)
 }
 
 /// Whether a request body names any media.
 pub fn present(body: &Map<String, Value>) -> bool {
-    ["media", "images", "videos"].iter().any(|k| matches!(body.get(*k), Some(Value::Array(a)) if !a.is_empty()) || matches!(body.get(*k), Some(v) if !v.is_null() && !v.is_array()))
+    ["media", "images", "videos"].iter().chain(&AUDIO).any(|k| named(body.get(*k)))
+}
+
+fn named(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(_) => true,
+    }
 }
 
 #[cfg(test)]
@@ -412,7 +532,7 @@ mod tests {
         }
         assert!(refuse(json!([{"type": "image", "path": "a.png"}])).contains("--media-dir"));
         assert!(refuse(json!([{"type": "video", "path": "a.mp4"}])).contains("does not decode video files"));
-        assert!(refuse(json!([{"type": "audio", "path": "a.wav"}])).contains("audio"));
+        assert!(refuse(json!([{"type": "audio", "path": "a.wav"}])).contains("--media-dir"));
         assert!(refuse(json!([{"type": "image", "data": "x", "path": "y"}])).contains("exactly one"));
         assert!(refuse(json!(["not base64!"])).contains("base64"));
         assert!(refuse(json!([b64(b"plain text, not a picture")])).contains("neither PNG nor JPEG"));
@@ -471,6 +591,83 @@ mod tests {
         }
         let small = Limits { files: Some(clip::Files { max_bytes: 16, ..clip::Files::new(PathBuf::from("/nonexistent/ffmpeg")) }), ..Limits::default() };
         assert!(refuse(json!([{"type": "video", "data": b64(&[0u8; 64])}]), &small).contains("one video file"));
+    }
+
+    #[test]
+    fn audio_is_refused_wherever_it_is_put_when_it_is_not_served() {
+        let png = b64(&tiny_png());
+        let refuse = |body: Value| {
+            let o = body.as_object().unwrap();
+            assert!(present(o), "{body}");
+            let said = message(parse(o, &Limits { audio: Err("no encoder".into()), ..Limits::default() }));
+            assert!(said.contains("audio is not served: no encoder"), "{body}: {said}");
+            said
+        };
+        for clip in [
+            json!({"type": "audio", "path": "call.wav"}),
+            json!({"type": "audio", "audio": [0.0, 0.1], "sampling_rate": 16000}),
+            json!({"type": "audio_url", "audio_url": {"url": "https://example.com/a.wav"}}),
+            json!({"type": "input_audio", "input_audio": {"data": "UklGRg==", "format": "wav"}}),
+            json!({"audio": "UklGRg=="}),
+            json!({"type": "image", "data": "data:audio/wav;base64,UklGRg=="}),
+            json!({"url": {"url": "data:audio/wav;base64,UklGRg=="}}),
+            json!("data:audio/wav;base64,UklGRg=="),
+            json!("DATA:Audio/mpeg;base64,UklGRg=="),
+        ] {
+            assert!(refuse(json!({"media": [png, clip]})).starts_with("media[1]"));
+            assert!(refuse(json!({"images": [clip]})).starts_with("images[0]"));
+            assert!(refuse(json!({"videos": [clip]})).starts_with("videos[0]"));
+            assert!(refuse(json!({"audio": clip})).starts_with("\"audio\""));
+        }
+        assert!(refuse(json!({"media": [png], "audios": ["UklGRg=="]})).starts_with("\"audios\""));
+        for none in [json!({}), json!({"audio": null}), json!({"audio": [], "media": []}), json!({"state": {"type": "audio", "audio": "x"}})] {
+            assert!(!present(none.as_object().unwrap()) && refuse_audio(none.as_object().unwrap(), "").is_ok(), "{none}");
+        }
+        // the word in a picture's path or name is not audio, nor is text that is no data URL
+        for fine in [json!({"type": "image", "path": "audio/data.png"}), json!("d\u{e9}t\u{e9}audio\u{e9}\u{e9}")] {
+            assert!(refuse_audio(json!({"media": [fine]}).as_object().unwrap(), "").is_ok());
+        }
+    }
+
+    #[test]
+    fn audio_clips_come_inline_in_every_form() {
+        let limits = Limits::default();
+        let wav = b64(&sound::tests::wav_file(1, 1, 8000, 16, &[0, 64, 0, 192]));
+        let url = format!("data:audio/wav;base64,{wav}");
+        let clips = [
+            json!(url),
+            json!({"type": "audio", "data": url}),
+            json!({"type": "audio", "audio": wav, "sampling_rate": 8000}),
+            json!({"audio": wav}),
+            json!({"type": "audio_url", "audio_url": {"url": url}}),
+            json!({"type": "input_audio", "input_audio": {"data": wav, "format": "wav"}}),
+        ];
+        let is_it = |i: &Item| matches!(i, Item::Audio(s) if s.rate == 8000 && s.samples == [0.5, -0.5]);
+        for c in &clips {
+            assert!(is_it(&parse(json!({"media": [c]}).as_object().unwrap(), &limits).unwrap()[0]), "{c}");
+            assert!(spoken(c, &limits, "q").is_ok(), "{c}");
+        }
+        // in a list of its own, after the pictures, where bare base64 is a clip
+        let items = parse(json!({"audios": [wav], "images": [b64(&tiny_png())]}).as_object().unwrap(), &limits).unwrap();
+        assert!(matches!(items[0], Item::Image(_)) && is_it(&items[1]));
+        let refuse = |clip: Value, l: &Limits| message(parse(json!({"media": [clip]}).as_object().unwrap(), l));
+        for u in ["https://example.com/a.wav", "file:///etc/passwd", "//host/a.wav"] {
+            assert!(refuse(json!({"type": "audio", "data": u}), &limits).contains("does not fetch URLs"));
+            assert!(refuse(json!({"type": "audio", "path": u}), &limits).contains(if u.starts_with("//") { "fetch" } else { "fetch URLs" }));
+            assert!(refuse(json!({"type": "audio_url", "audio_url": {"url": u}}), &limits).contains("does not fetch URLs"));
+        }
+        assert!(refuse(json!({"type": "audio", "audio": [0.0, 0.1], "sampling_rate": 16000}), &limits).contains("WAV"));
+        assert!(refuse(json!({"type": "audio", "data": wav, "path": "a.wav"}), &limits).contains("exactly one"));
+        assert!(refuse(json!({"type": "audio"}), &limits).contains("exactly one"));
+        assert!(refuse(json!({"type": "audio", "data": wav}), &Limits { max_audio_bytes: 40, ..limits.clone() }).contains("one audio clip"));
+        assert!(refuse(json!({"type": "audio", "data": wav}), &Limits { max_audio_seconds: 1e-4, ..limits.clone() }).contains("seconds long"));
+        assert!(message(parse(json!({"audio": wav}).as_object().unwrap(), &limits)).contains("\"audios\""));
+        assert!(message(parse(json!({"media": [wav], "audios": [wav]}).as_object().unwrap(), &limits)).contains("not both"));
+        assert!(matches!(spoken(&json!({"type": "image", "data": wav}), &limits, "q"), Err(Refusal::Invalid(m)) if m.contains("an audio clip")));
+        // audio without a vision tower, and the other way round
+        let deaf = Limits { pictures: Err("no tower".into()), ..Limits::default() };
+        assert!(parse(json!({"media": [clips[1]]}).as_object().unwrap(), &deaf).is_ok());
+        assert!(message(parse(json!({"media": [b64(&tiny_png())]}).as_object().unwrap(), &deaf)).contains("no tower"));
     }
 
     #[test]

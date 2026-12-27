@@ -19,10 +19,14 @@ describe that commit. Read the smallest map that covers what you are about to ch
 | `docs/codemap/family-qwen35.mmd` | The Qwen3.5 trunk (`src/family/qwen35`) that every family below runs on, and who calls it. |
 | `docs/codemap/family-decider4b.mmd` | The Decider-4B family and its direct neighbours. |
 | `docs/codemap/family-sensenova.mmd` | The SenseNova family and its direct neighbours. |
+| `docs/codemap/family-d3.mmd` | The d3 family and its direct neighbours. |
 | `docs/codemap/family-decider.mmd` | The decider family (Mapika/decider-2b) and its direct neighbours. |
 | `docs/codemap/family-intern.mmd` | The Intern-Decision family and its direct neighbours. |
 | `docs/codemap/family-strands.mmd` | The Strands Decider family and its direct neighbours. |
 | `docs/codemap/family-h2o.mmd` | The H2O-Lightning family and its direct neighbours. |
+| `docs/codemap/family-pplx.mmd` | The pplx family and its direct neighbours. |
+| `docs/codemap/family-lfm2.mmd` | The lfm2 family (d1-3B, LFM2.5 trunk) and its direct neighbours. |
+| `docs/codemap/family-laya.mmd` | The Laya family and its direct neighbours. |
 | `docs/codemap/media.mmd` | Picture and video input (`src/media`) and its direct neighbours. |
 | `docs/codemap/gpu.mmd` | The four device backends together (SYCL, HIP, CUDA, Vulkan). |
 | `docs/codemap/backend-cpu.mmd` | The CPU backend (`kernels/cpu`). |

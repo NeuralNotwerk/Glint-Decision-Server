@@ -33,6 +33,21 @@ template <typename E> sycl::event layernorm_k(sycl::queue & q, const E * x, cons
     });
 }
 
+// glint_activate: v = x + bias, then kind (GLINT_ACT_*): 0 v, 1 max(v, 0), 2 gelu(v),
+// 3 gelu(v[c]) * v[n + c] with n = d / 2. bias float [d] or null; out may be x but for kind 3.
+inline sycl::event activate_f(sycl::queue & q, const sycl::half * x, const float * bias, uint32_t kind, sycl::half * out, size_t T, size_t d) {
+    const size_t n = kind == 3 ? d / 2 : d;
+    return q.parallel_for(sycl::range<2>(T, n), [=](sycl::id<2> idx) {
+        const sycl::half * row = x + idx[0] * d;
+        const size_t c = idx[1];
+        float v = (float) row[c] + (bias ? bias[c] : 0.0f);
+        if (kind == 1) v = v > 0.0f ? v : 0.0f;
+        else if (kind >= 2) v = v * 0.5f * (1.0f + sycl::erf(v * 0.70710678118654752440f));
+        if (kind == 3) v *= (float) row[n + c] + (bias ? bias[n + c] : 0.0f);
+        out[idx[0] * n + c] = (sycl::half) v;
+    });
+}
+
 // The exact GELU, element-wise over n values. out may alias x.
 template <typename E> sycl::event gelu_k(sycl::queue & q, const E * x, E * out, size_t n) {
     return q.parallel_for(sycl::range<1>(n), [=](sycl::id<1> i) {
@@ -294,6 +309,87 @@ template <int NS> sycl::event attention_w(sycl::queue & q, attn_w_args a) {
                 o.copy_to(a.out + (size_t) i * a.H * D + (size_t) h * D + s * 16);
             }
         }
+    });
+}
+
+// ---- audio encoders (../glint_backend.h, "Audio encoders"): two stages on either kind of buffer, and
+// the causal stages on float32 buffers (the rotation is attn_prepare_axial_k with one table a row) ----
+
+// Depthwise K x K convolution with a stride and a bias over a grid in raster order.
+// kernel [C, K * K]: the float32 copy kf when the tensor has one, else kh; bias float [C].
+template <typename E>
+sycl::event conv2d_depthwise_k(sycl::queue & q, const E * x, const float * kf, const sycl::half * kh, const float * bias, E * out, uint32_t H, uint32_t W,
+                               uint32_t stride, uint32_t C, uint32_t K) {
+    const size_t oh = (H + stride - 1) / stride, ow = (W + stride - 1) / stride;
+    return q.parallel_for(sycl::range<2>(oh * ow, C), [=](sycl::id<2> idx) {
+        const size_t p = idx[0], c = idx[1];
+        const int    y = (int) (p / ow * stride) - (int) (K / 2), xx = (int) (p % ow * stride) - (int) (K / 2);
+        float s = 0.0f;
+        for (int i = 0; i < (int) K; ++i) {
+            if (y + i < 0 || y + i >= (int) H) continue;
+            for (int j = 0; j < (int) K; ++j) {
+                if (xx + j < 0 || xx + j >= (int) W) continue;
+                const size_t ki = c * K * K + (size_t) i * K + (size_t) j;
+                s += (kf ? kf[ki] : (float) kh[ki]) * (float) x[((size_t) (y + i) * W + (size_t) (xx + j)) * C + c];
+            }
+        }
+        out[p * C + c] = (E) (s + bias[c]);
+    });
+}
+
+// silu(x) = x * sigmoid(x), element-wise over n values. out may alias x.
+template <typename E> sycl::event silu_k(sycl::queue & q, const E * x, E * out, size_t n) {
+    return q.parallel_for(sycl::range<1>(n), [=](sycl::id<1> i) {
+        const float v = (float) x[i[0]];
+        out[i[0]] = (E) (v / (1.0f + sycl::exp(-v)));
+    });
+}
+
+// The gated causal convolution: out = B * conv(C * X), bcx [T, 3d] = B, C, X; kernel [d, K] oldest tap first.
+inline sycl::event conv_gate_w(sycl::queue & q, const float * bcx, const float * kf, const sycl::half * kh, float * out, size_t T, size_t d, size_t K) {
+    return q.parallel_for(sycl::range<2>(T, d), [=](sycl::id<2> idx) {
+        const size_t t = idx[0], c = idx[1];
+        float s = 0.0f;
+        for (size_t k = 0; k < K; ++k) {
+            if (t + k + 1 < K) continue;  // rows before the first contribute nothing
+            const float * p = bcx + (t + k + 1 - K) * 3 * d;
+            s += (kf ? kf[c * K + k] : (float) kh[c * K + k]) * (p[c] * p[2 * d + c]);
+        }
+        out[t * d + c] = bcx[t * 3 * d + d + c] * s;
+    });
+}
+
+// Causal attention within a window: query i sees keys i - window < j <= i. One work item a query and
+// head, over at most `window` keys: a softmax kept relative to the largest score so far, so the
+// scores are computed once. For short windows (a speech encoder's 32); D <= WIN_MAX_D.
+constexpr size_t WIN_MAX_D = 256;
+inline sycl::event attn_window_w(sycl::queue & q, const float * qkv, float * out, size_t q0, size_t nq, size_t cols, size_t H, size_t Hk, size_t D, size_t window) {
+    return q.parallel_for(sycl::range<2>(nq, H), [=](sycl::id<2> idx) {
+        const size_t  i = q0 + idx[0], h = idx[1], kv = h / (H / Hk), lo = i + 1 > window ? i + 1 - window : 0;
+        const float * qv = qkv + i * cols + h * D;
+        const float   scale = 1.0f / sycl::sqrt((float) D);
+        float acc[WIN_MAX_D];
+        for (size_t d = 0; d < D; ++d) acc[d] = 0.0f;
+        float top = 0.0f, sum = 0.0f;
+        for (size_t j = lo; j <= i; ++j) {
+            const float * k = qkv + j * cols + (H + kv) * D;
+            const float * v = k + Hk * D;
+            float s = 0.0f;
+            for (size_t d = 0; d < D; ++d) s += qv[d] * k[d];
+            s *= scale;
+            if (j == lo) top = s;
+            if (s > top) {
+                const float f = sycl::exp(top - s);
+                for (size_t d = 0; d < D; ++d) acc[d] *= f;
+                sum *= f;
+                top = s;
+            }
+            const float e = sycl::exp(s - top);
+            sum += e;
+            for (size_t d = 0; d < D; ++d) acc[d] += e * v[d];
+        }
+        float * o = out + i * H * D + h * D;
+        for (size_t d = 0; d < D; ++d) o[d] = acc[d] / sum;
     });
 }
 

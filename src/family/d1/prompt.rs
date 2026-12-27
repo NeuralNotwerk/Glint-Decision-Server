@@ -9,7 +9,7 @@
 
 use crate::pyjson;
 use aho_corasick::{AhoCorasick, MatchKind};
-use crate::contract::{is_close, round_half_even, Question};
+use crate::contract::{is_close, round_half_even, Question, SPOKEN};
 use crate::readout::{Grid, INSTANCES, THOUSANDTHS};
 use crate::family::Sequence;
 use serde_json::Value;
@@ -539,11 +539,18 @@ impl<E: Encode> Prompt<E> {
     /// A request's sequences: up to `set_size` questions packed after their
     /// state, `[state][q1]..[qN]`, each ending at its own answer slot. The
     /// first question is tokenized with the state, as its lone prompt is;
-    /// each further one on its own, behind the question header.
-    pub fn sequences(&self, state: &Value, media: &str, questions: &[Question]) -> anyhow::Result<Vec<Sequence>> {
+    /// each further one on its own, behind the question header. `spoken`:
+    /// the questions asked aloud, by index, each with its clip's markup,
+    /// which takes the place of its text (the answer positions count from
+    /// the question's end, so it does not move them).
+    pub fn sequences(&self, state: &Value, media: &str, questions: &[Question], spoken: &[(usize, String)]) -> anyhow::Result<Vec<Sequence>> {
         let prefix = self.prefix_text(state, media);
         let header = Self::header(state);
-        let layouts: Vec<(String, Vec<usize>)> = questions.iter().map(|q| self.suffix_layout(q)).collect::<anyhow::Result<_>>()?;
+        let mut layouts: Vec<(String, Vec<usize>)> = questions.iter().map(|q| self.suffix_layout(q)).collect::<anyhow::Result<_>>()?;
+        for (i, markup) in spoken {
+            // the instructions open every question's text, so the first mark is theirs
+            layouts[*i].0 = layouts[*i].0.replacen(SPOKEN, markup, 1);
+        }
         let mut out = Vec::new();
         for (chunk, first) in layouts.chunks(self.set_size).zip((0..).step_by(self.set_size)) {
             let mut ids = self.enc.encode(&format!("{prefix}{}", chunk[0].0))?;
@@ -692,7 +699,7 @@ pub(crate) mod tests {
     fn a_set_packs_questions_after_the_state() {
         let p = toy(2);
         let qs = [noul("One?"), noul("Two?"), noul("Three?")];
-        let seqs = p.sequences(&json!("S"), "", &qs).unwrap();
+        let seqs = p.sequences(&json!("S"), "", &qs, &[]).unwrap();
         assert_eq!(seqs.len(), 2, "set size 2 puts the third question in its own pass");
         let s = &seqs[0];
         let prefix = p.enc.encode(&p.prefix_text(&json!("S"), "")).unwrap();
@@ -737,12 +744,12 @@ pub(crate) mod tests {
     #[test]
     fn typed_questions_mark_their_answer_positions() {
         let p = toy(4);
-        let multi = parse_question_of(&json!({"type": "choice", "multiple": true, "instructions": "Which?", "criteria": {"a": "first", "b": null}}), &Types { slots: true, boxes: None }).unwrap();
+        let multi = parse_question_of(&json!({"type": "choice", "multiple": true, "instructions": "Which?", "criteria": {"a": "first", "b": null}}), &Types { slots: true, ..Types::default() }).unwrap();
         let (text, back) = p.suffix_layout(&multi).unwrap();
         assert!(text.ends_with("<think></think>\"a\":\n\"b\":"), "{text}");
         assert!(text.contains("\"a\": first\n\"b\": b\n\nReply with yes or no for each option."));
         assert_eq!(back, [5, 0], "each marker's colon, counted back from the last token");
-        let seqs = p.sequences(&json!("s"), "", &[noul("one?"), multi.clone(), noul("two?")]).unwrap();
+        let seqs = p.sequences(&json!("s"), "", &[noul("one?"), multi.clone(), noul("two?")], &[]).unwrap();
         assert_eq!(seqs[0].slots.iter().map(Vec::len).collect::<Vec<_>>(), [1, 2, 1]);
         assert_eq!(seqs[0].ends, seqs[0].slots.iter().map(|s| *s.last().unwrap()).collect::<Vec<_>>());
         for (k, slots) in seqs[0].slots.iter().enumerate() {
@@ -753,7 +760,7 @@ pub(crate) mod tests {
         assert_eq!(p.slot_groups(&multi).unwrap().len(), 2);
         // the toy tokenizer writes numbers digit by digit: no boxes, and an estimate falls back to codes
         assert!(!p.reads_boxes());
-        let est = parse_question_of(&json!({"type": "number", "instructions": "How many?", "range": [0, 4], "step": 0.5}), &Types { slots: true, boxes: None }).unwrap();
+        let est = parse_question_of(&json!({"type": "number", "instructions": "How many?", "range": [0, 4], "step": 0.5}), &Types { slots: true, ..Types::default() }).unwrap();
         assert!(p.question_block(&est).unwrap().ends_with("Estimate from 0 to 4 on 9 equally spaced values, step 0.5: 0 is 0, 8 is 4. Reply with the code only."));
         assert_eq!(p.readout_groups(&est).unwrap().len(), 9);
     }

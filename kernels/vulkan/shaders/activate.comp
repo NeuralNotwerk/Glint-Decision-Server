@@ -1,0 +1,25 @@
+// glint_activate, element-wise: v = x + bias, then kind (GLINT_ACT_*): 0 v, 1 max(v, 0), 2 gelu(v),
+// 3 gelu(v[c]) * v[n + c], where x has cols = 2 n columns and the output n. The exact GELU by the
+// erfc of gelu.comp. dst may be x except for kind 3; `biased` 0: binding 1 is not read.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols, n, kind, biased; } p;
+layout(binding = 0) readonly buffer X { FT x[]; };
+layout(binding = 1) readonly buffer B { FT bias[]; };
+layout(binding = 2) buffer O { FT dst[]; };
+float erfc_(float v) {
+    const float z = abs(v), t = 1.0 / (1.0 + 0.5 * z);
+    const float r = t * exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+    return v >= 0.0 ? r : 2.0 - r;
+}
+float at(uint r, uint c) { return float(x[r * p.cols + c]) + (p.biased != 0 ? float(bias[c]) : 0.0); }
+void main() {
+    const uint c = gl_GlobalInvocationID.x, r = gl_GlobalInvocationID.y;
+    if (c >= p.n) return;
+    float v = at(r, c);
+    if (p.kind == 1) v = max(v, 0.0);
+    else if (p.kind >= 2) v = v * 0.5 * erfc_(-v * 0.70710678118654752440);
+    if (p.kind == 3) v *= at(r, p.n + c);
+    dst[r * p.n + c] = FT(v);
+}

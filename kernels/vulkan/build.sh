@@ -32,6 +32,7 @@ both linear linear.comp
 both head linear.comp -DHEAD
 both swiglu swiglu.comp
 both conv conv.comp
+both conv_branch conv.comp -DBRANCH
 both headnorm headnorm.comp
 both rope rope.comp
 both softmax softmax.comp
@@ -39,14 +40,20 @@ both vt vt.comp
 both ew ew.comp
 both linear_bias linear.comp -DBIAS
 both rope2 rope2.comp
+both rope3 rope3.comp
 # feature level 3 (the vision path): the six stages, and the products of float32 request buffers (the
 # other stages take such buffers through their _f32 forms and the float32 copies of small tensors)
 both scatter scatter.comp
 one scatter_sw scatter.comp -DF16 -DSW
 both layernorm layernorm.comp
 both gelu gelu.comp
+both activate activate.comp
 both conv2d conv2d.comp
 both axial axial.comp
+both conv2d_depthwise conv2d_depthwise.comp
+both silu silu.comp
+one axial_row axial.comp -DROW0
+one attn_window32 attn_window32.comp
 one gemm32_w gemm32.comp -DF16 -DWH
 one gemm32_f gemm32.comp
 one softmax32 softmax32.comp

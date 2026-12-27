@@ -70,13 +70,21 @@ inline sycl::event linear_x(sycl::queue & q, const sycl::half * x, const sycl::h
 
 // Attention step 1 with the rotation on the first 2 * hr elements of each head, in pairs
 // (i, i + hr), by the precomputed cos / sin tables (float [T, hr]). Every Q and K head vector is
-// RMS-normalised over its D elements first (weights qn / kn, float [D]).
+// RMS-normalised over its D elements first (weights qn / kn, float [D]; both null: not normalised).
 inline sycl::event attn_prepare_rope_f(sycl::queue & q, sycl::half * qkv, size_t T, size_t cols, size_t H, size_t Hk, size_t D, size_t hr, const float * qn,
                                        const float * kn, float eps, const float * cs, const float * sn) {
     return q.parallel_for(sycl::range<2>(T, H + Hk), [=](sycl::id<2> idx) {
         const size_t  t = idx[0], h = idx[1];
         sycl::half *  v = qkv + t * cols + h * D;
         const float * w = h < H ? qn : kn;
+        if (!w) {  // no norms: the rotation alone
+            for (size_t i = 0; i < hr; ++i) {
+                const float a = (float) v[i], b = (float) v[i + hr], c = cs[t * hr + i], s = sn[t * hr + i];
+                v[i]      = (sycl::half) (a * c - b * s);
+                v[i + hr] = (sycl::half) (b * c + a * s);
+            }
+            return;
+        }
         float ss = 0.0f;
         for (size_t k = 0; k < D; ++k) ss += (float) v[k] * (float) v[k];
         const float r = 1.0f / sycl::sqrt(ss / (float) D + eps);
@@ -87,6 +95,20 @@ inline sycl::event attn_prepare_rope_f(sycl::queue & q, sycl::half * qkv, size_t
             v[i + hr] = (sycl::half) (b * c + a * s);
         }
         for (size_t k = 2 * hr; k < D; ++k) v[k] = (sycl::half) (w[k] * ((float) v[k] * r));
+    });
+}
+
+// Attention step 1 without norms: every Q and K head vector is rotated in pairs (i, i + D / 2) by the
+// precomputed cos / sin tables (float [T, D / 2]), and every Q vector of row t scaled by qs[t].
+inline sycl::event attn_prepare_table_f(sycl::queue & q, sycl::half * qkv, size_t T, size_t cols, size_t H, size_t Hk, size_t D, const float * cs, const float * sn,
+                                        const float * qs) {
+    return q.parallel_for(sycl::range<3>(T, H + Hk, D / 2), [=](sycl::id<3> idx) {
+        const size_t t = idx[0], h = idx[1], i = idx[2], half_d = D / 2;
+        sycl::half * v = qkv + t * cols + h * D;
+        const float  f = h < H ? qs[t] : 1.0f, a = (float) v[i], b = (float) v[i + half_d];
+        const float  c = cs[t * half_d + i], s = sn[t * half_d + i];
+        v[i]          = (sycl::half) ((a * c - b * s) * f);
+        v[i + half_d] = (sycl::half) ((b * c + a * s) * f);
     });
 }
 

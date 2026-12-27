@@ -146,6 +146,25 @@ __global__ void conv_gate_kernel(const __half * __restrict__ bcx, const float * 
     out[i] = __float2half_rn(s * __half2float(bcx[t * 3 * C + C + c]));
 }
 
+// The same over a branched sequence (glint_conv_gate_branch): a tap reads the row so many steps back
+// along the row's own chain, pred [T] being the row before each row (-1: none). The taps add up in
+// conv_gate_kernel's order, so a chain gives the same bits either way.
+__global__ void conv_gate_branch_kernel(const __half * __restrict__ bcx, const float * __restrict__ kernel, const int * __restrict__ pred, __half * __restrict__ out, int64_t rows,
+                                        int C, int K) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= rows * C) return;
+    const int64_t t = i / C, c = i - t * C;
+    float         s = 0.0f;
+    for (int j = 0; j < K; ++j) {
+        int64_t src = t;
+        for (int back = K - 1 - j; back > 0 && src >= 0; --back) src = pred[src];
+        if (src < 0) continue;
+        const __half * r = bcx + src * 3 * C;
+        s += kernel[c * K + j] * (__half2float(r[c]) * __half2float(r[2 * C + c]));
+    }
+    out[i] = __float2half_rn(s * __half2float(bcx[t * 3 * C + C + c]));
+}
+
 // glint_attention_prepare: one head vector (query or key) of one row a warp. inv [D / 2] are the
 // rotation frequencies as the reference computes them (zero past rope_angles).
 __global__ void attn_prepare_kernel(__half * qkv, int64_t rows, int cols, int H, int Hk, int D, const float * __restrict__ qn, const float * __restrict__ kn, float eps,
@@ -176,7 +195,8 @@ __global__ void attn_prepare_kernel(__half * qkv, int64_t rows, int cols, int H,
 
 // glint_attention_prepare_rope: as above, with the rotation on the first rope_dim elements in
 // pairs (i, i + rope_dim / 2) and a position per row (pos [rows], or null for pos0 + t).
-// inv [rope_dim / 2] are the frequencies as the reference computes them.
+// inv [rope_dim / 2] are the frequencies as the reference computes them. qn and kn null: Q and K are
+// rotated without being normalised.
 __global__ void attn_prepare_rope_kernel(__half * qkv, int64_t rows, int cols, int H, int Hk, int D, const float * __restrict__ qn, const float * __restrict__ kn, float eps,
                                          const float * __restrict__ inv, int rope_dim, const int * __restrict__ positions, uint64_t pos0) {
     const int     lane = threadIdx.x & 31;
@@ -186,6 +206,17 @@ __global__ void attn_prepare_rope_kernel(__half * qkv, int64_t rows, int cols, i
     const int     h = (int) (unit - t * (H + Hk)), half = rope_dim / 2;
     __half *      v = qkv + t * cols + (int64_t) h * D;
     const float * w = h < H ? qn : kn;
+    if (!w) {  // no norms: the rotation alone
+        const float at = positions ? (float) positions[t] : (float) (pos0 + (uint64_t) t);
+        for (int i = lane; i < half; i += 32) {
+            const float a = __half2float(v[i]), b = __half2float(v[i + half]);
+            float       sn, cs;
+            sincosf(at * inv[i], &sn, &cs);
+            v[i]        = __float2half_rn(a * cs - b * sn);
+            v[i + half] = __float2half_rn(b * cs + a * sn);
+        }
+        return;
+    }
     float         ss = 0.0f;
     for (int k = lane; k < D; k += 32) {
         const float e = __half2float(v[k]);
@@ -201,6 +232,28 @@ __global__ void attn_prepare_rope_kernel(__half * qkv, int64_t rows, int cols, i
             v[i]        = __float2half_rn(a * cs - b * sn);
             v[i + half] = __float2half_rn(b * cs + a * sn);
         } else if (i >= rope_dim) v[i] = __float2half_rn(w[i] * (__half2float(v[i]) * r));
+    }
+}
+
+// glint_attention_prepare_table: no norms; one Q or K head vector of one row a warp, rotated in
+// pairs (i, i + D / 2) by p * inv[i] (float32), Q scaled by 1 + beta ln(1 + floor(p / span)) when
+// span > 0. p is positions[t], or pos0 + t when positions is null.
+__global__ void attn_prepare_table_kernel(__half * qkv, int64_t rows, int cols, int H, int Hk, int D, const float * __restrict__ inv, const int * __restrict__ positions,
+                                          uint64_t pos0, float span, float beta) {
+    const int     lane = threadIdx.x & 31;
+    const int64_t unit = (int64_t) blockIdx.x * (blockDim.x >> 5) + (threadIdx.x >> 5);
+    if (unit >= rows * (H + Hk)) return;
+    const int64_t t = unit / (H + Hk);
+    const int     h = (int) (unit - t * (H + Hk)), half = D / 2;
+    __half *      v = qkv + t * cols + (int64_t) h * D;
+    const float   pos = positions ? (float) positions[t] : (float) (pos0 + (uint64_t) t);
+    const float   f = h < H && span > 0.0f ? 1.0f + beta * logf(1.0f + floorf(pos / span)) : 1.0f;
+    for (int i = lane; i < half; i += 32) {
+        const float a = __half2float(v[i]), b = __half2float(v[i + half]);
+        float       sn, cs;
+        sincosf(pos * inv[i], &sn, &cs);
+        v[i]        = __float2half_rn((a * cs - b * sn) * f);
+        v[i + half] = __float2half_rn((b * cs + a * sn) * f);
     }
 }
 
@@ -250,17 +303,18 @@ struct softmax_args {
     float *        s;         // [H][nq][nk]: raw scores Q . K (fp32); overwritten
     __half *       p;         // [H][nq][nk]: gated probabilities out
     const __half * gate;      // [T][H] logits, or null
-    const int *    group;     // [T] (set and branch masks)
+    const int *    group;     // [T] (set, branch and near masks)
     float          scale;     // 1 / sqrt(head_dim)
     int            H, nq, nk; // heads; query rows q0 .. q0 + nq; key rows k0 .. k0 + nk
     int            q0, k0;
-    int            mode;      // the mask: 0 window, 1 set, 2 branch
+    int            mode;      // the mask: 0 window, 1 set, 2 branch, 3 near
     unsigned       window;
     int64_t        state_len;
 };
 __device__ __forceinline__ bool sees(const softmax_args & p, int64_t i, int64_t j, int gi) {
     if (p.mode == 1) return i < p.state_len || j < p.state_len || gi == p.group[j];
     if (p.mode == 2) return j <= i && (j < p.state_len || gi == p.group[j]);
+    if (p.mode == 3) return gi == p.group[j] && j + (int64_t) p.window >= i && j <= i + (int64_t) p.window;
     return j <= i && j + (int64_t) p.window > i;
 }
 // One (head, query) row a block: masked softmax of the scaled scores, times sigmoid(gate).

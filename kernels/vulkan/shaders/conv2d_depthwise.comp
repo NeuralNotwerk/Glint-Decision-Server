@@ -1,0 +1,25 @@
+// Depthwise K x K convolution with a stride and a bias over a grid in raster order:
+// x [H * W][C], kernel [C][K * K], bias [C]; dst has one row per (y, x) = (oy, ox) * stride, the
+// window centred on it, zero outside the grid. dst is not x.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint H, W, stride, C, K; } p;
+layout(binding = 0) readonly buffer X { FT x[]; };
+layout(binding = 1) readonly buffer W_ { FT kern[]; };
+layout(binding = 2) readonly buffer B { FT bias[]; };
+layout(binding = 3) writeonly buffer O { FT dst[]; };
+void main() {
+    const uint c = gl_GlobalInvocationID.x, r = gl_GlobalInvocationID.y, ow = (p.W + p.stride - 1) / p.stride;
+    if (c >= p.C) return;
+    const int y = int(r / ow * p.stride) - int(p.K / 2), xx = int(r % ow * p.stride) - int(p.K / 2);
+    float s = 0.0;
+    for (int a = 0; a < int(p.K); a++) {
+        if (y + a < 0 || y + a >= int(p.H)) continue;
+        for (int b = 0; b < int(p.K); b++) {
+            if (xx + b < 0 || xx + b >= int(p.W)) continue;
+            s += float(kern[(c * p.K + uint(a)) * p.K + uint(b)]) * float(x[(uint(y + a) * p.W + uint(xx + b)) * p.C + c]);
+        }
+    }
+    dst[r * p.C + c] = FT(s + float(bias[c]));
+}
