@@ -40,7 +40,8 @@
    "source": "docs/laya.md",
    "fails": true,
    "what": "MXFP4 weights (E2M1, a power-of-two scale per 32); FP8 activations",
-   "bytes": 410811316
+   "bytes": 410811316,
+   "file": "laya-mxfp4.d1q.safetensors"
   },
   "nvfp4": {
    "source": "docs/laya.md",
@@ -282,7 +283,7 @@
    "changed": 22,
    "speed": "23,402 tokens/s",
    "source": "docs/laya.md",
-   "note": "through float16, the default; native: 4 of 148 products over tolerance, 25,880 tokens/s"
+   "note": "through float16, the default"
   },
   {
    "build": "mxfp4",
@@ -296,7 +297,7 @@
    "changed": 55,
    "speed": "22,914 tokens/s",
    "source": "docs/laya.md",
-   "note": "through float16, the default; native: 3 of 148 products over tolerance, 25,285 tokens/s"
+   "note": "through float16, the default"
   },
   {
    "build": "w4a8",
@@ -320,6 +321,36 @@
    "p99": 0.437,
    "max": 0.67,
    "changed": 112,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0222,
+   "p99": 0.119,
+   "max": 0.182,
+   "changed": 32,
+   "speed": "25,880 tokens/s",
+   "note": "option fp8=native: 4 of 148 products over tolerance",
+   "option": "fp8=native",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0544,
+   "p99": 0.272,
+   "max": 0.837,
+   "changed": 62,
+   "speed": "25,285 tokens/s",
+   "note": "option fp8=native: 3 of 148 products over tolerance",
+   "option": "fp8=native",
    "source": "docs/laya.md"
   }
  ]

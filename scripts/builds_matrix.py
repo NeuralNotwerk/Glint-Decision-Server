@@ -68,19 +68,24 @@ def answers(d):
     return int(re.search(r"([\d,]+) answers", d["evaluation"])[1].replace(",", ""))
 
 
-def judged(d, row):
-    """How far a build is from float32: its run on the CPU backend, else the integer simulation, else a card's run."""
+def measured(d, row):
+    """Every distance of a build from float32 over the whole evaluation set: its runs on any backend, and the integer simulation."""
     runs = [r for r in d["runs"] if r["build"] == row and r["against"] == "float32" and r.get("mean") is not None]
-    return next((r for r in runs if r["column"] == "cpu"), d["builds"][row].get("simulation") or (runs[0] if runs else None))
+    return runs + ([d["builds"][row]["simulation"]] if d["builds"][row].get("simulation") else [])
+
+
+def worst(d, row):
+    """The worst of each figure over those runs, and the most answers changed; None without a run."""
+    runs = measured(d, row)
+    return {k: max(r[k] for r in runs if r.get(k) is not None) for k in ("mean", "p99", "max", "changed")} if runs else None
 
 
 def left_out(d, row):
-    """The owner's line: a build that changes 10% of the answers or more is not published. Its figure, or None."""
-    j = judged(d, row)
-    if not j or j.get("changed") is None:
+    """The owner's line: a build is published when any run changes fewer than 10% of the answers. The words for one that is not, or None."""
+    counts, of = [r["changed"] for r in measured(d, row) if r.get("changed") is not None], answers(d)
+    if not counts or min(counts) / of < 0.10:
         return None
-    of = j.get("answers") or answers(d)
-    return f"not included: {j['changed']} of {of:,} changed ({100 * j['changed'] / of:.1f}%)" if j["changed"] / of >= 0.10 else None
+    return f"not included: {max(counts)} of {of:,} changed on the worst run ({100 * max(counts) / of:.1f}%)"
 
 
 def outside(d, run):
@@ -116,7 +121,7 @@ def state(d, col, rows, kernel):
         where = f"[published](https://huggingface.co/{build['published']}), " if build.get("published") else "not published (licence), " if build.get("licence") else ""
         words[b] = where + word
         if left_out(d, b):
-            words[b] = left_out(d, b)[:-1] + f", mean {judged(d, b)['mean']:.3f}); " + ("runs here" if here else "not run here")
+            words[b] = left_out(d, b)[:-1] + f", mean {worst(d, b)['mean']:.3f}); " + ("runs here" if here else "not run here")
     if not words:
         return "not built"
     good = [b for b in built if "outside" not in words[b] and "not included" not in words[b]] or [b for b in built if "not included" not in words[b]] or built
@@ -202,24 +207,25 @@ def table(d):
 
 def files(d):
     """One row per file of the model's repository: what it is, how far from float32, and how it runs on each platform."""
-    out = ["| File | What it is | Size | Mean / 99th percentile / largest, decisions changed of " + f"{answers(d):,}" + " | " + " | ".join(COLUMNS.values()) + " |",
+    out = ["| File | What it is | Size | **Worst run**: mean / 99th percentile / largest, answers changed of " + f"{answers(d):,}" + " | " + " | ".join(COLUMNS.values()) + " |",
            "|---" * (len(COLUMNS) + 4) + "|"]
     for row in ROWS:
         b = d["builds"].get(row)
         if not b or not ("file" in b or left_out(d, row)):
             continue
-        judge = judged(d, row)
+        judge = worst(d, row)
         if left_out(d, row):
             out.append(f"| {left_out(d, row)} | {b.get('what', ROWS[row])} | - | {figures(judge)} | " + " | ".join("-" for _ in COLUMNS) + " |")
             continue
-        accuracy = f"{figures(judge)}{'; **outside our limits**' if b.get('fails') else ''}" if judge else "not judged against float32"
+        share = f" ({100 * judge['changed'] / answers(d):.1f}%)" if judge else ""
+        accuracy = f"{figures(judge)}{share}{'; **outside our limits**' if b.get('fails') else ''}" if judge else "not judged against float32"
         cells = []
         for c in COLUMNS:
             math, kernel = kernel_of(row, c)
             run = next((r for r in d["runs"] if r["build"] == row and r["column"] == c), None)
             how = "to float16" if c in ("vulkan-intel", "vulkan-nvidia") and row in FLOATS else "native" if math.strip("*").startswith("native") else math.strip("*")
             cells.append(f"{ {'clean': 'runs cleanly', 'slow': 'runs, slow', 'fails': 'runs', 'runs': 'runs, not judged'}[run['verdict']]}, {how}"
-                         + (f", {run['speed']}" if run.get("speed") else "") if run else "not offered yet" if kernel == NONE else f"untested, {how}")
+                         + (f", {run['speed']}" if run.get("speed") else "") + (f", {run['changed']} changed" if run["against"] == "float32" and run.get("changed") is not None else "") if run else "not offered yet" if kernel == NONE else f"untested, {how}")
         out.append(f"| `{b['file']}` | {b['what']} | {b['bytes'] / 1e9:.2f} GB | {accuracy} | " + " | ".join(cells) + " |")
     return "\n".join(out) + "\n"
 
