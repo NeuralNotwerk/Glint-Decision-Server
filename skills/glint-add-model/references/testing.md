@@ -122,6 +122,8 @@ float32 implementations may show on this file.
 - **A half-precision backend (SYCL, HIP, CUDA) has a floor of its own.** Disturb by 3e-4 (fp16
   rounding) at every norm and compare the card with that. Seen on SYCL, mean of card / control:
   lfm2 w8a8 0.0154 / 0.0159, w4a4 0.209 / 0.264, laya w8a8 0.0038 / 0.0037, w4a4 0.035 / 0.039.
+- Float builds have the same floor: laya's fixture in `mxfp4`, 565 answers, `gds` against the simulation mean 0.0055, 7.3% of decisions
+  changed; the simulation against itself with `GLINT_NOISE=1e-7` 0.0051 and 6.7%, with 1e-6 0.0077 and 8.5%. The products were within 1e-7.
 - A calibrated model has margins a random one lacks. The control explains a fixture; it never
   excuses a real build that misses its holds.
 

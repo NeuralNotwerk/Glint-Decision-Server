@@ -273,7 +273,7 @@ def install(q, groups, cfg, keep_codes=False, exact=False):
             c = torch.load(cache_path(ql.name, w, a))
             if first: alpha, first = c["alpha"], False
             assert c["alpha"] == alpha, f"inconsistent activation step in {gname}"
-            formats.install(ql, w, a, c, keep_codes)
+            formats.install(ql, w, a, c, keep_codes or exact)
             if exact and not formats.is_float(w): ql.codes, ql.scale, ql.qweight = c["codes"], c["scale"], None
 
 
