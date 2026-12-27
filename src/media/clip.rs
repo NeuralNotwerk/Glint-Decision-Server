@@ -44,7 +44,7 @@ impl Files {
     pub fn new(ffmpeg: PathBuf) -> Files {
         Files { ffmpeg, max_bytes: 32 << 20, max_seconds: 300.0, timeout: 60.0 }
     }
-    fn ffprobe(&self) -> PathBuf {
+    pub(super) fn ffprobe(&self) -> PathBuf {
         self.ffmpeg.with_file_name("ffprobe")
     }
     /// Whether both programs are there to run; said once at startup.
@@ -61,13 +61,13 @@ impl Files {
 /// The file FFmpeg reads: the caller's bytes in a private folder that goes
 /// with the clip, or a file under the server's media folder.
 #[derive(Debug)]
-enum Source {
+pub(super) enum Source {
     Temp(PathBuf),
     Path(PathBuf),
 }
 
 impl Source {
-    fn path(&self) -> PathBuf {
+    pub(super) fn path(&self) -> PathBuf {
         match self {
             Source::Temp(dir) => dir.join("clip"),
             Source::Path(p) => p.clone(),
@@ -113,7 +113,7 @@ pub fn container(head: &[u8]) -> Option<&'static str> {
 /// Run a program to its end within `timeout`, with nothing inherited:
 /// its standard output, at most `cap` bytes. None when it failed, ran over
 /// the time, or wrote more than `cap`.
-fn run(program: &Path, args: &[String], cwd: &Path, timeout: f64, cap: usize) -> Option<Vec<u8>> {
+pub(super) fn run(program: &Path, args: &[String], cwd: &Path, timeout: f64, cap: usize) -> Option<Vec<u8>> {
     let mut child = Command::new(program)
         .args(args)
         .env_clear()
@@ -162,7 +162,7 @@ fn run(program: &Path, args: &[String], cwd: &Path, timeout: f64, cap: usize) ->
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// A new folder only this user can enter, for one clip.
-fn private_dir() -> std::io::Result<PathBuf> {
+pub(super) fn private_dir() -> std::io::Result<PathBuf> {
     use std::os::unix::fs::DirBuilderExt;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     let name = format!("gds-clip-{}-{}-{nanos:09}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed));

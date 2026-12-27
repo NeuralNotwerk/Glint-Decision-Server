@@ -146,6 +146,45 @@ pub fn has_section(st: &SafeTensors) -> bool {
     st.entries.keys().any(|k| k.starts_with("vision."))
 }
 
+/// Tensors of one input stacked by rows into one weight on the device: a copy
+/// of the file's bytes, in the file's precision.
+pub(super) fn float(dev: &Device, st: &SafeTensors, names: &[String], rows: usize, cols: usize) -> Result<Tensor> {
+    let mut code = None;
+    let mut bytes: Vec<u8> = Vec::new();
+    for name in names {
+        let (c, b) = raw(st, name)?;
+        if code.is_some_and(|k| k != c) {
+            bail!("{names:?} differ in precision; cannot stack them");
+        }
+        code = Some(c);
+        bytes.extend_from_slice(b);
+    }
+    let code = code.ok_or_else(|| anyhow!("no tensor named"))?;
+    let width = if code == DTYPE_F32 { 4 } else { 2 };
+    if bytes.len() != rows * cols * width {
+        bail!("{names:?}: {} values, expected {rows} x {cols}", bytes.len() / width);
+    }
+    dev.tensor(code, &bytes, rows, cols)
+}
+
+/// A float tensor's type for the backend and its bytes.
+pub(super) fn raw<'a>(st: &'a SafeTensors, name: &str) -> Result<(u32, &'a [u8])> {
+    let dtype = st.entry(name)?.dtype.clone();
+    let code = match dtype.as_str() {
+        "BF16" => DTYPE_BF16,
+        "F32" => DTYPE_F32,
+        other => bail!("{name}: float tensors are BF16 or F32, not {other}"),
+    };
+    Ok((code, st.bytes(name, &dtype)?.0))
+}
+
+/// A buffer of a media encoder: float32 where the backend has them. In float16
+/// buffers the features land 1e-3 to 9e-3 from the float model
+/// (docs/multimodal.md, section 9).
+pub(super) fn buffer(dev: &Device, rows: usize, cols: usize) -> Result<Buffer> {
+    if dev.caps()?.float_bits < 32 && dev.features()?.flags & FEATURE_BUFFER_F32 != 0 { dev.buffer_f32(rows, cols) } else { dev.buffer(rows, cols) }
+}
+
 impl Tower {
     /// Upload the vision section of `st` (the model file, or a file holding only the section).
     pub fn load(dev: &Device, st: &SafeTensors, spec: TowerSpec) -> Result<Tower> {
@@ -159,29 +198,7 @@ impl Tower {
             Ok(key.trim_end_matches(tail).to_string())
         };
         let (tower, projector) = (find("vision_tower.patchifier.weight")? + "vision_tower.", find("multi_modal_projector.linear_1.weight")? + "multi_modal_projector.");
-        // Tensors of one input stacked by rows into one weight: a copy of the
-        // file's bytes, in the file's precision.
-        let float = |names: &[String], rows: usize, cols: usize| -> Result<Tensor> {
-            let mut dtype = String::new();
-            let mut bytes: Vec<u8> = Vec::new();
-            for name in names {
-                let e = st.entry(name)?;
-                if !dtype.is_empty() && dtype != e.dtype {
-                    bail!("{names:?} differ in precision; cannot stack them");
-                }
-                dtype = e.dtype.clone();
-                bytes.extend_from_slice(st.bytes(name, &dtype)?.0);
-            }
-            let (code, width) = match dtype.as_str() {
-                "BF16" => (DTYPE_BF16, 2),
-                "F32" => (DTYPE_F32, 4),
-                other => bail!("{names:?}: float tensors are BF16 or F32, not {other}"),
-            };
-            if bytes.len() != rows * cols * width {
-                bail!("{names:?}: {} values, expected {rows} x {cols}", bytes.len() / width);
-            }
-            dev.tensor(code, &bytes, rows, cols)
-        };
+        let float = |names: &[String], rows: usize, cols: usize| float(dev, st, names, rows, cols);
         let t = |name: &str, rows: usize, cols: usize| float(&[format!("{tower}{name}")], rows, cols);
         let p = |name: &str, rows: usize, cols: usize| float(&[format!("{projector}{name}")], rows, cols);
         let (d, inter, hd) = (spec.hidden, spec.intermediate, spec.head_dim);
@@ -329,7 +346,7 @@ impl Tower {
         Ok(out)
     }
 
-    /// Every frame of a request's media, in order: the features [tokens, out] that replace the placeholder tokens.
+    /// Every frame of a picture or video, in order: the features [tokens, out] that replace the placeholder tokens.
     pub fn features<'a>(&self, frames: impl Iterator<Item = &'a Frame> + Clone, cancel: Option<&AtomicBool>) -> Result<Buffer> {
         let block = self.spec.merge * self.spec.merge;
         let total: usize = frames.clone().map(|f| f.grid_h * f.grid_w / block).sum();
