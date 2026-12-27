@@ -1,0 +1,81 @@
+"""Every number format of one release, from the statistics its calibration pass kept: solve, pack, check, judge.
+
+  every_format.py FAMILY SETTINGS.json [BUILD ...]        no BUILD: every one of BUILDS
+
+FAMILY: a folder of calib/ ("d1": calib/ itself). SETTINGS.json, kept outside the repository, says where things are:
+
+    python       the interpreter that has the family's packages           env      the variables its scripts read (DQ_WORK, LQ_BUNDLE ...)
+    work         the scripts' work folder: stats/ is in it, or linked     release  the release's folder, for the tokenizer
+    requests     the evaluation set (JSON lines)                          reference its float32 answers
+    sample       a few of its requests, for the simulation (optional)     gds, backend_dir, threads (8), keep_free_gb (60)
+    builds       {name: configuration} added to, or in place of, BUILDS   gds_family  the name `gds check --family` takes (FAMILY)
+
+Per build: build.py for each pair the configuration names (GPTQ: codes, row scales and block scales; a finished matrix is
+kept, so a stopped run goes on where it was), pack.py, golden.py, `gds check` on the CPU backend at stages, blocks and
+graph, the simulation on the sample against gds, and the whole evaluation set against float32. One line a build goes to
+WORK/every_format.jsonl: exact or not, the figures, the verdict. Figures outside the limits are a result to publish with
+the file; products that are not right are a bug, and the only thing that makes this script fail."""
+import datetime, json, os, re, subprocess, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+E = "e4m3"
+BUILDS = {
+    "w8a8": {"default": [8, 8]}, "w4a8": {"default": [4, 8]}, "w4a4": {"default": [4, 4]},
+    "w8a4-mix": {"default": [8, 8], "overrides": [["ffn_mid$", [4, 4]]]},
+    "fp8": {"default": ["fp8", E]}, "mxfp8": {"default": ["mxfp8", E]}, "mxfp4": {"default": ["mxfp4", E]},
+    "mxfp4-fp8": {"default": ["fp8", E], "overrides": [["ffn_mid$", ["mxfp4", E]]]},
+    "nvfp4": {"default": ["nvfp4", "nvfp4"]}}
+
+family, cfg = sys.argv[1], json.load(open(sys.argv[2])); builds = {**BUILDS, **cfg.get("builds", {})}; names = sys.argv[3:] or list(builds)
+work, n = cfg["work"], str(cfg.get("threads", 8)); folder = HERE if family == "d1" else os.path.join(HERE, family)
+env = {**os.environ, **{f"{k}_NUM_THREADS": n for k in ("OMP", "MKL")}, "DQ_THREADS": n, "D1_THREADS": n, "GOMP_SPINCOUNT": "0", "OMP_WAIT_POLICY": "passive",
+       "CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": "", "HF_HUB_OFFLINE": "1", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONWARNINGS": "ignore", **cfg["env"]}
+for d in ("builds/cache", "out", "logs"): os.makedirs(os.path.join(work, d), exist_ok=True)
+path = lambda *p: os.path.join(work, *p)
+
+def free(): return next(int(l.split()[1]) for l in open("/proc/meminfo") if l.startswith("MemAvailable")) / 2 ** 20
+
+def run(log, args, ok=(0,)):
+    with open(path("logs", log), "w") as f: rc = subprocess.run([str(a) for a in args], env=env, stdout=f, stderr=subprocess.STDOUT, cwd=work).returncode
+    text = open(path("logs", log)).read()
+    if rc not in ok: sys.exit(f"{log}: exit {rc}\n" + "\n".join(text.splitlines()[-5:]))
+    return rc, text
+
+def script(log, name, *args):
+    own = os.path.join(folder, name + ".py"); return run(log, [cfg["python"], own, *args] if os.path.exists(own) else [cfg["python"], os.path.join(folder, "run.py"), name, *args])
+
+def compared(text):
+    m = re.search(r"compared (\d+) answers of (\d+) requests: mean ([\d.]+)\s+p99 ([\d.]+)\s+max ([\d.]+)", text); c = re.search(r"decisions changed: (\d+) of", text)
+    return m and {"answers": int(m[1]), "requests": int(m[2]), "mean": float(m[3]), "p99": float(m[4]), "max": float(m[5]), "changed": int(c[1])}
+
+rows = [json.loads(l) for l in open(cfg["requests"])]
+# the golden request: the shortest that asks more than one question
+gold = min((r for r in rows if len(r["request"]["questions"]) > 1), key=lambda r: (len(json.dumps(r["request"])), r["id"]))["id"]
+configs = path("configs.json"); old = json.load(open(configs)) if os.path.exists(configs) else {}
+for p in (configs, path("configs_final.json")): json.dump({**old, **{b: builds[b] for b in names}}, open(p, "w"), indent=1)
+wrong = []
+for b in names:
+    need = cfg.get("keep_free_gb", 60) + 15
+    if free() < need: sys.exit(f"{b}: {free():.0f} GB of memory available, {need} wanted")
+    c = builds[b]; pairs = sorted({tuple(map(str, p)) for p in [c["default"]] + [o[1] for o in c.get("overrides", [])]}); start = datetime.datetime.now()
+    for w, a in pairs: script(f"{b}.build.{w}.{a}", "build", n, w, a)
+    script(f"{b}.pack", "pack", *([n] if family == "strands" else []), configs, b)
+    if family == "d1":
+        dev = path("dev.jsonl")
+        with open(dev, "w") as f: f.writelines(json.dumps(r) + "\n" for r in rows)
+        script(f"{b}.golden", "golden", b, [r["id"] for r in rows].index(gold))
+    else: script(f"{b}.golden", "golden", configs, b, cfg["requests"], gold)
+    model = [p for p in os.listdir(path("builds")) if p.endswith(f"-{b}.d1q.safetensors")]; assert len(model) == 1, model
+    model = path("builds", model[0])
+    gds = [cfg["gds"], "check", "--family", cfg.get("gds_family", family), "--release", cfg["release"], "--backend", "cpu", "--backend-dir", cfg["backend_dir"],
+           "--backend-opt", f"threads={n}", "--model", model]
+    right = all([run(f"{b}.gds.{l}", gds + ["--golden", path("builds", f"golden.{b}.safetensors"), "--level", l], ok=range(-20, 256))[0] == 0 for l in ("stages", "blocks", "graph")])
+    out = {"build": b, "config": c, "file": model, "bytes": os.path.getsize(model), "products_right": right}
+    if cfg.get("sample"):
+        stem = os.path.basename(cfg["sample"]).rsplit(".", 1)[0]; script(f"{b}.evalq", "evalq", n, cfg["sample"], configs, b)
+        out["against_simulation"] = compared(run(f"{b}.gds.sample", gds + ["--requests", cfg["sample"], "--expect", path("out", f"{stem}.{b}.jsonl")], ok=range(-20, 256))[1])
+    rc, text = run(f"{b}.gds.judge", gds + ["--requests", cfg["requests"], "--expect", cfg["reference"], "--out", path("out", f"eval.gds-cpu.{b}.jsonl")], ok=range(-20, 256))
+    out["against_float32"] = compared(text); out["within_limits"] = rc == 0; out["minutes"] = round((datetime.datetime.now() - start).total_seconds() / 60, 1)
+    if not right or not out["against_float32"]: wrong.append(b)
+    with open(path("every_format.jsonl"), "a") as f: f.write(json.dumps(out) + "\n")
+    print(json.dumps({k: v for k, v in out.items() if k not in ("config", "file")}), flush=True)
+if wrong: sys.exit("not right, do not publish: " + ", ".join(wrong))
