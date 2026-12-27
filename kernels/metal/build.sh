@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build the Metal backend: target/backends/libglint_metal.dylib (or OUT=<dir>).
-#   kernels/metal/build.sh [bench]        bench: also build/bench_ops, the timing program
+#   kernels/metal/build.sh [bench]        bench: also build/bench_stack, the timing program
 # Needs macOS on Apple silicon and Apple's command-line tools; no Xcode. The shaders go into the library as
 # text and are compiled by the system when a device is opened.
 set -euo pipefail
@@ -21,5 +21,5 @@ CXXINC="$(xcrun --show-sdk-path)/usr/include/c++/v1"
 FLAGS=(-std=c++17 -O2 -fobjc-arc -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-return-type-c-linkage -nostdinc++ -isystem "$CXXINC" -mmacosx-version-min=14.0)
 c++ "${FLAGS[@]}" -dynamiclib -install_name @rpath/libglint_metal.dylib glint_metal.mm -o "$OUT/libglint_metal.dylib" -framework Metal -framework Foundation
 if [ "${1:-}" = bench ]; then
-    c++ "${FLAGS[@]}" tests/bench_ops.mm -o build/bench_ops -framework Foundation
+    c++ -std=c++17 -O2 -Wall -Wextra -nostdinc++ -isystem "$CXXINC" tests/bench_stack.cpp -o build/bench_stack
 fi
