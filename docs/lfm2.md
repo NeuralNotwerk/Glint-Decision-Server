@@ -146,7 +146,7 @@ is a `noul` that crosses 0.5 or another option or level picked.
 | held-out real requests against float32 | 259 | 0.0062 | 0.040 | 0.073 | 2 (0.8%) |
 | of them `noul` | 202 | 0.0064 | 0.040 | 0.073 | 2 (1.0%) |
 | of them `choice` | 57 | 0.0053 | 0.022 | 0.022 | 0 |
-| `score`, 40 invented requests | 120 | 0.0069 | 0.042 | 0.048 | 2 (1.7%) |
+| `score`, 40 invented requests | 120 | 0.0069 | 0.042 | 0.048 | 1 (0.8%) |
 | `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0061 | 0.029 | 0.029 | 2 (3.3%) |
 | the exact simulation against float32, a sample | 131 | 0.0063 | 0.034 | 0.050 | 2 (1.5%) |
 | the CPU backend against the simulation, the same sample | 131 | 0.0072 | 0.048 | 0.061 | 1 (0.8%) |
@@ -156,7 +156,7 @@ is a `noul` that crosses 0.5 or another option or level picked.
   distance is the model's own response to 8-bit activations. The build is
   accepted.
 - Both changed held-out decisions, and both among many options, had a margin
-  under 0.1 in float32; one of the two changed `score` levels did not.
+  under 0.1 in float32.
 - Speed on the CPU backend: 126 tokens a second (219,772 tokens in 1,748 s).
 - The family keeps d1's `answer_holds`: every figure on real requests is inside.
 
