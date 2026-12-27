@@ -21,9 +21,9 @@
 //! sequence, and how the final hidden state is read.
 
 use crate::backend::{
-    AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
-    BLOCK_GDN, DTYPE_BF16, DTYPE_F16, DTYPE_F32, FEATURE_BRANCH, FEATURE_FULL_ATTENTION, FEATURE_GRAPH_POINTER, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE,
-    OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_MASK_BRANCH, OP_POINTER_HEAD,
+    AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, HeadNorm, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
+    BLOCK_GDN, DTYPE_BF16, DTYPE_F16, DTYPE_F32, FEATURE_BRANCH, FEATURE_FULL_ATTENTION, FEATURE_GRAPH_POINTER, FEATURE_GRAPH_POINTER_LAYERNORM, FEATURE_GRAPH_TAPS, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE,
+    OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_LAYERNORM, OP_MASK_BRANCH, OP_POINTER_HEAD,
 };
 use crate::d1q::{Manifest, SafeTensors};
 use crate::family::load::{CodesPool, Loader};
@@ -162,9 +162,17 @@ struct Head {
     wk: Tensor,
     bk: Tensor,
     scale: f32,
+    /// A layer norm (weight, bias) in front of the two linears (`ReadOut::Pointer { norm: true }`).
+    norm: Option<(Tensor, Tensor)>,
 }
 
+/// torch.nn.LayerNorm's default, which the heads with a layer norm keep.
+const HEAD_NORM_EPS: f32 = 1e-5;
+
 impl Head {
+    fn norm(&self) -> Option<HeadNorm<'_>> {
+        self.norm.as_ref().map(|(weight, bias)| HeadNorm { weight, bias, eps: HEAD_NORM_EPS })
+    }
     fn pointer(&self) -> Pointer<'_> {
         Pointer { wq: &self.wq, bq: &self.bq, wk: &self.wk, bk: &self.bk, scale: self.scale }
     }
@@ -173,8 +181,9 @@ impl Head {
 /// What reads the final hidden states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadOut {
-    /// A pointer head (the file's `pointer.*` tensors): option rows against a decide row.
-    Pointer,
+    /// A pointer head (the file's `pointer.*` tensors): option rows against a decide row, `norm` = behind a layer norm
+    /// of its own (`pointer.norm.*`).
+    Pointer { norm: bool },
     /// Logits of chosen vocabulary rows, the embedding being the head (`tie_word_embeddings`).
     Vocabulary,
     /// Logits of chosen rows of a separate head of this many rows (the file's `lm_head.weight`).
@@ -192,6 +201,9 @@ pub struct Use {
     /// Run a request as one branched sequence when the backend can.
     pub branch: bool,
     pub read: ReadOut,
+    /// The hidden state is read as well after each of these numbers of layers, ascending from 1
+    /// (`Model::forward_tapped`). Usually none.
+    pub taps: Vec<usize>,
 }
 
 /// What one pass reads.
@@ -240,16 +252,29 @@ impl Drop for Model {
 /// What a level needs of a backend beyond feature level 1. Reading rows of
 /// the embedding (`glint_head`, `glint_graph_run`) is feature level 1.
 fn needs(level: Level, uses: &Use) -> Features {
-    let pointer = uses.read == ReadOut::Pointer;
+    let (pointer, norm) = match uses.read {
+        ReadOut::Pointer { norm } => (true, norm),
+        _ => (false, false),
+    };
     let when = |yes: bool, bit: u64| if yes { bit } else { 0 };
     let kinds = (1 << BLOCK_GDN) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
     let blocks = FEATURE_PRENORM | when(uses.full_attention, FEATURE_FULL_ATTENTION);
-    let head = when(pointer, OP_POINTER_HEAD);
+    let head = when(pointer, OP_POINTER_HEAD) | when(norm, OP_LAYERNORM);
     match level {
         Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | head, block_kinds: 0, flags: 0 },
         Level::Blocks => Features { level: 2, ops: head, block_kinds: kinds, flags: blocks },
-        Level::Graph => Features { level: 2, ops: 0, block_kinds: kinds, flags: blocks | when(pointer, FEATURE_GRAPH_POINTER) },
+        Level::Graph => Features { level: 2, ops: 0, block_kinds: kinds, flags: blocks | when(pointer, FEATURE_GRAPH_POINTER) | when(norm, FEATURE_GRAPH_POINTER_LAYERNORM) | when(!uses.taps.is_empty(), FEATURE_GRAPH_TAPS) },
     }
+}
+
+/// The rows `Model::pass` kept, appended to `out`.
+fn read_all(kept: &[Buffer], out: Option<&mut Vec<f32>>) -> Result<()> {
+    if let Some(out) = out {
+        for b in kept {
+            out.extend(b.read(0, b.rows)?);
+        }
+    }
+    Ok(())
 }
 
 /// The embedding and a separate head as one table: head row `i` is at `vocab + i`.
@@ -279,6 +304,12 @@ impl Model {
     pub fn load(dev: &Device, st: &SafeTensors, spec: Spec, level: Option<Level>, uses: Use) -> Result<Model> {
         if uses.full_attention && uses.branch {
             bail!("full attention reads one chain at a time, not a branched sequence");
+        }
+        if !uses.taps.windows(2).all(|w| w[0] < w[1]) || uses.taps.first() == Some(&0) || uses.taps.last().is_some_and(|l| *l > spec.layer_types.len()) {
+            bail!("the hidden state after layers {:?} of {}", uses.taps, spec.layer_types.len());
+        }
+        if !uses.taps.is_empty() && matches!(uses.read, ReadOut::Pointer { .. }) {
+            bail!("the hidden state between layers is read beside vocabulary logits, not beside a pointer head");
         }
         let manifest = Manifest::from_file(st)?;
         let caps = dev.caps()?;
@@ -317,7 +348,11 @@ impl Model {
             _ => ld.float("embed_tokens.weight", spec.vocab, d)?,
         };
         let final_norm = ld.float("norm.weight", 1, d)?;
-        let head = if uses.read == ReadOut::Pointer {
+        let head = if let ReadOut::Pointer { norm } = uses.read {
+            // a file of the other kind would load and answer wrongly
+            if st.has("float.pointer.norm.weight") != norm {
+                bail!("the file has {} layer norm in front of its pointer head, and {} has {}", if norm { "no" } else { "a" }, uses.who, if norm { "one" } else { "none" });
+            }
             let dp = st.entry("float.pointer.q.weight")?.shape.first().copied().unwrap_or(0);
             if dp == 0 {
                 bail!("float.pointer.q.weight: no rows");
@@ -328,6 +363,7 @@ impl Model {
                 wk: ld.float("pointer.k.weight", dp, d)?,
                 bk: ld.float("pointer.k.bias", 1, dp)?,
                 scale: 1.0 / (dp as f32).sqrt(),
+                norm: if norm { Some((ld.float("pointer.norm.weight", 1, d)?, ld.float("pointer.norm.bias", 1, d)?)) } else { None },
             })
         } else {
             None
@@ -443,7 +479,7 @@ impl Model {
             }
             if level == Level::Graph {
                 graph = Some(match &head {
-                    Some(h) => dev.graph_pointer(&blocks, &embed, &final_norm, eps, &h.pointer())?,
+                    Some(h) => dev.graph_pointer(&blocks, &embed, &final_norm, eps, h.norm(), &h.pointer())?,
                     None => dev.graph(&blocks, &embed, &final_norm, eps)?,
                 });
             }
@@ -515,6 +551,28 @@ impl Model {
         read: &[i32],
         ask: Ask,
         cancel: Option<&AtomicBool>,
+        trace: Option<Trace>,
+    ) -> Result<Vec<f32>> {
+        self.pass(ids, branches, read, ask, None, cancel, trace)
+    }
+
+    /// One chain, read at its last row: the logits of the head's rows `head`, and that row's hidden state as it is
+    /// after each of `Use::taps` layers (before any norm), one depth after another.
+    pub fn forward_tapped(&self, ids: &[i32], head: &[i32], cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<(Vec<f32>, Vec<f32>)> {
+        let mut tapped = Vec::with_capacity(self.uses.taps.len() * self.spec.hidden);
+        let logits = self.pass(ids, None, &[ids.len() as i32 - 1], Ask::Head(head), Some(&mut tapped), cancel, trace)?;
+        Ok((logits, tapped))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pass(
+        &self,
+        ids: &[i32],
+        branches: Option<(usize, &[i32])>,
+        read: &[i32],
+        ask: Ask,
+        tapped: Option<&mut Vec<f32>>,
+        cancel: Option<&AtomicBool>,
         mut trace: Option<Trace>,
     ) -> Result<Vec<f32>> {
         let (dev, s, t) = (&self.dev, &self.spec, ids.len());
@@ -526,7 +584,7 @@ impl Model {
         }
         // the rows of `embed` to score: a separate head's follow the vocabulary's
         let head_rows: Vec<i32> = match (self.uses.read, ask) {
-            (ReadOut::Pointer, Ask::Options(_)) => Vec::new(),
+            (ReadOut::Pointer { .. }, Ask::Options(_)) => Vec::new(),
             (ReadOut::Vocabulary | ReadOut::Classes(_), Ask::Head(rows)) => {
                 let (first, n) = if let ReadOut::Classes(n) = self.uses.read { (s.vocab, n) } else { (0, s.vocab) };
                 if let Some(bad) = rows.iter().find(|r| **r < 0 || **r as usize >= n) {
@@ -555,6 +613,12 @@ impl Model {
         if let Some(graph) = &self.graph {
             return match ask {
                 Ask::Options(counts) => dev.graph_run_pointer(graph, ids, rows, read, counts),
+                Ask::Head(_) if tapped.is_some() => {
+                    let after: Vec<u32> = self.uses.taps.iter().map(|l| 2 * *l as u32).collect(); // two blocks a layer
+                    let (logits, hidden) = dev.graph_run_taps(graph, ids, read, &head_rows, &after, read)?;
+                    tapped.into_iter().for_each(|t| t.extend(&hidden));
+                    Ok(logits)
+                }
                 Ask::Head(_) => {
                     let (state_len, group) = branches.unwrap_or((t, &whole));
                     dev.graph_run(graph, ids, state_len, group, read, &head_rows)
@@ -570,21 +634,42 @@ impl Model {
         let (d, eps) = (s.hidden, s.norm_eps);
         let h = dev.buffer(t, d)?;
         dev.embed(&self.embed, ids, &h)?;
+        // the rows read, kept on the device until the pass is over
+        let mut kept: Vec<Buffer> = Vec::new();
+        let taps: &[usize] = if tapped.is_some() { &self.uses.taps } else { &[] };
+        let mut tap = |layers_run: usize, h: &Buffer| -> Result<()> {
+            if taps.contains(&layers_run) {
+                let rows = dev.buffer(read.len(), d)?;
+                dev.gather(h, read, &rows)?;
+                kept.push(rows);
+            }
+            Ok(())
+        };
         let finish = |h: &Buffer| -> Result<Vec<f32>> {
             let picked = dev.buffer(read.len(), d)?;
             dev.gather(h, read, &picked)?;
             dev.rmsnorm(&picked, &self.final_norm, eps, None, &picked)?;
             match (ask, &self.head) {
-                (Ask::Options(counts), Some(head)) => dev.pointer_head(&picked, &head.pointer(), counts),
+                (Ask::Options(counts), Some(head)) => {
+                    if let Some(n) = head.norm() {
+                        dev.layernorm(&picked, n.weight, n.bias, n.eps, &picked)?;
+                    }
+                    dev.pointer_head(&picked, &head.pointer(), counts)
+                }
                 _ => dev.head(&picked, &self.embed, &head_rows),
             }
         };
         if self.level == Level::Blocks {
-            for block in &self.blocks {
+            for (i, block) in self.blocks.iter().enumerate() {
                 check()?;
                 dev.block_run_rows(block, rows, &h)?;
+                if i % 2 == 1 {
+                    tap(i / 2 + 1, &h)?;
+                }
             }
-            return finish(&h);
+            let logits = finish(&h)?;
+            read_all(&kept, tapped)?;
+            return Ok(logits);
         }
 
         // only attention tells a full chain from a causal one
@@ -614,7 +699,7 @@ impl Model {
             Rows::Branched { state_len, group } => Mask::Branch { state_len, group },
         };
         let mut pool = CodesPool::new(dev, t);
-        for layer in &self.layers {
+        for (i, layer) in self.layers.iter().enumerate() {
             check()?;
             dev.rmsnorm(&h, &layer.mixer_norm, eps, None, &n)?;
             match &layer.mixer {
@@ -662,8 +747,11 @@ impl Model {
             let c = pool.quantize(&ffn_mid, &self.quants[layer.q_ffn_mid], &mut trace)?;
             dev.gemm(c, &self.weights[layer.w_down], &y)?;
             dev.add(&h, &y, &h)?;
+            tap(i + 1, &h)?;
         }
         check()?;
-        finish(&h)
+        let logits = finish(&h)?;
+        read_all(&kept, tapped)?;
+        Ok(logits)
     }
 }

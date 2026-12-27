@@ -6,7 +6,7 @@ run = lambda m: m.system_one(r["request"]["state"], r["request"]["questions"])["
 with torch.inference_mode():
     m = d1q.load(int(sys.argv[1])); a = run(m); del m
     m = d1q.load(int(sys.argv[1])); q, groups = d1q.wrap(m)
-    for g in groups.values(): g.mode = "quant"      # no bits, no qweight: rotated float path
+    for g in groups.values(): g.mode = "rotated"    # the float weight on the rotated input
     b = run(m)
     for g in groups.values(): g.mode = "collect"; g._last = None
     c = run(m)

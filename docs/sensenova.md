@@ -91,6 +91,13 @@ infinity (`1e400`) is refused, as the release refuses it. The host parses JSON
 numbers with their digits kept (`serde_json`'s `arbitrary_precision`) for this;
 `src/pyjson.rs` has the cases, each checked against CPython.
 
+The release's `tokenizer.json` keeps combining marks inside a word, and the
+transformers version it pins (5.13.1) ignores that, so its tokens for Hindi or
+Thai text are not the file's. The first version of this family followed the
+file and gave other tokens there; `gds` now follows the pinned version
+(`docs/qwen35.md`), and 19 of 19 edge requests, one Hindi and one Thai among
+them, and the 204 real ones match the release's processor under 5.13.1.
+
 ## The trunk
 
 The release constructs `Qwen3_5Model` with `is_causal=False` and
@@ -220,9 +227,8 @@ old one incomplete before it starts.
 
 The reference model is the release's own `DecisionModel` in float32 (the
 checkpoint's bfloat16 values are exact in float32), run with transformers 5.7.0
-and torch 2.11.0; the release pins transformers 5.13.1, which was not
-installed. The release's token ids, compared by `gds tokens --expect`, come
-from the same environment.
+and torch 2.11.0; the release pins transformers 5.13.1, whose modeling code was
+not used for it. The release's token ids were compared under both versions.
 
 The evaluation requests share no request and no state with the calibration
 file. The same token cost applies, so the held-out set was also selected by a
@@ -331,8 +337,8 @@ deployed anywhere.
   quality heads are not ported.
 - **The `decisive` profile** and the release's other answer profiles. `gds`
   serves the release's default (`raw`).
-- **The release's pinned transformers (5.13.1)** was not installed; the
-  reference ran on 5.7.0.
+- **The release's pinned transformers (5.13.1)** gave the reference tokens; the
+  reference answers ran on 5.7.0.
 - **The full evaluation set.** The 106 requests are a rule-selected part of
   639 held-out requests. The Python simulation covered 10 requests.
 - **`score` on real requests and on cards**, as said above.

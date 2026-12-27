@@ -11,5 +11,6 @@ pub mod family;
 pub mod media;
 pub mod model;
 pub mod pyjson;
+pub mod pyrepr;
 pub mod readout;
 pub mod server;

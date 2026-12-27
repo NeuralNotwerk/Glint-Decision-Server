@@ -248,20 +248,6 @@ pub fn float_repr(f: f64) -> String {
     out
 }
 
-/// `str(value)` for the scalars a question's criteria may hold.
-pub fn py_str(v: &Value) -> String {
-    match v {
-        Value::Null => "None".into(),
-        Value::Bool(true) => "True".into(),
-        Value::Bool(false) => "False".into(),
-        Value::String(s) => s.clone(),
-        // json.dumps writes `Infinity` where str() gives `inf`
-        Value::Number(n) if is_non_finite(n) => if n.to_string().starts_with('-') { "-inf" } else { "inf" }.into(),
-        Value::Number(n) => number(n),
-        other => other.to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,9 +309,7 @@ mod tests {
             let v: Value = serde_json::from_str(text).unwrap();
             assert_eq!(dumps_compact(&v), want, "{text}");
             assert_eq!(dumps_indent2(&v), want, "{text}");
-            if want != "Infinity" && want != "-Infinity" {
-                assert_eq!(py_str(&v), want, "str of {text}");
-            }
+            assert_eq!(crate::pyrepr::py_str(&v), want.replace("Infinity", "inf"), "str of {text}");
             assert_eq!(is_non_finite(v.as_number().unwrap()), want.ends_with("Infinity"), "{text}");
         }
         // inside a state, where the release's json.dumps writes them
@@ -364,15 +348,4 @@ mod tests {
         assert_eq!(dumps_indent2(&v), "{\n  \"z\": 1,\n  \"a\": 2,\n  \"m\": 3\n}");
     }
 
-    #[test]
-    fn scalars_as_str() {
-        assert_eq!(py_str(&json!(null)), "None");
-        assert_eq!(py_str(&json!(true)), "True");
-        assert_eq!(py_str(&json!("x")), "x");
-        assert_eq!(py_str(&json!(3)), "3");
-        assert_eq!(py_str(&json!(0.5)), "0.5");
-        for (text, want) in [("1e400", "inf"), ("-1e400", "-inf")] {
-            assert_eq!(py_str(&serde_json::from_str(text).unwrap()), want);
-        }
-    }
 }

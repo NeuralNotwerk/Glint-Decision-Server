@@ -101,7 +101,7 @@ impl Decision {
 
 /// The trunk as this family uses it: one chain a question, read by a head of its own.
 pub fn uses(full_attention: bool) -> Use {
-    Use { who: "the d3 family (Qwen3.5 trunk read by a code matrix)", full_attention, branch: false, read: ReadOut::Classes(prompt::MAX_OPTIONS) }
+    Use { who: "the d3 family (Qwen3.5 trunk read by a code matrix)", full_attention, branch: false, read: ReadOut::Classes(prompt::MAX_OPTIONS), taps: Vec::new() }
 }
 
 impl Family for D3 {
@@ -138,7 +138,7 @@ impl D3Text {
         spec(&arch)?;
         let decision = Decision::from_config(&arch)?;
         // the release pins transformers 5.17.0, whose tokenizer is not `tokenizer.json` as it stands
-        let tok = Tokenizer::load(src.release, &["tokenizer.json"])?.split_as_transformers_5()?.with_added_tokens(&src.read("tokenizer_config.json")?)?;
+        let tok = Tokenizer::load(src.release, &["tokenizer.json"])?.split_as_qwen2()?.with_added_tokens(&src.read("tokenizer_config.json")?)?;
         // the release's `answer_codes` check: every code is one token, the one its head row was trained for
         for (code, id) in decision.codes.iter().zip(&decision.token_ids) {
             if tok.encode(code)? != [*id] {

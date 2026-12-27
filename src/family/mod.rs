@@ -33,6 +33,18 @@
 //!    logits of the option labels, a score one yes/no row a level). It needs
 //!    of feature level 2 what decider4b needs, without the pointer head;
 //!    `docs/decider.md` has the model.
+//!  - `intern` (internlm/Intern-Decision-4B and its 2B and 0.8B siblings: the
+//!    same trunk, one causal pass over all questions, answers read from the
+//!    vocabulary logits before each field of a JSON skeleton).
+//!    `docs/intern.md`.
+//!  - `strands` (StrandsAgents/strands-decider-2B-hobson-v21 and the other
+//!    Qwen3.5 releases of that series: the pointer head of `decider4b` with a
+//!    layer norm in front, and a prompt and temperatures of their own).
+//!    `docs/strands.md`.
+//!  - `h2o` (h2oai/h2o-lightning-4b: the trunk with full attention as in
+//!    `sensenova`, one pass a question, answers read from the vocabulary
+//!    logits of the option letters and corrected on the host by a small head
+//!    that also reads the hidden state at four depths). `docs/h2o.md`.
 //!  - `d3` (vllm-sr/d3-mini and the releases of its format, d3-nano, -lite,
 //!    -edge and grafanalabs/gavel-1-nano: a chat prompt with one-token option
 //!    codes, the same trunk use as `sensenova`, a 255-row code matrix). Text
@@ -49,9 +61,12 @@ pub mod d1;
 pub mod d3;
 pub mod decider;
 pub mod decider4b;
+pub mod h2o;
+pub mod intern;
 pub mod load;
 pub mod qwen35;
 pub mod sensenova;
+pub mod strands;
 
 use crate::backend::{Device, Quant, Weight};
 use crate::check::Tolerance;
@@ -204,7 +219,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 5] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &d3::D3];
+static FAMILIES: [&dyn Family; 8] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &d3::D3];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -253,6 +268,8 @@ mod tests {
         assert!(e(&manifest(r#", "family": "d1""#), Some("other")).contains("not `other`"));
         assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider4b", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider4b");
+        assert_eq!(of(&manifest(r#", "family": "strands", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "strands");
+        assert_eq!(of(&manifest(r#", "family": "h2o", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "h2o");
         assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "sensenova", "arch": {"model_type": "sensenova_decision"}"#), None).unwrap().name(), "sensenova");
         assert!(e(&manifest(r#", "family": "sensenova", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
@@ -260,5 +277,7 @@ mod tests {
         assert!(e(&manifest(r#", "family": "d3", "arch": {"model_type": "qwen3_vl"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider");
         assert!(e(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "intern", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "intern");
+        assert!(e(&manifest(r#", "family": "intern", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
     }
 }

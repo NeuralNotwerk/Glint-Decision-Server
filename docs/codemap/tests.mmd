@@ -61,8 +61,8 @@ flowchart LR
   N55["glint_decision_server::tests::backend_conformance::norm @ backend_conformance.rs:1024"]
   N56["glint_decision_server::tests::backend_conformance::blocks"]
   N57["glint_decision_server::tests::backend_conformance::stages"]
-  N58["glint_decision_server::tests::backend_conformance::quantize @ backend_conformance.rs:1090"]
-  N59["glint_decision_server::tests::backend_conformance::run @ backend_conformance.rs:1137"]
+  N58["glint_decision_server::tests::backend_conformance::quantize @ backend_conformance.rs:1096"]
+  N59["glint_decision_server::tests::backend_conformance::run @ backend_conformance.rs:1149"]
   N60["glint_decision_server::tests::backend_conformance::block_with"]
   N61["glint_decision_server::tests::backend_conformance::start"]
   N62["glint_decision_server::tests::backend_conformance::stages_under"]
@@ -72,7 +72,7 @@ flowchart LR
   N66["glint_decision_server::tests::backend_conformance::level3_reports_are_coherent"]
   N67["glint_decision_server::tests::backend_conformance::level3_vision_stages_match_plain_arithmetic"]
   N68["glint_decision_server::tests::backend_conformance::level3_float32_buffers_compute_in_float32"]
-  N69["glint_decision_server::tests::backend_conformance::dot @ backend_conformance.rs:1312"]
+  N69["glint_decision_server::tests::backend_conformance::dot @ backend_conformance.rs:1361"]
   N70["glint_decision_server::tests::backend_conformance::level3_stages"]
   N71["glint_decision_server::tests::backend_conformance::mk"]
   N72["glint_decision_server::tests::backend_conformance::at"]
@@ -94,18 +94,22 @@ flowchart LR
   N88["glint_decision_server::tests::qwen35_graph::close"]
   N89["glint_decision_server::tests::qwen35_graph::same"]
   N90["glint_decision_server::tests::qwen35_graph::every_level"]
-  N91["glint_decision_server::tests::qwen35_graph::load"]
+  N91["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:210"]
   N92["glint_decision_server::tests::qwen35_graph::branched"]
   N93["glint_decision_server::tests::qwen35_graph::group"]
   N94["glint_decision_server::tests::qwen35_graph::both_ways"]
   N95["glint_decision_server::tests::qwen35_graph::chain"]
   N96["glint_decision_server::tests::qwen35_graph::decider4b_branched_with_a_pointer_head"]
   N97["glint_decision_server::tests::qwen35_graph::sensenova_full_attention_with_a_head_of_its_own"]
-  N98["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:299"]
+  N98["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:303"]
   N99["glint_decision_server::tests::qwen35_graph::d3_full_or_causal_attention_with_a_code_matrix"]
-  N100["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:319"]
+  N100["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:323"]
   N101["glint_decision_server::tests::qwen35_graph::decider_branched_read_from_the_vocabulary"]
-  N102["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N102["glint_decision_server::tests::qwen35_graph::intern_one_chain_read_at_several_places"]
+  N103["glint_decision_server::tests::qwen35_graph::strands_pointer_head_behind_a_layer_norm"]
+  N104["glint_decision_server::tests::qwen35_graph::h2o_full_attention_with_the_hidden_state_between_layers"]
+  N105["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:398"]
+  N106["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N2 --> N1
   N3 --> N1
@@ -204,10 +208,10 @@ flowchart LR
   N57 --> N36
   N59 --> N57
   N59 --> N56
-  N59 -->|2x| N12
+  N59 -->|3x| N12
   N52 --> N40
   N52 -->|2x| N59
-  N52 -->|2x| N12
+  N52 -->|5x| N12
   N62 --> N61
   N64 -->|2x| N62
   N52 -->|2x| N64
@@ -216,6 +220,7 @@ flowchart LR
   N52 --> N14
   N52 -->|2x| N60
   N52 -->|3x| N61
+  N52 --> N56
   N66 --> N5
   N66 --> N65
   N67 --> N5
@@ -247,7 +252,7 @@ flowchart LR
   N82 --> N81
   N83 -->|2x| N79
   N83 -->|3x| N81
-  N84 -->|13x| N82
+  N84 -->|15x| N82
   N84 -->|9x| N86
   N84 -->|6x| N83
   N84 -->|17x| N85
@@ -275,6 +280,22 @@ flowchart LR
   N101 --> N90
   N101 --> N95
   N101 --> N94
+  N102 --> N90
+  N102 --> N95
+  N102 --> N88
+  N103 --> N90
+  N103 --> N94
+  N103 -->|2x| N78
+  N103 --> N87
+  N103 -->|2x| N84
+  N103 --> N76
+  N104 --> N95
+  N104 --> N90
+  N104 -->|2x| N78
+  N104 --> N87
+  N104 --> N84
+  N104 -->|2x| N105
+  N104 --> N76
   N21 -->|?2x| N31
   N21 -->|?2x| N53
   N22 -->|?| N31
@@ -296,27 +317,30 @@ flowchart LR
   N62 -->|?2x| N34
   N62 -->|?2x| N58
   N52 -->|?2x| N31
-  N102 -->|entry| N2
-  N102 -->|entry| N3
-  N102 -->|entry| N20
-  N102 -->|entry| N21
-  N102 -->|entry| N22
-  N102 -->|entry| N23
-  N102 -->|entry| N24
-  N102 -->|entry| N26
-  N102 -->|entry| N30
-  N102 -->|entry| N42
-  N102 -->|entry| N43
-  N102 -->|entry| N45
-  N102 -->|entry| N47
-  N102 -->|entry| N48
-  N102 -->|entry| N52
-  N102 -->|entry| N66
-  N102 -->|entry| N67
-  N102 -->|entry| N68
-  N102 -->|entry| N73
-  N102 -->|entry| N75
-  N102 -->|entry| N96
-  N102 -->|entry| N97
-  N102 -->|entry| N99
-  N102 -->|entry| N101
+  N106 -->|entry| N2
+  N106 -->|entry| N3
+  N106 -->|entry| N20
+  N106 -->|entry| N21
+  N106 -->|entry| N22
+  N106 -->|entry| N23
+  N106 -->|entry| N24
+  N106 -->|entry| N26
+  N106 -->|entry| N30
+  N106 -->|entry| N42
+  N106 -->|entry| N43
+  N106 -->|entry| N45
+  N106 -->|entry| N47
+  N106 -->|entry| N48
+  N106 -->|entry| N52
+  N106 -->|entry| N66
+  N106 -->|entry| N67
+  N106 -->|entry| N68
+  N106 -->|entry| N73
+  N106 -->|entry| N75
+  N106 -->|entry| N96
+  N106 -->|entry| N97
+  N106 -->|entry| N99
+  N106 -->|entry| N101
+  N106 -->|entry| N102
+  N106 -->|entry| N103
+  N106 -->|entry| N104

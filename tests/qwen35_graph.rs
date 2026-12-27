@@ -15,7 +15,7 @@
 use glint::backend::{Caps, Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
 use glint::family::qwen35::graph::{Ask, LayerKind, Model, ReadOut, Spec, Use};
-use glint::family::{d3, decider, decider4b, sensenova, Sequence};
+use glint::family::{d3, decider, decider4b, h2o, intern, sensenova, strands, Sequence};
 use glint::model::Level;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -102,9 +102,13 @@ fn write_model(name: &str, arch: &Value, read: ReadOut) -> SafeTensors {
     c.floats("embed_tokens.weight", &[s.vocab, d], 1.0, 0.0);
     c.floats("norm.weight", &[d], 0.2, 1.0);
     match read {
-        ReadOut::Pointer => {
+        ReadOut::Pointer { norm } => {
             for (name, shape) in [("q.weight", vec![16, d]), ("q.bias", vec![16]), ("k.weight", vec![16, d]), ("k.bias", vec![16])] {
                 c.floats(&format!("pointer.{name}"), &shape, 0.3, 0.0);
+            }
+            if norm {
+                c.floats("pointer.norm.weight", &[d], 0.2, 1.0);
+                c.floats("pointer.norm.bias", &[d], 0.2, 0.0);
             }
         }
         ReadOut::Classes(n) => c.floats("lm_head.weight", &[n, d], 0.3, 0.0),
@@ -336,5 +340,67 @@ fn decider_branched_read_from_the_vocabulary() {
             assert_eq!(got.len(), 12);
             got
         });
+    }
+}
+
+#[test]
+fn intern_one_chain_read_at_several_places() {
+    for shape in [Shape::Four, Shape::Two] {
+        every_level("intern", shape, intern::uses(), ["glint_add", "GLINT_BLOCK_GDN", "GLINT_BLOCK_GDN"], &|m, _| {
+            let ids = chain(94);
+            let got = m.forward(&ids, None, &[70, 81, 93], Ask::Head(&[1, 5, 9, 63]), None, None).unwrap();
+            assert_eq!(got.len(), 12);
+            // causal: an earlier row does not see what comes after it
+            let short = m.forward(&ids[..71], None, &[70], Ask::Head(&[1, 5, 9, 63]), None, None).unwrap();
+            close(&got[..4], &short, 0.1, "a row and the same row at the end of its own prefix");
+            assert!(m.forward(&ids, None, &[93], Ask::Head(&[64]), None, None).is_err(), "a row past the vocabulary");
+            got
+        });
+    }
+}
+
+#[test]
+fn strands_pointer_head_behind_a_layer_norm() {
+    let read = [vec![81, 75, 79], vec![84, 83], vec![93, 87, 89, 91]];
+    every_level("strands", Shape::Two, strands::uses(true), ["glint_layernorm", "glint_layernorm", "GLINT_BLOCK_GDN"], &|m, caps| both_ways(m, caps, &read, None));
+    // each family refuses the other's file: it would load and answer wrongly
+    let dev = device("");
+    let arch = arch(Shape::Two);
+    for (own, other) in [(strands::uses(true), decider4b::uses(true)), (decider4b::uses(true), strands::uses(true))] {
+        let st = write_model(&format!("head-norm-{:?}", own.read).replace([' ', '{', '}', ':'], ""), &arch, own.read);
+        let why = format!("{:#}", Model::load(&dev, &st, Spec::from_config(&arch).unwrap(), None, other).err().expect("the other kind of head"));
+        assert!(why.contains("layer norm in front of its pointer head"), "{why}");
+    }
+    if !another_backend() {
+        // a backend with everything else is refused at the whole-forward level only for the flag it lacks
+        let st = write_model("strands-refused", &arch, strands::uses(true).read);
+        let why = format!("{:#}", Model::load(&device("report=level2"), &st, Spec::from_config(&arch).unwrap(), Some(Level::Graph), strands::uses(true)).err().expect("no such graph"));
+        assert!(why.contains("GLINT_FEATURE_GRAPH_POINTER_LAYERNORM"), "{why}");
+    }
+}
+
+#[test]
+fn h2o_full_attention_with_the_hidden_state_between_layers() {
+    let ids = chain(94);
+    let missing = ["glint_add", "GLINT_BLOCK_GDN", "GLINT_BLOCK_GDN"];
+    // the logits and the hidden states, each on a scale of its own
+    for part in [0, 1] {
+        every_level("h2o", Shape::Four, h2o::uses(vec![1, 3, 4]), missing, &|m, _| {
+            let (logits, hidden) = m.forward_tapped(&ids, &[5, 9, 2], None, None).unwrap();
+            assert_eq!((logits.len(), hidden.len()), (3, 3 * 256));
+            assert_eq!(logits, m.forward(&ids, None, &[93], Ask::Head(&[5, 9, 2]), None, None).unwrap(), "the same pass without the hidden states");
+            assert!(m.forward_tapped(&[], &[5], None, None).is_err(), "no row to read");
+            if part == 0 { logits } else { hidden }
+        });
+    }
+    let (dev, arch) = (device(""), arch(Shape::Four));
+    let st = write_model("h2o-refused", &arch, ReadOut::Vocabulary);
+    let load = |dev: &Device, level: Option<Level>, taps: &[usize]| Model::load(dev, &st, Spec::from_config(&arch).unwrap(), level, h2o::uses(taps.to_vec()));
+    for bad in [&[0usize, 1][..], &[2, 2], &[5]] {
+        assert!(load(&dev, None, bad).is_err(), "{bad:?}");
+    }
+    if !another_backend() {
+        let why = format!("{:#}", load(&device("report=level2"), Some(Level::Graph), &[1]).err().expect("no such graph"));
+        assert!(why.contains("GLINT_FEATURE_GRAPH_TAPS"), "{why}");
     }
 }

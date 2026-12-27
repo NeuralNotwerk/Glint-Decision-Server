@@ -987,6 +987,55 @@ int glint_graph_run_features(glint_device* dev, const glint_graph* graph, const 
 /* glint_buffer_alloc, the buffer held in float32. Contents undefined. */
 int glint_buffer_alloc_f32(glint_device* dev, uint64_t rows, uint64_t cols, glint_buffer** out);
 
+/* ------------------------------------------------------------------------ */
+/* A pointer graph with a layer norm in front of its head                    */
+/* (level 3, optional: GLINT_FEATURE_GRAPH_POINTER_LAYERNORM)                */
+/* ------------------------------------------------------------------------ */
+/* The strands family's pointer head normalises the rows it reads once more,
+ * by a LayerNorm with weight and bias, before its two linears. At the stages
+ * and blocks levels that is glint_layernorm between glint_rmsnorm and
+ * glint_pointer_head (GLINT_OP_LAYERNORM and GLINT_OP_POINTER_HEAD). At the
+ * graph level the graph has to hold it: */
+#define GLINT_FEATURE_GRAPH_POINTER_LAYERNORM (1ull << 6) /* glint_graph_create_pointer_layernorm */
+
+/* As glint_graph_create_pointer, for a graph whose glint_graph_run_pointer reads
+ *   x = rmsnorm(h[rows], final_norm);  x = glint_layernorm(x, ln_weight, ln_bias, ln_eps)
+ *   out = glint_pointer_head(x, head, counts, n_questions)
+ * ln_weight, ln_bias [1, d]; they must outlive the graph. Looked up on its
+ * own, as glint_buffer_alloc_f32: a library without it is driven at the block
+ * level for such a model. The graph is run and freed as any pointer graph. */
+int glint_graph_create_pointer_layernorm(glint_device* dev, const glint_block* const* blocks, uint64_t n_blocks,
+                                         const glint_tensor* embed, const glint_tensor* final_norm, float eps,
+                                         const glint_tensor* ln_weight, const glint_tensor* ln_bias, float ln_eps,
+                                         const glint_pointer* head, glint_graph** out);
+
+/* ------------------------------------------------------------------------ */
+/* A whole forward that also returns hidden states from between the blocks   */
+/* (level 3, optional: GLINT_FEATURE_GRAPH_TAPS)                             */
+/* ------------------------------------------------------------------------ */
+/* The h2o family's calibration head reads the residual stream at four depths
+ * beside the logits. At the stages and blocks levels that is a glint_gather
+ * between two layers; at the graph level the graph has to hand it out. */
+#define GLINT_FEATURE_GRAPH_TAPS (1ull << 7) /* glint_graph_run_taps */
+
+typedef struct glint_taps {
+    const uint32_t* after; /* [n_after], ascending: tap i is h once the first after[i] blocks of the graph
+                              have run (0: the embedded input; at most the number of blocks) */
+    uint64_t n_after;
+    const int32_t* rows;   /* [n_rows] the rows of h read at every tap */
+    uint64_t n_rows;
+    float* out;            /* [n_after, n_rows, d] float32 */
+} glint_taps;
+
+/* SYNC. glint_graph_run on one chain (req->state_len >= n_tokens), which also
+ * writes rows of the hidden state as they are between the blocks: before the
+ * final norm, in the backend's working precision widened to float32. `taps`
+ * may be NULL or empty: then it is glint_graph_run. For a vocabulary graph
+ * (glint_graph_create). Looked up on its own, as glint_buffer_alloc_f32: a
+ * library without it is driven at the block level for such a model. */
+int glint_graph_run_taps(glint_device* dev, const glint_graph* graph, const glint_forward_request* req,
+                         const glint_taps* taps, float* out);
+
 #ifdef __cplusplus
 }
 #endif

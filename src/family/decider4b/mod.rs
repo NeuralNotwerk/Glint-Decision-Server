@@ -48,7 +48,7 @@ pub struct Decider4b;
 
 /// The trunk as this family uses it: causal, branched when it may be, read by a pointer head.
 pub fn uses(branch: bool) -> Use {
-    Use { who: "the decider4b family (Qwen3.5 trunk with a pointer head)", full_attention: false, branch, read: ReadOut::Pointer }
+    Use { who: "the decider4b family (Qwen3.5 trunk with a pointer head)", full_attention: false, branch, read: ReadOut::Pointer { norm: false }, taps: Vec::new() }
 }
 
 /// The architecture: the manifest's `arch`, else the release's `backbone/config.json` (or `config.json`).

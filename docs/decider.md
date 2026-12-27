@@ -116,11 +116,9 @@ release's own `system_one`.
 Then `run.py eq` and `DQ_EQ=<work folder>/builds/eq.pt` for the equalised
 build. The 2B has 156 integer matrices over 96 GEMM inputs.
 
-Tokenizer: transformers 5, which `decider-ai` requires, gives every
-`Qwen2Tokenizer` its own split pattern, without `\p{M}`, and ignores the one
-in `tokenizer.json`. The two differ on combining marks (Hindi, Thai, ...).
-The 2B's file already has the library's pattern; `gds` sets it whatever the
-file says, so a sibling whose file differs still matches the release.
+Tokenizer: the 2B's `tokenizer.json` has the split pattern without `\p{M}`, so
+every transformers 5 loads it alike (`docs/qwen35.md`). `gds` sets that pattern
+whatever the file says, for a sibling whose file differs.
 
 ## Checked so far
 

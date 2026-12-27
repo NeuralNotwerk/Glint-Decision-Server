@@ -28,6 +28,8 @@ serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "
 tokenizers = { version = "0.21", default-features = false, features = ["onig"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
 png = { version = "0.18", default-features = false }
+# which characters Python's repr() escapes (src/pyrepr.rs); tokenizers already brings it in
+regex = "1"
 zune-jpeg = { version = "0.5.19", default-features = false }
 
 [profile.release]

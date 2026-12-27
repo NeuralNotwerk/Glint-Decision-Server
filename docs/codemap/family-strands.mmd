@@ -1,0 +1,120 @@
+%% cgg: <framework-entry> nodes are SYNTHESIZED. No call to them exists
+%% in your source; they represent control entering from a framework.
+%% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
+%% missing entry is not proof that nothing calls in.
+flowchart LR
+  N0["glint_decision_server::family::d3::D3Text::load"]
+  N1["glint_decision_server::family::Source&lt;'_&gt;::read"]
+  N2["glint_decision_server::family::qwen35::graph::Spec::from_config"]
+  N3["glint_decision_server::family::qwen35::graph::Model::load"]
+  N4["glint_decision_server::family::qwen35::graph::Model::linear"]
+  N5["glint_decision_server::family::qwen35::graph::Model::linear_names"]
+  N6["glint_decision_server::family::qwen35::graph::Model::branches"]
+  N7["glint_decision_server::family::qwen35::softmax"]
+  N8["glint_decision_server::family::qwen35::tokenizer::Tokenizer::load"]
+  N9["glint_decision_server::family::strands::Settings::from_config"]
+  N10["glint_decision_server::family::strands::Settings::number"]
+  N11["glint_decision_server::family::strands::Settings::of"]
+  N12["glint_decision_server::family::strands::Settings::load"]
+  N13["glint_decision_server::family::strands::Settings::temperature"]
+  N14["glint_decision_server::family::strands::uses"]
+  N15["glint_decision_server::family::strands::&lt;Strands as Family&gt;::name"]
+  N16["glint_decision_server::family::strands::&lt;Strands as Family&gt;::architectures"]
+  N17["glint_decision_server::family::strands::&lt;Strands as Family&gt;::text"]
+  N18["glint_decision_server::family::strands::&lt;Strands as Family&gt;::answer_holds"]
+  N19["glint_decision_server::family::strands::&lt;Strands as Family&gt;::load"]
+  N20["glint_decision_server::family::strands::&lt;Tokenizer as EncodeSpans&gt;::encode"]
+  N21["glint_decision_server::family::strands::StrandsText::load"]
+  N22["glint_decision_server::family::strands::StrandsText::ids"]
+  N23["glint_decision_server::family::strands::&lt;StrandsText as Text&gt;::prepare"]
+  N24["glint_decision_server::family::strands::&lt;StrandsText as Text&gt;::max_tokens"]
+  N25["glint_decision_server::family::strands::&lt;StrandsText as Text&gt;::limit_tokens"]
+  N26["glint_decision_server::family::strands::&lt;StrandsModel as Loaded&gt;::level"]
+  N27["glint_decision_server::family::strands::&lt;StrandsModel as Loaded&gt;::device"]
+  N28["glint_decision_server::family::strands::&lt;StrandsModel as Loaded&gt;::linear"]
+  N29["glint_decision_server::family::strands::&lt;StrandsModel as Loaded&gt;::linear_names"]
+  N30["glint_decision_server::family::strands::&lt;StrandsModel as Loaded&gt;::probabilities"]
+  N31["glint_decision_server::family::strands::tests::settings_are_the_releases"]
+  N32["glint_decision_server::family::strands::prompt::EncodeSpans::encode"]
+  N33["glint_decision_server::family::strands::prompt::is_space"]
+  N34["glint_decision_server::family::strands::prompt::render"]
+  N35["glint_decision_server::family::strands::prompt::one_line"]
+  N36["glint_decision_server::family::strands::prompt::write_question"]
+  N37["glint_decision_server::family::strands::prompt::invalid"]
+  N38["glint_decision_server::family::strands::prompt::description"]
+  N39["glint_decision_server::family::strands::prompt::noul_options"]
+  N40["glint_decision_server::family::strands::prompt::side"]
+  N41["glint_decision_server::family::strands::prompt::choice_options"]
+  N42["glint_decision_server::family::strands::prompt::score_levels"]
+  N43["glint_decision_server::family::strands::prompt::question"]
+  N44["glint_decision_server::family::strands::prompt::parse"]
+  N45["glint_decision_server::family::strands::prompt::last_inside"]
+  N46["glint_decision_server::family::strands::prompt::pack"]
+  N47["glint_decision_server::family::strands::prompt::tests::&lt;Chars as EncodeSpans&gt;::encode"]
+  N48["glint_decision_server::family::strands::prompt::tests::one"]
+  N49["glint_decision_server::family::strands::prompt::tests::questions_are_the_releases_text"]
+  N50["glint_decision_server::family::strands::prompt::tests::line"]
+  N51["glint_decision_server::family::strands::prompt::tests::a_question_without_a_type_is_the_first_that_fits"]
+  N52["glint_decision_server::family::strands::prompt::tests::kind"]
+  N53["glint_decision_server::family::strands::prompt::tests::refuses_what_the_release_refuses"]
+  N54["glint_decision_server::family::strands::prompt::tests::refused"]
+  N55["glint_decision_server::family::strands::prompt::tests::an_options_row_is_its_last_whole_token"]
+  N56["glint_decision_server::family::strands::prompt::tests::at"]
+  N57["glint_decision_server::family::strands::prompt::tests::questions_past_the_limit_take_another_pass"]
+  N58["glint_decision_server::pyjson::dumps_indent2"]
+  N59["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N9 --> N10
+  N11 --> N10
+  N9 -->|3x| N11
+  N12 -->|2x| N9
+  N17 --> N21
+  N19 --> N14
+  N21 --> N12
+  N21 -->|2x| N22
+  N23 --> N13
+  N31 -->|5x| N9
+  N36 --> N35
+  N38 --> N34
+  N40 --> N38
+  N39 -->|2x| N40
+  N41 --> N38
+  N43 -->|2x| N39
+  N43 -->|2x| N41
+  N43 -->|2x| N42
+  N43 -->|3x| N36
+  N44 -->|5x| N37
+  N44 --> N43
+  N46 -->|2x| N32
+  N46 --> N45
+  N48 --> N44
+  N49 -->|4x| N48
+  N49 -->|2x| N50
+  N52 --> N48
+  N51 -->|5x| N52
+  N54 --> N44
+  N53 -->|9x| N54
+  N55 --> N44
+  N55 --> N46
+  N55 -->|4x| N56
+  N57 --> N44
+  N57 -->|4x| N46
+  N0 --> N8
+  N0 --> N1
+  N0 -->|?| N20
+  N12 --> N1
+  N19 --> N3
+  N19 --> N2
+  N21 --> N8
+  N23 --> N44
+  N23 --> N46
+  N28 --> N4
+  N29 --> N5
+  N30 --> N6
+  N30 --> N7
+  N34 --> N58
+  N59 -->|entry| N31
+  N59 -->|entry| N49
+  N59 -->|entry| N51
+  N59 -->|entry| N53
+  N59 -->|entry| N55
+  N59 -->|entry| N57

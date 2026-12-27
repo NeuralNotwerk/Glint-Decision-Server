@@ -352,7 +352,7 @@ impl<E: Encode> Prompt<E> {
             Question::Noul { instructions, criteria } => {
                 let extra = match criteria {
                     Some(c) if !c.is_empty() => {
-                        let side = |k: &str| c.get(k).map_or("None".to_string(), pyjson::py_str);
+                        let side = |k: &str| c.get(k).map_or("None".to_string(), crate::pyrepr::py_str);
                         format!("\nYes: {}\nNo: {}", side("true"), side("false"))
                     }
                     _ => String::new(),

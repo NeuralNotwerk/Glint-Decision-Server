@@ -81,18 +81,8 @@ fn truthy(v: &Value) -> bool {
     }
 }
 
-/// Whether a value holds a number Python reads as an infinity, which the release refuses anywhere.
-fn holds_infinity(v: &Value) -> bool {
-    match v {
-        Value::Number(n) => pyjson::is_non_finite(n),
-        Value::Array(a) => a.iter().any(holds_infinity),
-        Value::Object(o) => o.values().any(holds_infinity),
-        _ => false,
-    }
-}
-
 fn finite(v: &Value, what: &str) -> Result<(), Refusal> {
-    if holds_infinity(v) {
+    if pyjson::holds_infinity(v) {
         return invalid(format!("{what} holds a number too large for a float"));
     }
     Ok(())

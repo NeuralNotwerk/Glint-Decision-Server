@@ -21,6 +21,9 @@ describe that commit. Read the smallest map that covers what you are about to ch
 | `docs/codemap/family-sensenova.mmd` | The SenseNova family and its direct neighbours. |
 | `docs/codemap/family-d3.mmd` | The d3 family and its direct neighbours. |
 | `docs/codemap/family-decider.mmd` | The decider family (Mapika/decider-2b) and its direct neighbours. |
+| `docs/codemap/family-intern.mmd` | The Intern-Decision family and its direct neighbours. |
+| `docs/codemap/family-strands.mmd` | The Strands Decider family and its direct neighbours. |
+| `docs/codemap/family-h2o.mmd` | The H2O-Lightning family and its direct neighbours. |
 | `docs/codemap/media.mmd` | Picture and video input (`src/media`) and its direct neighbours. |
 | `docs/codemap/gpu.mmd` | The four device backends together (SYCL, HIP, CUDA, Vulkan). |
 | `docs/codemap/backend-cpu.mmd` | The CPU backend (`kernels/cpu`). |
