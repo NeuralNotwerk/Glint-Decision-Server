@@ -319,3 +319,23 @@ Neither says anything about the accuracy of a calibrated model.
 - `answer_holds` rests on the CPU and six card runs of one set of 545 answers.
 - Real requests with `score` questions or more than ten options: our traffic
   has none.
+
+## Builds: laya
+
+Written by `scripts/builds_matrix.py` from `docs/results/laya.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:laya -->
+Evaluated on 175 held-out real requests, 545 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA) | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0093 / 0.051 / 0.138, 11 changed; 317 tokens/s | **runs cleanly** (Arc Pro B70); 0.0087 / 0.041 / 0.086, 14 changed; 22,914 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0090 / 0.046 / 0.095, 11 changed; 37,285 tokens/s | **runs cleanly** (RTX 4090); 0.0090 / 0.051 / 0.106, 16 changed; 26,827 tokens/s | **runs cleanly** (Arc Pro B70); 0.0087 / 0.044 / 0.072, 16 changed; 22,914 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0084 / 0.044 / 0.127, 12 changed; 26,188 tokens/s | **runs cleanly** (RTX 4090); 0.0088 / 0.045 / 0.067, 13 changed; 24,174 tokens/s | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built |
+| mixed int4 / int8 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| nvfp4 | not built | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not supported: the Metal backend has no small-float products |
+<!-- /builds:laya -->

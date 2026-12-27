@@ -64,6 +64,10 @@ Passing means every integer sum of the golden request is bit for bit the simulat
 quantizer's codes differ only at ties (a fraction of a percent, by one step). Anything else is a
 bug; there is no tolerance to adjust. Run it at each level the backend has.
 
+**Float products** (`fp8`, `mxfp4`, ...) have no integer sum. Their golden file holds the exact output (summed in float64), and a
+backend is held to 1e-5 of each output's size where it writes float32 and 2e-3 where it writes float16. The CPU reference
+measures under 3e-7. The quantizer's codes are held as the integer ones are: at most 2% differ, by one neighbouring value.
+
 The integer sums are the gate. The check also compares each GEMM input's codes between the run
 and the golden file; in a deep model that comparison is only meaningful for the first few layers,
 because float differences between two correct runs decorrelate the codes after that. Do not read
@@ -104,6 +108,8 @@ simulation against itself with a relative disturbance of 1e-7 (about one float32
 output of the embedding, and again on the output of every norm. That is the distance two correct
 float32 implementations may show on this file.
 
+- `GLINT_NOISE=1e-7 evalq.py ...` disturbs every GEMM input by that relative amount, for integer and float builds alike. Use it
+  where the disturbance need not be at the norms.
 - Run it for **each width separately**: 8-bit passing says nothing about 4-bit. Print the same
   figures as `gds check` (mean, 99th percentile, largest, decisions changed) on the same requests.
 - `gds` at the control's distance: the fixture cannot judge the answers; say so and rely on the
@@ -116,6 +122,8 @@ float32 implementations may show on this file.
 - **A half-precision backend (SYCL, HIP, CUDA) has a floor of its own.** Disturb by 3e-4 (fp16
   rounding) at every norm and compare the card with that. Seen on SYCL, mean of card / control:
   lfm2 w8a8 0.0154 / 0.0159, w4a4 0.209 / 0.264, laya w8a8 0.0038 / 0.0037, w4a4 0.035 / 0.039.
+- Float builds have the same floor: laya's fixture in `mxfp4`, 565 answers, `gds` against the simulation mean 0.0055, 7.3% of decisions
+  changed; the simulation against itself with `GLINT_NOISE=1e-7` 0.0051 and 6.7%, with 1e-6 0.0077 and 8.5%. The products were within 1e-7.
 - A calibrated model has margins a random one lacks. The control explains a fixture; it never
   excuses a real build that misses its holds.
 

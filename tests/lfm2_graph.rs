@@ -12,6 +12,8 @@
 //! By default the CPU reference backend is built and used. For another:
 //!   GLINT_TEST_BACKEND=/path/to/libglint_x.so [GLINT_TEST_BACKEND_OPT="k=v"] cargo test --release --test lfm2_graph
 
+mod common;
+
 use glint::backend::{Device, CAP_BLOCKS, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
 use glint::family::lfm2::graph::{Model, Spec};
@@ -146,7 +148,13 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("tiny-lfm2.d1q.safetensors");
     write_model(&path);
-    let st = SafeTensors::open(&path).unwrap();
+    for (build, st) in common::builds(&Device::open(&library(), &options("")).unwrap(), &path) {
+        println!("{build}");
+        levels_and_ways_agree(&st);
+    }
+}
+
+fn levels_and_ways_agree(st: &SafeTensors) {
     let spec = || Spec::from_config(&arch()).unwrap();
 
     // a state of 70 tokens, then questions of 12, 1 and 9 tokens: the taps of the second and of the
@@ -177,7 +185,7 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
         if caps.flags & flag == 0 {
             continue;
         }
-        let m = match Model::load(&dev, &st, spec(), Some(level), true) {
+        let m = match Model::load(&dev, st, spec(), Some(level), true) {
             Ok(m) => m,
             Err(e) => {
                 let why = format!("{e:#}");
@@ -217,19 +225,25 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
         // a backend that lists no branches is driven one row per question
         let chains = Device::open(&library(), &options("report=chains")).unwrap();
         for level in [Level::Stages, Level::Blocks, Level::Graph] {
-            let m = Model::load(&chains, &st, spec(), Some(level), true).unwrap();
+            let m = Model::load(&chains, st, spec(), Some(level), true).unwrap();
             assert!(!m.branched);
             close(&by_rows(&m), reference.as_ref().unwrap(), 0.0, "a backend without branches");
         }
         // one from before this family still runs it from the stage operations it has
         let before = Device::open(&library(), &options("report=level2")).unwrap();
-        let m = Model::load(&before, &st, spec(), None, true).unwrap();
-        assert!(m.level == Level::Stages && !m.branched, "{:?} {}", m.level, m.branched);
-        close(&by_rows(&m), reference.as_ref().unwrap(), 0.0, "a backend without this family's operations");
+        let float = st.metadata["manifest"].contains("weight_kind");
+        match Model::load(&before, st, spec(), None, true) {
+            Ok(m) => {
+                assert!(!float && m.level == Level::Stages && !m.branched, "{:?} {}", m.level, m.branched);
+                close(&by_rows(&m), reference.as_ref().unwrap(), 0.0, "a backend without this family's operations");
+            }
+            // such a backend has no float codes either, and is refused by the format's name
+            Err(e) => assert!(float && format!("{e:#}").contains("fp"), "{e:#}"),
+        }
         // one that lists nothing beyond feature level 1 is refused, by name
         let old = Device::open(&library(), &options("report=level1")).unwrap();
         for level in [None, Some(Level::Stages), Some(Level::Blocks), Some(Level::Graph)] {
-            let why = format!("{:#}", Model::load(&old, &st, spec(), level, true).err().expect("a level 1 backend cannot run this model"));
+            let why = format!("{:#}", Model::load(&old, st, spec(), level, true).err().expect("a level 1 backend cannot run this model"));
             println!("{why}");
             assert!(why.contains("feature level 1") && why.contains("does not implement") && why.contains("lfm2"), "{why}");
         }

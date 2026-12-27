@@ -5,7 +5,7 @@
 // buffers, in which a vision tower runs (linear, linear with bias, RMSNorm, add, SwiGLU and
 // set-mask attention take them), without the whole forward with features. The integer product is this backend's own
 // tensor-core kernel (gck_gemm.cuh: s8 x s8 `mma m16n8k32`, s4 x s4 `mma m16n8k64`, whole-K int32
-// sums); attention is a fused tensor-core kernel (gck_attn.cuh); the gated delta net keeps its
+// sums; E4M3 x E4M3 with float32 sums from compute capability 8.9 on); attention is a fused tensor-core kernel (gck_attn.cuh); the gated delta net keeps its
 // state in registers (gck_gdn.cuh); small float projections go through cuBLAS; the remaining
 // stages are the plain kernels of gck_ops.cuh. Blocks and the whole forward are the stages in the
 // documented order, queued on one stream with nothing read back in between; the feed-forward
@@ -29,6 +29,9 @@
 //   pool_mb=<n>     idle request memory kept for reuse (default 512)
 //   profile=1       wait after every stage and print the time by stage on stderr, per request
 #include "../glint_backend.h"
+
+#define GLF_FN __host__ __device__ inline
+#include "../glint_float8.h"
 
 #include "gck_attn.cuh"
 #include "gck_gdn.cuh"
@@ -230,7 +233,8 @@ void op_quantize(glint_device * dev, const __half * x, const glint_quant * q, ui
     prof PF(dev, "quantize");
     if (!rows) return;
     const int64_t kb = (int64_t) row_bytes(q->cols, q->bits);
-    if (q->bits == 8) quantize_kernel<8><<<(unsigned) rows, ROW_THREADS>>>(x, q->signs, q->alpha, codes, step, (int) q->cols, kb);
+    if (q->bits == E4M3) quantize_e4m3_kernel<<<(unsigned) rows, ROW_THREADS>>>(x, codes, step, (int) q->cols, kb);
+    else if (q->bits == 8) quantize_kernel<8><<<(unsigned) rows, ROW_THREADS>>>(x, q->signs, q->alpha, codes, step, (int) q->cols, kb);
     else quantize_kernel<4><<<(unsigned) rows, ROW_THREADS>>>(x, q->signs, q->alpha, codes, step, (int) q->cols, kb);
     launched("quantize");
 }
@@ -239,6 +243,11 @@ template <int OUT> void op_gemm(glint_device * dev, const uint8_t * a, const flo
     if (!rows) return;
     gemm_args p{};
     p.a = a; p.w = w->w; p.step = step; p.scale = w->scale; p.out = out; p.ld = (int64_t) ld; p.kb = (int64_t) w->kb; p.T = (int) rows; p.O = (int) w->rows;
+    if constexpr (OUT == OUT_F16)
+        if (w->bits == E4M3) {
+            ck(gemm_launch<E4M3, OUT>(p, dev->tu, 0), "float product");
+            return;
+        }
     ck(w->bits == 8 ? gemm_launch<8, OUT>(p, dev->tu, 0) : gemm_launch<4, OUT>(p, dev->tu, 0), "integer product");
 }
 
@@ -778,6 +787,29 @@ int glint_weight_upload(glint_device * dev, uint32_t bits, const void * codes, u
         return 0;
     })
 }
+static bool has_e4m3(const glint_device * dev) { return dev->cc_major > 8 || (dev->cc_major == 8 && dev->cc_minor >= 9); }
+int glint_weight_upload_float(glint_device * dev, const glint_float_format * format, const void * codes, const void * block_scales, uint64_t rows,
+                              uint64_t cols, const float * scale, glint_weight ** out) {
+    if (!dev || !format || !codes || !scale || !out) return fail(dev, "glint_weight_upload_float: NULL argument");
+    if (!has_e4m3(dev)) return fail(dev, "glint_weight_upload_float: this device has no 8-bit float matrix instruction (compute capability 8.9 or later has)");
+    if (!rows || !cols) return fail(dev, "glint_weight_upload_float: empty weight");
+    std::vector<uint8_t> e;
+    std::vector<float>   sc;
+    const std::string    bad = glf::widen(*format, codes, block_scales, rows, cols, scale, &e, &sc);
+    if (!bad.empty()) return fail(dev, "glint_weight_upload_float: " + bad + " (this backend multiplies E4M3 bytes)");
+    if (glint_weight_upload(dev, 8, e.data(), rows, cols, sc.data(), out)) return -1;
+    (*out)->bits = E4M3;
+    return 0;
+}
+int glint_get_float_formats(glint_device * dev, glint_float_support * list, uint32_t cap, uint32_t * n) {
+    if (!dev || !n || (cap && !list)) return fail(dev, "glint_get_float_formats: NULL argument");
+    // mxfp8 as far as a row's blocks fit E4M3 together; nvfp4 block scales do not (a product of two 4-bit significands)
+    const uint32_t a = GLINT_CODES_E4M3;
+    std::vector<glint_float_support> mine;
+    if (has_e4m3(dev)) mine = { { glf::FP8, a, 8, 1, 0 }, { glf::MXFP8, a, 8, 1, 0 }, { glf::MXFP4, a, 8, 1, 0 }, { glf::FP4, a, 8, 1, 0 } };
+    glf::list_formats(mine, list, cap, n);
+    return 0;
+}
 void glint_weight_free(glint_device * dev, glint_weight * w) {
     if (!dev || !w) return;
     cudaSetDevice(dev->ordinal);
@@ -787,7 +819,13 @@ void glint_weight_free(glint_device * dev, glint_weight * w) {
 }
 
 int glint_quant_upload(glint_device * dev, const int8_t * signs, uint64_t cols, float alpha, uint32_t bits, glint_quant ** out) {
-    if (!dev || !signs || !out) return fail(dev, "glint_quant_upload: NULL argument");
+    if (!dev || !out || (!signs && bits != E4M3)) return fail(dev, "glint_quant_upload: NULL argument");
+    if (bits == E4M3) {
+        if (!has_e4m3(dev)) return fail(dev, "glint_quant_upload: this device has no 8-bit float matrix instruction");
+        if (!cols || cols % 128) return fail(dev, "glint_quant_upload: width must be a multiple of 128");
+        *out = new glint_quant{ cols, bits, 0.0f, nullptr };
+        return 0;
+    }
     if (bits != 8 && bits != 4) return fail(dev, "glint_quant_upload: bits must be 8 or 4");
     if (!cols || cols % 128) return fail(dev, "glint_quant_upload: width must be a multiple of 128");
     for (uint64_t i = 0; i < cols; ++i)
@@ -840,7 +878,7 @@ void glint_buffer_free(glint_device * dev, glint_buffer * b) {
 }
 int glint_codes_alloc(glint_device * dev, uint64_t rows, uint64_t cols, uint32_t bits, glint_codes ** out) {
     if (!dev || !out) return fail(dev, "glint_codes_alloc: NULL argument");
-    if (bits != 8 && bits != 4) return fail(dev, "glint_codes_alloc: bits must be 8 or 4");
+    if (bits != 8 && bits != 4 && bits != E4M3) return fail(dev, "glint_codes_alloc: bits must be 8, 4 or GLINT_CODES_E4M3");
     if (!cols) return fail(dev, "glint_codes_alloc: zero columns");
     GUARD(dev, {
         const uint64_t kb = row_bytes(cols, bits);
@@ -848,7 +886,7 @@ int glint_codes_alloc(glint_device * dev, uint64_t rows, uint64_t cols, uint32_t
         c->a = dev->take<uint8_t>(std::max<uint64_t>(rows * kb, 1));
         c->step = dev->take<float>(std::max<uint64_t>(rows, 1));
         // padding codes must be zero; recycled memory is not
-        if (kb != (bits == 8 ? cols : cols / 2) && rows) {
+        if (kb != (bits != 4 ? cols : cols / 2) && rows) {
             const cudaError_t e = cudaMemset(c->a, 0, rows * kb);
             if (e != cudaSuccess) { dev->give(c->a); dev->give(c->step); delete c; ck(e, "glint_codes_alloc"); }
         }
@@ -904,7 +942,7 @@ int glint_codes_read(glint_device * dev, const glint_codes * c, int8_t * codes, 
         for (uint64_t t = 0; t < c->rows; ++t) {
             const uint8_t * src = &pa[t * c->kb];
             int8_t *        dst = codes + t * c->cols;
-            if (c->bits == 8) memcpy(dst, src, c->cols);
+            if (c->bits != 4) memcpy(dst, src, c->cols);
             else
                 for (uint64_t k = 0; k < c->cols; ++k) {
                     const int v = (src[k / 2] >> (4 * (k & 1))) & 0xF;
@@ -918,13 +956,14 @@ int glint_codes_write(glint_device * dev, glint_codes * c, const int8_t * codes,
     if (!dev || !c || !codes || !step) return fail(dev, "glint_codes_write: NULL argument");
     GUARD(dev, {
         if (!c->rows) return 0;
-        const int lo = -(1 << (c->bits - 1)), hi = (1 << (c->bits - 1)) - 1;
+        const bool fl = c->bits == E4M3;
+        const int  lo = c->bits == 4 ? -8 : -128, hi = c->bits == 4 ? 7 : 127;
         std::vector<uint8_t> pa(c->rows * c->kb, 0);
         for (uint64_t t = 0; t < c->rows; ++t)
             for (uint64_t k = 0; k < c->cols; ++k) {
                 const int v = codes[t * c->cols + k];
-                if (v < lo || v > hi) return fail(dev, "glint_codes_write: code outside the buffer's width");
-                if (c->bits == 8) pa[t * c->kb + k] = (uint8_t) v;
+                if (v < lo || v > hi || (fl && (v & 0x7F) == 0x7F)) return fail(dev, "glint_codes_write: code outside the buffer's width");
+                if (c->bits != 4) pa[t * c->kb + k] = (uint8_t) v;
                 else pa[t * c->kb + k / 2] |= (uint8_t) ((v & 0xF) << (4 * (k & 1)));
             }
         const std::vector<float> st(step, step + c->rows);
@@ -981,7 +1020,7 @@ int glint_quantize(glint_device * dev, const glint_buffer * x, const glint_quant
 static int gemm_check(glint_device * dev, const glint_codes * a, const glint_weight * w, const char * who) {
     if (!dev || !a || !w) return fail(dev, std::string(who) + ": NULL argument");
     if (a->cols != w->cols) return fail(dev, std::string(who) + ": activation width does not match the weight");
-    if (a->bits != w->bits) return fail(dev, std::string(who) + ": weight and activation widths differ; this backend multiplies 8x8 and 4x4 only");
+    if (a->bits != w->bits) return fail(dev, std::string(who) + ": weight and activation codes differ; this backend multiplies 8x8, 4x4 and E4M3 x E4M3 only");
     if (a->bits == 4 && !(dev->cc_major == 8 || (dev->cc_major == 7 && dev->cc_minor >= 5))) return fail(dev, std::string(who) + ": this device has no integer 4-bit matrix instruction");
     return 0;
 }
@@ -997,6 +1036,7 @@ int glint_gemm(glint_device * dev, const glint_codes * a, const glint_weight * w
 }
 int glint_gemm_i32(glint_device * dev, const glint_codes * a, const glint_weight * w, int32_t * out) {
     if (gemm_check(dev, a, w, "glint_gemm_i32")) return -1;
+    if (a->bits == E4M3) return fail(dev, "glint_gemm_i32: float codes have no integer sums");
     if (!out) return fail(dev, "glint_gemm_i32: NULL out");
     GUARD(dev, {
         const size_t n = a->rows * w->rows;
@@ -1193,6 +1233,7 @@ int glint_get_features(glint_device * dev, glint_features * f) {
                        (1ull << GLINT_BLOCK_PLAIN_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_FFN);
     // no whole forward with features: requests with media are driven at the block level
     mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION | GLINT_FEATURE_UNGATED | GLINT_FEATURE_GRAPH_POINTER_LAYERNORM | GLINT_FEATURE_GRAPH_TAPS | GLINT_FEATURE_GRAPH_SCORER | GLINT_FEATURE_CAUSAL_F32;
+    if (has_e4m3(dev)) mine.flags |= GLINT_FEATURE_FLOAT_CODES;
     memcpy(f, &mine, mine.struct_size);
     return 0;
 }
@@ -1467,7 +1508,7 @@ void quant_gemm(glint_device * dev, scratch & s, const __half * x, uint64_t rows
     if (!codes) {
         codes = s.get<uint8_t>(rows * w->kb);
         step = s.get<float>(rows);
-        if (w->kb != (q->bits == 8 ? q->cols : q->cols / 2)) ck(cudaMemset(codes, 0, rows * w->kb), "codes padding");
+        if (w->kb != (q->bits != 4 ? q->cols : q->cols / 2)) ck(cudaMemset(codes, 0, rows * w->kb), "codes padding");
     }
     op_quantize(dev, x, q, codes, step, rows);
     prof PF(dev, "gemm");
@@ -1494,7 +1535,7 @@ void block_run(glint_device * dev, const glint_block * block, const glint_run_co
     auto quantized = [&](const glint_quant * q, const glint_weight * w, uint8_t *& codes, float *& step) {
         codes = s.get<uint8_t>(T * w->kb);
         step = s.get<float>(T);
-        if (w->kb != (q->bits == 8 ? q->cols : q->cols / 2)) ck(cudaMemset(codes, 0, T * w->kb), "codes padding");
+        if (w->kb != (q->bits != 4 ? q->cols : q->cols / 2)) ck(cudaMemset(codes, 0, T * w->kb), "codes padding");
         op_quantize(dev, n, q, codes, step, T);
     };
     auto product = [&](const uint8_t * codes, const float * step, const glint_weight * w, __half * out) {
@@ -1589,8 +1630,8 @@ void block_run(glint_device * dev, const glint_block * block, const glint_run_co
         __half *  ab = s.get<__half>(R * 2 * m), * mid = s.get<__half>(R * m);
         uint8_t * c1 = s.get<uint8_t>(R * c.w_ab->kb), * c2 = s.get<uint8_t>(R * c.w_out->kb);
         float *   s1 = s.get<float>(R), * s2 = s.get<float>(R);
-        if (c.w_ab->kb != (c.q_in->bits == 8 ? c.q_in->cols : c.q_in->cols / 2)) ck(cudaMemset(c1, 0, R * c.w_ab->kb), "codes padding");
-        if (c.w_out->kb != (c.q_mid->bits == 8 ? c.q_mid->cols : c.q_mid->cols / 2)) ck(cudaMemset(c2, 0, R * c.w_out->kb), "codes padding");
+        if (c.w_ab->kb != (c.q_in->bits != 4 ? c.q_in->cols : c.q_in->cols / 2)) ck(cudaMemset(c1, 0, R * c.w_ab->kb), "codes padding");
+        if (c.w_out->kb != (c.q_mid->bits != 4 ? c.q_mid->cols : c.q_mid->cols / 2)) ck(cudaMemset(c2, 0, R * c.w_out->kb), "codes padding");
         for (uint64_t r0 = 0; r0 < T; r0 += R) {
             const uint64_t r = std::min(R, T - r0);
             quant_gemm(dev, s, n + r0 * d, r, c.q_in, c.w_ab, ab, c1, s1);

@@ -1,4 +1,4 @@
-"""Calibrated integer weights for one (weight bits, activation bits) pair, every trunk GEMM.
+"""Calibrated weights for one [weights, activations] pair (bits, or ../formats.py's fp8, mxfp4 ... with e4m3), every trunk GEMM.
 
   build.py THREADS WBITS ABITS [NAME_REGEX]
 
@@ -8,8 +8,8 @@ Results in $DQ_WORK/builds/cache/ (cache-<name>/ with DQ_EQ=<name>.pt), each mar
 solved from; one of another pass is solved again."""
 import sys, os, re, time, torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import dq, d1q
-threads, wbits, abits = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); pat = re.compile(sys.argv[4]) if len(sys.argv) > 4 else None
+import dq, formats
+threads, wbits, abits = int(sys.argv[1]), formats.arg(sys.argv[2]), formats.arg(sys.argv[3]); pat = re.compile(sys.argv[4]) if len(sys.argv) > 4 else None
 meta = dq.stats_meta(); cal = dq.calibration_id(meta); assert meta["source"] == f"{dq.REPO}@{dq.REV}", "statistics of another release"
 dec = dq.Decider(threads); q, groups = dq.wrap(dec); os.makedirs(dq.cache_dir(), exist_ok=True); t0 = time.time(); n = 0
 eq = torch.load(dq.EQ)["d"] if dq.EQ else None
@@ -19,12 +19,11 @@ for gname, g in groups.items():
     if not todo: continue
     st = torch.load(dq.stats_path(gname))
     if eq: st = dq.eq_stats(st, gname, eq)       # the statistics of the equalised input, exactly
-    H = st["H"].double(); alpha, relerr = dq.best_alpha(st["samples"], abits)
-    Hn = H + torch.eye(H.shape[0], dtype=torch.float64) * relerr * torch.diag(H).mean()
+    Hn, alpha, relerr = formats.prepare(st, g.s, abits, dq.best_alpha)
     for ql in todo:
-        codes, scale, e0, e1 = dq.gptq(d1q.rotate_weight(ql.lin.weight.detach(), g.s), Hn, wbits, 0.01)
+        c = formats.solve(ql.lin.weight.detach(), g.s, Hn, wbits, dq.gptq); e0, e1 = c["err_start"], c["err_gptq"]
         path = dq.cache_path(ql.name, wbits, abits)
-        torch.save({"codes": codes, "scale": scale, "alpha": alpha, "act_relerr": relerr, "err_start": e0, "err_gptq": e1, "hessian_rows": st["n"], "calibration": cal}, path + ".tmp")
+        torch.save({**c, "alpha": alpha, "act_relerr": relerr, "hessian_rows": st["n"], "calibration": cal}, path + ".tmp")
         os.replace(path + ".tmp", path); n += 1
-        print(f"w{wbits}a{abits} {ql.name} alpha {alpha:.4f} act_relerr {relerr:.5f} out_err start {e0:.3e} gptq {e1:.3e} {time.time() - t0:.0f}s", flush=True)
+        print(f"w{wbits}a{abits} {ql.name} alpha {alpha or 0:.4f} act_relerr {relerr:.5f} out_err start {e0:.3e} gptq {e1:.3e} {time.time() - t0:.0f}s", flush=True)
 print("done", n, f"{time.time() - t0:.0f}s")

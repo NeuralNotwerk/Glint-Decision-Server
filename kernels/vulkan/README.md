@@ -6,8 +6,8 @@ is decided from what the driver reports, never from the vendor's name.
 
 It runs the calibrated integer builds (d1q, int8 x int8 with exact int32 sums) at the stages,
 blocks and whole-forward levels, keeps every tensor of a request on the card, and reuses its
-buffers from one request to the next. An 8-bit float (E4M3) weight product is implemented and
-proven on its own; it is not reachable through ABI 1 yet (see "8-bit float weights").
+buffers from one request to the next. It also runs the small-float builds (see "Float codes"),
+which no card has run yet.
 
 Nothing here is specific to a model: shapes and layer kinds arrive through the ABI.
 
@@ -293,38 +293,25 @@ the stage, block and whole-forward levels on each. The 106 held-out requests (39
 against the release's float32 model the answers are at mean 0.0099 / 0.0101 / 0.0104, 99th percentile 0.062 / 0.075 / 0.063, largest 0.082 / 0.100 / 0.080, with 6 / 6 / 8 decisions changed. `docs/sensenova.md` has every backend's row and why two correct runs differ by as much.
 d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
 
-## 8-bit float weights (E4M3)
+## Float codes (fp8, mxfp8, mxfp4, nvfp4)
 
-The second form: weights stored as E4M3 bytes with one float scale per output row, activations
-float16, no rotation and no activation codes:
+`GLINT_FEATURE_FLOAT_CODES`: E4M3 activation codes (`shaders/quant_e4m3.comp`: the row's largest magnitude to 448, no
+rotation) times a float weight, float32 sums. The weight is widened once, at upload, to the narrowest type that holds every
+value exactly (`../glint_float8.h`); a weight that no type holds is refused. Three routes, `fp8=auto|native|half|plain`:
 
-    y[o] = scale[o] * sum_k x[k] * e4m3(w[o][k])        float32 sums
+| Route | Where | Operands | Weight formats |
+|---|---|---|---|
+| `native` | a driver that lists E4M3 x E4M3 -> float32 cooperative matrices (`VK_EXT_shader_float8`: AMD's and NVIDIA's) | bytes on both sides, `gemm_cm.comp -DE4M3` | fp8, mxfp8, mxfp4, fp4 |
+| `half` | float16 cooperative matrices (Intel) | float16 on both sides, `gemm_cm.comp -DHALF` | all six, nvfp4 and E5M2 too |
+| `plain` | any device | float16 storage, float32 arithmetic, `gemm_dot.comp -DHALF` | all six |
 
-- **Calibration** (`../../calib/fp8.py`, `build_fp8.py`, `eval_fp8.py`): GPTQ of every weight
-  against the Hessian of its input, taking its nearest-value step on the E4M3 grid; one scale
-  per output row puts the row's largest magnitude between 224 and 448 (16 candidates, error
-  weighted by the Hessian diagonal). No byte is rounded outside the GPTQ loop.
-- **Accuracy** (CPU, the 639 evaluation requests / 3,333 answers against the float32 model,
-  same script and table as the integer builds): mean 0.0055, p99 0.033, max 0.081; 17 of 2,960
-  noul answers cross 0.5, 2 of 373 choices change, 2 of 449 gates flip; claim-score AUC 0.9356.
-  The 8-bit integer build on the same set: 0.0049 / 0.029 / 0.059, 10, 1, 1, 0.9374. Weight
-  error after GPTQ (relative output error) is 8e-5 median against 1e-5 for int8: E4M3 has 3
-  mantissa bits. So FP8 weights are slightly behind int8 here and much slower to multiply.
-- **Kernel** (`shaders/gemm_f8.comp`): the bytes stay E4M3 on the card and are decoded in the
-  shader. With a float16 cooperative matrix, each K step decodes the group's weight tiles into
-  shared memory and loads the second operand from there; otherwise a scalar form.
-  `test/fp8_test.cpp` checks it against a CPU reference on every finite byte value (both zeros
-  and the subnormals included): within 1e-5 of the result rms with float32 buffers, within
-  float16 rounding (1.5e-3) with float16 buffers.
-- **Rate**, x10^12 multiply-accumulates a second at 1,024 x 7,680 x 2,048: 2.0 on the B50
-  (8 x 16 x 16 tiles), **15.4 on the R9700**, 3.0 on the RTX 4090 at a smaller shape with its
-  services running; the scalar form 0.5 (B50) and 1.7 (R9700). The int8 product on the same
-  cards: 11 to 17, 44 and 18.
-- **Not behind the ABI yet.** ABI 1 has no float weight kind, so the entry points are
-  provisional (`glint_x_weight_upload_e4m3`, `glint_x_gemm_float`) and `gds` cannot serve the
-  build until the header and the host add it.
-- The native 8-bit float cooperative matrices of AMD's and NVIDIA's drivers need 8-bit float
-  activations as well, which this form does not have; they are not used.
+**State: never run on a card.** On Mesa's software device (llvmpipe) `backend_conformance` passes 28 of 28 on `half`, on
+`plain` and with `float=32`. The software device has no E4M3 matrices, so `native` has only been compiled.
+
+An earlier form multiplied E4M3 weights by *float16 activations*, decoding the bytes in the shader. Its rates, x10^12
+multiply-accumulates a second at 1,024 x 7,680 x 2,048: 2.0 on the B50, 15.4 on the R9700, 3.0 on the RTX 4090 (int8: 11 to
+17, 44, 18). On d1-2B's 639 requests it was slightly behind int8 in accuracy too (mean 0.0055 / 99th percentile 0.033 /
+largest 0.081 against 0.0049 / 0.029 / 0.059). It is gone: both operands as 8-bit floats is what the hardware multiplies.
 
 ## Options
 
@@ -338,7 +325,7 @@ float16, no rotation and no activation codes:
 | `gemm=auto\|coop\|dot\|plain` | integer product route |
 | `attention=auto\|coop\|plain` | attention products |
 | `tiles=auto\|4x4\|4x2`, `subgroup=N` | cooperative-matrix tiles per work group, subgroup size |
-| `fp8=auto\|plain` | the 8-bit float product |
+| `fp8=auto\|native\|half\|plain` | the route of the product of float codes |
 | `branch=0` | report single chains only |
 | `residual=32` | whole-forward level with float16 buffers: residual stream in float32 |
 | `round16=MASK` | diagnostic, with `float=32`: round to float16 in place the residual stream (1), block-input norm (2), integer-product outputs (4), block output (8) |
@@ -352,8 +339,7 @@ float16, no rotation and no activation codes:
 Everything runs in the `gds-vulkan-dev` image (`Dockerfile`; nothing is installed on the host).
 
     docker build -t gds-vulkan-dev .
-    ./build.sh                                   # build/libglint_vulkan.so, build/fp8_test
-    GDS_PCI=0000:bb:dd.f ./run.sh t 120 /w/build/fp8_test /w/build/libglint_vulkan.so "pci=0000:bb:dd.f"
+    ./build.sh                                   # build/libglint_vulkan.so, build/gdn_time
     GDS_PCI=... GDS_GDS=.../gds GDS_MODEL=... GDS_RELEASE=... GDS_PORT=... ./serve.sh name
 
 An NVIDIA card is passed through the NVIDIA container runtime instead of DRM nodes: set

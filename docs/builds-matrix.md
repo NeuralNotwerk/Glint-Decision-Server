@@ -1,0 +1,300 @@
+# Builds: which number format runs where
+
+Three things are kept apart here:
+
+- **has the hardware**: the card has an instruction that multiplies the format itself;
+- **can be made to run**: the answer is right, but the format is first turned into a wider one, which costs speed or memory;
+- **runs cleanly**: correct, proven on that card, and at a speed worth serving. Only a measurement earns this.
+
+The tables at the end are written by `scripts/builds_matrix.py` from `docs/results/<model>.json`. Do not edit them by hand.
+
+## A format is a grid and a scale layout
+
+A quantized weight matrix is `W[o][k] = row[o] * S[o][k / B] * v(code[o][k])`.
+
+- **Element grid**: the values `v` one code can take.
+- **Scale layout**: the multipliers set at calibration: one float per tensor or output row (`row`), and optionally one small
+  scale `S` for each block of `B` neighbouring inputs.
+
+| Name | Element grid | Block scale | Row scale |
+|---|---|---|---|
+| int8, int4 | integers -128..127, -8..7 | none | one float32 per output row |
+| **fp8** (Glint) | E4M3: sign, 4 exponent bits, 3 fraction bits; largest 448 | none | one float32 per output row |
+| fp8 (usual elsewhere) | E4M3 or E5M2 | none | one per tensor, sometimes per row |
+| **mxfp8** (OCP MX) | E4M3 or E5M2 | per 32, E8M0 (a power of two) | none in the standard |
+| fp4 | E2M1: 0, 0.5, 1, 1.5, 2, 3, 4, 6 and their negatives | none | one per tensor or row |
+| **mxfp4** (OCP MX) | E2M1 | per 32, E8M0 | none in the standard; Glint keeps its float32 per row as well |
+| **nvfp4** (NVIDIA) | E2M1 | per 16, E4M3 | one float32 per tensor; Glint's per row covers it |
+
+Glint has one path for all of these: `weight_kind` in the manifest and `glint_float_format` in the ABI hold the grid, the
+block size and the block scale's type. A name is only a preset. One row scale for every row gives the "per tensor" case; a
+row scale of 1 gives pure OCP MX.
+
+Two consequences:
+
+- An E8M0 scale is a power of two. On E4M3 elements it moves the range and adds no precision, and E4M3 already spans 15
+  octaves of full precision. So mxfp8 can differ from fp8 with a row scale only in rows with extreme spread.
+- On E2M1 elements the block scale matters: the grid spans under 4 octaves. NVFP4's scale also has 3 fraction bits, so it
+  fits a block more closely than a power of two can.
+
+## What each card has
+
+"Yes" means the instruction takes the format. "To X" names the wider format it has to become first.
+
+| | int8 | int4 | fp8 elements | fp4 elements | block scales (mxfp8, mxfp4, nvfp4) |
+|---|---|---|---|---|---|
+| AMD R9700 (gfx1201, RDNA4) | yes | yes | **yes**: `v_wmma_f32_16x16x16_fp8_fp8`, both sides FP8 | **no**: to fp8 | **no**: applied in software |
+| NVIDIA RTX 4090 (sm_89, Ada) | yes | yes | **yes**: `mma ... e4m3.e4m3`, both sides FP8 | **no**: to fp8 | **no**: applied in software |
+| Intel Arc B50, B70 (Xe2) | yes | yes | **no**: to fp16 | **no**: to fp16 | **no** |
+| CPU (x86-64, arm64) | yes | as int8 | no: to float32 | no: to float32 | no |
+| Not here: AMD MI350 (gfx950, CDNA4) | yes | - | yes | yes | mxfp8, mxfp6, mxfp4 |
+| Not here: NVIDIA Blackwell (sm_100, sm_120) | yes | - | yes | yes | mxfp8, mxfp6, mxfp4 and nvfp4 |
+| Not here: Intel Xe3p | yes | - | yes | yes on Xe3p-XPC only | not established |
+| Apple M4 (Metal 4) | no matrix unit: shader arithmetic, exact (measured) | the same, as weights only | **no**: to fp16 | **no**: to fp16 | **no**: applied in the shader |
+
+### Does the R9700 have MXFP4 hardware?
+
+Not an MXFP4 instruction, but it runs MXFP4 on its FP8 matrix hardware without losing anything.
+
+- The assembler in our build image accepts `v_wmma_f32_16x16x16_fp8_fp8` for gfx1201. It answers "instruction not supported on
+  this GPU (gfx1201)" to `v_wmma_f32_32x16x128_f4` and to the scaled `v_wmma_scale_f32_16x16x128_f8f6f4`, which exist for
+  gfx1250.
+- This project's vLLM plugin (vllm_r9700_mod, Apache-2.0) lists the same and does what follows from it. It turns each E2M1
+  code into the E4M3 byte of the same value in registers, multiplies with the FP8 instruction, and applies the block's scale
+  to the partial sum in float32. Every E2M1 value is an E4M3 value, so nothing is rounded.
+- So mxfp4 gets the **FP8 rate**, which is twice the fp16 rate, and half of FP8's weight memory. It does not get a further
+  doubling for being 4-bit. Integer 4-bit does: the card has a 4-bit integer matrix instruction.
+
+The usual saying that MXFP4 "is supported on HIP" is right about the software and, for the MI350 series, about the hardware.
+
+### How each backend runs each layout
+
+The upload turns the weights into the narrowest type below that holds every value exactly, and refuses the file if none
+does. Nothing is approximated at load.
+
+| Layout | As E4M3 bytes with a row scale | As fp16 with a row scale |
+|---|---|---|
+| fp8 per row | as it is | exact |
+| fp4 per row | exact | exact |
+| mxfp4 | exact while a row's block exponents span 15 octaves or fewer (the solver keeps to that) | exact while they span 24 |
+| mxfp8 | exact only if no element leaves E4M3's range | exact over 23 octaves of block exponent |
+| nvfp4 | no: an E2M1 value times an E4M3 scale needs 6 significant bits | always exact |
+
+- **E4M3 bytes** are the fast path of the R9700 and the 4090 (fp8 x fp8, float32 sums).
+- **fp16** is the fast path of the Intel cards, which have nothing narrower in floating point.
+- The price of folding block scales in at upload: mxfp4 takes one byte per weight on the card (two on Intel). The file stays
+  4-bit. Decoding packed 4-bit codes inside the kernel, as the plugin does, would save card memory and is not written.
+
+### Apple Silicon: what Metal offers, and what the backend has
+
+The Metal backend (`kernels/metal`) runs 8-bit weights, and 4-bit weights with 8-bit activations. It has been tested on one M4 with
+tiny random models only; no real model has run on it. It has no small-float products: what follows about those is from documents
+and other people's measurements, except the decode rates in `kernels/metal/README.md`, measured on that M4 in Low Power Mode.
+
+- **The M4 GPU has no matrix unit.** Apple's "neural accelerators" in the GPU came with the A19 and M5. On an M4 Max, Metal's
+  `matmul2d` runs as ordinary shader arithmetic, and the 8-bit float version reaches 0.94 of the fp16 rate. So on an M4 every
+  small float is decoded to fp16 in the shader: a smaller file and less memory traffic, not faster products.
+- **The 8-bit and 4-bit float tensor types need macOS 27** and Metal 4.1. A library built for them refuses to load on 26.5. On
+  macOS 26 a backend has to decode the bytes itself, which is a few shader instructions.
+- **What "MXFP4" means in MLX.** `mx.quantize` has the modes `mxfp4` (E2M1, E8M0 per 32), `mxfp8` (E4M3, E8M0 per 32) and
+  `nvfp4` (E2M1, E4M3 per 16): the same grids and layouts as above, without a row scale. Its Metal kernels decode each weight and
+  multiply it with *unquantized* float activations. The conversion takes the nearest value, with no calibration.
+  Community files made with it are therefore rounded files, and not what Glint publishes.
+- **M5** is said to accelerate `matmul2d`. For which of these types is not established here.
+
+| Build | What the Metal backend has or would need on an M4 |
+|---|---|
+| w8a8, w8a8e | Written: exact int32 sums, checked when the device opens. No real model run yet. |
+| mixed int4/int8, w4a4 | 4-bit weights are written (same rate as 8-bit, half the memory). 4-bit activations have no product of their own; `a4=1` widens them to bytes, for tests. |
+| fp8 | Bytes held as they are, decoded to fp16 in the kernel, float32 sums. |
+| mxfp4, mxfp4+fp8 | The fp8 kernel: this format folds into E4M3 bytes at upload. Or packed codes decoded in the kernel, for memory. |
+| mxfp8, nvfp4 | fp16 weights from the upload, exact, at twice the memory of fp8. |
+
+Memory bandwidth will limit such a machine before the products do, so the smaller files are the ones to try first. That is an
+expectation, not a measurement.
+
+## Is a float build worth having?
+
+| Against `w8a8` (calibrated int8) | R9700 | RTX 4090 | Intel Xe2 | CPU |
+|---|---|---|---|---|
+| fp8 raw product rate | about the same: 330 against 334 TFLOP/s at 300 W | same instruction shape; not measured | about 1/1.8 of int8 (fp16 path, measured) | several times slower |
+| fp8 weight memory on the card | same | same | twice | four times |
+| Benefit | no rotation before each product; rows with outliers keep their small values | the same | none in speed or memory | none; it is the reference |
+
+- E4M3 has 3 fraction bits. A value is off by up to 1/16 of itself, whatever its size. The rotated int8 codes are finer than
+  that for almost every value. So fp8 should not be expected to beat `w8a8` on accuracy, and the one measurement agrees:
+  d1-2B with fp8 weights and *float* activations had a mean difference of 0.0055, against 0.0049 for `w8a8`.
+- FP8 activations add noise on top of that. The builds here have them, because the R9700 and the 4090 multiply FP8 only by
+  FP8 (ptxas refuses `e4m3.f16`). How much they cost has not been measured on a real model.
+- `mxfp4` has fewer steps than int8 and runs at the fp8 rate. Its gain is a smaller file. For speed at 4 bits these cards
+  want integer codes.
+
+## What a card session must run
+
+The float kernels of the four card backends have only been compiled (Vulkan's also on a software device). Before a float build
+counts as running on a card, in this order, per backend and card:
+
+1. `GLINT_TEST_BACKEND=<lib> GLINT_TEST_BACKEND_OPT="<card>" cargo test --release --test backend_conformance -- --test-threads=1`.
+   The tests with `float` in their names hold the quantizer to the nearest value, the products to an exact sum in every reported format, and
+   every refusal. Then the graph tests of the families (`lfm2_graph`, `laya_graph`, `nemotron_graph`, `plain_attention`, `qwen35_graph`).
+   On Vulkan: each route the card has (`fp8=native`, `fp8=half`, `fp8=plain`).
+2. The integer path once more, because its kernels were touched: the golden checks of d1-2B (142 of 142), Decider-4B and sensenova (208 of 208).
+3. `gds check --golden` of a float build at `stages`, `blocks` and, where there is one, `graph`: outputs within 2e-3, quantizer codes within 2%.
+4. `gds check --requests` on the evaluation set against float32 and on the sample against the simulation. That gives the accuracy cell.
+5. The product's rate beside int8's at 1,024 x 7,680 x 2,048 and the time of a served request at about 100, 2,300 and 9,000 tokens. Put the
+   ratio to int8 into `relative_rate` of `glint_get_float_formats`. Until then `gds` counts an unmeasured format as slow, and prefers an integer build.
+6. Each run into `docs/results/<model>.json`, then `scripts/builds_matrix.py`.
+
+## The listing
+
+Each model in its own table: a row for each build, a column for each backend and card vendor. "Runs cleanly" has figures behind it; every other cell says what is missing.
+
+<!-- builds:all -->
+### d1-2B
+
+Evaluated on 639 held-out real requests, 3,333 answers. Differences of a cell are against the Python integer simulation (its own distance from the float32 release is the build's): mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA) | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|
+| **w8a8**<br>simulation against float32: 0.0049 / 0.029 / 0.059, 11 changed, gates 1 of 449 | **correct, slow** (EPYC 7532, 16 threads); 0.0052 / 0.029 / 0.069; 253 tokens/s | **runs cleanly** (Arc Pro B50 and B70); 0.0044 / - / 0.032; B50 33 / 266 / 1,800 ms, B70 18 / 124 / 1,100 ms at 109 / 2,346 / 9,288 tokens; 42 requests | **runs cleanly** (Radeon AI PRO R9700); 0.0054 / 0.030 / 0.081, 11 changed; 10 / 75 / 330 ms at 109 / 2,346 / 9,288 tokens | **runs cleanly** (RTX 4090); 0.0055 / 0.032 / 0.085, 18 changed; 8 / 80 / 419 ms at 109 / 2,346 / 9,288 tokens | **runs cleanly** (Arc Pro B50); 0.0056 / 0.029 / 0.083, 16 changed; 33 / 432 / 2,400 ms at 109 / 2,346 / 9,288 tokens | **runs cleanly** (Radeon AI PRO R9700); 0.0056 / 0.031 / 0.112, 13 changed; 16 / 158 / 818 ms at 109 / 2,346 / 9,288 tokens | **runs cleanly** (RTX 4090); 0.0056 / 0.032 / 0.078, 12 changed; 29 / 210 / 1,286 ms at 109 / 2,346 / 9,288 tokens | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built |
+| **mixed int4 / int8**<br>mixB: layers 16-23 (convolution and feed-forward) at 4 x 4<br>simulation against float32: 0.0117 / 0.055 / 0.118, 26 changed, gates 6 of 449 | built, not run here | **runs cleanly** (Arc Pro B70); 0.0091 / 0.046 / 0.119, 28 changed; 18 / 117 / 1,093 ms at 109 / 2,346 / 9,288 tokens | **runs cleanly** (Radeon AI PRO R9700); 0.0091 / 0.049 / 0.117, 33 changed; 31.4 s for the 639 requests (w8a8: 33.5 s) | **runs cleanly** (RTX 4090); 0.0092 / 0.047 / 0.115, 27 changed; 7.7 / 74 / 407 ms at 109 / 2,346 / 9,288 tokens | built, not run here | built, not run here | built, not run here | not supported: the Metal backend has no product for 4-bit activations |
+| **w4a4**<br>simulation against float32: 0.0771 / 0.579 / 0.928, 266 changed, gates 50 of 449 | not run: the build itself fails accuracy | **runs, fails accuracy** (Arc Pro B70); 0.0303 / 0.238 / 0.286, 4 changed; 50 requests, 232 answers | runs, accuracy not judged (Radeon AI PRO R9700); 26.1 s for the 639 requests; the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not run: the build itself fails accuracy | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| nvfp4 | not built | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not supported: the Metal backend has no small-float products |
+
+### d1-3B
+
+Evaluated on 85 held-out real requests, 259 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA) | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0062 / 0.040 / 0.073, 2 changed; 126 tokens/s | **runs cleanly** (Arc Pro B70); 0.0068 / 0.059 / 0.068, 5 changed; 13,320 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0068 / 0.032 / 0.067, 3 changed; 20,163 tokens/s | **runs cleanly** (RTX 4090); 0.0064 / 0.044 / 0.063, 2 changed; 16,776 tokens/s | **runs cleanly** (Arc Pro B70); 0.0059 / 0.037 / 0.057, 3 changed; 5,738 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0066 / 0.044 / 0.060, 2 changed; 8,687 tokens/s | **runs cleanly** (RTX 4090); 0.0059 / 0.033 / 0.036, 5 changed; 6,071 tokens/s | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built |
+| mixed int4 / int8 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| nvfp4 | not built | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not supported: the Metal backend has no small-float products |
+
+### d1-Omni-2B
+
+Evaluated on 86 held-out real requests, 262 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA) | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0065 / 0.036 / 0.041, 2 changed; 145 tokens/s | **runs cleanly** (Arc Pro B70); 0.0059 / 0.033 / 0.045, 1 changed; 12,709 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0056 / 0.028 / 0.035, 2 changed; 29,316 tokens/s | **runs cleanly** (RTX 4090); 0.0058 / 0.029 / 0.041, 1 changed; 24,985 tokens/s | **runs cleanly** (Arc Pro B70); 0.0060 / 0.042 / 0.045, 3 changed; 8,656 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0062 / 0.044 / 0.054, 6 changed; 12,709 tokens/s | **runs cleanly** (RTX 4090); 0.0057 / 0.032 / 0.034, 5 changed; 8,902 tokens/s | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built |
+| mixed int4 / int8 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| nvfp4 | not built | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not supported: the Metal backend has no small-float products |
+
+### decider
+
+Evaluated on 251 answers of held-out real requests, at the calibrated temperature 3.185; decisions changed at either temperature. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA) | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0059 / 0.036 / 0.042, 4 changed; 229 tokens/s | **runs cleanly** (Arc Pro B70); 0.0057 / 0.028 / 0.039, 2 changed; 11,262 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0057 / 0.031 / 0.041, 1 changed; 12,663 tokens/s | **runs cleanly** (RTX 4090); 0.0060 / 0.037 / 0.061, 1 changed; 18,827 tokens/s | **runs cleanly** (Arc Pro B70); 0.0058 / 0.026 / 0.041, 3 changed; 5,590 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0056 / 0.028 / 0.056, 0 changed; 5,233 tokens/s | **runs cleanly** (RTX 4090); 0.0056 / 0.027 / 0.043, 1 changed; 6,275 tokens/s | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built |
+| mixed int4 / int8 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| nvfp4 | not built | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not supported: the Metal backend has no small-float products |
+
+### Decider-4B
+
+Evaluated on 853 answers of held-out real requests. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA) | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|
+| **w8a8**<br>simulation against float32: 0.0211 / 0.091 / 0.131, 28 changed | **correct, slow** (EPYC 7532, 16 threads); 0.0207 / 0.083 / 0.099, 19 changed | built, not run here | runs, accuracy not judged (Radeon AI PRO R9700); 35 / 329 / 1,160 ms at 161 / 2,326 / 7,966 tokens; golden bit-exact; answers compared only with another float run | runs, accuracy not judged (RTX 4090); 25 / 213 / 868 ms at 150 / 2,230 / 7,780 tokens; golden bit-exact; answers compared only with another float run | runs, accuracy not judged (Arc Pro B50); 1.3 s at 2,230 tokens; golden bit-exact; answers compared only with another float run | runs, accuracy not judged (Radeon AI PRO R9700); 0.76 s at 2,230 tokens; golden bit-exact; answers compared only with another float run | runs, accuracy not judged (RTX 4090); 0.67 s at 2,230 tokens; golden bit-exact; answers compared only with another float run | built; no real model has run on Metal yet |
+| **w8a8e (equalised)**<br>simulation against float32: 0.0131 / 0.056 / 0.087, 18 changed | **correct, slow** (EPYC 7532, 16 threads); 0.0137 / 0.055 / 0.086, 25 changed | **runs cleanly** (Arc Pro B70); 0.0134 / 0.059 / 0.085, 26 changed | **runs cleanly** (Radeon AI PRO R9700); 0.0131 / 0.056 / 0.081, 16 changed | **runs cleanly** (RTX 4090); 0.0132 / 0.059 / 0.137, 16 changed; 20.0 s for the 204 requests (178,326 tokens) | **runs cleanly** (Arc Pro B70); 0.0133 / 0.058 / 0.111, 14 changed | **runs cleanly** (Radeon AI PRO R9700); 0.0141 / 0.061 / 0.082, 23 changed | **runs cleanly** (RTX 4090); 0.0133 / 0.061 / 0.105, 18 changed | built; no real model has run on Metal yet |
+| mixed int4 / int8 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| nvfp4 | not built | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not supported: the Metal backend has no small-float products |
+
+### laya
+
+Evaluated on 175 held-out real requests, 545 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA) | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0093 / 0.051 / 0.138, 11 changed; 317 tokens/s | **runs cleanly** (Arc Pro B70); 0.0087 / 0.041 / 0.086, 14 changed; 22,914 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0090 / 0.046 / 0.095, 11 changed; 37,285 tokens/s | **runs cleanly** (RTX 4090); 0.0090 / 0.051 / 0.106, 16 changed; 26,827 tokens/s | **runs cleanly** (Arc Pro B70); 0.0087 / 0.044 / 0.072, 16 changed; 22,914 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0084 / 0.044 / 0.127, 12 changed; 26,188 tokens/s | **runs cleanly** (RTX 4090); 0.0088 / 0.045 / 0.067, 13 changed; 24,174 tokens/s | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built |
+| mixed int4 / int8 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| nvfp4 | not built | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not supported: the Metal backend has no small-float products |
+
+### SenseNova-Decision-4B
+
+Evaluated on 106 held-out real requests, 399 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA) | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0101 / 0.061 / 0.092, 3 changed | **runs cleanly** (Arc Pro B70); 0.0106 / 0.065 / 0.112, 5 changed; 39.0 s for the 106 requests (219,395 tokens) | **runs cleanly** (Radeon AI PRO R9700); 0.0105 / 0.071 / 0.092, 10 changed; 32.4 s for the 106 requests (219,395 tokens) | **runs cleanly** (RTX 4090); 0.0108 / 0.058 / 0.113, 4 changed; 27.3 s for the 106 requests (219,395 tokens) | **runs cleanly** (Arc Pro B70); 0.0099 / 0.062 / 0.082, 6 changed; 76.6 s for the 106 requests (219,395 tokens) | **runs cleanly** (Radeon AI PRO R9700); 0.0101 / 0.075 / 0.100, 6 changed; 80.0 s for the 106 requests (219,395 tokens) | **runs cleanly** (RTX 4090); 0.0104 / 0.063 / 0.080, 8 changed; 71.6 s for the 106 requests (219,395 tokens) | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built |
+| mixed int4 / int8 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| nvfp4 | not built | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not supported: the Metal backend has no small-float products |
+
+### strands
+
+Evaluated on 699 answers of held-out real requests. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA) | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) |
+|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0050 / 0.020 / 0.032, 4 changed; 176 tokens/s | **runs cleanly** (Arc Pro B70); 0.0049 / 0.023 / 0.033, 5 changed; 11,892 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0048 / 0.021 / 0.033, 3 changed; 13,076 tokens/s | **runs cleanly** (RTX 4090); 0.0050 / 0.022 / 0.027, 5 changed; 18,789 tokens/s | **runs cleanly** (Arc Pro B70); 0.0048 / 0.022 / 0.032, 3 changed; 5,917 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0048 / 0.021 / 0.032, 6 changed; 5,267 tokens/s | **runs cleanly** (RTX 4090); 0.0051 / 0.021 / 0.035, 9 changed; 6,534 tokens/s | built; no real model has run on Metal yet |
+| w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built |
+| mixed int4 / int8 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| w4a4 | not built | not built | not built | not built | not built | not built | not built | not supported: the Metal backend has no product for 4-bit activations |
+| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
+| nvfp4 | not built | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not built (kernel written, never run on a card) | not supported: its block scales do not fit the 8-bit float path (no AMD card here has a native form) | not supported: its block scales do not fit the 8-bit float path (its native form needs a Blackwell card, none here) | not supported: the Metal backend has no small-float products |
+
+No build yet, their real models are not calibrated: d3-mini, H2O-Lightning-4B, Intern-Decision-4B, kev, Nemotron-3.5-Decision-8B, pplx-decider-flash-v1.3.
+<!-- /builds:all -->
+
+## Sources
+
+- Compiler probes, 2026-12-27, no card used: the LLVM 24 assembler of the ROCm build image for gfx1201 and gfx1250; `ptxas`
+  13.2 for sm_86 (refuses FP8), sm_89 (takes E4M3 x E4M3, refuses E2M1) and sm_90a (refuses E2M1).
+- oneDNN data types: Xe2-HPG has no native f8 or f4, Xe3p-LPG has f8, Xe3p-XPC has f8 and f4.
+  <https://uxlfoundation.github.io/oneDNN/dev_guide_data_types.html>
+- CUTLASS on Blackwell: `mx_float8/6/4_t` with `ue8m0` scales per 32, `nv_float4_t` with `ue4m3` scales per 16, SM100 and SM120.
+  <https://docs.nvidia.com/cutlass/4.8.0/media/docs/cpp/blackwell_functionality.html>
+- AMD MI350: matrix cores with MXFP8, MXFP6 and MXFP4. <https://rocm.docs.amd.com/en/latest/reference/gpu-arch/mi350.html>,
+  <https://rocm.blogs.amd.com/software-tools-optimization/matrix-cores-cdna/README.html>
+- The plugin's instruction table and kernels: <https://github.com/NeuralNotwerk/vllm_r9700_mod>
+- Apple: FP8 products on an M4 Max, and the macOS 27 requirement: <https://arxiv.org/abs/2606.12765>; the tensor types and
+  the scale plane: <https://developer.apple.com/videos/play/wwdc2026/330/>; M5 and `matmul2d`:
+  <https://developer.apple.com/download/files/Metal-Performance-Primitives-Programming-Guide.pdf>
+- MLX: <https://ml-explore.github.io/mlx/build/html/python/_autosummary/mlx.core.quantize.html> and its kernels,
+  <https://github.com/ml-explore/mlx/blob/main/mlx/backend/metal/kernels/fp_quantized.h>
+- Rates at 300 W: [prior-art-kernels.md](prior-art-kernels.md). Our own rates: the backends' READMEs.

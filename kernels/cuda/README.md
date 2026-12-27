@@ -212,6 +212,13 @@ Run on an RTX 4090, 2026-12-26: `backend_conformance` 21 of 21, `plain_attention
 `nemotron_graph` at stages, blocks and whole forward, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
+## Float codes (fp8, mxfp8, mxfp4): never run on a card
+
+`GLINT_FEATURE_FLOAT_CODES`, on compute capability 8.9 and later only (`has_e4m3`). `mma.sync.aligned.m16n8k32` with
+`f32.e4m3.e4m3.f32` in the int8 kernel's tiling (`gck_gemm.cuh`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly
+(`../glint_float8.h`); mxfp8 as far as a row's blocks fit E4M3 together. nvfp4 is refused: an E2M1 value times an E4M3 scale has more
+digits than an E4M3 code. ptxas refuses E2M1 operands below Blackwell, and E4M3 against float16.
+
 ## Pictures and video (ABI feature level 3)
 
 `../glint_vision_gpu.h` (shared with the HIP backend): the six vision operations and float32

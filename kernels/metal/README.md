@@ -1,8 +1,8 @@
 # Glint Metal backend (Apple silicon GPUs)
 
-`libglint_metal.dylib` implements `../glint_backend.h` in full on the GPU of a Mac with Apple silicon: the stage, block and
-whole-forward levels, every operation and feature flag the CPU backend reports (`glint_graph_load`, which no backend has,
-returns an error). Written and tested on one M4, with tiny random models only: **no real model has run on it**. It is meant to
+`libglint_metal.dylib` implements `../glint_backend.h` on the GPU of a Mac with Apple silicon: the stage, block and
+whole-forward levels, every operation and feature flag the CPU backend reports except float codes (`glint_weight_upload_float`:
+the `fp8`, `mxfp4` and related builds, which the host refuses here). `glint_graph_load`, which no backend has, returns an error. Written and tested on one M4, with tiny random models only: **no real model has run on it**. It is meant to
 open on M1 and later (never tried) and refuses other GPUs.
 
 | File | What |
@@ -170,7 +170,7 @@ Sources: [1] https://developer.apple.com/metal/Metal-Shading-Language-Specificat
 
 - No real model has run: tiny random models and random stacks only, so no answers over an evaluation set.
 - Only an M4 with macOS 26.6 was used. M1 to M3 (simdgroup path likely), M5 (its neural accelerators) and macOS 27 are untested.
-- 4-bit activations have no product of their own (above). E4M3 weights and the other float formats are not in the ABI's reach here.
+- 4-bit activations have no product of their own (above). E4M3 weights and the other float formats, in the ABI since, are not written here.
 - The tanh GELU and the multi-axis rotary embedding (pictures on the Qwen3.5 trunks) pass their conformance case; no picture
   request of those families has run here.
 - Blocks and the graph run the stages in order, encoded together; there is no fused kernel.

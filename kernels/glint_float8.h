@@ -1,0 +1,181 @@
+// Small floats, shared by every backend: the E4M3, E5M2, E2M1 and E8M0 codes of glint_backend.h's "Float codes"
+// section, and the conversion of a weight in any of its formats to the narrowest type that holds it exactly.
+//
+// Two targets, because cards multiply two things: E4M3 bytes (AMD RDNA4, NVIDIA from Ada on) and fp16 (all). A block
+// scale is folded into the elements here, once, so that one kernel per target serves every format. The conversion
+// never rounds: `widen` tries the target and says why it does not fit.
+//
+// The inline functions compile for host and device: define GLF_FN before the include to add a device attribute.
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#ifndef GLF_FN
+#define GLF_FN inline
+#endif
+
+namespace glf {
+
+constexpr float E4M3_MAX = 448.0f;
+
+GLF_FN uint32_t bits_of(float f) {
+    uint32_t u;
+    memcpy(&u, &f, 4);
+    return u;
+}
+GLF_FN float float_of(uint32_t u) {
+    float f;
+    memcpy(&f, &u, 4);
+    return f;
+}
+
+// The value of an E4M3 byte (the NaN codes 0x7F / 0xFF, which are never written, give +-480). No branch: the 7 bits
+// placed at the top of a float's fraction, then rebiased by a product, which also normalises the subnormals.
+GLF_FN float e4m3_value(uint8_t c) {
+    const float m = float_of(static_cast<uint32_t>(c & 0x7F) << 20) * 0x1p120f;
+    return float_of(bits_of(m) | (static_cast<uint32_t>(c & 0x80) << 24));
+}
+
+// The E4M3 byte nearest to v: ties to the even code, |v| limited to 448, zero always 0x00.
+GLF_FN uint8_t e4m3_code(float v) {
+    const uint32_t u = bits_of(v);
+    uint32_t a = u & 0x7FFFFFFFu;
+    if (a > 0x43E00000u) a = 0x43E00000u; // 448 (a NaN lands here too)
+    uint32_t c;
+    if (a >= 0x3C800000u) { // 2^-6, the smallest normal: round the 23-bit fraction to 3 bits
+        c = ((a + 0x7FFFFu + ((a >> 20) & 1u)) >> 20) - (120u << 3);
+    } else {
+        // multiples of 2^-9: adding 2^23 * 2^-9 leaves the rounded count in the low bits
+        c = bits_of(float_of(a) + 0x1p14f) & 0xFu;
+    }
+    return static_cast<uint8_t>(c ? c | ((u >> 24) & 0x80u) : 0u);
+}
+
+inline float fp16_value(uint16_t h) {
+    const float m = float_of(static_cast<uint32_t>(h & 0x7FFF) << 13) * 0x1p112f;
+    return float_of(bits_of(m) | (static_cast<uint32_t>(h & 0x8000) << 16));
+}
+
+// The E4M3 byte of an fp16 that holds an E4M3 value; unlike e4m3_code it keeps the sign of a zero.
+inline uint8_t e4m3_of_fp16(uint16_t h) { return static_cast<uint8_t>(e4m3_code(fp16_value(h)) | ((h >> 8) & 0x80)); }
+
+// Value of a code of element grid `element` (GLINT_ELEMENT_*); false for a NaN or infinity.
+inline bool element_value(uint32_t element, uint8_t c, float* v) {
+    if (element == GLINT_ELEMENT_E4M3) {
+        *v = e4m3_value(c);
+        return (c & 0x7F) != 0x7F;
+    }
+    if (element == GLINT_ELEMENT_E5M2) { // the upper byte of an fp16
+        *v = fp16_value(static_cast<uint16_t>(c << 8));
+        return (c & 0x7F) < 0x7C;
+    }
+    static const float grid[8] = {0, 0.5f, 1, 1.5f, 2, 3, 4, 6};
+    *v = (c & 8) ? -grid[c & 7] : grid[c & 7];
+    return true;
+}
+
+inline bool to_e4m3(float v, uint8_t* c) {
+    *c = e4m3_code(v);
+    return e4m3_value(*c) == v;
+}
+inline bool to_fp16(float v, uint16_t* h) {
+    const float a = std::fabs(v);
+    if (!(a <= 65504.0f)) return false;
+    const uint32_t sign = (bits_of(v) >> 16) & 0x8000u;
+    uint32_t r;
+    if (a >= 0x1p-14f) {
+        const uint32_t u = bits_of(a);
+        if (u & 0x1FFFu) return false;
+        r = (u >> 13) - (112u << 10);
+    } else {
+        const float n = a * 0x1p24f;
+        r = static_cast<uint32_t>(n);
+        if (static_cast<float>(r) != n) return false;
+    }
+    *h = static_cast<uint16_t>(sign | r);
+    return true;
+}
+
+// What is wrong with a format, or empty.
+inline std::string format_error(const glint_float_format& f) {
+    if (f.element < GLINT_ELEMENT_E4M3 || f.element > GLINT_ELEMENT_E2M1) return "unknown element grid";
+    if (f.scale_type > GLINT_SCALE_E4M3) return "unknown block scale type";
+    if ((f.scale_type == GLINT_SCALE_NONE) != (f.block == 0)) return "a block size goes with a block scale type, and only with one";
+    if (f.reserved) return "reserved field is not 0";
+    return "";
+}
+
+// The weight as `Code` (uint8_t: E4M3 bytes; uint16_t: fp16) [rows, cols] and one scale per row, equal to the given
+// one value for value. A row's block scales may be far from 1 together, so a power of two moves into its row scale.
+template <class Code>
+std::string widen(const glint_float_format& f, const void* codes, const void* block_scales, uint64_t rows, uint64_t cols, const float* scale,
+                  std::vector<Code>* out, std::vector<float>* out_scale) {
+    std::string bad = format_error(f);
+    if (!bad.empty()) return bad;
+    if (f.scale_type != GLINT_SCALE_NONE && !block_scales) return "block scales are missing";
+    const uint8_t* in = static_cast<const uint8_t*>(codes);
+    const uint8_t* bs = static_cast<const uint8_t*>(block_scales);
+    const bool nibbles = f.element == GLINT_ELEMENT_E2M1;
+    const uint64_t stride = nibbles ? (cols + 1) / 2 : cols;
+    const uint64_t blocks = f.block ? (cols + f.block - 1) / f.block : 1;
+    out->resize(rows * cols);
+    out_scale->assign(scale, scale + rows);
+    int failed = 0; // 1 the range, 2 a code, 3 a block scale: the most telling reason wins
+#pragma omp parallel for reduction(max : failed)
+    for (int64_t r = 0; r < static_cast<int64_t>(rows); r++) {
+        std::vector<float> v(cols), s(blocks, 1.0f);
+        for (uint64_t b = 0; b < blocks && f.block; b++) {
+            const uint8_t c = bs[r * blocks + b];
+            const bool power = f.scale_type == GLINT_SCALE_E8M0;
+            if (power ? c == 0xFF : c >= 0x7F) failed = std::max(failed, 3);
+            // 2^-127 is a float32 subnormal, which a build may flush: it is made as a double
+            s[b] = power ? static_cast<float>(std::ldexp(1.0, static_cast<int>(c) - 127)) : e4m3_value(c);
+        }
+        float top = 0;
+        for (uint64_t k = 0; k < cols; k++) {
+            const uint8_t c = nibbles ? (in[r * stride + k / 2] >> ((k & 1) * 4)) & 0xF : in[r * stride + k];
+            if (!element_value(f.element, c, &v[k])) failed = std::max(failed, 2);
+            if (f.block) v[k] *= s[k / f.block];
+            top = std::max(top, std::fabs(v[k]));
+        }
+        // the largest magnitude goes to the top octave of the target, so the small ones have the most room below
+        int shift = 0;
+        if (f.block && top > 0) {
+            int e;
+            std::frexp(top, &e); // top in [2^(e-1), 2^e)
+            shift = (sizeof(Code) == 1 ? 9 : 16) - e;
+            if (sizeof(Code) == 1 && std::ldexp(top, shift) > E4M3_MAX) shift--;
+            const float moved = std::ldexp((*out_scale)[r], -shift);
+            if (!std::isfinite(moved) || std::ldexp(moved, shift) != (*out_scale)[r]) failed = std::max(failed, 1);
+            (*out_scale)[r] = moved;
+        }
+        for (uint64_t k = 0; k < cols; k++) {
+            const float x = shift ? std::ldexp(v[k], shift) : v[k];
+            bool ok;
+            if constexpr (sizeof(Code) == 1) ok = to_e4m3(x, &(*out)[r * cols + k]);
+            else ok = to_fp16(x, &(*out)[r * cols + k]);
+            if (!ok) failed = std::max(failed, 1);
+        }
+    }
+    if (failed == 2) return "a weight code is a NaN or an infinity";
+    if (failed == 3) return "a block scale is not a number, or is negative";
+    if (failed == 1) return std::string("a row's values do not fit ") + (sizeof(Code) == 1 ? "E4M3" : "fp16") + " exactly";
+    return "";
+}
+
+// The six formats with a name, for glint_get_float_formats.
+constexpr glint_float_format FP8{GLINT_ELEMENT_E4M3, GLINT_SCALE_NONE, 0, 0}, FP8_E5M2{GLINT_ELEMENT_E5M2, GLINT_SCALE_NONE, 0, 0},
+    FP4{GLINT_ELEMENT_E2M1, GLINT_SCALE_NONE, 0, 0}, MXFP8{GLINT_ELEMENT_E4M3, GLINT_SCALE_E8M0, 32, 0}, MXFP4{GLINT_ELEMENT_E2M1, GLINT_SCALE_E8M0, 32, 0},
+    NVFP4{GLINT_ELEMENT_E2M1, GLINT_SCALE_E4M3, 16, 0};
+
+// glint_get_float_formats for a backend given its table.
+inline void list_formats(const std::vector<glint_float_support>& mine, glint_float_support* list, uint32_t cap, uint32_t* n) {
+    *n = static_cast<uint32_t>(mine.size());
+    for (uint32_t i = 0; i < cap && i < *n; i++) list[i] = mine[i];
+}
+
+} // namespace glf

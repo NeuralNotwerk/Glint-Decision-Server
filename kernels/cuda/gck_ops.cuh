@@ -122,6 +122,26 @@ __global__ void quantize_kernel(const __half * __restrict__ x, const float * __r
     }
 }
 
+// Float codes, one row a block, no rotation: step = max(max|x|, 1e-12) / 448, code = the E4M3 value nearest to x / step.
+__global__ void quantize_e4m3_kernel(const __half * __restrict__ x, uint8_t * __restrict__ codes, float * __restrict__ step, int d, int64_t kb) {
+    __shared__ float sm[32];
+    const __half *   xr = x + (int64_t) blockIdx.x * d;
+    const int        hop = 4 * blockDim.x;
+    float            m = 0.0f;
+    for (int k = 4 * threadIdx.x; k < d; k += hop)
+#pragma unroll
+        for (int i = 0; i < 4; ++i) m = fmaxf(m, fabsf(__half2float(xr[k + i])));
+    const float st = fmaxf(block_reduce<true>(m, sm), 1e-12f) / glf::E4M3_MAX;
+    if (threadIdx.x == 0) step[blockIdx.x] = st;
+    uint8_t * cr = codes + (int64_t) blockIdx.x * kb;
+    for (int k = 4 * threadIdx.x; k < d; k += hop) {
+        unsigned word = 0;
+#pragma unroll
+        for (int i = 0; i < 4; ++i) word |= (unsigned) glf::e4m3_code(__fdiv_rn(__half2float(xr[k + i]), st)) << (8 * i);
+        *reinterpret_cast<unsigned *>(cr + k) = word;
+    }
+}
+
 // out[t][k] = silu(ab[t][k]) * ab[t][n + k]
 __global__ void swiglu_kernel(const __half * __restrict__ ab, __half * __restrict__ out, int64_t rows, int n) {
     const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;

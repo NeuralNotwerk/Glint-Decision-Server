@@ -44,7 +44,7 @@ CXX      ?= g++
 CXXFLAGS ?= -O3 -march=$(ARCH) $(OPENMP) -ffp-contract=off -fno-math-errno -fPIC -Wall -Wextra $(WARN) -std=c++17
 LIB      := $(OUT)/libglint_cpu.$(EXT)
 
-$(LIB): glint_cpu.cpp int8_kernels.hpp ../glint_backend.h ../glint_encoder.h
+$(LIB): glint_cpu.cpp int8_kernels.hpp ../glint_backend.h ../glint_encoder.h ../glint_float8.h
 	@mkdir -p $(OUT)
 	$(CXX) $(CXXFLAGS) $(SHARED) -o $@ glint_cpu.cpp $(OMP_LIB)
 

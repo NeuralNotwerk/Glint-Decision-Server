@@ -109,7 +109,14 @@ it when you change the backend.
 - It picks its integer path from what the driver lists. Do not assume cooperative matrices.
 - 1.4 to 3 times slower than the vendor's own backend on the same card. It exists for reach, and
   as an independent implementation to compare against.
-- Holds the 8-bit float test kernel (`build/fp8_test`); see `builds.md`.
+- Mesa's software device runs conformance with no card (`GLINT_TEST_BACKEND_OPT="cpu=1"` in the build image). It has
+  float16 cooperative matrices, so it exercises that route too; it has no E4M3 ones.
+
+### Float codes on each backend
+
+One interface (`glint_weight_upload_float`, `GLINT_CODES_E4M3`), one widening step (`kernels/glint_float8.h`), a product per
+backend: E4M3 x E4M3 on AMD RDNA4 and NVIDIA from Ada on, float16 on Intel, float32 on the CPU. `docs/builds-matrix.md` says which
+format loads where. A new backend picks the narrowest type its matrix instruction takes and refuses what does not fit it.
 
 ### Metal (Apple silicon, `kernels/metal`)
 
