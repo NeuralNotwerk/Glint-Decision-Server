@@ -154,7 +154,7 @@ struct glint_device {
     }
 };
 struct glint_tensor { uint64_t rows, cols; sycl::half * h; float * f; };  // f: float32 copy of small tensors only
-struct glint_weight { uint64_t rows, cols, prows; uint32_t bits; uint8_t * w; float * scale; mutable bool half = false; };  // prows: rows padded to whole 16-output tiles; half: 4-bit codes laid for 8-bit activations (relay)
+struct glint_weight { uint64_t rows, cols, prows; uint32_t bits; uint8_t * w; float * scale; };  // prows: rows padded to whole 16-output tiles
 struct glint_quant  { uint64_t cols; uint32_t bits; float alpha; uint16_t * masks; };
 struct glint_buffer { uint64_t rows, cols, prows; sycl::half * p; float * f = nullptr; };  // exactly one of p (fp16) and f (float32) is set
 struct glint_codes  { uint64_t rows, cols; uint32_t bits, tiles; uint8_t * a; float * step; uint8_t * scales = nullptr; };  // scales: NVFP4 block scale bytes [rows][cols / 16]
@@ -378,7 +378,8 @@ int glint_weight_upload_float(glint_device * dev, const glint_float_format * for
 int glint_get_float_formats(glint_device * dev, glint_float_support * list, uint32_t cap, uint32_t * n) {
     if (!dev || !n || (cap && !list)) return fail(dev, "glint_get_float_formats: NULL argument");
     const uint32_t a = GLINT_CODES_E4M3;
-    glf::list_formats({ { glf::FP8, a, 16, 0, 0 }, { glf::FP8_E5M2, a, 16, 0, 0 }, { glf::MXFP8, a, 16, 0, 0 }, { glf::MXFP4, a, 16, 0, 0 }, { glf::NVFP4, a, 16, 0, 0 }, { glf::FP4, a, 16, 0, 0 }, { glf::NVFP4, GLINT_CODES_NVFP4, 16, 0, 0 } },
+const float r = 0.47f;  // Arc Pro B70, 7,680 x 2,048, 1,024 tokens, against w8a8
+        glf::list_formats({ { glf::FP8, a, 16, 0, r }, { glf::FP8_E5M2, a, 16, 0, r }, { glf::MXFP8, a, 16, 0, r }, { glf::MXFP4, a, 16, 0, r }, { glf::NVFP4, a, 16, 0, r }, { glf::FP4, a, 16, 0, r }, { glf::NVFP4, GLINT_CODES_NVFP4, 16, 0, r } },
                       list, cap, n);
     return 0;
 }
@@ -629,10 +630,6 @@ extern "C++" template <out_kind OUT> static void gemm_launch(glint_device * dev,
     const uint32_t ks = (uint32_t) (a->cols / kstep((int) a->bits)), nbt = (uint32_t) (w->prows / NW);
     const size_t   el = OUT == out_kind::i32 ? 4 : 2;
     const bool     half = w->bits == 4 && a->bits == 8;
-    if (w->bits == 4 && w->half != half) {  // once a weight, at its first product
-        relay(dev->q, w->w, (size_t) nbt * (w->cols / 64) * BB, half);
-        w->half = half;
-    }
     for (uint32_t c0 = 0; c0 < nbt;) {
         uint32_t n = std::min<uint32_t>(dev->gemm_tiles, nbt - c0);
         if (nbt - c0 - n < (uint32_t) NB) n = nbt - c0;  // never leave a range narrower than one block

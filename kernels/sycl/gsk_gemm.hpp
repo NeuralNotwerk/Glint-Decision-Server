@@ -15,8 +15,8 @@
 // operand bytes are the same, and the accumulators are float32.
 //
 // Packed 4-bit weights under 8-bit activations (W4): the instruction takes an s4 "B" beside an s8 "A" at the
-// s8 x s8 shape (K' = 32), so the weight operand is 256 bytes, a word (k / 4) * 16 + n holding elements
-// k..k+3 of column n. Nothing is widened. relay() turns the s4 x s4 layout into this one, in place, and back.
+// s8 x s8 shape (K' = 32), so the weight operand is 256 bytes, in the layout it has under s4 x s4 (dword (k / 8) * 16 + n
+// holds elements k..k+7 of column n; asked of the card, tests/probe_s4s8.cpp). One upload serves both products.
 //
 // Layouts the kernel reads (both written once: weights at load, activations by the quantize kernel):
 //   packed activations  Ap[tile ti][K-step d][256 bytes]      ti = t / 8,  d = k / K'
@@ -96,24 +96,6 @@ template <PT OP, class T, bool W4 = false, int BW> ESIMD_INLINE es::simd<T, NR> 
         es::simd<sycl::half, AB / 2> ah = a.template bit_cast_view<sycl::half>();
         return xmx::dpas<SD, RC, float, float, sycl::half, sycl::half>(acc, bh, ah);
     } else return xmx::dpas<SD, RC, int, int, uint8_t, uint8_t, OP, OP>(acc, b, a);
-}
-
-// A 4-bit weight's words, 64 bytes (one dword a column) at a time: {low word, high word} a column, as the 4 x 4
-// product reads them, to all low words and then all high ones, as W4 reads them (to_w4), or back. bytes: a multiple of 64.
-inline sycl::event relay(sycl::queue & q, uint8_t * w, size_t bytes, bool to_w4) {
-    return q.parallel_for(sycl::range<1>(bytes / 64), [=](sycl::id<1> i) SYCL_ESIMD_KERNEL {
-        uint16_t * p = (uint16_t *) (w + i[0] * 64);
-        es::simd<uint16_t, 32> a, o;
-        a.copy_from(p, es::overaligned_tag<64>{});
-        if (to_w4) {
-            o.template select<16, 1>(0)  = a.template select<16, 2>(0);
-            o.template select<16, 1>(16) = a.template select<16, 2>(1);
-        } else {
-            o.template select<16, 2>(0) = a.template select<16, 1>(0);
-            o.template select<16, 2>(1) = a.template select<16, 1>(16);
-        }
-        o.copy_to(p, es::overaligned_tag<64>{});
-    });
 }
 
 // The product. OP = operand precision of both sides (PT::s8, PT::s4, or PT::fp16 for float codes).
