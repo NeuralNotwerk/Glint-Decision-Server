@@ -102,14 +102,16 @@ flowchart LR
   N96["glint_decision_server::tests::qwen35_graph::decider4b_branched_with_a_pointer_head"]
   N97["glint_decision_server::tests::qwen35_graph::sensenova_full_attention_with_a_head_of_its_own"]
   N98["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:303"]
-  N99["glint_decision_server::tests::qwen35_graph::d3_full_or_causal_attention_with_a_code_matrix"]
-  N100["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:323"]
-  N101["glint_decision_server::tests::qwen35_graph::decider_branched_read_from_the_vocabulary"]
-  N102["glint_decision_server::tests::qwen35_graph::intern_one_chain_read_at_several_places"]
-  N103["glint_decision_server::tests::qwen35_graph::strands_pointer_head_behind_a_layer_norm"]
-  N104["glint_decision_server::tests::qwen35_graph::h2o_full_attention_with_the_hidden_state_between_layers"]
-  N105["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:398"]
-  N106["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N99["glint_decision_server::tests::qwen35_graph::pplx_several_questions_read_from_one_sequence"]
+  N100["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:319"]
+  N101["glint_decision_server::tests::qwen35_graph::d3_full_or_causal_attention_with_a_code_matrix"]
+  N102["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:341"]
+  N103["glint_decision_server::tests::qwen35_graph::decider_branched_read_from_the_vocabulary"]
+  N104["glint_decision_server::tests::qwen35_graph::intern_one_chain_read_at_several_places"]
+  N105["glint_decision_server::tests::qwen35_graph::strands_pointer_head_behind_a_layer_norm"]
+  N106["glint_decision_server::tests::qwen35_graph::h2o_full_attention_with_the_hidden_state_between_layers"]
+  N107["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:416"]
+  N108["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N2 --> N1
   N3 --> N1
@@ -273,29 +275,33 @@ flowchart LR
   N97 --> N95
   N97 -->|3x| N98
   N97 --> N92
-  N99 -->|2x| N87
   N99 --> N90
   N99 --> N95
   N99 -->|3x| N100
+  N99 --> N89
+  N101 -->|2x| N87
   N101 --> N90
   N101 --> N95
-  N101 --> N94
-  N102 --> N90
-  N102 --> N95
-  N102 --> N88
+  N101 -->|3x| N102
   N103 --> N90
+  N103 --> N95
   N103 --> N94
-  N103 -->|2x| N78
-  N103 --> N87
-  N103 -->|2x| N84
-  N103 --> N76
-  N104 --> N95
   N104 --> N90
-  N104 -->|2x| N78
-  N104 --> N87
-  N104 --> N84
-  N104 -->|2x| N105
-  N104 --> N76
+  N104 --> N95
+  N104 --> N88
+  N105 --> N90
+  N105 --> N94
+  N105 -->|2x| N78
+  N105 --> N87
+  N105 -->|2x| N84
+  N105 --> N76
+  N106 --> N95
+  N106 --> N90
+  N106 -->|2x| N78
+  N106 --> N87
+  N106 --> N84
+  N106 -->|2x| N107
+  N106 --> N76
   N21 -->|?2x| N31
   N21 -->|?2x| N53
   N22 -->|?| N31
@@ -317,30 +323,31 @@ flowchart LR
   N62 -->|?2x| N34
   N62 -->|?2x| N58
   N52 -->|?2x| N31
-  N106 -->|entry| N2
-  N106 -->|entry| N3
-  N106 -->|entry| N20
-  N106 -->|entry| N21
-  N106 -->|entry| N22
-  N106 -->|entry| N23
-  N106 -->|entry| N24
-  N106 -->|entry| N26
-  N106 -->|entry| N30
-  N106 -->|entry| N42
-  N106 -->|entry| N43
-  N106 -->|entry| N45
-  N106 -->|entry| N47
-  N106 -->|entry| N48
-  N106 -->|entry| N52
-  N106 -->|entry| N66
-  N106 -->|entry| N67
-  N106 -->|entry| N68
-  N106 -->|entry| N73
-  N106 -->|entry| N75
-  N106 -->|entry| N96
-  N106 -->|entry| N97
-  N106 -->|entry| N99
-  N106 -->|entry| N101
-  N106 -->|entry| N102
-  N106 -->|entry| N103
-  N106 -->|entry| N104
+  N108 -->|entry| N2
+  N108 -->|entry| N3
+  N108 -->|entry| N20
+  N108 -->|entry| N21
+  N108 -->|entry| N22
+  N108 -->|entry| N23
+  N108 -->|entry| N24
+  N108 -->|entry| N26
+  N108 -->|entry| N30
+  N108 -->|entry| N42
+  N108 -->|entry| N43
+  N108 -->|entry| N45
+  N108 -->|entry| N47
+  N108 -->|entry| N48
+  N108 -->|entry| N52
+  N108 -->|entry| N66
+  N108 -->|entry| N67
+  N108 -->|entry| N68
+  N108 -->|entry| N73
+  N108 -->|entry| N75
+  N108 -->|entry| N96
+  N108 -->|entry| N97
+  N108 -->|entry| N99
+  N108 -->|entry| N101
+  N108 -->|entry| N103
+  N108 -->|entry| N104
+  N108 -->|entry| N105
+  N108 -->|entry| N106

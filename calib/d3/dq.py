@@ -21,6 +21,9 @@ globals().update({k: v for k, v in vars(_trunk).items() if not k.startswith("_")
 
 BUNDLE = _trunk.BUNDLE
 REPO = os.environ.get("DQ_REPO", "vllm-sr/d3-mini")
+# what `pack.py` writes into the manifest and calls its file
+FAMILY = NAME = "d3"
+ARCH, LICENSE = "qwen3_5", "Apache-2.0 (the release's; base model Qwen3.5, Apache-2.0)"
 PINNED = "5.17.0"
 
 

@@ -72,8 +72,8 @@ flowchart LR
   N66["glint_decision_server::check::Tolerance::for_float_bits"]
   N67["glint_decision_server::check::Tolerance::with"]
   N68["glint_decision_server::check::compare_answer"]
-  N69["glint_decision_server::check::mean @ check.rs:125"]
-  N70["glint_decision_server::check::likeliest"]
+  N69["glint_decision_server::check::top"]
+  N70["glint_decision_server::check::value"]
   N71["glint_decision_server::check::f"]
   N72["glint_decision_server::check::read_jsonl"]
   N73["glint_decision_server::check::requests_of"]
@@ -81,13 +81,13 @@ flowchart LR
   N75["glint_decision_server::check::golden"]
   N76["glint_decision_server::check::trace"]
   N77["glint_decision_server::check::requests"]
-  N78["glint_decision_server::check::mean @ check.rs:434"]
+  N78["glint_decision_server::check::mean"]
   N79["glint_decision_server::check::judge"]
   N80["glint_decision_server::check::token_view"]
   N81["glint_decision_server::check::tokens"]
   N82["glint_decision_server::check::tests::answers_are_judged_by_sample_statistics"]
   N83["glint_decision_server::check::tests::answers_compare_by_type"]
-  N84["glint_decision_server::check::tests::mean"]
+  N84["glint_decision_server::check::tests::score"]
   N85["glint_decision_server::check::tests::sample_covers_every_purpose_and_the_longest"]
   N86["glint_decision_server::check::pixel_view"]
   N87["glint_decision_server::check::media"]
@@ -295,8 +295,8 @@ flowchart LR
   N59 --> N17
   N59 --> N12
   N60 --> N12
+  N69 -->|2x| N70
   N68 -->|2x| N69
-  N68 -->|2x| N70
   N68 -->|2x| N71
   N75 --> N68
   N77 -->|3x| N72
@@ -311,8 +311,8 @@ flowchart LR
   N82 -->|2x| N66
   N82 -->|4x| N79
   N82 -->|2x| N67
-  N83 -->|6x| N68
-  N83 -->|6x| N84
+  N83 -->|7x| N68
+  N83 -->|8x| N84
   N85 -->|2x| N74
   N87 -->|2x| N72
   N87 --> N73

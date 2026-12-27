@@ -21,13 +21,14 @@ nothing about any one model. Everything a model decides for itself sits behind t
 in `src/family/mod.rs`: how a request becomes tokens, what graph runs on the device, how answers
 are read. Device backends are shared libraries behind one C ABI, `kernels/glint_backend.h`.
 
-Two families exist and are the worked examples. Read the one closer to the new model before
-writing anything:
+The table lists the families that differ in shape; read the closest one before writing anything
+(`src/family/mod.rs` lists them all):
 
 | Family | Model | Shape | Read |
 |---|---|---|---|
 | `d1` | LiquidAI d1 / LFM3 | non-causal convolution + set-attention trunk, answers from vocabulary logits | `src/family/d1/`, `calib/*.py` |
 | `decider4b` | roudone/Decider-4B | causal Qwen3.5 trunk (gated delta net + gated attention), pointer-head read-out | `src/family/decider4b/`, `calib/decider4b/`, `docs/decider4b.md` |
+| `sensenova`, `pplx` | sensenova/SenseNova-Decision-4B, perplexity-ai/pplx-decider-flash-v1.3 | the same trunk with two-way attention, read by a separate class head | `src/family/qwen35/`, `src/family/pplx/`, `docs/qwen35.md` |
 
 `docs/decider4b.md` is the record of the second family being added and is the template for the
 document this job ends with.

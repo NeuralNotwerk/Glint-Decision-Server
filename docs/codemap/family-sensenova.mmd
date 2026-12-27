@@ -19,176 +19,210 @@ flowchart LR
   N13["glint_decision_server::family::intern::prompt::Prompt&lt;T&gt;::new"]
   N14["glint_decision_server::family::intern::prompt::Prompt&lt;T&gt;::pack"]
   N15["glint_decision_server::family::Source&lt;'_&gt;::read"]
-  N16["glint_decision_server::family::qwen35::graph::Spec::from_config"]
-  N17["glint_decision_server::family::qwen35::graph::Model::load"]
-  N18["glint_decision_server::family::qwen35::graph::Model::linear"]
-  N19["glint_decision_server::family::qwen35::graph::Model::linear_names"]
-  N20["glint_decision_server::family::qwen35::graph::Model::forward"]
-  N21["glint_decision_server::family::qwen35::softmax"]
-  N22["glint_decision_server::family::qwen35::tokenizer::Encode::encode"]
-  N23["glint_decision_server::family::qwen35::tokenizer::Encode::token_id"]
-  N24["glint_decision_server::family::qwen35::tokenizer::Tokenizer::load"]
-  N25["glint_decision_server::family::qwen35::tokenizer::Tokenizer::split_as_qwen2"]
-  N26["glint_decision_server::family::sensenova::release_config"]
-  N27["glint_decision_server::family::sensenova::spec"]
-  N28["glint_decision_server::family::sensenova::uses"]
-  N29["glint_decision_server::family::sensenova::&lt;SenseNova as Family&gt;::name"]
-  N30["glint_decision_server::family::sensenova::&lt;SenseNova as Family&gt;::architectures"]
-  N31["glint_decision_server::family::sensenova::&lt;SenseNova as Family&gt;::text"]
-  N32["glint_decision_server::family::sensenova::&lt;SenseNova as Family&gt;::answer_holds"]
-  N33["glint_decision_server::family::sensenova::&lt;SenseNova as Family&gt;::load"]
-  N34["glint_decision_server::family::sensenova::SenseNovaText::load"]
-  N35["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::prepare"]
-  N36["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::max_tokens"]
-  N37["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::limit_tokens"]
-  N38["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::answer"]
-  N39["glint_decision_server::family::sensenova::&lt;SenseNovaModel as Loaded&gt;::level"]
-  N40["glint_decision_server::family::sensenova::&lt;SenseNovaModel as Loaded&gt;::device"]
-  N41["glint_decision_server::family::sensenova::&lt;SenseNovaModel as Loaded&gt;::linear"]
-  N42["glint_decision_server::family::sensenova::&lt;SenseNovaModel as Loaded&gt;::linear_names"]
-  N43["glint_decision_server::family::sensenova::&lt;SenseNovaModel as Loaded&gt;::probabilities"]
-  N44["glint_decision_server::family::sensenova::probabilities_of"]
-  N45["glint_decision_server::family::sensenova::tests::softmax_over_the_options_and_no_non_finite_logits"]
-  N46["glint_decision_server::family::sensenova::prompt::codes"]
-  N47["glint_decision_server::family::sensenova::prompt::text"]
-  N48["glint_decision_server::family::sensenova::prompt::structured_text"]
-  N49["glint_decision_server::family::sensenova::prompt::normalize"]
-  N50["glint_decision_server::family::sensenova::prompt::defuse"]
-  N51["glint_decision_server::family::sensenova::prompt::invalid"]
-  N52["glint_decision_server::family::sensenova::prompt::check_nesting"]
-  N53["glint_decision_server::family::sensenova::prompt::parse"]
-  N54["glint_decision_server::family::sensenova::prompt::bad"]
-  N55["glint_decision_server::family::sensenova::prompt::render"]
-  N56["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
-  N57["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::pack"]
-  N58["glint_decision_server::family::sensenova::prompt::tests::numbers_reach_the_prompt_as_python_writes_them"]
-  N59["glint_decision_server::family::sensenova::prompt::tests::&lt;Chars as Encode&gt;::encode"]
-  N60["glint_decision_server::family::sensenova::prompt::tests::&lt;Chars as Encode&gt;::token_id"]
-  N61["glint_decision_server::family::sensenova::prompt::tests::codebook_is_the_checkpoint_list"]
-  N62["glint_decision_server::family::sensenova::prompt::tests::caller_special_tokens_are_defused_exactly"]
-  N63["glint_decision_server::family::sensenova::prompt::tests::structured_prompt_matches_release_layout"]
-  N64["glint_decision_server::family::sensenova::prompt::tests::structured_values_and_null_descriptions_match_release"]
-  N65["glint_decision_server::family::sensenova::prompt::tests::null_description_uses_plain_key_rendering"]
-  N66["glint_decision_server::family::sensenova::prompt::tests::refuses_media_and_localization"]
-  N67["glint_decision_server::pyjson::dumps_compact"]
-  N68["glint_decision_server::pyjson::holds_infinity"]
-  N69["glint_decision_server::readout::fsum"]
-  N70["glint_decision_server::readout::answer"]
-  N71["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
-  N31 --> N34
-  N33 --> N26
-  N33 --> N27
-  N33 --> N28
-  N34 --> N26
-  N43 --> N44
-  N45 -->|5x| N44
-  N47 --> N50
-  N49 --> N49
-  N48 --> N47
-  N48 --> N49
-  N52 -->|2x| N52
-  N53 -->|8x| N51
-  N53 -->|3x| N52
-  N53 -->|13x| N54
-  N53 -->|3x| N48
-  N55 -->|2x| N48
-  N55 -->|2x| N47
-  N57 --> N48
-  N57 --> N55
-  N58 -->|2x| N48
-  N62 -->|4x| N50
-  N63 --> N53
-  N63 --> N55
-  N63 --> N48
-  N63 --> N56
-  N64 -->|2x| N53
-  N64 -->|2x| N55
-  N64 --> N48
-  N65 --> N53
-  N65 --> N55
-  N66 -->|3x| N53
+  N16["glint_decision_server::family::pplx::&lt;Pplx as Family&gt;::text"]
+  N17["glint_decision_server::family::pplx::&lt;Pplx as Family&gt;::answer_holds"]
+  N18["glint_decision_server::family::pplx::&lt;PplxText as Text&gt;::prepare"]
+  N19["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::new"]
+  N20["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::pack"]
+  N21["glint_decision_server::family::pplx::prompt::tests::codes"]
+  N22["glint_decision_server::family::qwen35::graph::Spec::from_config"]
+  N23["glint_decision_server::family::qwen35::graph::Model::load"]
+  N24["glint_decision_server::family::qwen35::graph::Model::linear"]
+  N25["glint_decision_server::family::qwen35::graph::Model::linear_names"]
+  N26["glint_decision_server::family::qwen35::graph::Model::forward"]
+  N27["glint_decision_server::family::qwen35::softmax"]
+  N28["glint_decision_server::family::qwen35::tokenizer::Encode::encode"]
+  N29["glint_decision_server::family::qwen35::tokenizer::Encode::token_id"]
+  N30["glint_decision_server::family::qwen35::tokenizer::Tokenizer::load"]
+  N31["glint_decision_server::family::qwen35::tokenizer::Tokenizer::split_as_qwen2"]
+  N32["glint_decision_server::family::sensenova::release_config"]
+  N33["glint_decision_server::family::sensenova::spec"]
+  N34["glint_decision_server::family::sensenova::uses"]
+  N35["glint_decision_server::family::sensenova::&lt;SenseNova as Family&gt;::name"]
+  N36["glint_decision_server::family::sensenova::&lt;SenseNova as Family&gt;::architectures"]
+  N37["glint_decision_server::family::sensenova::&lt;SenseNova as Family&gt;::text"]
+  N38["glint_decision_server::family::sensenova::&lt;SenseNova as Family&gt;::answer_holds"]
+  N39["glint_decision_server::family::sensenova::&lt;SenseNova as Family&gt;::load"]
+  N40["glint_decision_server::family::sensenova::SenseNovaText::load"]
+  N41["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::prepare"]
+  N42["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::max_tokens"]
+  N43["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::limit_tokens"]
+  N44["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::answer"]
+  N45["glint_decision_server::family::sensenova::&lt;SenseNovaModel as Loaded&gt;::level"]
+  N46["glint_decision_server::family::sensenova::&lt;SenseNovaModel as Loaded&gt;::device"]
+  N47["glint_decision_server::family::sensenova::&lt;SenseNovaModel as Loaded&gt;::linear"]
+  N48["glint_decision_server::family::sensenova::&lt;SenseNovaModel as Loaded&gt;::linear_names"]
+  N49["glint_decision_server::family::sensenova::&lt;SenseNovaModel as Loaded&gt;::probabilities"]
+  N50["glint_decision_server::family::sensenova::probabilities_of"]
+  N51["glint_decision_server::family::sensenova::tests::softmax_over_the_options_and_no_non_finite_logits"]
+  N52["glint_decision_server::family::sensenova::prompt::codes"]
+  N53["glint_decision_server::family::sensenova::prompt::text"]
+  N54["glint_decision_server::family::sensenova::prompt::structured_text"]
+  N55["glint_decision_server::family::sensenova::prompt::normalize"]
+  N56["glint_decision_server::family::sensenova::prompt::defuse"]
+  N57["glint_decision_server::family::sensenova::prompt::invalid"]
+  N58["glint_decision_server::family::sensenova::prompt::check_nesting"]
+  N59["glint_decision_server::family::sensenova::prompt::parse"]
+  N60["glint_decision_server::family::sensenova::prompt::bad"]
+  N61["glint_decision_server::family::sensenova::prompt::render"]
+  N62["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
+  N63["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::pack"]
+  N64["glint_decision_server::family::sensenova::prompt::tests::numbers_reach_the_prompt_as_python_writes_them"]
+  N65["glint_decision_server::family::sensenova::prompt::tests::&lt;Chars as Encode&gt;::encode"]
+  N66["glint_decision_server::family::sensenova::prompt::tests::&lt;Chars as Encode&gt;::token_id"]
+  N67["glint_decision_server::family::sensenova::prompt::tests::codebook_is_the_checkpoint_list"]
+  N68["glint_decision_server::family::sensenova::prompt::tests::caller_special_tokens_are_defused_exactly"]
+  N69["glint_decision_server::family::sensenova::prompt::tests::structured_prompt_matches_release_layout"]
+  N70["glint_decision_server::family::sensenova::prompt::tests::structured_values_and_null_descriptions_match_release"]
+  N71["glint_decision_server::family::sensenova::prompt::tests::null_description_uses_plain_key_rendering"]
+  N72["glint_decision_server::family::sensenova::prompt::tests::refuses_media_and_localization"]
+  N73["glint_decision_server::pyjson::dumps_compact"]
+  N74["glint_decision_server::pyjson::holds_infinity"]
+  N75["glint_decision_server::readout::fsum"]
+  N76["glint_decision_server::readout::answer"]
+  N77["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N37 --> N40
+  N39 --> N32
+  N39 --> N33
+  N39 --> N34
+  N40 --> N32
+  N49 --> N50
+  N51 -->|5x| N50
+  N53 --> N56
+  N55 --> N55
+  N54 --> N53
+  N54 --> N55
+  N58 -->|2x| N58
+  N59 -->|8x| N57
+  N59 -->|3x| N58
+  N59 -->|13x| N60
+  N59 -->|3x| N54
+  N61 -->|2x| N54
+  N61 -->|2x| N53
+  N63 --> N54
+  N63 --> N61
+  N64 -->|2x| N54
+  N68 -->|4x| N56
+  N69 --> N59
+  N69 --> N61
+  N69 --> N54
+  N69 --> N62
+  N70 -->|2x| N59
+  N70 -->|2x| N61
+  N70 --> N54
+  N71 --> N59
+  N71 --> N61
+  N72 -->|3x| N59
   N0 -->|2x| N15
   N0 -->|?| N1
   N0 -->|?| N5
   N0 -->|?| N9
   N0 -->|?| N13
-  N0 -->|?| N56
-  N2 --> N32
-  N3 --> N25
-  N3 --> N24
+  N0 -->|?| N19
+  N0 -->|?| N62
+  N2 --> N38
+  N3 --> N31
+  N3 --> N30
   N3 -->|?| N1
   N3 -->|?| N5
   N3 -->|?| N9
   N3 -->|?| N13
-  N3 -->|?| N56
+  N3 -->|?| N19
+  N3 -->|?| N62
   N4 -->|?| N6
   N4 -->|?| N10
   N4 -->|?| N14
-  N4 -->|?| N57
-  N5 -->|2x| N22
-  N6 --> N22
-  N7 --> N16
-  N7 --> N24
+  N4 -->|?| N20
+  N4 -->|?| N63
+  N5 -->|2x| N28
+  N6 --> N28
+  N7 --> N22
+  N7 --> N30
   N7 -->|?| N1
   N7 -->|?| N5
   N7 -->|?| N9
   N7 -->|?| N13
-  N7 -->|?| N56
+  N7 -->|?| N19
+  N7 -->|?| N62
   N8 -->|?| N6
   N8 -->|?| N10
   N8 -->|?| N14
-  N8 -->|?| N57
-  N9 --> N23
-  N11 --> N16
-  N11 --> N25
-  N11 --> N24
+  N8 -->|?| N20
+  N8 -->|?| N63
+  N9 --> N29
+  N11 --> N22
+  N11 --> N31
+  N11 --> N30
   N11 -->|?| N1
   N11 -->|?| N5
   N11 -->|?| N9
   N11 -->|?| N13
-  N11 -->|?| N56
+  N11 -->|?| N19
+  N11 -->|?| N62
   N12 -->|?| N6
   N12 -->|?| N10
   N12 -->|?| N14
-  N12 -->|?| N57
-  N13 --> N23
-  N13 --> N22
-  N14 --> N22
-  N26 --> N15
-  N27 --> N16
-  N33 --> N17
-  N34 --> N25
-  N34 --> N24
-  N34 -->|?| N1
-  N34 -->|?| N5
-  N34 -->|?| N9
-  N34 -->|?| N13
-  N34 -->|?| N56
-  N35 --> N53
-  N35 -->|?| N6
-  N35 -->|?| N10
-  N35 -->|?| N14
-  N35 -->|?| N57
-  N38 -->|3x| N69
-  N38 --> N70
-  N41 --> N18
-  N42 --> N19
-  N43 --> N20
-  N44 --> N21
-  N47 --> N67
-  N48 --> N68
-  N53 --> N67
-  N56 --> N23
-  N57 --> N22
-  N63 -->|?| N6
-  N63 -->|?| N10
-  N63 -->|?| N14
-  N63 -->|?| N57
-  N71 -->|entry| N45
-  N71 -->|entry| N58
-  N71 -->|entry| N61
-  N71 -->|entry| N62
-  N71 -->|entry| N63
-  N71 -->|entry| N64
-  N71 -->|entry| N65
-  N71 -->|entry| N66
+  N12 -->|?| N20
+  N12 -->|?| N63
+  N13 --> N29
+  N13 --> N28
+  N14 --> N28
+  N16 --> N22
+  N16 --> N31
+  N16 --> N30
+  N16 -->|?| N1
+  N16 -->|?| N5
+  N16 -->|?| N9
+  N16 -->|?| N13
+  N16 -->|?| N19
+  N16 -->|?| N62
+  N17 --> N38
+  N18 -->|?| N6
+  N18 -->|?| N10
+  N18 -->|?| N14
+  N18 -->|?| N20
+  N18 -->|?| N63
+  N19 --> N28
+  N20 -->|2x| N28
+  N21 --> N52
+  N32 --> N15
+  N33 --> N22
+  N39 --> N23
+  N40 --> N31
+  N40 --> N30
+  N40 -->|?| N1
+  N40 -->|?| N5
+  N40 -->|?| N9
+  N40 -->|?| N13
+  N40 -->|?| N19
+  N40 -->|?| N62
+  N41 --> N59
+  N41 -->|?| N6
+  N41 -->|?| N10
+  N41 -->|?| N14
+  N41 -->|?| N20
+  N41 -->|?| N63
+  N44 -->|3x| N75
+  N44 --> N76
+  N47 --> N24
+  N48 --> N25
+  N49 --> N26
+  N50 --> N27
+  N53 --> N73
+  N54 --> N74
+  N59 --> N73
+  N62 --> N29
+  N63 --> N28
+  N69 -->|?| N6
+  N69 -->|?| N10
+  N69 -->|?| N14
+  N69 -->|?| N20
+  N69 -->|?| N63
+  N77 -->|entry| N51
+  N77 -->|entry| N64
+  N77 -->|entry| N67
+  N77 -->|entry| N68
+  N77 -->|entry| N69
+  N77 -->|entry| N70
+  N77 -->|entry| N71
+  N77 -->|entry| N72
