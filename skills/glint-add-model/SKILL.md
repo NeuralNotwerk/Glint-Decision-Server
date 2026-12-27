@@ -109,10 +109,27 @@ else calls what you are about to change. For a narrower question, run cgg yourse
   minutes apart; one good reading is often a neighbour restarting. Run a small guard beside a
   long pass that stops your own process (matched by its full script path, nothing wider) when
   memory runs short, never while a checkpoint is being written, and resume from the checkpoint.
+- **Lower the peak instead of waiting for it.** `DQ_STREAM=1` with `calibrate_layers` (the
+  Qwen3.5 families, `calib/sensenova/calibrate_layers.py`) takes every sequence through one layer
+  before the next, from the mapped bfloat16 release and with the hidden states in a mapped file:
+  about 2 to 4 GB of private memory where the whole pass took 29 to 45, the same time, exact continuation
+  after any layer. `DQ_STREAM=1` serves `build`, `golden`, `evalq` and `ref` too, bit for bit. Nemotron goes by
+  layer anyway; there it maps the hidden states and forms the feed-forward product in place.
+  `gds` itself takes its model file's size plus about 0.5 GB of private memory, in any mode.
+  Judge a job by its private memory (`Anonymous` in `/proc/PID/smaps_rollup`): resident memory
+  counts the mapped files, which the host can take back.
+- **Drive a layer-by-layer pass through the release's own entry point**, and hold its last hidden
+  states to the whole forward's, bit for bit. Calling the backbone directly skipped one release's
+  own encoder and ran it causally; the statistics would have looked normal.
+- **Never edit a script a job is running.** The shell reads it as it goes. Write a new file and
+  rename it over the old one, and wrap long scripts in a function that ends in `exit`.
 - **A refused command is final.** If a command is denied, or a tool or library is missing, write
   down what is missing and carry on with what you have. Never reach the same end another way (a
   different installer, a download, a wrapper). If the release pins a library version that is not
   installed, compare against the installed one and record the difference.
+- **Test the first checkpoint, the resume and every folder on the tiny model.** A pass that never
+  made its statistics folder died at its first checkpoint after minutes of work. Kill a tiny run
+  once, continue it, and compare the statistics.
 - **Commit after every step that passes, and always before a long job.** Reviewed fixes that sit
   uncommitted for hours are lost with the session.
 - **Review once, early, and small.** If you want a review of your code, ask for one before the
@@ -353,6 +370,10 @@ one job on a card at a time:
 Each backend's `run.sh` runs one program on one card in that backend's container; its README
 shows the invocations. A model file's manifest names its family; a file packed before that needs
 `--family`.
+
+Dry-run **every item** of the card script first, in the same container with the same mounts and
+`--backend cpu`: a variable overwritten by a sourced file, a hidden card or a missing `--family`
+otherwise costs a second production window. On HIP, `TMPDIR` must be writable.
 
 On a machine whose cards serve production: prepare everything first, hold a card for minutes, not
 hours, restart what was stopped and confirm it serves again, and never reset, unbind or

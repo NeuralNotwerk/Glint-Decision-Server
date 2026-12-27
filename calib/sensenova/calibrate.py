@@ -2,6 +2,7 @@
 
   calibrate.py THREADS REQUESTS.jsonl [START]
 Writes per-GEMM-input Hessians and sample rows under $DQ_WORK/stats.
+DQ_STREAM=1 needs less memory (dq.py, `stream`).
 
 Each checkpoint is a complete generation directory. `meta.json` is replaced
 only after that directory is complete, so an interrupted write cannot pair old
@@ -12,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dq
 threads, src = int(sys.argv[1]), sys.argv[2]; start = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 S = os.path.join(dq.WORK, "stats"); os.makedirs(S, exist_ok=True)
-dec = dq.SenseNova(threads); q, groups = dq.wrap(dec)
+dec = dq.SenseNova(threads); q, groups = dq.wrap(dec); dq.stream(dec)
 for g in groups.values(): g.mode = "collect"
 rows = dq.read_rows(src); rows.sort(key=lambda r: len(str(r["request"].get("state", ""))))
 request_sha256 = hashlib.sha256(open(src, "rb").read()).hexdigest()
@@ -60,6 +61,7 @@ def save(done):
         if old.startswith("checkpoint-") and old != generation:
             shutil.rmtree(os.path.join(S, old))
 last_save = t0
+size = [r.get("tokens") or len(str(r["request"])) // 4 for r in rows]        # for the time left only
 with torch.inference_mode():
     for i, r in enumerate(rows):
         if i < start: continue
@@ -70,7 +72,8 @@ with torch.inference_mode():
             _, usage = dec.probabilities(r["request"]); toks += usage["input_tokens"]; used += 1
         except (ValueError, TypeError):
             refused += 1
-        print(f"calib {i + 1}/{len(rows)} {time.time() - t0:.0f}s tokens {toks} refused {refused} peak_rss_gb {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f}", flush=True)
+        el = time.time() - t0
+        print(f"calib {i + 1}/{len(rows)} {el:.0f}s, {el * sum(size[i + 1:]) / sum(size[start:i + 1]):.0f}s left, tokens {toks}/{sum(size)} refused {refused} peak_rss_gb {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f}", flush=True)
         if time.time() - last_save >= 600:
             save(i + 1); last_save = time.time(); print("checkpoint", i + 1, flush=True)
     save(len(rows))

@@ -30,7 +30,7 @@ def unpack4(p, n):
 T, man, used = {}, {"groups": {}, "linears": {}}, set()
 for i in range(L):
     for m, inp in dq.GROUP_OF.items():
-        gname, cname = f"L{i}.{inp}", f"L{i}.{m}"; w, a = dq.choose(cfg, gname); c = torch.load(dq.cache_path(cname, w, a)); d = c["codes"].shape[1]
+        gname, cname = f"L{i}.{inp}", f"L{i}.{m}"; w, a = dq.choose(cfg, gname); c = torch.load(dq.cache_path(cname, w, a), mmap=True); d = c["codes"].shape[1]
         T[f"{gname}.signs"] = d1q.signs(gname, d).to(torch.int8)
         g = {"act_bits": a, "alpha": c["alpha"], "act_rel_mse": c["act_relerr"], "width": d}; assert man["groups"].setdefault(gname, g) == g, gname
         T[f"{cname}.codes"] = pack4(c["codes"]) if w == 4 else c["codes"].contiguous(); T[f"{cname}.scale"] = c["scale"].contiguous()

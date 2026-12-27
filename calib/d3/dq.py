@@ -101,7 +101,7 @@ class D3:
         assert self.d3.fast is None, "the GPU path has no place in a reference"
         if CONTROLS == "text": self.d3.tokenizer = CallerText(self.d3.tokenizer)
         self.d3.backbone.visual = None
-        self.d3.backbone.float().eval()          # bfloat16 values are exact in float32
+        lean(self.d3.backbone) if STREAM else self.d3.backbone.float().eval()          # bfloat16 values are exact in float32
         self.model = types.SimpleNamespace(model=self.d3.backbone, lm_head=types.SimpleNamespace(weight=self.d3.readout))
         self.proc = types.SimpleNamespace(encode=lambda r: [(k, types.SimpleNamespace(inputs={"input_ids": torch.tensor([ids])})) for k, _, ids in prepare(self.d3, r)])
         self.groups = {}
@@ -114,6 +114,10 @@ class D3:
             rows.append((name, question, self.d3.probabilities([ids], [len(question.keys)])[0]))
             usage["input_tokens"] += len(ids)
         return rows, usage
+
+    def passes(self, request):
+        """For calibrate_layers.py: (tokens, the release's own pass of them), one a question."""
+        return [(len(ids), lambda ids=ids, n=len(q.keys): self.d3.logits([ids], [n])) for _, q, ids in prepare(self.d3, request)]
 
     def answer(self, request):
         rows, usage = self.probabilities(request)
