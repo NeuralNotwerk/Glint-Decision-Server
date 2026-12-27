@@ -431,9 +431,9 @@ void linear(glint_device* d, const glint_buffer* x, const glint_tensor* w, const
 // Step 1 of every attention: see `prepare` in shaders/attention.metal.
 struct Turn {
     std::vector<float> inv; // one frequency a pair
-    uint split = 0, dist = 0;
-    const int32_t* pos_y = nullptr;
-    const int32_t* pos_x = nullptr;
+    uint dist = 0;
+    std::vector<int32_t> pos;      // [lists, T]; empty: pos0 + row
+    std::vector<uint32_t> axis_of; // the list each pair reads; empty: the first
     uint64_t pos0 = 0;
     float span = 0, beta = 0;
 };
@@ -441,14 +441,16 @@ void prepare(glint_device* d, glint_buffer* qkv, const glint_attn_shape* s, cons
     const uint64_t T = qkv->rows;
     PrepP p{};
     p.cols = qkv->cols, p.D = s->head_dim, p.H = s->heads, p.NH = s->heads + s->kv_heads;
-    p.pairs = t.inv.size(), p.split = t.split, p.dist = t.dist;
-    p.has_norm = (qn ? 1 : 0) | (kn ? 2 : 0), p.has_pos = t.pos_y != nullptr;
+    p.T = T, p.pairs = t.inv.size(), p.dist = t.dist;
+    p.has_norm = (qn ? 1 : 0) | (kn ? 2 : 0), p.has_pos = !t.pos.empty();
     p.eps = eps, p.span = t.span, p.beta = t.beta, p.pos0 = t.pos0;
     const Bind none(id<MTLBuffer>(nil));
     if (!T) return;
+    std::vector<uint32_t> axis_of = t.axis_of;
+    axis_of.resize(t.inv.size());
     groups(d, of("prepare", qkv->wide),
            {qkv, qn ? as_f32(d, qn) : none, kn ? as_f32(d, kn) : none, t.inv.empty() ? none : host(d, t.inv.data(), t.inv.size() * 4),
-            t.pos_y ? host(d, t.pos_y, T * 4) : none, t.pos_x ? host(d, t.pos_x, T * 4) : none},
+            t.pos.empty() ? none : host(d, t.pos.data(), t.pos.size() * 4), axis_of.empty() ? none : host(d, axis_of.data(), axis_of.size() * 4)},
            p, p.NH, T);
 }
 // 1 / base^(2i / width), in float32 as the reference backend forms it
@@ -600,7 +602,8 @@ int glint_get_features(glint_device* dev, glint_features* f) {
     mine.feature_level = GLINT_ABI_FEATURE_LEVEL_ENCODER;
     mine.ops = GLINT_OP_ADD | GLINT_OP_LINEAR_BIAS | GLINT_OP_ATTENTION_ROPE | GLINT_OP_GATE | GLINT_OP_GDN | GLINT_OP_POINTER_HEAD | GLINT_OP_MASK_BRANCH |
                GLINT_OP_GDN_BRANCH | GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL |
-               GLINT_OP_CONV_BRANCH | GLINT_OP_ATTENTION_TABLE | GLINT_OP_ACTIVATE | GLINT_OP_MASK_NEAR | GLINT_OP_ROPE_NO_NORM | GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU;
+               GLINT_OP_CONV_BRANCH | GLINT_OP_ATTENTION_TABLE | GLINT_OP_ACTIVATE | GLINT_OP_MASK_NEAR | GLINT_OP_ROPE_NO_NORM | GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU |
+               GLINT_OP_GELU_TANH | GLINT_OP_ATTENTION_AXES;
     for (uint32_t k : {GLINT_BLOCK_CONV, GLINT_BLOCK_ATTENTION, GLINT_BLOCK_FFN, GLINT_BLOCK_GDN, GLINT_BLOCK_GATED_ATTENTION, GLINT_BLOCK_CONV_BRANCH, GLINT_BLOCK_PLAIN_ATTENTION,
                        GLINT_BLOCK_ENCODER_ATTENTION, GLINT_BLOCK_ENCODER_FFN})
         mine.block_kinds |= 1ull << k;
@@ -904,7 +907,7 @@ int glint_attention_prepare(glint_device* dev, glint_buffer* qkv, const glint_at
     Turn t;
     t.inv = frequencies(rope_theta, rope_angles, D);
     t.inv.resize(D / 2, 0.0f);
-    t.split = t.dist = D / 2;
+    t.dist = D / 2;
     t.pos0 = pos0;
     prepare(dev, qkv, s, q_norm, k_norm, eps, t);
     return 0;
@@ -923,8 +926,8 @@ int glint_attention_prepare_rope(glint_device* dev, glint_buffer* qkv, const gli
     need(rope_dim % 2 == 0 && rope_dim <= D, "glint_attention_prepare_rope: rope_dim must be even and at most head_dim");
     Turn t;
     t.inv = frequencies(rope_theta, rope_dim / 2, rope_dim);
-    t.split = t.dist = rope_dim / 2;
-    t.pos_y = positions;
+    t.dist = rope_dim / 2;
+    if (positions) t.pos.assign(positions, positions + qkv->rows);
     prepare(dev, qkv, s, q_norm, k_norm, eps, t);
     return 0;
     GUARD_END(dev)
@@ -941,8 +944,8 @@ int glint_attention_prepare_table(glint_device* dev, glint_buffer* qkv, const gl
         for (uint64_t t = 0; t < qkv->rows; t++) need(positions[t] >= 0, "glint_attention_prepare_table: a position is negative");
     Turn t;
     t.inv.assign(rope->inv_freq, rope->inv_freq + rope->pairs);
-    t.split = t.dist = D / 2;
-    t.pos_y = positions;
+    t.dist = D / 2;
+    if (positions) t.pos.assign(positions, positions + qkv->rows);
     t.span = static_cast<float>(rope->scale_span);
     t.beta = static_cast<float>(rope->scale_beta);
     prepare(dev, qkv, s, nullptr, nullptr, 0.0f, t);
@@ -962,10 +965,31 @@ int glint_attention_prepare_axial(glint_device* dev, glint_buffer* qkv, const gl
     Turn t;
     t.inv = frequencies(rope_theta, D / 4, D / 2);
     t.inv.insert(t.inv.end(), t.inv.begin(), t.inv.begin() + D / 4);
-    t.split = D / 4;
     t.dist = D / 2;
-    t.pos_y = pos_y;
-    t.pos_x = pos_x;
+    t.pos.assign(pos_y, pos_y + qkv->rows);
+    t.pos.insert(t.pos.end(), pos_x, pos_x + qkv->rows);
+    t.axis_of.assign(D / 2, 0);
+    std::fill(t.axis_of.begin() + D / 4, t.axis_of.end(), 1);
+    prepare(dev, qkv, s, q_norm, k_norm, eps, t);
+    return 0;
+    GUARD_END(dev)
+}
+
+int glint_attention_prepare_axes(glint_device* dev, glint_buffer* qkv, const glint_attn_shape* s, const glint_tensor* q_norm, const glint_tensor* k_norm, float eps, double rope_theta,
+                                 uint32_t rope_dim, uint32_t axes, const uint32_t* axis_of, const int32_t* positions) {
+    if (!dev || !qkv || !s || !axis_of || !positions || !q_norm != !k_norm) return fail(dev, "glint_attention_prepare_axes: NULL argument");
+    GUARD_BEGIN
+    kind(dev, "glint_attention_prepare_axes", {qkv}, false);
+    const uint64_t D = s->head_dim;
+    need(qkv->cols == (s->heads + 2ull * s->kv_heads) * D, "glint_attention_prepare_axes: qkv must be [T, (heads + 2 kv_heads) * head_dim]");
+    need(!q_norm || (holds(q_norm, D) && holds(k_norm, D)), "glint_attention_prepare_axes: norm width mismatch");
+    need(rope_dim && rope_dim % 2 == 0 && rope_dim <= D, "glint_attention_prepare_axes: rope_dim must be even, above 0 and at most head_dim");
+    for (uint32_t i = 0; i < rope_dim / 2; i++) need(axis_of[i] < axes, "glint_attention_prepare_axes: axis_of names an axis that is not there");
+    Turn t;
+    t.inv = frequencies(rope_theta, rope_dim / 2, rope_dim);
+    t.dist = rope_dim / 2;
+    t.pos.assign(positions, positions + axes * qkv->rows);
+    t.axis_of.assign(axis_of, axis_of + rope_dim / 2);
     prepare(dev, qkv, s, q_norm, k_norm, eps, t);
     return 0;
     GUARD_END(dev)
@@ -1111,6 +1135,15 @@ int glint_gelu(glint_device* dev, const glint_buffer* x, glint_buffer* out) {
     kind(dev, "glint_gelu", {x, out});
     need(same_shape(x, out), "glint_gelu: out must have x's shape");
     each(dev, 3, x, nullptr, out);
+    return 0;
+    GUARD_END(dev)
+}
+int glint_gelu_tanh(glint_device* dev, const glint_buffer* x, glint_buffer* out) {
+    if (!dev || !x || !out) return fail(dev, "glint_gelu_tanh: NULL argument");
+    GUARD_BEGIN
+    kind(dev, "glint_gelu_tanh", {x, out});
+    need(same_shape(x, out), "glint_gelu_tanh: out must have x's shape");
+    each(dev, 5, x, nullptr, out);
     return 0;
     GUARD_END(dev)
 }

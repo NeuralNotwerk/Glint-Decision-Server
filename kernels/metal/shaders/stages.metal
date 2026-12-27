@@ -167,7 +167,7 @@ template [[host_name("scatter_f_h")]] kernel decltype(scatter<float, half>) scat
 
 // ---- element by element ---- one thread a value
 
-// SEL: 0 x + y, 1 x * sigmoid(y), 2 silu(x), 3 gelu(x), 4 x
+// SEL: 0 x + y, 1 x * sigmoid(y), 2 silu(x), 3 gelu(x), 4 x, 5 the tanh form of gelu(x)
 template <typename E>
 kernel void elementwise(device const E* x [[buffer(0)]], device const E* y [[buffer(1)]], device E* out [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     const float v = float(x[i]);
@@ -175,6 +175,7 @@ kernel void elementwise(device const E* x [[buffer(0)]], device const E* y [[buf
     else if (SEL == 1) out[i] = E(v * sigmoid(float(y[i])));
     else if (SEL == 2) out[i] = E(v * sigmoid(v));
     else if (SEL == 3) out[i] = E(gelu(v));
+    else if (SEL == 5) out[i] = E(v * 0.5f * (1.0f + tanh(clamp(0.79788456080286535588f * (v + 0.044715f * v * v * v), -20.0f, 20.0f))));
     else out[i] = x[i];
 }
 BOTH(elementwise)

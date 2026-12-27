@@ -61,7 +61,7 @@ noise, so both are listed at rate 1.
 
 ## Proven so far (M4, macOS 26.6.2, 2026-12-27)
 
-- `cargo test --release` with this backend: conformance 24 of 24 and every graph test (2 laya, 1 lfm2, 1 nemotron, 3 plain
+- `cargo test --release` with this backend: conformance 25 of 25 and every graph test (2 laya, 1 lfm2, 1 nemotron, 3 plain
   attention, 8 on the Qwen3.5 trunk), with the default options, `float=32`, `gemm=simd`, both, `a4=1`, `a4=1;gemm=simd`,
   and `copy=1;attn_mb=1;pool_mb=0`. Clean under Metal's API and shader validation.
 - **Golden checks** on a tiny random model of each of 13 releases (`calib/*/tiny.py`, synthetic requests, calibrated): d1,
@@ -170,6 +170,8 @@ Sources: [1] https://developer.apple.com/metal/Metal-Shading-Language-Specificat
 - No real model has run: tiny random models and random stacks only, so no answers over an evaluation set.
 - Only an M4 with macOS 26.6 was used. M1 to M3 (simdgroup path likely), M5 (its neural accelerators) and macOS 27 are untested.
 - 4-bit activations have no product of their own (above). E4M3 weights and the other float formats are not in the ABI's reach here.
+- The tanh GELU and the multi-axis rotary embedding (pictures on the Qwen3.5 trunks) pass their conformance case; no picture
+  request of those families has run here.
 - Blocks and the graph run the stages in order, encoded together; there is no fused kernel.
 - `scripts/codemap.sh` and `scripts/interface_map.py` do not map this backend yet; `cgg` was not on the Mac.
 - The product tile (32 x 32, one simdgroup) was chosen on one shape on one chip.

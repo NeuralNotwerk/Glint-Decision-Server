@@ -7,7 +7,7 @@ struct LinearP { uint T, O, K, has_bias; };
 struct ConvP { uint C, K, has_table; };
 struct Conv2dP { uint H, W, m, C, K, stride, OW; };
 struct ActP { uint cols, n, has_bias; };
-struct PrepP { uint cols, D, H, NH, pairs, split, dist, has_norm, has_pos; float eps, span, beta; uint pos0; };
+struct PrepP { uint cols, D, H, NH, T, pairs, dist, has_norm, has_pos; float eps, span, beta; uint pos0; };
 struct AttnP { uint cols, D, H, Hk, rep, q0, nq, j0, span, kind, window, state_len, has_group, has_gate; float scale; };
 struct GdnConvP { uint C, K, Hk, Dk, Dv; };
 struct GdnStepP { uint C, Hk, Hv, Dk, Dv, t0, load, save; };
