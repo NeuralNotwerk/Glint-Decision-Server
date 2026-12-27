@@ -169,7 +169,9 @@ CPU reference and measures its rate on the real device (`kernels/probe/`).
 | HIP / CUDA / Vulkan backends | Behind the ABI and proven on d1 (integer sums bit-exact, answers within the holds): see the Backends table and `kernels/hip/README.md`, `kernels/cuda/README.md`, `kernels/vulkan/README.md`. Each is tuned on its own; only the oracle is shared. |
 | Metal backend | None yet. |
 | Block and whole-forward levels of the ABI | Blocks: every backend. Whole forward: CPU (as the stage operations in order, so a fused backend has a reference at each level), CUDA and Vulkan; not SYCL or HIP. |
-| `decider`, `intern`, `strands`, `h2o`, kev on the cards | Small calibrated random models only: 26 of 26 integer sums exact on every backend and card at every level it has (`docs/qwen35.md`). No calibrated file of a real model yet. |
+| `strands`, `decider`: the real 8-bit builds | Calibrated on 329k and 321k tokens of real requests. Integer sums exact on every backend and card (156 of 156). Held-out answers against the releases' float32 models, on the CPU and every card: `strands` mean 0.0048 to 0.0051 over 699 answers, 0.4 to 1.3% of decisions changed; `decider` mean 0.0056 to 0.0060 over 251 answers at the calibrated yes/no temperature, 0 to 1.6% changed (its shipped temperature of 0.05 makes near-ties look far worse: `docs/decider.md`) |
+| `strands`, `decider`: speed | 220k tokens of held-out requests, one at a time, for both models: CUDA on an RTX 4090 11.7 s (18,800 tokens/s), HIP on an R9700 17 s, SYCL on an Arc Pro B70 19 s, Vulkan 34 to 42 s on the three cards. Median request under 1,500 tokens 34 to 55 ms, by Vulkan 96 to 132 ms |
+| `intern`, `h2o`, kev on the cards | Small calibrated random models only: 26 of 26 integer sums exact on every backend and card at every level it has (`docs/qwen35.md`). No calibrated file of a real model yet. |
 
 ## Results so far (639 real requests, against the 32-bit float model)
 

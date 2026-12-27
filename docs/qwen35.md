@@ -63,13 +63,15 @@ in bfloat16 only where that changes no value.
 | `backend_conformance` | 21 of 21 | 21 of 21 |
 | `qwen35_graph` (every `Use` above) | 8 of 8 | 8 of 8 |
 | Golden sums of the real 8-bit files: d1, Decider-4B (plain, equalised), SenseNova | 142, 208, 208, 208: all exact | the same |
+| Golden sums of the real 8-bit files of `strands` and `decider`, 2026-12-27 | 156 each: all exact | the same |
 | Golden sums of the small calibrated models: kev, decider, intern, h2o, strands, pplx, d3 | 26 of 26 each (d3-edge's order: 84 of 84) | the same |
 
 4-bit weights with 8-bit activations (the small `strands` mixed build) are
 refused by name on every device backend: none has a native kernel for the pair.
 Vulkan refuses its full 4-bit build too; SYCL, HIP and CUDA run it, 26 of 26.
-No calibrated file of kev, `decider`, `intern`, `strands`, `h2o`, `pplx` or `d3` had run here, so
-nothing is known about their accuracy or speed on a card.
+The accuracy and speed of `strands` and `decider` on every card are in their
+documents. No calibrated file of kev, `intern`, `h2o`, `pplx` or `d3` has run
+here, so nothing is known of theirs.
 
 ## Which tokenizer
 

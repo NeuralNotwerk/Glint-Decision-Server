@@ -181,14 +181,46 @@ serves a release as it is. A caller who wants yes/no answers that say how
 certain the model is needs 3.185: `calib/decider/retemper.py` writes a copy of
 the packed file with that one number changed.
 
-`Family::answer_holds` is twice the distance between the two correct runs, at
+**On the cards.** The golden request's 156 products are bit-exact on every
+backend and card, at every level each has. The 251 held-out answers against
+float32, at 3.185 and at the served 0.05:
+
+| Run | Mean at 3.185 | 99th percentile | Largest | Mean at 0.05 | 99th percentile | Largest | Decisions changed (at either) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| CPU | 0.0059 | 0.036 | 0.042 | 0.0062 | 0.121 | 0.519 | 4 (1.6%) |
+| SYCL (Arc Pro B70) | 0.0057 | 0.028 | 0.039 | 0.0082 | 0.373 | 0.767 | 2 (0.8%) |
+| HIP (Radeon AI PRO R9700) | 0.0057 | 0.031 | 0.041 | 0.0062 | 0.278 | 0.336 | 1 (0.4%) |
+| CUDA (RTX 4090) | 0.0060 | 0.037 | 0.061 | 0.0062 | 0.117 | 0.645 | 1 (0.4%) |
+| Vulkan (B70) | 0.0058 | 0.026 | 0.041 | 0.0100 | 0.486 | 0.739 | 3 (1.2%) |
+| Vulkan (R9700) | 0.0056 | 0.028 | 0.056 | 0.0052 | 0.142 | 0.424 | 0 (0.0%) |
+| Vulkan (RTX 4090) | 0.0056 | 0.027 | 0.043 | 0.0049 | 0.112 | 0.504 | 1 (0.4%) |
+
+Any two of the seven runs are, at 3.185, a mean of 0.0053 to 0.0073 apart (99th
+percentile up to 0.057, largest up to 0.10); at 0.05, 0.007 to 0.013 (up to 0.66,
+up to 0.93); 0.4 to 2.4% of decisions either way. The 120 invented `score`
+answers are at mean 0.0046 to 0.0060 from float32, one to three levels changed.
+
+| Run | 82 requests, one at a time | Tokens a second | Median request under 1,500 tokens | Longest request (9,802 tokens) |
+| --- | --- | --- | --- | --- |
+| CPU | 960.2 s | 229 | 2,095 ms | 38,791 ms |
+| SYCL (Arc Pro B70) | 19.5 s | 11,262 | 46 ms | 1,012 ms |
+| HIP (Radeon AI PRO R9700) | 17.4 s | 12,663 | 49 ms | 789 ms |
+| CUDA (RTX 4090) | 11.7 s | 18,827 | 35 ms | 502 ms |
+| Vulkan (B70) | 39.3 s | 5,590 | 108 ms | 1,815 ms |
+| Vulkan (R9700) | 42.0 s | 5,233 | 119 ms | 1,898 ms |
+| Vulkan (RTX 4090) | 35.0 s | 6,275 | 96 ms | 1,635 ms |
+
+Device time. Each card had another service loaded beside the test (the B70 a decision server, the RTX 4090
+an embedding server); the R9700 is capped at 210 W and the RTX 4090 at 150 W. The CPU is 20 threads of a busy host.
+
+`Family::answer_holds` is twice the distance between correct runs, at
 0.05: mean 0.03, 5% of decisions. The 99th percentile and the largest
-difference cannot judge a backend at that temperature (0.85 and 1.0); compare
+difference cannot judge a backend at that temperature (both held at 1.0); compare
 at 3.185 for that.
 
 ## Not done yet
 
 - `w8a8e` of the real model: only built for the random small one.
-- The real model on any card.
+- Served over HTTP from a card: the cards have run it through `gds check`.
 - The 4B and 0.8B: neither loaded nor their tokens checked.
 - Pictures, `independent: false`, the chat and schema-first layouts.

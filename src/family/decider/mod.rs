@@ -137,11 +137,11 @@ impl Family for Decider {
         let tok = Tokenizer::load(src.release, &["tokenizer.json"])?.split_as_qwen2()?;
         Ok(Box::new(DeciderText { prompt: Prompt::new(tok, s.limits)?, settings: s, max_tokens }))
     }
-    /// Twice the distance between two correct runs of decider-2b's 8-bit file (the CPU backend and the exact
-    /// simulation, 130 answers): mean 0.0136, 2.3% of decisions. The release's yes/no temperature of 0.05 turns a
-    /// near-tie into any probability, so the 99th percentile and the largest say little here (`docs/decider.md`).
+    /// Twice the largest distance between two correct runs of decider-2b's 8-bit file (seven runs, 251 answers): mean
+    /// 0.0133, 2.4% of decisions. The release's yes/no temperature of 0.05 turns a near-tie into any probability, so
+    /// the 99th percentile and the largest cannot judge a backend here (`docs/decider.md`).
     fn answer_holds(&self, _float_bits: u32) -> crate::check::Tolerance {
-        crate::check::Tolerance { mean: 0.03, p99: 0.85, max: 1.0, flips: 0.05 }
+        crate::check::Tolerance { mean: 0.03, p99: 1.0, max: 1.0, flips: 0.05 }
     }
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let arch = src.arch()?;
