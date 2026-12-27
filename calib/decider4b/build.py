@@ -16,7 +16,7 @@ meta = json.load(open(os.path.join(dq.WORK, "stats", "meta.json"))); assert meta
 for gname, g in groups.items():
     todo = [ql for ql in q.values() if ql.group is g and (not pat or pat.search(ql.name)) and not os.path.exists(dq.cache_path(ql.name, wbits, abits))]
     if not todo: continue
-    st = torch.load(os.path.join(dq.WORK, "stats", f"{gname}.pt"))
+    st = torch.load(dq.stats_path(gname))
     if dq.EQ: st = dq.eq_stats(st, gname, torch.load(dq.EQ)["d"])       # the statistics of the equalised input, exactly
     H = st["H"].double()
     alpha, relerr = dq.best_alpha(st["samples"], abits)

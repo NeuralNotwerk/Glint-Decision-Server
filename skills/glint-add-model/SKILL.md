@@ -209,6 +209,11 @@ All on CPU, outside the repository:
   `gds tokens --family <family> --release <folder> --requests <file> --expect <tokens_ref dump>`
   on real requests plus synthetic corner cases (`calib/edge_requests.py`): empty state, unicode,
   nested JSON, numbers, delimiter look-alikes, every limit at and one past its edge.
+- Two things differ between releases that look alike, so test each against its own code in the
+  library versions it pins, never by analogy with another family. Combining marks (Hindi, Thai): what
+  transformers does with the tokenizer file depends on its version and on whether the folder names a
+  model class. Numbers beyond a 64-bit float (`1e400`): some releases refuse them, others write
+  `inf` or `Infinity`. `calib/edge_requests.py` has requests for both.
 - Decide how a request maps to forward passes (`Prepared::sequences`). A non-causal model packs
   questions after the state in sets; a causal one can run the state once and branch every
   question from its end. Keep a way to force the release's own layout, for comparison.
@@ -217,7 +222,13 @@ All on CPU, outside the repository:
 
 ## Step 4: the graph, and the ABI if it must grow
 
-`src/family/<family>/graph.rs`, implementing `Loaded`, and `mod.rs` implementing `Family`
+**On the Qwen3.5 trunk there is no graph to write.** `src/family/qwen35/` runs it for every family;
+a family states one `Use` (attention, branches, read-out, taps). See `docs/qwen35.md`. If a layer
+really computes something new, add a field to `Use`; five ports that each copied or edited the trunk
+cost a day of merging. The same holds for the tokenizer, softmax, Python's `json.dumps` and `repr`
+(`src/pyjson.rs`) and the container writer (`calib/qwen35_pack.py`): look for the shared one first.
+
+Otherwise: `src/family/<family>/graph.rs`, implementing `Loaded`, and `mod.rs` implementing `Family`
 (`name`, `architectures`, `text`, `load`, `answer_holds`). Register it in `FAMILIES` in
 `src/family/mod.rs` and add the manifest cases to the test there.
 
@@ -238,7 +249,7 @@ All on CPU, outside the repository:
      there with the missing piece named.
 4. **Three levels.** Drive the backend at stages first. Blocks and the whole graph are faster and
    optional per backend; each must give the stages' answers. Add `tests/<family>_graph.rs` on the
-   tiny fixture, every level against the stages level, as `tests/decider4b_graph.rs` does.
+   tiny fixture, every level against the stages level, as `tests/qwen35_graph.rs` does.
 
 ## Step 5: convert the weights
 

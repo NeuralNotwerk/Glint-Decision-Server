@@ -3,7 +3,7 @@
 //!
 //! - prompt: `prompt.rs`, token for token the release's. No chat template:
 //!   five delimiter tokens around the state, each question and each option.
-//! - graph: `graph.rs`. 32 pre-norm layers; three of every four mix tokens
+//! - graph: the shared trunk (`family::qwen35`). 32 pre-norm layers; three of every four mix tokens
 //!   with a gated delta net (a recurrence along the sequence), the fourth
 //!   with causal attention (partial rotary embedding, a per-element output
 //!   gate); each is followed by a SwiGLU feed-forward.
@@ -17,26 +17,39 @@
 //! row per question, as the release runs it, on one that does not.
 //! `GLINT_DECIDER4B_ROWS=1` forces the second.
 //!
+//! The family also serves jaredpalmer/kev's adapters on the Qwen3.5 bases
+//! (kev-4b, kev-0.8b), the project Decider-4B's code comes from: the same
+//! trunk, prompt layout and head, with kev's own request rules
+//! (`prompt::Rules`), limits and temperature. Such a release is a LoRA and a
+//! head; `calib/decider4b` merges the LoRA into the base's weights before
+//! anything is quantized, so a model file never holds an adapter.
+//!
 //! The release folder holds `tokenizer/tokenizer.json`,
 //! `backbone/config.json` and `model_manifest.json`. A model file carries
 //! the architecture, the temperature and the request limits in its manifest
 //! (`arch`), so only the tokenizer is read from the folder then.
 
-pub mod graph;
 pub mod prompt;
 
+use super::qwen35::graph::{Model, ReadOut, Spec, Use};
+use super::qwen35::softmax;
+use super::qwen35::tokenizer::Tokenizer;
 use super::{Family, Loaded, Prepared, Source, Text};
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::Refusal;
 use crate::d1q::SafeTensors;
 use crate::model::{Level, LinearRef, Trace};
-use anyhow::{anyhow, bail, Result};
-use graph::{Model, Spec};
-use prompt::{Encode, Limits, Prompt};
+use anyhow::{bail, Result};
+use prompt::{Limits, Prompt, Rules};
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
 
 pub struct Decider4b;
+
+/// The trunk as this family uses it: causal, branched when it may be, read by a pointer head.
+pub fn uses(branch: bool) -> Use {
+    Use { who: "the decider4b family (Qwen3.5 trunk with a pointer head)", full_attention: false, branch, read: ReadOut::Pointer { norm: false }, taps: Vec::new() }
+}
 
 /// The architecture: the manifest's `arch`, else the release's `backbone/config.json` (or `config.json`).
 fn arch(src: &Source) -> Result<Value> {
@@ -50,10 +63,15 @@ fn arch(src: &Source) -> Result<Value> {
     }
 }
 
-/// (temperature, request limits): the manifest's `arch.decider`, else the release's `model_manifest.json`.
-fn settings(src: &Source, arch: &Value) -> Result<(f64, Limits)> {
+/// (temperature, request limits, request rules): `arch.decider` (of the manifest, or of the folder's
+/// `config.json`), else the release's `model_manifest.json`.
+fn settings(src: &Source, arch: &Value) -> Result<(f64, Limits, Rules)> {
     let d = &arch["decider"];
-    let mut limits = Limits::default();
+    let rules = match &d["request_rules"] {
+        Value::Null => Rules::named(None)?,
+        v => Rules::named(Some(v.as_str().unwrap_or("(not text)")))?,
+    };
+    let mut limits = Limits::of(rules);
     let mut temperature = d["temperature"].as_f64();
     if d.is_object() {
         let n = |k: &str, default: usize| d[k].as_u64().map_or(default, |v| v as usize);
@@ -77,7 +95,7 @@ fn settings(src: &Source, arch: &Value) -> Result<(f64, Limits)> {
     if !(temperature.is_finite() && temperature > 0.0) {
         bail!("the model's temperature must be finite and greater than zero, not {temperature}");
     }
-    Ok((temperature, limits))
+    Ok((temperature, limits, rules))
 }
 
 impl Family for Decider4b {
@@ -103,26 +121,14 @@ impl Family for Decider4b {
     }
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let arch = arch(src)?;
-        let (temperature, _) = settings(src, &arch)?;
+        let (temperature, ..) = settings(src, &arch)?;
         let rows = std::env::var_os("GLINT_DECIDER4B_ROWS").is_some_and(|v| v != "0" && !v.is_empty());
-        Ok(Box::new(DeciderModel { model: Model::load(dev, file, Spec::from_config(&arch)?, level, !rows)?, temperature }))
-    }
-}
-
-pub struct HfTokenizer(tokenizers::Tokenizer);
-
-impl Encode for HfTokenizer {
-    fn encode(&self, text: &str) -> Result<Vec<u32>> {
-        let enc = self.0.encode(text, false).map_err(|e| anyhow!("tokenizer: {e}"))?;
-        Ok(enc.get_ids().to_vec())
-    }
-    fn token_id(&self, token: &str) -> Option<u32> {
-        self.0.token_to_id(token)
+        Ok(Box::new(DeciderModel { model: Model::load(dev, file, Spec::from_config(&arch)?, level, uses(!rows))?, temperature }))
     }
 }
 
 pub struct DeciderText {
-    pub prompt: Prompt<HfTokenizer>,
+    pub prompt: Prompt<Tokenizer>,
     pub temperature: f64,
     pub max_tokens: usize,
 }
@@ -131,22 +137,15 @@ impl DeciderText {
     pub fn load(src: &Source, max_tokens: usize) -> Result<DeciderText> {
         let arch = arch(src)?;
         Spec::from_config(&arch)?;
-        let (temperature, limits) = settings(src, &arch)?;
-        let path = [src.release.join("tokenizer/tokenizer.json"), src.release.join("tokenizer.json")]
-            .into_iter()
-            .find(|p| p.is_file())
-            .ok_or_else(|| anyhow!("no tokenizer/tokenizer.json or tokenizer.json in {}", src.release.display()))?;
-        let mut tok = tokenizers::Tokenizer::from_file(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
-        // transformers encodes with neither; a tokenizer.json may carry settings from elsewhere
-        tok.with_padding(None);
-        tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
-        Ok(DeciderText { prompt: Prompt::new(HfTokenizer(tok), limits)?, temperature, max_tokens })
+        let (temperature, limits, rules) = settings(src, &arch)?;
+        let tok = Tokenizer::load(src.release, &["tokenizer/tokenizer.json", "tokenizer.json"])?;
+        Ok(DeciderText { prompt: Prompt::new(tok, limits, rules)?, temperature, max_tokens })
     }
 }
 
 impl Text for DeciderText {
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
-        let (state, asked) = prompt::parse(body, &self.prompt.limits)?;
+        let (state, asked) = prompt::parse(body, &self.prompt.limits, self.prompt.rules)?;
         let packed = self.prompt.pack(&state, &asked)?;
         let n = packed.sequence.ids.len();
         if n > self.max_tokens {
@@ -189,54 +188,24 @@ impl Loaded for DeciderModel {
         self.model.linear_names()
     }
 
-    fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, mut trace: Option<Trace>) -> Result<Vec<Vec<f64>>> {
+    fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<Vec<Vec<f64>>> {
         let [seq] = prep.sequences.as_slice() else {
             bail!("a decider4b request is one sequence, not {}", prep.sequences.len());
         };
-        let n = seq.ends.len();
         // per question: its decide row, then its option rows
-        let read = |k: usize| -> Vec<usize> { std::iter::once(seq.ends[k]).chain(prep.readouts[k].iter().map(|o| o[0] as usize)).collect() };
-        let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
-        let mut logits: Vec<Vec<f32>> = Vec::with_capacity(n);
-        if self.model.branched {
-            let rows: Vec<i32> = (0..n).flat_map(read).map(|r| r as i32).collect();
-            let counts: Vec<u32> = (0..n).map(|k| prep.readouts[k].len() as u32 + 1).collect();
-            let all = self.model.forward(&ids, Some((seq.state_len, &seq.group)), &rows, &counts, cancel, trace)?;
-            let mut at = 0;
-            for c in &counts {
-                logits.push(all[at..at + *c as usize - 1].to_vec());
-                at += *c as usize - 1;
-            }
-        } else {
-            // the release's way: one causal row per question, the state and then that question
-            let mut b0 = seq.state_len;
-            for k in 0..n {
-                let b1 = seq.ends[k] + 1;
-                let row: Vec<i32> = ids[..seq.state_len].iter().chain(&ids[b0..b1]).copied().collect();
-                let rows: Vec<i32> = read(k).into_iter().map(|r| (r - b0 + seq.state_len) as i32).collect();
-                let reborrow: Option<Trace> = match trace.as_mut() {
-                    Some(t) => Some(&mut **t),
-                    None => None,
-                };
-                logits.push(self.model.forward(&row, None, &rows, &[rows.len() as u32], cancel, reborrow)?);
-                b0 = b1;
-            }
-        }
-        Ok(logits
+        let read: Vec<Vec<usize>> = seq.ends.iter().zip(&prep.readouts).map(|(end, options)| std::iter::once(*end).chain(options.iter().map(|o| o[0] as usize)).collect()).collect();
+        self.model
+            .branches(seq, &read, None, cancel, trace)?
             .iter()
             .zip(&prep.questions)
             .zip(&prep.temperatures)
-            .map(|((l, (_, q)), t)| {
-                let scores: Vec<f64> = l.iter().map(|v| *v as f64 / t).collect();
-                let m = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                let e: Vec<f64> = scores.iter().map(|s| (s - m).exp()).collect();
-                let total: f64 = e.iter().sum();
-                let mut p: Vec<f64> = e.iter().map(|v| v / total).collect();
+            .map(|((logits, (_, q)), t)| {
+                let mut p = softmax(logits, *t)?;
                 if matches!(q, crate::contract::Question::Noul { .. }) {
                     p.swap(0, 1); // the model's options are "no" then "yes"; the answer reads the first as yes
                 }
-                p
+                Ok(p)
             })
-            .collect())
+            .collect()
     }
 }

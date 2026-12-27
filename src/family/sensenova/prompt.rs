@@ -10,6 +10,7 @@
 //! requests. Media, native requests and localization read-outs are refused.
 
 use crate::contract::{Question, Refusal};
+use crate::family::qwen35::tokenizer::Encode;
 use crate::family::Sequence;
 use crate::pyjson;
 use anyhow::{anyhow, Result};
@@ -67,16 +68,7 @@ pub fn structured_text(value: &Value) -> Result<String, Refusal> {
             other => other.clone(),
         }
     }
-    // "Structured content requires finite numbers" in the release (a float that reads as inf)
-    fn finite(value: &Value) -> bool {
-        match value {
-            Value::Number(n) => !crate::pyjson::is_non_finite(n),
-            Value::Object(m) => m.values().all(finite),
-            Value::Array(a) => a.iter().all(finite),
-            _ => true,
-        }
-    }
-    if !finite(value) {
+    if crate::pyjson::holds_infinity(value) {
         return Err(Refusal::Invalid("structured content requires finite numbers".into()));
     }
     text(&normalize(value))
@@ -278,10 +270,6 @@ pub fn parse(body: &Value) -> Result<Vec<Asked>, Refusal> {
     Ok(asked)
 }
 
-pub trait Encode {
-    fn encode(&self, text: &str) -> Result<Vec<u32>>;
-    fn token_id(&self, token: &str) -> Option<u32>;
-}
 
 /// The release's prompt for one question. `state` is already normalized by
 /// `structured_text`; option keys use `_text`, values use structured text.

@@ -33,6 +33,9 @@ delimiters:
   questions of state plus question at most 32,768, 1 to 16 questions, at most
   255 options. Unknown request or question fields are refused.
 
+A number too large for a 64-bit float (`1e400`) is refused, as the release's
+`json.dumps(allow_nan=False)` does; kev's rules write it as `inf`, as kev does.
+
 `gds tokens --family decider4b --expect` holds `src/family/decider4b/prompt.rs`
 to the release's own code (`calib/decider4b/tokens_ref.py`), refusals
 included.
@@ -157,7 +160,7 @@ What a backend must implement to serve it:
 | one pass per request (optional) | stages: `GLINT_OP_MASK_BRANCH` and `GLINT_OP_GDN_BRANCH`; blocks and graph: `GLINT_FEATURE_BRANCH` |
 
 Tests that need no model file: `tests/backend_conformance.rs` (each operation
-against plain arithmetic) and `tests/decider4b_graph.rs` (the family's graph
+against plain arithmetic) and `tests/qwen35_graph.rs` (the family's graph
 on a synthetic four-layer container, every level against the stages level).
 
 ## Calibration
@@ -252,6 +255,76 @@ activations (another equalisation, a float input here or there) is expected
 to move the figures; what would is activations wider than 8 bits at every
 input (two-term codes, twice the integer work and an ABI addition), or
 training with the quantizers in the loop. Neither is done.
+
+## The kev releases (jaredpalmer/kev-4b, kev-0.8b)
+
+Decider-4B's request code is taken from [jaredpalmer/kev](https://github.com/jaredpalmer/kev), and kev's own
+models on the Qwen3.5 bases are the same model shape: the same trunk, the same five delimiters, the same pointer
+head. They are served by this family, not by one of their own. Licence: Apache-2.0 for the adapter, the head and
+the code, Apache-2.0 for the base; quantizing and redistributing are allowed with the licence and the attribution
+to both kept.
+
+**An adapter is merged before anything else.** A kev release is a rank-16 LoRA on all twelve matrices of a layer
+(the two float gate projections included), a head and settings in `head.pt`, on `Qwen/Qwen3.5-4B-Base` at a pinned
+revision. `calib/decider4b/kev_release.py` loads the base in float32 and adds `(alpha / r) B A` to each matrix in
+memory. The statistics, the solves, the container and the float reference all come from that merged model; `gds`
+has no notion of an adapter. The merge is held to the release's own loader (peft's `merge_and_unload` in float32),
+tensor by tensor, by `kev_ref.py`. Merged weights are no longer bf16 values, so the packer keeps `in_proj_ab` and
+the gated norm in float32 for these files, and refuses to write any tensor to bf16 that bf16 does not hold exactly.
+
+**What the file carries.** `arch.decider` in the manifest: `"request_rules": "kev"`, the temperature (2.406 for
+kev-4b, fitted by its author), the head width and the limits. A field that is absent means kev has no such limit.
+A file without `request_rules` follows Decider-4B's rules, as before; a name this `gds` does not know is refused.
+
+| | Decider-4B | kev |
+|---|---|---|
+| A text item in a list | loses its leading whitespace | keeps it |
+| Unknown request, question or noul `criteria` fields | refused | ignored |
+| `instructions` | required (may be `null`) | may be left out |
+| Levels of a `score` | 2 to 255 | 1 to 255 |
+| Questions in a request | 1 to 16 | 1 or more |
+| Nesting of a state, instructions or criterion | no limit | 32 levels |
+| State, state + question, sum over questions | 8,192, 12,288, 32,768 tokens | 65,536, 73,728, none |
+
+kev changed the list rule on 2026-11-24, after these models were trained; `gds` follows the code kev serves them
+with today. The deliberate differences listed above for Decider-4B hold here too, and three more: a picture is
+refused where kev ignores the field, the bare words `NaN` and `Infinity` are refused as JSON, and kev's opt-in
+switches (`KEV_DATE_FACTS`, `KEV_TRUNCATE_STATES`) and its `permute` endpoint are not offered. `gds` takes
+32,768 tokens a request unless told otherwise: `--max-tokens 73728` admits kev's longest single-question request.
+
+**The tokenizer depends on the library version.** The base's `tokenizer.json` keeps combining marks inside a word
+(`[\p{L}\p{M}]+`); transformers 5.17.0, which kev's lock file pins, builds its own splitter without them
+(`\p{L}+`), and 5.27.1 follows the file. Hindi, Thai, Tamil, Bengali and vocalised Arabic come out as different
+tokens (a Hindi sentence: 29 against 19). `gds` matches the pinned version. The copy of the tokenizer in kev's
+adapter repositories has that splitter, so it is the one to use, never the base's file. Decider-4B's own file has it
+as well.
+
+`kev_release.py OUT_DIR` writes the folder `--release` wants (the tokenizer and a `config.json`): kev's `head.pt`
+is a pickle, which `gds` does not read.
+
+    export DQ_BUNDLE=<kev-4b snapshot> DQ_BASE=<base snapshot> DQ_RELEASE_CODE=<kev checkout> DQ_WORK=<work folder> DQ_NAME=kev-4b
+    python3 calib/decider4b/kev_release.py <gds release folder>
+    python3 calib/decider4b/tricky.py tricky.jsonl kev && python3 calib/decider4b/tokens_ref.py tricky.jsonl tricky.ref.jsonl
+    gds tokens --family decider4b --max-tokens 1000000 --release <gds release folder> --requests tricky.jsonl --expect tricky.ref.jsonl
+    python3 calib/decider4b/kev_ref.py 6 requests.jsonl answers.jsonl          # the release's own loader and scoring
+    python3 calib/decider4b/kev_ref.py --weights answers.jsonl.weights.json    # its merge against this one
+
+and then `calibrate.py`, `build.py`, `eq.py`, `pack.py`, `golden.py`, `evalq.py` as for Decider-4B.
+
+Checked so far, on CPU: tokens identical to the release's code on 1,143 real requests (1.37M tokens, none refused;
+Decider-4B refuses 95 of them) and 86 synthetic corner cases, 21 of them refused by both; the small random fixture
+through calibration, both 8-bit builds and `gds check --golden` (26 of 26 sums bit-exact at every level, all levels
+and both ways of running a request identical). On the real kev-4b in float32, the merge is
+bit-identical to the release's loader (426 tensors) and the answers agree to 6e-7 (24 short synthetic requests).
+
+Not yet done: a calibrated file of a kev model (only the small random fixture has been through the integer build);
+its answers against the float model on real requests, and so whether the family's `answer_holds`, measured on
+Decider-4B, suit it; the real model on any device (the small fixture passes on every card,
+`docs/qwen35.md`); states longer than Decider-4B's 8,192 tokens on a real model; kev-0.8b beyond the
+graph test on its shape. TokenRhythm/NeoHorse-Jev-4B, Decider-4B's parent, uses Decider-4B's rendering with its own
+limits (2,048, 8,192, 32,768 tokens, 16 questions) and a package laid out differently: `dq.py` would need its
+loader pointed there; it also takes pictures, which this family does not. kev-0.5b, kev-0.6b and kev-8b have other
+trunks (Qwen2.5, Qwen3), and full-weight kev checkpoints are refused by `kev_release.py`.
 
 ## Results
 

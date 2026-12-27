@@ -20,22 +20,48 @@
 //!    option's position against the question's decide position). It needs
 //!    ABI feature level 2 (`glint_backend.h`); `docs/decider4b.md` has the
 //!    model, what is integer and what is float, and what a backend
-//!    implements.
+//!    implements. jaredpalmer/kev's releases on the Qwen3.5 bases are the
+//!    same model shape and load here, with their own request rules.
 //!  - `sensenova` (SenseNova-Decision-4B: structured text requests, a Qwen3.5
 //!    trunk with non-causal full attention and causal gated-delta-net
 //!    recurrence, and a separate classification head). It needs the appended
 //!    full-attention feature (bit 5) and no branching; it serves the
 //!    release's text requests only. `docs/sensenova.md` has the model, the
 //!    results on every backend, and what is not served.
+//!  - `decider` (Mapika/decider-2b, -4b, -0.8b: the same Qwen3.5 trunk at each
+//!    model's size, a plain-text prompt, answers read from the vocabulary
+//!    logits of the option labels, a score one yes/no row a level). It needs
+//!    of feature level 2 what decider4b needs, without the pointer head;
+//!    `docs/decider.md` has the model.
+//!  - `intern` (internlm/Intern-Decision-4B and its 2B and 0.8B siblings: the
+//!    same trunk, one causal pass over all questions, answers read from the
+//!    vocabulary logits before each field of a JSON skeleton).
+//!    `docs/intern.md`.
+//!  - `strands` (StrandsAgents/strands-decider-2B-hobson-v21 and the other
+//!    Qwen3.5 releases of that series: the pointer head of `decider4b` with a
+//!    layer norm in front, and a prompt and temperatures of their own).
+//!    `docs/strands.md`.
+//!  - `h2o` (h2oai/h2o-lightning-4b: the trunk with full attention as in
+//!    `sensenova`, one pass a question, answers read from the vocabulary
+//!    logits of the option letters and corrected on the host by a small head
+//!    that also reads the hidden state at four depths). `docs/h2o.md`.
+//!
+//! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
+//! above but `d1` runs on, and what those families share (`docs/qwen35.md`).
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
 //! the server.
 
 pub mod d1;
+pub mod decider;
 pub mod decider4b;
-pub mod sensenova;
+pub mod h2o;
+pub mod intern;
 pub mod load;
+pub mod qwen35;
+pub mod sensenova;
+pub mod strands;
 
 use crate::backend::{Device, Quant, Weight};
 use crate::check::Tolerance;
@@ -188,7 +214,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 3] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova];
+static FAMILIES: [&dyn Family; 7] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -237,8 +263,14 @@ mod tests {
         assert!(e(&manifest(r#", "family": "d1""#), Some("other")).contains("not `other`"));
         assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider4b", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider4b");
+        assert_eq!(of(&manifest(r#", "family": "strands", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "strands");
+        assert_eq!(of(&manifest(r#", "family": "h2o", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "h2o");
         assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "sensenova", "arch": {"model_type": "sensenova_decision"}"#), None).unwrap().name(), "sensenova");
         assert!(e(&manifest(r#", "family": "sensenova", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider");
+        assert!(e(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "intern", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "intern");
+        assert!(e(&manifest(r#", "family": "intern", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
     }
 }

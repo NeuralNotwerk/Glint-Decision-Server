@@ -69,6 +69,11 @@ absolute threshold tuned on the CPU backend fails there for no fault of the back
 
     GLINT_TEST_MODEL=<file> GLINT_TEST_RELEASE=<folder> ... cargo test --release --test model_file -- --ignored
 
+A tiny random model is a test of sums, levels and code paths, not of answers. At 4 bits its answers
+can move by 0.9 on a card that works in float16 with every integer sum exact. Before calling that a
+kernel fault, run the control: the Python simulation with its GEMM inputs and outputs rounded to
+float16 moves them as far.
+
 ## 7. Answers over the evaluation set
 
     gds check --backend <name> ... --model <file> --release <folder> \
@@ -146,6 +151,8 @@ A cell is either a result or a stated reason it is empty.
 
 - Integers beyond 64 bits and `-0` in a JSON state or criteria: the release's Python prints them
   exactly; a host that turns them into floats gives different tokens.
+- Text with combining marks (Hindi, Thai, vocalised Arabic): transformers versions differ in whether they follow
+  the split pattern in `tokenizer.json` or build their own. Dump the reference under the version the release pins.
 - Non-finite logits: if the release raises an error, the family refuses the request too.
 - A single-chain family (every question its own sequence) must not require the branching feature:
   run its checks once with the CPU backend's `report=chains` option, which hides it.

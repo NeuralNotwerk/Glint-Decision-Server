@@ -918,14 +918,23 @@ fn branch_mask_is_each_question_alone_after_the_state() {
 
 #[test]
 fn gated_delta_net_is_the_recurrence_along_each_chain() {
+    gated_delta_net_along_each_chain(2); // two value heads per key head: Qwen3.5-4B
+}
+
+#[test]
+fn gated_delta_net_with_one_value_head_per_key_head() {
+    gated_delta_net_along_each_chain(4); // Qwen3.5-2B and -0.8B
+}
+
+fn gated_delta_net_along_each_chain(hk: usize) {
     let dev = device();
     let f = dev.features().unwrap();
     if f.ops & OP_GDN == 0 {
         return;
     }
     // more rows than the reference model's chunk of 64, so a chunked backend crosses a chunk boundary
-    let g = Gdn { hk: 2, hv: 4, dk: 16, dv: 24, k: 4 };
-    let shape = GdnShape { key_heads: 2, value_heads: 4, key_dim: 16, value_dim: 24 };
+    let g = Gdn { hk, hv: 4, dk: 16, dv: 24, k: 4 };
+    let shape = GdnShape { key_heads: hk as u32, value_heads: 4, key_dim: 16, value_dim: 24 };
     let (c, zc) = (2 * g.hk * g.dk + g.hv * g.dv, g.hv * g.dv);
     let (t, eps) = (150usize, 1e-6f32);
     let mut rng = Rng(77);
@@ -1072,8 +1081,14 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
     };
     let fused_tol = if caps.flags & CAP_REFERENCE != 0 { tol(&dev) } else { 0.1 };
 
+    // a layer norm in front of the head (GLINT_FEATURE_GRAPH_POINTER_LAYERNORM): any weight and bias do
+    let head_norm = HeadNorm { weight: &norms[1], bias: &norms[0], eps: 1e-5 };
+    if f.flags & FEATURE_GRAPH_POINTER_LAYERNORM != 0 {
+        assert!(f.flags & FEATURE_GRAPH_POINTER != 0 && f.ops & OP_LAYERNORM != 0, "a graph's head norm is glint_layernorm in front of glint_pointer_head");
+    }
+
     // the stages in the order the header documents, over `ids` as a chain or a branched sequence
-    let stages = |ids: &[i32], seq: Rows, rows: &[i32], counts: &[u32]| -> (Vec<f32>, Vec<f32>) {
+    let stages = |ids: &[i32], seq: Rows, rows: &[i32], counts: &[u32]| -> (Vec<f32>, Vec<f32>, Option<Vec<f32>>) {
         let t = ids.len();
         let h = dev.buffer(t, d).unwrap();
         dev.embed(&table, ids, &h).unwrap();
@@ -1123,10 +1138,16 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
         let picked = dev.buffer(rows.len(), d).unwrap();
         dev.gather(&h, rows, &picked).unwrap();
         dev.rmsnorm(&picked, &norms[3], eps, None, &picked).unwrap();
-        (h.read(0, t).unwrap(), dev.pointer_head(&picked, &head, counts).unwrap())
+        let logits = dev.pointer_head(&picked, &head, counts).unwrap();
+        // the same head behind a layer norm
+        let normed = (f.ops & OP_LAYERNORM != 0).then(|| {
+            dev.layernorm(&picked, head_norm.weight, head_norm.bias, head_norm.eps, &picked).unwrap();
+            dev.pointer_head(&picked, &head, counts).unwrap()
+        });
+        (h.read(0, t).unwrap(), logits, normed)
     };
     let run = |ids: &[i32], seq: Rows, rows: &[i32], counts: &[u32]| {
-        let (want_h, want_logits) = stages(ids, seq, rows, counts);
+        let (want_h, want_logits, want_normed) = stages(ids, seq, rows, counts);
         assert!(want_h.iter().all(|v| v.is_finite()) && want_logits.iter().any(|v| *v != 0.0));
         let bl = blocks(matches!(seq, Rows::Branched { .. }));
         let hb = dev.buffer(ids.len(), d).unwrap();
@@ -1136,9 +1157,18 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
         }
         assert_close(&hb.read(0, ids.len()).unwrap(), &want_h, fused_tol, "hidden state after the level 2 blocks");
         if caps.flags & CAP_WHOLE_FORWARD != 0 && f.flags & FEATURE_GRAPH_POINTER != 0 {
-            let graph = dev.graph_pointer(&bl, &table, &norms[3], eps, &head).unwrap();
+            let graph = dev.graph_pointer(&bl, &table, &norms[3], eps, None, &head).unwrap();
             let got = dev.graph_run_pointer(&graph, ids, seq, rows, counts).unwrap();
             assert_close(&got, &want_logits, fused_tol, "logits from the whole forward with a pointer head");
+            if f.flags & FEATURE_GRAPH_POINTER_LAYERNORM != 0 {
+                let want = want_normed.unwrap();
+                assert!(want.iter().zip(&want_logits).any(|(a, b)| (a - b).abs() > 1e-3), "the layer norm changes the answer");
+                let graph = dev.graph_pointer(&bl, &table, &norms[3], eps, Some(head_norm), &head).unwrap();
+                let got = dev.graph_run_pointer(&graph, ids, seq, rows, counts).unwrap();
+                assert_close(&got, &want, fused_tol, "logits from the whole forward with a layer norm in front of the pointer head");
+                let short = HeadNorm { weight: &gn, ..head_norm };
+                assert!(dev.graph_pointer(&bl, &table, &norms[3], eps, Some(short), &head).is_err(), "a head norm of another width is refused");
+            }
         }
         want_logits
     };
@@ -1225,6 +1255,34 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
         let mut two = ones.clone();
         two[t - 1] = 2;
         assert!(dev.block_run_rows(&full, Rows::Branched { state_len: t, group: &two }, &hb).is_err(), "two groups");
+    }
+
+    // The whole forward with hidden states read between the blocks: the same rows as the blocks leave, and the
+    // same logits as without.
+    if caps.flags & CAP_WHOLE_FORWARD != 0 && f.flags & FEATURE_GRAPH_TAPS != 0 {
+        let bl = blocks(false);
+        let hb = dev.buffer(t, d).unwrap();
+        dev.embed(&table, &ids, &hb).unwrap();
+        let mut after = vec![hb.read(0, t).unwrap()];
+        for b in &bl {
+            dev.block_run_rows(b, Rows::Chain, &hb).unwrap();
+            after.push(hb.read(0, t).unwrap());
+        }
+        let graph = dev.graph(&bl, &table, &norms[3], eps).unwrap();
+        let (slots, tokens, tapped) = ([t as i32 - 1, 7], [3i32, 0, 11], [t as i32 - 1, 0, 40]);
+        let (logits, taps) = dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[0, 2, 3], &tapped).unwrap();
+        let want: Vec<f32> = [0, 2, 3].iter().flat_map(|k| tapped.iter().flat_map(|r| after[*k][*r as usize * d..][..d].to_vec()).collect::<Vec<_>>()).collect();
+        assert_close(&taps, &want, fused_tol, "hidden states read between the blocks");
+        let picked = dev.buffer(2, d).unwrap();
+        dev.gather(&hb, &slots, &picked).unwrap();
+        dev.rmsnorm(&picked, &norms[3], eps, None, &picked).unwrap();
+        assert_close(&logits, &dev.head(&picked, &table, &tokens).unwrap(), fused_tol, "logits beside the taps");
+        let (plain, none) = dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[], &[]).unwrap();
+        assert!(none.is_empty());
+        assert_close(&plain, &logits, fused_tol, "logits without taps");
+        assert!(dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[4], &tapped).is_err(), "a tap past the last block");
+        assert!(dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[2, 1], &tapped).is_err(), "taps out of order");
+        assert!(dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[1], &[t as i32]).is_err(), "a tapped row past the last");
     }
 }
 

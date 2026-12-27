@@ -49,6 +49,42 @@ fn write_compact(out: &mut String, v: &Value) {
     }
 }
 
+/// `json.dumps(value, ensure_ascii=False)` as CPython writes it, on one line
+/// with its default separators `", "` and `": "`.
+pub fn dumps(v: &Value) -> String {
+    let mut out = String::new();
+    write_spaced(&mut out, v);
+    out
+}
+
+fn write_spaced(out: &mut String, v: &Value) {
+    match v {
+        Value::Array(a) => {
+            out.push('[');
+            for (i, item) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_spaced(out, item);
+            }
+            out.push(']');
+        }
+        Value::Object(o) => {
+            out.push('{');
+            for (i, (k, item)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_string(out, k);
+                out.push_str(": ");
+                write_spaced(out, item);
+            }
+            out.push('}');
+        }
+        scalar => write_compact(out, scalar),
+    }
+}
+
 /// A JSON number as Python reads and writes it back: `json.loads` makes an
 /// `int` of digits alone, of any size (`-0` is the int 0), and a `float` of
 /// anything with a fraction or an exponent (`1E2` is 100.0, `1e400` is inf).
@@ -66,6 +102,18 @@ pub fn number(n: &serde_json::Number) -> String {
     // an integer beyond 64 bits: its own digits, without a sign on zero
     let digits = text.trim_start_matches('-');
     if digits.bytes().all(|b| b == b'0') { "0".into() } else { text }
+}
+
+/// Whether a value holds a number too large for a 64-bit float (`1e400`),
+/// which Python reads as an infinity. Some releases refuse such a request,
+/// some write the infinity into the prompt; a family does what its own does.
+pub fn holds_infinity(v: &Value) -> bool {
+    match v {
+        Value::Array(a) => a.iter().any(holds_infinity),
+        Value::Object(o) => o.values().any(holds_infinity),
+        Value::Number(n) => is_non_finite(n),
+        _ => false,
+    }
 }
 
 /// Whether a JSON number is a float Python would read as inf (`1e400`).
@@ -200,18 +248,6 @@ pub fn float_repr(f: f64) -> String {
     out
 }
 
-/// `str(value)` for the scalars a question's criteria may hold.
-pub fn py_str(v: &Value) -> String {
-    match v {
-        Value::Null => "None".into(),
-        Value::Bool(true) => "True".into(),
-        Value::Bool(false) => "False".into(),
-        Value::String(s) => s.clone(),
-        Value::Number(n) => number(n),
-        other => other.to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,9 +309,7 @@ mod tests {
             let v: Value = serde_json::from_str(text).unwrap();
             assert_eq!(dumps_compact(&v), want, "{text}");
             assert_eq!(dumps_indent2(&v), want, "{text}");
-            if want != "Infinity" && want != "-Infinity" {
-                assert_eq!(py_str(&v), want, "str of {text}");
-            }
+            assert_eq!(crate::pyrepr::py_str(&v), want.replace("Infinity", "inf"), "str of {text}");
             assert_eq!(is_non_finite(v.as_number().unwrap()), want.ends_with("Infinity"), "{text}");
         }
         // inside a state, where the release's json.dumps writes them
@@ -287,6 +321,12 @@ mod tests {
     fn compact_json_matches_python() {
         let v = json!({"x": 1e16, "y": 1e-5, "z": 1.0, "s": "é", "t": true, "n": null});
         assert_eq!(dumps_compact(&v), "{\"x\":1e+16,\"y\":1e-05,\"z\":1.0,\"s\":\"é\",\"t\":true,\"n\":null}");
+    }
+
+    #[test]
+    fn default_separators_match_python() {
+        let v: Value = serde_json::from_str(r#"{"x":[1,2.50,[]],"d":{},"s":"é\"\n","n":null,"o":{"a":true,"b":-0}}"#).unwrap();
+        assert_eq!(dumps(&v), "{\"x\": [1, 2.5, []], \"d\": {}, \"s\": \"é\\\"\\n\", \"n\": null, \"o\": {\"a\": true, \"b\": 0}}");
     }
 
     #[test]
@@ -308,12 +348,4 @@ mod tests {
         assert_eq!(dumps_indent2(&v), "{\n  \"z\": 1,\n  \"a\": 2,\n  \"m\": 3\n}");
     }
 
-    #[test]
-    fn scalars_as_str() {
-        assert_eq!(py_str(&json!(null)), "None");
-        assert_eq!(py_str(&json!(true)), "True");
-        assert_eq!(py_str(&json!("x")), "x");
-        assert_eq!(py_str(&json!(3)), "3");
-        assert_eq!(py_str(&json!(0.5)), "0.5");
-    }
 }

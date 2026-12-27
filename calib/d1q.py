@@ -120,7 +120,8 @@ class Group:
 
 class QLinear(nn.Module):
     """A language-model linear as an integer GEMM. `weight` holds codes * row scale in the rotated basis (values on
-    the integer grid); with group.mode == 'off' the original float linear runs."""
+    the integer grid); with group.mode == 'off' the original float linear runs, and with 'rotated' the float weight on
+    the rotated input, which must reproduce it."""
     def __init__(self, lin, group, name):
         super().__init__()
         self.lin, self.group, self.name = lin, group, name
