@@ -146,7 +146,26 @@ later). `dq.py` reuses `calib/decider4b/dq.py` whole.
 
 ## Results
 
-On the CPU backend; `docs/qwen35.md` has the cards.
+The calibrated 8-bit build (`w8a8`, 2.40 GB), 2026-12-26: 416 real requests
+(1,594 questions, 329,059 tokens, none longer than 2,457) for the statistics,
+150 matrices solved, none rounded. The rule that chose the requests is
+`calib/qwen35_sets.md`. Held out from them: 199 real requests, 699 answers
+(567 `noul`, 132 `choice`), 219,907 tokens. Real traffic has no `score`
+question, so that row is the 40 invented requests of `calib/score_requests.py`.
+
+| Run | Against | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|---|
+| CPU backend | the release in float32 | 699 | 0.0050 | 0.020 | 0.032 | 4 (0.6%) |
+| Exact integer simulation, 38 of the requests | the release in float32 | 131 | 0.0054 | 0.021 | 0.022 | 0 |
+| CPU backend | the simulation | 131 | 0.0059 | 0.025 | 0.031 | 0 |
+| CPU backend, invented `score` requests | the release in float32 | 120 | 0.0045 | 0.013 | 0.013 | 0 |
+
+All four changed decisions are among the 81 answers where the float model's
+two best options are within 0.1 of each other. This is half the distance of
+the 4B models on this trunk (0.010 to 0.013), so no equalised build was made.
+The golden request's 156 products are bit-exact at the three levels.
+
+Earlier checks, on the CPU backend; `docs/qwen35.md` has the cards.
 
 | What | Result |
 |---|---|
@@ -158,9 +177,8 @@ On the CPU backend; `docs/qwen35.md` has the cards.
 | Tiny random models, attention last and attention first; 8-bit, 4-bit and mixed | integer sums exact, the three levels bit for bit equal |
 | 300 questions in one request, 255 options, a request of two passes | the levels and row-per-question runs bit for bit equal |
 
-The smoke build was calibrated on 12 short synthetic requests. It shows that
-the chain works; it is not a model file to serve, and 20 answers are too few to
-judge accuracy by.
+The smoke build (12 short synthetic requests) only showed that the chain works.
+The calibrated build above replaces it.
 
 A tiny random model's answers cannot be compared across implementations:
 moving its GEMM inputs by 1e-7 of their value moves its answers by up to 0.2.
@@ -172,11 +190,9 @@ integer sums and the graph test are what judge a backend here.
 
 ## Not yet done
 
-- Calibration of the real model on a real request set, and any build but 8-bit
-  of the real weights. The equalised build has not been tried on this family.
-- An accuracy judgement (at least 100 answers) against `ref.py`, and against
-  the release's published evaluation.
-- `answer_holds` in `src/family/strands/mod.rs` is decider4b's, provisional.
+- Any build but the plain 8-bit one of the real weights.
+- The release's published evaluation, on the float model or on the build.
+- States near the 4,096-token limit: the longest real request has 2,457.
 - The real model on any card.
 - The sibling releases: read, not converted or run.
 - The number of questions in a request has no limit of its own, only the
