@@ -49,11 +49,13 @@ Plain text, no chat template, no delimiter tokens:
   the rows) refuse. `gds --max-tokens` is 32,768 by default and refuses
   earlier, so a full-length context needs a larger value.
 
+Pictures (`assets` named in the state, `images` or `media`; at most four) are
+read when the server has the vision file (`--vision`, `docs/multimodal.md`).
+
 Deliberate differences from the release's server:
 
 - a refusal is HTTP 400 with an `error` object (there 422, 413 or 500);
-- refused here and served there: `independent: false`, pictures (`assets`,
-  `image`, `media`), an empty `questions`, options that are lists or
+- refused here and served there: `independent: false`, an empty `questions`, options that are lists or
   objects inside a list, `NaN` as a level key or JSON literal;
 - a `score` answer is the median level (there the expected value); numbers
   are not rounded to four decimals; `confidence` is the largest probability
@@ -225,4 +227,4 @@ at 3.185 for that.
 - `w8a8e` of the real model: only built for the random small one.
 - Served over HTTP from a card: the cards have run it through `gds check`.
 - The 4B and 0.8B: neither loaded nor their tokens checked.
-- Pictures, `independent: false`, the chat and schema-first layouts.
+- `independent: false`, the chat and schema-first layouts.

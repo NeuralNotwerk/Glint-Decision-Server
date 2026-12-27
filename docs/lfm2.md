@@ -4,7 +4,8 @@ d1-3B is LiquidAI's decision model on the LFM2.5 trunk (base
 `LiquidAI/LFM2.5-VL-3B`). It answers the same questions as d1-2B (`noul`,
 `choice`, `score`) with the same words in the prompt, but its trunk is a
 generation older than the LFM3 one the `d1` family runs, and it reads a
-request differently. Only text is served here.
+request differently. Pictures are read when the server has the vision file
+(`--vision`, `docs/multimodal.md`).
 
 ## Licence
 
@@ -57,6 +58,13 @@ question is d1's, and the code is shared (`d1::prompt::Prompt`). What differs fr
 
 `gds tokens --family lfm2 --expect` holds the Rust prompt to the release's own
 runner (`calib/lfm2/tokens_ref.py`).
+
+Pictures head the user turn (`src/family/lfm2/picture.rs`): one of up to 524,288
+pixels as 64 to 256 tokens, a larger one as 2 to 10 tiles of 256 tokens, each
+after a token naming its row and column, and the whole once more.
+`calib/lfm2/media_ref.py` holds tokens and pixels to the release's runner. A
+picture so long that one piece is over 1,024 patches is refused, as the
+release's processor fails on it.
 
 Deliberate differences from the release: a `score` answers the median level,
 as for every family (the release returns the expected level; the
@@ -246,7 +254,6 @@ float16 rounding (3e-4) at every norm:
 
 - No equalised 8-bit build script for this family; the plain build did not need one.
 - No 4-bit or mixed build of the real model.
-- Pictures are refused; the release accepts them.
 - As for d1, `gds` refuses a question whose `instructions` are not text and a
   description of an option that is neither text nor null; the release writes
   them as JSON.

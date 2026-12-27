@@ -22,11 +22,10 @@
 //!    model, what is integer and what is float, and what a backend
 //!    implements. jaredpalmer/kev's releases on the Qwen3.5 bases are the
 //!    same model shape and load here, with their own request rules.
-//!  - `sensenova` (SenseNova-Decision-4B: structured text requests, a Qwen3.5
+//!  - `sensenova` (SenseNova-Decision-4B: a Qwen3.5
 //!    trunk with non-causal full attention and causal gated-delta-net
 //!    recurrence, and a separate classification head). It needs the appended
-//!    full-attention feature (bit 5) and no branching; it serves the
-//!    release's text requests only. `docs/sensenova.md` has the model, the
+//!    full-attention feature (bit 5) and no branching. `docs/sensenova.md` has the model, the
 //!    results on every backend, and what is not served.
 //!  - `decider` (Mapika/decider-2b, -4b, -0.8b: the same Qwen3.5 trunk at each
 //!    model's size, a plain-text prompt, answers read from the vocabulary
@@ -65,8 +64,11 @@
 //!    ABI's encoder section; `docs/laya.md`.
 //!  - `d3` (vllm-sr/d3-mini and the releases of its format, d3-nano, -lite,
 //!    -edge and grafanalabs/gavel-1-nano: a chat prompt with one-token option
-//!    codes, the same trunk use as `sensenova`, a 255-row code matrix). Text
-//!    requests only. `docs/d3.md`.
+//!    codes, the same trunk use as `sensenova`, a 255-row code matrix). `docs/d3.md`.
+//!
+//! Pictures: every family whose release has a vision tower reads them (all
+//! but `decider4b`, `nemotron` and `laya`); `docs/multimodal.md` has each
+//! one's tower, limits and checks.
 //!
 //! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
 //! above but `d1`, `lfm2`, `nemotron` and `laya` runs on, and what those families share (`docs/qwen35.md`).

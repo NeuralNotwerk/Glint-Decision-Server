@@ -20,3 +20,22 @@ def open_release(release):
         first = plan[0]
         return [{"ids": c.input_ids.tolist(), "ends": c.markers.tolist()} for c in plan], {"pixel_values": first.pixel_values, "image_grid_thw": first.image_grid_thw}
     return encode
+
+
+def answerer(release, *_):
+    """The package's own `Decider` on the CPU, which holds the model in float32: its plan, its reference pass."""
+    os.environ["DQ_BUNDLE"] = release
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pplx"))
+    import dq, torch
+    protocol, model = dq.release()
+    dec = model.Decider.from_pretrained(release, device="cpu", cpu_threads=torch.get_num_threads(), locate=False); most = dq.config()["decision"]["max_length"]
+
+    def answer(request, images, videos):
+        if videos: raise ValueError("no video")
+        out, tokens = {}, 0
+        for c in dec.encoder.plan({**request, **({"images": images} if images else {})}, most):
+            tokens += c.length
+            for key, logits in zip(c.keys, dec.reference_logits([c])[0], strict=True):
+                out[key] = protocol.answer(request["questions"][key], (torch.tensor(logits) / dec.temperature).softmax(-1).tolist())
+        return {"answers": out, "usage": {"input_tokens": tokens, "output_tokens": 0}}
+    return answer

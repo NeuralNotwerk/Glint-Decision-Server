@@ -62,11 +62,16 @@ The whole request is one chain in the Qwen chat layout:
 - Later questions see the earlier ones, though never their answers. An answer
   therefore depends on which questions are asked with it, and in what order.
 
+### Pictures
+
+One to eight, each written `Picture N: ` and then its tokens, before the text
+of the user turn, in `images` or `media`; the release opens them by path, `gds`
+as `docs/multimodal.md` says, with the vision file (`--vision`).
+
 ### Differences from the release
 
 Refused by `gds`, answered by the release:
 
-- images (`images`, `image`, `media`, `videos` when not empty);
 - a `score` whose `criteria` is an object of numeric keys: the served answer
   has nowhere to put the keys;
 - `"multiple": true`, which the release would silently ignore.
@@ -182,5 +187,6 @@ the siblings' shape without any file.
 - The real model on any card.
 - The 2B and 0.8B: configs read, a small model of their shape tested, the
   releases themselves not loaded.
-- Images. The Qwen3.5 vision tower is not implemented.
+- Pictures on the real model's 8-bit file, which does not exist yet: the tower
+  and the prompt are checked against the release, the whole path on a small model.
 - The release pins torch 2.9.1; the references here used 2.11.0.

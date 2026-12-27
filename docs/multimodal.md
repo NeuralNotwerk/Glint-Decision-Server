@@ -1,27 +1,136 @@
 # Media inputs: pictures and video
 
-What the multimodal releases accept, what their own servers expose, and how
-`gds` takes media: the request contract, where each step runs, what the
-backend ABI gains, and what stays float. The model-specific part is done for
-the `d1` family (LiquidAI d1-2B, an LFM3-VL model). The shared parts (the
-request contract, decoding, the limits, the endpoints) are written so the
-next multimodal family (SenseNova-Decision-4B) uses them unchanged.
+What the multimodal releases accept, how `gds` takes media, and which model
+reads what. **The next section is the state of every model.** Sections 1 to 11
+are the design and the results of the first family done this way, `d1`
+(LiquidAI d1-2B, an LFM3-VL model); the request contract, decoding, limits and
+endpoints in them hold for every family.
 
-Sections 1 to 3 are the survey and the design. From section 4 on, results:
-what was reproduced and how it is proven, what is served, what is not, what
-each device backend has to implement, and whether the vision tower should
-become integer.
+## Which model reads what
 
-**What is served now** (d1, CPU backend; every figure below is against the
-release's own code or its float32 model under HF transformers):
+Every family whose release has a vision tower serves pictures when it is given
+the tower's file (`--vision`, made by `calib/vision_pack.py`). Without it, or
+for a model that has no tower, a request with media is refused by name: HTTP
+400, never ignored.
 
-| | |
-|---|---|
-| Inputs | pictures (PNG, JPEG: inline, or a path under `--media-dir`); video as frames with `fps`; video files (MP4 / MOV, WebM / Matroska) when the server is started with `--ffmpeg` |
-| Question types | `noul`, `choice`, `score` over any media; `box`, `boxes` (one picture); and, with or without media, multiple choice and a number estimated on a range |
-| Endpoints | `POST /v1/systemone` (now with media), `POST /v1/systemone/batch`, `POST /v1/tokens`, `GET /v1/capabilities`; `/health`, `/v1/models` as before |
-| Audio | on d1-Omni-2B only: clips in `media` or `audios`, and questions asked aloud (`docs/d1-omni.md`) |
-| Not served | the reads from the state (`text`, `number` without a range, `date`); remote URLs; multipart upload; any device backend (level 3 exists on the CPU backend only) |
+| Family | Release | Pictures | Video | Tower, and where it comes from | Where media stand in the prompt |
+|---|---|---|---|---|---|
+| `d1` | LiquidAI/d1-2B, d1-Omni-2B | yes | yes | LFM3-VL's convolution and attention tower, in the release | head of the user turn, in list order |
+| `lfm2` | LiquidAI/d1-3B | yes, any number | no | SigLIP2 (27 layers, 1152 wide) and a 2 x 2 projector, in the release | head of the user turn: tiles by row and column, then a thumbnail |
+| `d3` | vllm-sr/d3-mini, -nano, -lite, -edge; grafanalabs/gavel-1-nano | yes, any number | yes, 2 frames a second | Qwen3.5, in the release | pictures, then videos, before the state |
+| `pplx` | perplexity-ai/pplx-decider-flash v1.2, v1.3 and relatives | yes; 1,638,400 pixels each | no | Qwen3.5, in the release | before the state |
+| `intern` | internlm/Intern-Decision-4B | 1 to 8; 16,777,216 pixels each, 8,192 tokens in all | no | Qwen3.5, in the release | `Picture N: ` and the picture, before the text |
+| `h2o` | h2oai/h2o-lightning-4b | up to 8; 1,638,400 pixels, 3,276,800 when an unsure answer is read again | no | Qwen3.5, in the release | before the state; its own temperatures |
+| `sensenova` | sensenova/SenseNova-Decision-4B | yes; 1,638,400 pixels each | one a request, as frames | Qwen3.5, trained, in the release, with four heads for boxes and time spans | named by a question, or `<image:N>` in the text |
+| `decider` | Mapika/decider-2b | up to 4; 768 x 768 pixels each | no | Qwen3.5-2B-Base's, in the release's `vision/` | in front of the whole prompt; the state may name one (`assets`) |
+| `strands` | StrandsAgents/strands-decider-2B-hobson-v21 | up to 4; longer side 448 | no | Qwen3.5-2B-Base's: **not in the release**, which names the base revision | before the state's text, a line each |
+| `decider4b` | roudone/Decider-4B, jaredpalmer/kev-4b | no | no | the releases are text models | |
+| `nemotron` | nvidia/NVIDIA-Nemotron-3.5-Decision-8B | no | no | none | |
+| `laya` | convaiinnovations/laya | no | no | none | |
+
+They fall into three groups by what had to be written:
+
+1. **The Qwen3.5 tower** (`src/family/qwen35/tower.rs`, `media.rs`): seven
+   families, one tower, one processor (`src/family/vision.rs`), one packer.
+   24 layers of 1024 at patches of 16, global attention with the row and the
+   column of a patch each turning half of every head, a learned 48 x 48
+   position table resized to the picture, and a projector that joins 2 x 2
+   patches. A family sets its pixel bounds, how a picture is opened (EXIF,
+   transparency) and resized (torch, Pillow, SenseNova's own sizing), and its
+   place in the prompt. The trunk gives a picture token three positions (time,
+   row, column); the text after it goes on from the largest.
+2. **SigLIP2** (`src/family/lfm2/tower.rs`, `picture.rs`): d1-3B. No positions
+   in the attention; the learned 16 x 16 table is resized with antialiasing. A
+   picture over 524,288 pixels is cut into 2 to 10 tiles of 512 x 512 and shown
+   once more whole. The trunk takes picture tokens as it takes text.
+3. **LFM3-VL** (`src/family/d1/tower.rs`): the rest of this document.
+
+Two towers that look the same are not always the same: d3-mini, Intern and h2o
+carry identical weights; pplx v1.3, SenseNova and the two bases each differ, so
+an exchanged file would load and give wrong answers. A vision file therefore
+says which release it is for, and `gds` refuses it for another.
+
+**What pictures do to the calibrated files: nothing.** The language model's
+8-bit file is the one made from text; the tower beside it is float, the
+release's own weights byte for byte. Whether text-only calibration holds for
+picture tokens is measured per model below.
+
+### How it is proven
+
+`calib/qwen35_media_ref.py` and `calib/lfm2/media_ref.py` run each release's own
+request code; `gds media` compares tokens, picture sizes and every pixel value,
+`gds tower` the tower's output with HF transformers' in float32. The set is 55
+requests: 1 x 1 to 4000 x 3000 pixels, sides 200 to 1 and beyond, grey, 16-bit,
+palette, transparent, EXIF-turned, JPEG, several pictures, video as frames;
+beside it each release's own request forms.
+
+| Family | Tokens and pixels against the release's processor | Tower against the float model: worst relative error (held to 1e-3) |
+|---|---|---|
+| `d3` | 55 requests, 109.4 M values, 0 differ | 3.5e-5 |
+| `pplx` | 55, 91.6 M, 0 differ | 2.7e-5 |
+| `intern` | 55, 84.4 M, 0 differ | 2.7e-5 |
+| `h2o` | 73 (assets and other forms with them), 166.8 M in the main set, 0 differ | 4.5e-5 |
+| `sensenova` | 83 (28 of its own forms), 152 M, 0 differ | 2.6e-5 |
+| `decider` | 63 (8 with `assets`), 60.4 M in the main set, 0 differ | 6.5e-5 |
+| `strands` | 55, 29.6 M, 0 differ | 5.0e-5 |
+| `lfm2` | 55, 43.6 M, 0 differ | 4.4e-6 |
+
+**Whole path, small random models** made in the release's layout
+(`calib/<family>/tiny.py`), `gds`'s 8-bit file against the release's code in
+float32, 114 answers over 38 pictures, the same at stages, blocks and whole
+forward: `pplx` mean 0.0047, largest 0.017; `intern` 0.0046, 0.012; `h2o`
+0.0059, 0.032; no decision changed. The answers move with the picture as the
+release's do (correlation 0.99, 0.88, 0.97; with the pictures shuffled 99% of
+trials are under 0.40). That proves order and placement, not a real model's
+accuracy.
+
+**Real models**: being measured (`calib/qwen35_media_answers.py`,
+`calib/lfm2/media_answers.py`, then `gds check`). Until a model has a row here,
+how well its text-only calibration holds for pictures is not known.
+
+### Boxes and time spans
+
+- d1: `box` and `boxes`, read from the vocabulary (section 6).
+- SenseNova: `box` in its structured form, `bbox` and `temporal_grounding` in
+  its native form. Each is a pair of small float heads over the hidden states,
+  run on the host; their weights are part of the vision file.
+  (`docs/sensenova.md`)
+- h2o: its `box` is written out by guided generation, which `gds` does not do:
+  refused.
+- pplx: its `locate` adapter takes no pictures and is not served.
+
+### Differences from the releases
+
+- PNG and JPEG only. SenseNova's, strands' and h2o's servers also open WebP,
+  and some GIF.
+- No URL is fetched, though h2o's server would.
+- SenseNova takes video files; `gds` takes that model's video as frames with
+  times or a rate, because the release's own reading of a file is not
+  reproduced. A request over its 262,144 tokens is refused where the release
+  samples the video again more coarsely.
+- decider's processor asks for at most 768 x 768 pixels by an argument that
+  transformers before 5.27 ignores, so the release's own answers depend on that
+  version. `gds` keeps the documented bound.
+- A picture that is taken by the release but larger than `gds`'s own limits
+  (16 MiB, 40 M pixels; both can be raised) is refused.
+- With pictures in a request, text that spells out the model's placeholder
+  token is refused.
+
+### On the cards
+
+Two operations were added for these towers and trunks, at the end of the ABI:
+`GLINT_OP_GELU_TANH` and `GLINT_OP_ATTENTION_AXES` (`glint_gelu_tanh`,
+`glint_attention_prepare_axes`: positions given per axis, for the trunk's
+picture tokens). All five backends have them. On SYCL, HIP, CUDA and Vulkan
+they are **compiled and not yet run**; the figures above are the CPU backend's.
+The trunk's attention layers are driven stage by stage in a request with
+pictures, the other layers as blocks.
+
+To run on each card (`$B` the backend):
+
+    cargo test --release --test backend_conformance     (GLINT_TEST_BACKEND set to the backend's library)
+    gds tower --family F --release R --vision V --backend $B --requests small.jsonl --expect F.small.feat.safetensors
+    gds check --model M --release R --vision V --backend $B --requests answers.jsonl --expect F.answers.float.jsonl
 
 ## 1. Survey
 
@@ -846,9 +955,3 @@ the bottleneck for a real workload, then option 1 or 2 by the user's call.
 - A memory limit on the FFmpeg process.
 - WebP pictures (SenseNova's server takes them; d1's examples do not need
   them): a third decoder to vet.
-- SenseNova-Decision-4B itself: its port is another job in another
-  checkout. What it can use unchanged: `src/media/` (contract, limits,
-  decoding, both resamplers, video files), the level-3 operations, the
-  feature scatter, the slot read-out and the endpoints. What it must bring:
-  its processor's size rules and placeholders, its tower's graph, its
-  question types (`bbox`, `temporal_grounding`) and their answer shapes.
