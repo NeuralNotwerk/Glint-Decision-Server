@@ -54,6 +54,11 @@ constexpr int BK = 128;  // bytes of K per stage: one shared-memory row
 constexpr int BS = 16;   // and of NVFP4 block scales: one per 16 of its 256 4-bit codes
 enum : int { E4M3H = 0x1108 };  // E4M3 codes on both sides, multiplied as the fp16 numbers they are
 enum : int { E4M3 = 0x108, NVFP4 = 0x204 };  // the BITS of float codes (GLINT_CODES_*)
+// The same two with a power of two for every 32 inputs of a weight row (mxfp8 as it is stored). A block is one step of K:
+// its products start from zero and are scaled in registers before they join the sum.
+enum : int { E4M3B = 0x2108, E4M3HB = 0x3108 };
+__host__ __device__ constexpr bool half_form(int bits) { return bits == E4M3H || bits == E4M3HB; }
+__host__ __device__ constexpr bool block_form(int bits) { return bits == E4M3B || bits == E4M3HB; }
 enum : int { W4A8 = 0x48, S4D = 0x44 };      // and of the products that widen nibbles in registers
 
 // bytes of one packed row of `cols` codes at `bits`, padded to whole stages
@@ -67,6 +72,8 @@ enum : int { OUT_F16 = 0, OUT_I32 = 1 };
 template <int BITS> struct acc_of { typedef int type; };
 template <> struct acc_of<E4M3> { typedef float type; };
 template <> struct acc_of<E4M3H> { typedef float type; };
+template <> struct acc_of<E4M3B> { typedef float type; };
+template <> struct acc_of<E4M3HB> { typedef float type; };
 
 struct gemm_args {
     const uint8_t * a;      // [T][kb]
@@ -77,6 +84,7 @@ struct gemm_args {
     int64_t         ld;     // elements between output rows
     int64_t         kb;     // bytes a row of the activations
     int64_t         kw;     // and of the weights
+    const uint8_t * blocks; // [ceil(O / 2)][stages * 4][2]: a block's power of two for the two rows, as a float's exponent bits (block_form)
     int             T, O;
     int             stages;     // kb / BK
     int             tok_tiles;  // ceil(T / BT)
@@ -216,7 +224,23 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
         if (s < p.stages) issue(s, s);
         cp_commit();
     }
+    // block_form: the scales of the stage at hand (sb) and of the next, a row pair of this thread each
+    unsigned  sb[C::MR][2] = {}, sn[C::MR][2] = {};
+    const int pair0 = (row0 + wrw * C::WROW) / 2 + (lane & 3);
+    auto      scales = [&](int kt) {
+#pragma unroll
+        for (int mr = 0; mr < C::MR; ++mr) {
+            const uint2 v = *reinterpret_cast<const uint2 *>(p.blocks + ((int64_t) (pair0 + mr * 4) * p.stages + kt) * 8);
+            sn[mr][0] = v.x; sn[mr][1] = v.y;
+        }
+    };
+    if constexpr (block_form(BITS)) scales(0);
     for (int kt = 0; kt < p.stages; ++kt) {
+        if constexpr (block_form(BITS)) {
+#pragma unroll
+            for (int j = 0; j < C::MR * 2; ++j) sb[j / 2][j % 2] = sn[j / 2][j % 2];
+            if (kt + 1 < p.stages) scales(kt + 1);
+        }
         cp_wait<C::ST - 2>();  // this thread's copies of stage kt have landed
         __syncthreads();       // everyone's have, and everyone is done reading the slot refilled next
         const int nk = kt + C::ST - 1;
@@ -242,6 +266,10 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
         for (int ks = 0; ks < BK / 32; ++ks) {
             const int slot = ks & 1;
             if (ks + 1 < BK / 32) load(ks + 1, af[slot ^ 1], bf[slot ^ 1]);
+            float d[C::MT][C::MR][4];  // block_form: this step's products alone
+            if constexpr (block_form(BITS))
+#pragma unroll
+                for (int j = 0; j < C::MT * C::MR * 4; ++j) d[j / (C::MR * 4)][j / 4 % C::MR][j % 4] = 0.0f;
             if constexpr (BITS == S4D) {  // the low nibbles of both sides, then the high ones
 #pragma unroll
                 for (int half = 0; half < 2; ++half) {
@@ -255,7 +283,7 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
 #pragma unroll
                         for (int mr = 0; mr < C::MR; ++mr) mma_int<8>(acc[mt][mr], a8[mt], b8[mr]);
                 }
-            } else if constexpr (BITS == E4M3H) {  // bytes 0, 1 of every four, then 2, 3: a sum has no order
+            } else if constexpr (half_form(BITS)) {  // bytes 0, 1 of every four, then 2, 3: a sum has no order
 #pragma unroll
                 for (int half = 0; half < 2; ++half) {
                     unsigned ah[C::MT][4], bh[C::MR][2];
@@ -266,18 +294,32 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
 #pragma unroll
                     for (int mt = 0; mt < C::MT; ++mt)
 #pragma unroll
-                        for (int mr = 0; mr < C::MR; ++mr) mma_half(acc[mt][mr], ah[mt], bh[mr]);
+                        for (int mr = 0; mr < C::MR; ++mr) {
+                            if constexpr (block_form(BITS)) mma_half(d[mt][mr], ah[mt], bh[mr]);
+                            else mma_half(acc[mt][mr], ah[mt], bh[mr]);
+                        }
                 }
             } else {
 #pragma unroll
             for (int mt = 0; mt < C::MT; ++mt)
 #pragma unroll
-                for (int mr = 0; mr < C::MR; ++mr) mma_int<BITS>(acc[mt][mr], af[slot][mt], bf[slot][mr]);
+                for (int mr = 0; mr < C::MR; ++mr) {
+                    if constexpr (block_form(BITS)) mma_int<BITS>(d[mt][mr], af[slot][mt], bf[slot][mr]);
+                    else mma_int<BITS>(acc[mt][mr], af[slot][mt], bf[slot][mr]);
+                }
             }
+            if constexpr (block_form(BITS))
+#pragma unroll
+                for (int mr = 0; mr < C::MR; ++mr) {
+                    const unsigned x  = sb[mr][ks / 2] >> (16 * (ks % 2));
+                    const float    s0 = __uint_as_float((x & 0xFFu) << 23), s1 = __uint_as_float((x >> 8 & 0xFFu) << 23);
+#pragma unroll
+                    for (int j = 0; j < C::MT * 4; ++j) acc[j / 4][mr][j % 4] = __fmaf_rn(d[j / 4][mr][j % 4], j % 2 ? s1 : s0, acc[j / 4][mr][j % 4]);
+                }
         }
     }
 
-    if constexpr (BITS == E4M3H)
+    if constexpr (half_form(BITS))
 #pragma unroll
         for (int j = 0; j < C::MT * C::MR * 4; ++j) acc[j / (C::MR * 4)][j / 4 % C::MR][j % 4] *= 65536.0f;
     if constexpr (BITS == W4A8 || BITS == S4D)

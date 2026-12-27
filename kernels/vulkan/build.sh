@@ -32,6 +32,7 @@ both rowmax rmsnorm.comp -DROWSTEP -DROWMAX
 both quant_e4m3 quant_e4m3.comp
 both quant_half quant_e4m3.comp -DHALF
 both quant_nvfp4 quant_nvfp4.comp
+one e4m3_half e4m3_half.comp
 both linear linear.comp
 both head linear.comp -DHEAD
 both swiglu swiglu.comp

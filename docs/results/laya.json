@@ -184,20 +184,6 @@
   },
   {
    "build": "fp8",
-   "column": "cuda",
-   "card": "RTX 4090",
-   "verdict": "fails",
-   "against": "float32",
-   "mean": 0.022,
-   "p99": 0.102,
-   "max": 0.137,
-   "changed": 25,
-   "speed": "24,442 tokens/s",
-   "source": "docs/laya.md",
-   "note": "products up to 3% of their size off the reference, open"
-  },
-  {
-   "build": "fp8",
    "column": "sycl",
    "card": "Arc Pro B70",
    "verdict": "fails",
@@ -221,20 +207,6 @@
    "changed": 50,
    "speed": "35,480 tokens/s",
    "source": "docs/laya.md"
-  },
-  {
-   "build": "mxfp4",
-   "column": "cuda",
-   "card": "RTX 4090",
-   "verdict": "fails",
-   "against": "float32",
-   "mean": 0.0534,
-   "p99": 0.246,
-   "max": 0.881,
-   "changed": 52,
-   "speed": "25,579 tokens/s",
-   "source": "docs/laya.md",
-   "note": "products up to 3% of their size off the reference, open"
   },
   {
    "build": "mxfp4",
@@ -274,6 +246,47 @@
    "changed": 74,
    "speed": "95 tokens/s",
    "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0679,
+   "p99": 0.294,
+   "max": 0.423,
+   "changed": 71,
+   "speed": "33,330 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0222,
+   "p99": 0.114,
+   "max": 0.145,
+   "changed": 22,
+   "speed": "23,402 tokens/s",
+   "source": "docs/laya.md",
+   "note": "through float16, the default; native: 4 of 148 products over tolerance, 25,880 tokens/s"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0541,
+   "p99": 0.265,
+   "max": 0.891,
+   "changed": 55,
+   "speed": "22,914 tokens/s",
+   "source": "docs/laya.md",
+   "note": "through float16, the default; native: 3 of 148 products over tolerance, 25,285 tokens/s"
   }
  ]
 }

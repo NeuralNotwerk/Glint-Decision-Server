@@ -192,6 +192,31 @@ std::string widen(const glint_float_format& f, const void* codes, const void* bl
     return "";
 }
 
+// The same weight for a kernel that multiplies E4M3 bytes and applies a power of two for every 32 inputs itself, for rows whose
+// block scales are too far apart for `widen`: the element codes as E4M3 bytes, a scale per row, and `power` [rows, ceil(cols / 32)],
+// the exponent bits of each block's float32 scale (127: 1, the largest of a row).
+inline std::string widen_apart(const glint_float_format& f, const void* codes, const void* block_scales, uint64_t rows, uint64_t cols, const float* scale,
+                               std::vector<uint8_t>* out, std::vector<float>* out_scale, std::vector<uint8_t>* power) {
+    if (f.scale_type != GLINT_SCALE_E8M0 || f.block % 32) return "a row's values do not fit E4M3 exactly";
+    const glint_float_format plain{f.element, GLINT_SCALE_NONE, 0, 0};
+    std::string bad = widen(plain, codes, nullptr, rows, cols, scale, out, out_scale);
+    if (!bad.empty()) return bad;
+    const uint8_t* bs = static_cast<const uint8_t*>(block_scales);
+    const uint64_t blocks = (cols + f.block - 1) / f.block, mine = (cols + 31) / 32;
+    power->assign(rows * mine, 0);
+    for (uint64_t r = 0; r < rows; r++) {
+        int top = -1; // over the blocks that hold anything
+        for (uint64_t k = 0; k < cols; k++)
+            if ((*out)[r * cols + k] & 0x7F) top = std::max(top, static_cast<int>(bs[r * blocks + k / f.block]));
+        if (top < 0) continue;
+        for (uint64_t b = 0; b < mine; b++) (*power)[r * mine + b] = static_cast<uint8_t>(std::max(0, std::min(127, 127 - top + bs[r * blocks + b * 32 / f.block])));
+        const float moved = std::ldexp((*out_scale)[r], top - 127);
+        if (!std::isfinite(moved) || std::ldexp(moved, 127 - top) != (*out_scale)[r]) return "a row's scale does not fit float32";
+        (*out_scale)[r] = moved;
+    }
+    return "";
+}
+
 // The six formats with a name, for glint_get_float_formats.
 constexpr glint_float_format FP8{GLINT_ELEMENT_E4M3, GLINT_SCALE_NONE, 0, 0}, FP8_E5M2{GLINT_ELEMENT_E5M2, GLINT_SCALE_NONE, 0, 0},
     FP4{GLINT_ELEMENT_E2M1, GLINT_SCALE_NONE, 0, 0}, MXFP8{GLINT_ELEMENT_E4M3, GLINT_SCALE_E8M0, 32, 0}, MXFP4{GLINT_ELEMENT_E2M1, GLINT_SCALE_E8M0, 32, 0},

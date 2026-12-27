@@ -235,16 +235,18 @@ Packed is faster than wide and takes half the memory, so it is the default.
 
 `GLINT_FEATURE_FLOAT_CODES`. From compute capability 8.9 `mma.sync.aligned.m16n8k32` with
 `f32.e4m3.e4m3.f32` in the int8 kernel's tiling (`gck_gemm.cuh`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly
-(`../glint_float8.h`); mxfp8 as far as a row's blocks fit E4M3 together. NVFP4 weights against E4M3 codes are not offered: an E2M1 value times an E4M3
+(`../glint_float8.h`); mxfp8 too where a row's blocks fit E4M3 together, and otherwise with a power of two for every 32 inputs that the kernel applies in
+registers (`E4M3B`, `E4M3HB`; compiled, not yet run on a card). NVFP4 weights against E4M3 codes are not offered: an E2M1 value times an E4M3
 scale has more digits than an E4M3 code, and no NVIDIA card multiplies that pair as it is. ptxas refuses E2M1 operands below Blackwell, and E4M3 against float16.
-Below 8.9, and with `fp8=half`, the bytes are decoded to float16 in registers and multiplied there.
+On compute capability 8 by default (`fp8=half`) the bytes are decoded to float16 in registers and multiplied there; `fp8=native` takes the instruction from 8.9 on.
 
 **The instruction must not carry the sum.** An RTX 40 aligns what it adds to the largest number in the group, the accumulator
 included, and drops the rest (`docs/builds-matrix.md`). `tests/probe_fp8_mma.cu` on the card, chains of 64 instructions over codes of one
 size: error up to 0.71 of the largest term with the sum carried by the instruction, none with the sum added in registers. Over codes of
 many sizes what one instruction itself drops remains: up to 0.9% of the largest term, 0.1% in the square mean.
-So the kernel starts every instruction from zero and adds with `fadd`. laya's product check had one matrix 3% off before; **it has not
-run on the native path since the change**. With `fp8=half` all 148 products of its fp8 and mxfp4 builds are within 4.6e-4.
+So the kernel starts every instruction from zero and adds with `fadd`. That is not enough for a real model: laya's fp8 build still has 4 of its 148 products, and its
+mxfp4 build 3, outside our tolerance of 2e-3 (the worst 6.1e-3; one was 3% off before the change). With `fp8=half` all 148 of both are
+within 4.6e-4, so that is the default. It costs a tenth of laya's time: 9.4 s against 8.5 s for 219,979 tokens.
 
 Rates, x10^12 multiply-accumulates a second (int8 beside it: 48.8, 85.5, 69.5), 2026-12-27:
 

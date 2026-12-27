@@ -121,7 +121,7 @@ struct glint_device {
     void down(void* dst, const void* src, size_t bytes) { if (bytes) ck(hipMemcpy(dst, src, bytes, hipMemcpyDeviceToHost), "copy from device"); }
 };
 struct glint_tensor { uint64_t rows, cols; _Float16* h; float* f; };  // f: float32 copy of small tensors
-struct glint_weight { uint64_t rows, cols, prows, kb; uint32_t bits; uint8_t* w; float* scale; mutable bool half = false; };  // kb: padded bytes of K; half: 4-bit codes paired for 8-bit activations
+struct glint_weight { uint64_t rows, cols, prows, kb; uint32_t bits; uint8_t* w; float* scale; mutable bool half = false; uint8_t* power = nullptr; };  // kb: padded bytes of K; half: 4-bit codes paired for 8-bit activations
 struct glint_quant  { uint64_t cols; uint32_t bits; float alpha; int8_t* signs; };
 struct glint_buffer { uint64_t rows, cols; _Float16* p; float* f = nullptr; };  // exactly one of p (fp16) and f (float32) is set
 struct glint_codes  { uint64_t rows, cols, kb; uint32_t bits; uint8_t* a; float* step; uint8_t* scales = nullptr; };  // scales: NVFP4 block scale bytes [rows][cols / 16]
@@ -360,15 +360,31 @@ int glint_weight_upload_float(glint_device* dev, const glint_float_format* forma
             return 0;
         })
     }
-    const std::string bad = glf::widen(*format, codes, block_scales, rows, cols, scale, &e, &sc);
+    std::string bad = glf::widen(*format, codes, block_scales, rows, cols, scale, &e, &sc);
+    std::vector<uint8_t> power;  // block scales too far apart to fold in: the product applies them (Op::e4m3b)
+    if (!bad.empty() && format->scale_type == GLINT_SCALE_E8M0 && block_scales) bad = glf::widen_apart(*format, codes, block_scales, rows, cols, scale, &e, &sc, &power);
     if (!bad.empty()) return fail(dev, "glint_weight_upload_float: " + bad + " (this card multiplies E4M3 bytes)");
     if (glint_weight_upload(dev, 8, e.data(), rows, cols, sc.data(), out)) return -1;
     (*out)->bits = GLINT_CODES_E4M3;
+    if (!power.empty()) GUARD(dev, {
+        glint_weight* w = *out;
+        *out = nullptr;
+        const uint64_t blocks = (cols + 31) / 32;
+        std::vector<uint8_t> pw(w->kb / 32 * w->prows, 0);
+        for (uint64_t r = 0; r < rows; ++r)
+            for (uint64_t b = 0; b < blocks; ++b) pw[b * w->prows + r] = power[r * blocks + b];
+        try {
+            w->power = (uint8_t*) dev->raw(pw.size());
+            dev->up(w->power, pw.data(), pw.size());
+        } catch (...) { glint_weight_free(dev, w); throw; }
+        *out = w;
+        return 0;
+    })
     return 0;
 }
 int glint_get_float_formats(glint_device* dev, glint_float_support* list, uint32_t cap, uint32_t* n) {
     if (!dev || !n || (cap && !list)) return fail(dev, "glint_get_float_formats: NULL argument");
-    // mxfp8 as far as a row's blocks fit E4M3 together; nvfp4 block scales do not fit it and go through fp16
+    // nvfp4 block scales do not fit E4M3 and go through fp16
     const uint32_t a = GLINT_CODES_E4M3;
     // rates against w8a8, R9700: 0.98 to 1.02 at 1,024 tokens
     glf::list_formats({ { glf::FP8, a, 8, 1, 1.0f }, { glf::MXFP8, a, 8, 1, 1.0f }, { glf::MXFP4, a, 8, 1, 1.0f }, { glf::FP4, a, 8, 1, 1.0f }, { glf::NVFP4, GLINT_CODES_NVFP4, 16, 0, 0 } }, list, cap, n);
@@ -377,6 +393,7 @@ int glint_get_float_formats(glint_device* dev, glint_float_support* list, uint32
 void glint_weight_free(glint_device* dev, glint_weight* w) {
     if (!dev || !w) return;
     dev->raw_free(w->w); dev->raw_free(w->scale);
+    if (w->power) dev->raw_free(w->power);
     delete w;
 }
 
@@ -659,6 +676,12 @@ extern "C++" template <Out OUT> static void gemm_launch(const glint_codes* a, co
         if (a->bits == GLINT_CODES_NVFP4) {
             hipLaunchKernelGGL((gemm_kernel<Op::f16, OUT>), grid, dim3(256), 0, 0, (const uint8_t*) a->a, (const uint8_t*) w->w, y, (const float*) a->step,
                                (const float*) w->scale, (uint32_t) a->rows, (uint32_t) w->kb, (uint32_t) w->rows, (uint32_t) a->kb, (uint32_t) stride);
+            return;
+        }
+    if constexpr (OUT == Out::f16)
+        if (w->power) {
+            hipLaunchKernelGGL((gemm_kernel<Op::e4m3b, OUT>), grid, dim3(256), 0, 0, (const uint8_t*) a->a, (const uint8_t*) w->w, y, (const float*) a->step,
+                               (const float*) w->scale, (uint32_t) a->rows, (uint32_t) w->kb, (uint32_t) w->rows, (uint32_t) a->kb, (uint32_t) stride, (const uint8_t*) w->power);
             return;
         }
     if constexpr (OUT == Out::f16)

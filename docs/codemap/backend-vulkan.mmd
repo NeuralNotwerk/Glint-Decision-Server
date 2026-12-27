@@ -176,44 +176,46 @@ flowchart LR
   N170["main @ conv.comp"]
   N171["main @ conv2d.comp"]
   N172["main @ conv2d_depthwise.comp"]
-  N173["main @ ew.comp"]
-  N174["main @ gdn_conv.comp"]
-  N175["main @ gdn_norm.comp"]
-  N176["main @ gdn_step.comp"]
-  N177["erfc_ @ gelu.comp"]
-  N178["main @ gelu.comp"]
-  N179["main @ gelu_tanh.comp"]
-  N180["main @ gemm32.comp"]
-  N181["SUM @ gemm_cm.comp:42"]
-  N182["SUM @ gemm_cm.comp:44"]
-  N183["main @ gemm_cm.comp"]
-  N184["dot4 @ gemm_dot.comp:27"]
-  N185["dot4 @ gemm_dot.comp:30"]
-  N186["main @ gemm_dot.comp"]
-  N187["main @ headnorm.comp"]
-  N188["main @ layernorm.comp"]
-  N189["main @ linear.comp"]
-  N190["main @ quant.comp"]
-  N191["main @ quant_e4m3.comp"]
-  N192["main @ quant_nvfp4.comp"]
-  N193["main @ rmsnorm.comp"]
-  N194["main @ rope.comp"]
-  N195["main @ rope2.comp"]
-  N196["main @ rope3.comp"]
-  N197["main @ round16.comp"]
-  N198["main @ rows.comp"]
-  N199["main @ scatter.comp"]
-  N200["main @ silu.comp"]
-  N201["main @ softmax.comp"]
-  N202["main @ softmax32.comp"]
-  N203["main @ swiglu.comp"]
-  N204["main @ vt.comp"]
-  N205["sym"]
-  N206["now"]
-  N207["silu"]
-  N208["main @ gdn_time.cpp"]
-  N209["FN"]
-  N210["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨framework entry callback⟩"]
+  N173["half2"]
+  N174["main @ e4m3_half.comp"]
+  N175["main @ ew.comp"]
+  N176["main @ gdn_conv.comp"]
+  N177["main @ gdn_norm.comp"]
+  N178["main @ gdn_step.comp"]
+  N179["erfc_ @ gelu.comp"]
+  N180["main @ gelu.comp"]
+  N181["main @ gelu_tanh.comp"]
+  N182["main @ gemm32.comp"]
+  N183["SUM @ gemm_cm.comp:42"]
+  N184["SUM @ gemm_cm.comp:44"]
+  N185["main @ gemm_cm.comp"]
+  N186["dot4 @ gemm_dot.comp:27"]
+  N187["dot4 @ gemm_dot.comp:30"]
+  N188["main @ gemm_dot.comp"]
+  N189["main @ headnorm.comp"]
+  N190["main @ layernorm.comp"]
+  N191["main @ linear.comp"]
+  N192["main @ quant.comp"]
+  N193["main @ quant_e4m3.comp"]
+  N194["main @ quant_nvfp4.comp"]
+  N195["main @ rmsnorm.comp"]
+  N196["main @ rope.comp"]
+  N197["main @ rope2.comp"]
+  N198["main @ rope3.comp"]
+  N199["main @ round16.comp"]
+  N200["main @ rows.comp"]
+  N201["main @ scatter.comp"]
+  N202["main @ silu.comp"]
+  N203["main @ softmax.comp"]
+  N204["main @ softmax32.comp"]
+  N205["main @ swiglu.comp"]
+  N206["main @ vt.comp"]
+  N207["sym"]
+  N208["now"]
+  N209["silu"]
+  N210["main @ gdn_time.cpp"]
+  N211["FN"]
+  N212["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨framework entry callback⟩"]
   N3 --> N12
   N5 --> N0
   N9 --> N0
@@ -240,10 +242,12 @@ flowchart LR
   N29 -->|17x| N15
   N31 -->|3x| N30
   N31 -->|2x| N4
+  N32 --> N5
+  N32 -->|3x| N12
+  N32 -->|10x| N15
   N32 --> N30
   N32 --> N4
-  N32 -->|2x| N12
-  N32 -->|8x| N15
+  N32 --> N6
   N33 --> N12
   N33 -->|3x| N15
   N34 --> N12
@@ -314,7 +318,7 @@ flowchart LR
   N56 -->|3x| N16
   N56 --> N53
   N56 -->|48x| N57
-  N56 -->|36x| N1
+  N56 -->|37x| N1
   N58 --> N8
   N60 -->|2x| N16
   N61 --> N17
@@ -659,10 +663,11 @@ flowchart LR
   N154 --> N138
   N163 -->|2x| N162
   N163 --> N161
-  N178 --> N177
-  N208 -->|10x| N209
-  N208 -->|3x| N206
-  N208 -->|2x| N207
+  N174 -->|2x| N173
+  N180 --> N179
+  N210 -->|10x| N211
+  N210 -->|3x| N208
+  N210 -->|2x| N209
   N5 -->|2x| N144
   N5 --> N154
   N5 -->|?| N145
@@ -710,40 +715,41 @@ flowchart LR
   N123 -->|?2x| N96
   N123 --> N153
   N123 -->|?| N94
-  N210 -->|entry| N163
-  N210 -->|entry| N164
-  N210 -->|entry| N165
-  N210 -->|entry| N166
-  N210 -->|entry| N167
-  N210 -->|entry| N168
-  N210 -->|entry| N169
-  N210 -->|entry| N170
-  N210 -->|entry| N171
-  N210 -->|entry| N172
-  N210 -->|entry| N173
-  N210 -->|entry| N174
-  N210 -->|entry| N175
-  N210 -->|entry| N176
-  N210 -->|entry| N178
-  N210 -->|entry| N179
-  N210 -->|entry| N180
-  N210 -->|entry| N183
-  N210 -->|entry| N186
-  N210 -->|entry| N187
-  N210 -->|entry| N188
-  N210 -->|entry| N189
-  N210 -->|entry| N190
-  N210 -->|entry| N191
-  N210 -->|entry| N192
-  N210 -->|entry| N193
-  N210 -->|entry| N194
-  N210 -->|entry| N195
-  N210 -->|entry| N196
-  N210 -->|entry| N197
-  N210 -->|entry| N198
-  N210 -->|entry| N199
-  N210 -->|entry| N200
-  N210 -->|entry| N201
-  N210 -->|entry| N202
-  N210 -->|entry| N203
-  N210 -->|entry| N204
+  N212 -->|entry| N163
+  N212 -->|entry| N164
+  N212 -->|entry| N165
+  N212 -->|entry| N166
+  N212 -->|entry| N167
+  N212 -->|entry| N168
+  N212 -->|entry| N169
+  N212 -->|entry| N170
+  N212 -->|entry| N171
+  N212 -->|entry| N172
+  N212 -->|entry| N174
+  N212 -->|entry| N175
+  N212 -->|entry| N176
+  N212 -->|entry| N177
+  N212 -->|entry| N178
+  N212 -->|entry| N180
+  N212 -->|entry| N181
+  N212 -->|entry| N182
+  N212 -->|entry| N185
+  N212 -->|entry| N188
+  N212 -->|entry| N189
+  N212 -->|entry| N190
+  N212 -->|entry| N191
+  N212 -->|entry| N192
+  N212 -->|entry| N193
+  N212 -->|entry| N194
+  N212 -->|entry| N195
+  N212 -->|entry| N196
+  N212 -->|entry| N197
+  N212 -->|entry| N198
+  N212 -->|entry| N199
+  N212 -->|entry| N200
+  N212 -->|entry| N201
+  N212 -->|entry| N202
+  N212 -->|entry| N203
+  N212 -->|entry| N204
+  N212 -->|entry| N205
+  N212 -->|entry| N206

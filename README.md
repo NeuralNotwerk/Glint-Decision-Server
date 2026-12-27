@@ -84,8 +84,8 @@ in hardware, and every result.
 | MXFP4 | nowhere natively here. RDNA 4 and Ada run it exactly on their FP8 hardware; elsewhere widened | The same; laya's MXFP4 build is further outside. |
 | NVFP4 | natively on NVIDIA Blackwell only | **The native kernel is written and compiled, and has never run: we have no Blackwell card** ([can you test it?](docs/testing-nvfp4-blackwell.md)). Decoded everywhere else but on a Mac, where it is written and has not run. laya's NVFP4 build is outside our limits. |
 
-One limit of the hardware to know about: the RTX 4090 adds FP8 products with less precision than float32, so its sums differ from other cards'
-in the last bits. What that does to answers has not been measured
+One limit of the hardware to know about: the RTX 4090's FP8 instruction adds with less precision than float32. On laya a few products came out up
+to 0.6% off, so Glint multiplies FP8 as float16 there by default, for about a tenth more time
 ([details](docs/builds-matrix.md#the-rtx-4090-adds-fp8-products-with-less-than-float32s-precision)). Integer builds are not affected.
 
 ## When a model counts as supported
@@ -109,11 +109,11 @@ each, every model. What the words mean is below.
 | Hardware | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
 | CPU (x86-64, arm64) | native<br>*proven* | widened to int8<br>*proven* | widened to int8<br>*proven* | to float32<br>*proven* | to float32<br>*proven* | to float32<br>*proven* | to float32<br>*proven* |
-| AMD RDNA4 (R9700), HIP | native<br>*proven* | widened to int8<br>*written, never run on a card* | native<br>*proven* | native<br>*proven* | native FP8, scales folded in<br>*proven* | to native FP8<br>*proven* | to float16<br>*written, never run on a card* |
-| Intel Xe2 (Arc Pro B50, B70), SYCL | native<br>*proven* | native<br>*written, never run on a card* | native<br>*proven* | to float16<br>*proven* | to float16<br>*proven* | to float16<br>*proven* | to float16<br>*written, never run on a card* |
-| NVIDIA Ada (RTX 4090), CUDA | native<br>*proven* | widened to int8<br>*written, never run on a card* | native<br>*proven* | native<br>*runs; products outside our tolerance, open* | native FP8, scales folded in<br>*runs; products outside our tolerance, open* | to native FP8<br>*runs; products outside our tolerance, open* | to float16<br>*proven* |
+| AMD RDNA4 (R9700), HIP | native<br>*proven* | widened to int8<br>*proven* | native<br>*proven* | native<br>*proven* | native FP8, scales in software<br>*runs; files with far-apart block scales need a kernel that has not run on a card* | to native FP8<br>*proven* | to float16<br>*proven* |
+| Intel Xe2 (Arc Pro B50, B70), SYCL | native<br>*proven* | native<br>*proven* | native<br>*proven* | to float16<br>*proven* | to float16<br>*proven* | to float16<br>*proven* | to float16<br>*proven* |
+| NVIDIA Ada (RTX 4090), CUDA | native<br>*proven* | widened to int8<br>*runs stage by stage; whole blocks not proven on a card yet* | native<br>*proven* | to float16; native as an option, less exact<br>*proven* | to float16, scales in software<br>*runs; files with far-apart block scales need a kernel that has not run on a card* | to float16; native FP8 as an option<br>*proven* | to float16<br>*proven* |
 | NVIDIA Blackwell (RTX 50), CUDA | native<br>*untested by us* | widened to int8<br>*untested by us* | no instruction: two int8 products<br>*untested by us* | native<br>*untested by us* | native; ours folds the scales into FP8<br>*untested by us* | native; ours goes to native FP8<br>*untested by us* | **native**<br>***native, untested by us*** |
-| Vulkan (Xe2, RDNA4, Ada) | native<br>*proven* | widened to int8<br>*written, never run on a card* | no driver has it: as int8<br>*written, never run on a card* | native on RDNA4 and Ada; Xe2: to float16<br>*written, never run on a card* | native FP8, or to float16<br>*written, never run on a card* | native FP8, or to float16<br>*written, never run on a card* | to float16<br>*written, never run on a card* |
+| Vulkan (Xe2, RDNA4, Ada) | native<br>*proven* | widened to int8<br>*proven* | no driver has it: as int8<br>*proven* | native on RDNA4; Xe2 and Ada: to float16<br>*proven* | native FP8 on RDNA4, or to float16<br>*runs; files with far-apart block scales need a kernel that has not run on a card* | native FP8 on RDNA4, or to float16<br>*proven* | to float16<br>*proven* |
 | Apple M4, Metal | shader arithmetic<br>*proven on tiny models* | shader arithmetic<br>*proven on tiny models* | widened to int8<br>*written, never run on a Mac* | to float16; FP8 and MX types from macOS 27<br>*written, never run on a Mac* | to float16; FP8 and MX types from macOS 27<br>*written, never run on a Mac* | to float16; FP8 and MX types from macOS 27<br>*written, never run on a Mac* | to float16<br>*written, never run on a Mac* |
 
 <details><summary><b>CPU (x86-64, arm64)</b></summary>
@@ -166,7 +166,7 @@ each, every model. What the words mean is below.
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | not built | not built | outside limits (mean 0.022, 5.7% changed) | not built | outside limits (mean 0.054, 9.2% changed) | not run here; outside limits (mean 0.062, 13.9% changed) |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | not built | not built | outside limits (mean 0.022, 5.7% changed) | not built | outside limits (mean 0.054, 9.2% changed) | outside limits (mean 0.068, 13.0% changed) |
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -238,7 +238,7 @@ each, every model. What the words mean is below.
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | not built | not built | outside limits (mean 0.022, 4.6% changed); products outside our tolerance | not built | outside limits (mean 0.053, 9.5% changed); products outside our tolerance | outside limits (mean 0.062, 13.9% changed) |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | not built | not built | outside limits (mean 0.022, 4.0% changed) | not built | outside limits (mean 0.054, 10.1% changed) | outside limits (mean 0.062, 13.9% changed) |
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |

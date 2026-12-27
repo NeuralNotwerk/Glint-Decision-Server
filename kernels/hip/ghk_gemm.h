@@ -60,9 +60,10 @@ typedef int i8v __attribute__((ext_vector_type(8)));
 typedef float f8a __attribute__((ext_vector_type(8)));
 typedef _Float16 h8f __attribute__((ext_vector_type(8)));
 
-enum class Op { s8, s4, e4m3, s4s8, f16 };
+enum class Op { s8, s4, e4m3, s4s8, f16, e4m3b };  // e4m3b: E4M3 weights with a power of two for every 32 inputs of a row
 template <Op OP> struct acc_of { typedef i8v type; };
 template <> struct acc_of<Op::e4m3> { typedef f8a type; };
+template <> struct acc_of<Op::e4m3b> { typedef f8a type; };
 template <> struct acc_of<Op::f16> { typedef f8a type; };
 enum class Out { f16, i32 };
 
@@ -101,7 +102,7 @@ template <uint32_t FB = 8> inline void pack_weight(const uint8_t* src, uint64_t 
 template <Op OP>
 __device__ __forceinline__ typename acc_of<OP>::type mma(i2v a, i2v b, typename acc_of<OP>::type c) {
     // always the _gfx12 builtins: the unsuffixed RDNA3 forms take operands twice as wide
-    if constexpr (OP == Op::e4m3) return __builtin_amdgcn_wmma_f32_16x16x16_fp8_fp8_w32_gfx12(a, b, c);
+    if constexpr (OP == Op::e4m3 || OP == Op::e4m3b) return __builtin_amdgcn_wmma_f32_16x16x16_fp8_fp8_w32_gfx12(a, b, c);
     else if constexpr (OP == Op::s8 || OP == Op::s4s8) return __builtin_amdgcn_wmma_i32_16x16x16_iu8_w32_gfx12(true, a, true, b, c, false);
     else return __builtin_amdgcn_wmma_i32_16x16x32_iu4_w32_gfx12(true, a, true, b, c, false);
 }
@@ -153,8 +154,8 @@ __device__ __forceinline__ i2v frag_of(const Stage& s, uint32_t t) {
 template <Op OP, Out OUT>
 __global__ __launch_bounds__(256) void gemm_kernel(const uint8_t* __restrict__ A, const uint8_t* __restrict__ W, void* __restrict__ Cv,
                                                    const float* __restrict__ step, const float* __restrict__ scale, uint32_t M, uint32_t KB,
-                                                   uint32_t N, uint32_t a_ld, uint32_t c_ld) {
-    static_assert((OP != Op::e4m3 && OP != Op::f16) || OUT == Out::f16, "float codes have no int32 sums");
+                                                   uint32_t N, uint32_t a_ld, uint32_t c_ld, const uint8_t* __restrict__ power = nullptr) {
+    static_assert((OP != Op::e4m3 && OP != Op::e4m3b && OP != Op::f16) || OUT == Out::f16, "float codes have no int32 sums");
     typedef typename acc_of<OP>::type acc_t;
     __shared__ __attribute__((aligned(16))) uint8_t s_a[2][kBM * kPitch];
     const uint32_t tid = threadIdx.x, lane = tid % 32u;
@@ -187,6 +188,19 @@ __global__ __launch_bounds__(256) void gemm_kernel(const uint8_t* __restrict__ A
 #pragma unroll
         for (uint32_t j = 0; j < kTA; ++j) acc[i][j] = (acc_t)(0);
 
+    // e4m3b: power [blocks of 32 inputs][N padded] holds each block's scale as a float's exponent bits; two blocks a staged tile.
+    // A block's products start from zero and are scaled before they join the sum.
+    constexpr bool BLOCKS = OP == Op::e4m3b;
+    const size_t   prows = (size_t) gridDim.y * kBN;
+    const uint8_t* const psrc = power + n0 + ww * kTW * 16u + fk;
+    uint2 pw[kTW][2];
+    auto powers = [&](uint32_t c) {
+#pragma unroll
+        for (uint32_t i = 0; i < kTW; ++i)
+#pragma unroll
+            for (uint32_t b = 0; b < 2; ++b) pw[i][b] = *(const uint2*) (psrc + (c * 2u + b) * prows + i * 16u);
+    };
+    if constexpr (BLOCKS) powers(0);
     Stage pa = stage_load(asrc);
     Stage w0[kTW], w1[kTW];
 #pragma unroll
@@ -221,6 +235,38 @@ __global__ __launch_bounds__(256) void gemm_kernel(const uint8_t* __restrict__ A
                     const h8f af = __builtin_bit_cast(h8f, ks ? cur[i].w : cur[i].v);
 #pragma unroll
                     for (uint32_t j = 0; j < kTA; ++j) acc[i][j] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(af, bf[j], acc[i][j]);
+                }
+            }
+            return;
+        } else if constexpr (BLOCKS) {
+            uint2 now[kTW][2];
+#pragma unroll
+            for (uint32_t i = 0; i < kTW * 2; ++i) now[i / 2][i % 2] = pw[i / 2][i % 2];
+            powers(c1);
+#pragma unroll
+            for (uint32_t b = 0; b < 2; ++b) {
+                f8a part[kTW][kTA];
+#pragma unroll
+                for (uint32_t i = 0; i < kTW * kTA; ++i) part[i / kTA][i % kTA] = (f8a)(0.0f);
+#pragma unroll
+                for (uint32_t ks = b * 2u; ks < b * 2u + 2u; ++ks) {
+                    i2v bf[kTA];
+#pragma unroll
+                    for (uint32_t j = 0; j < kTA; ++j) __builtin_memcpy(&bf[j], buf + (size_t) (arow + j * 16u + fc) * kPitch + ks * 16u + fk, 8);
+#pragma unroll
+                    for (uint32_t i = 0; i < kTW; ++i) {
+                        const i2v af = frag_of(cur[i], ks);
+#pragma unroll
+                        for (uint32_t j = 0; j < kTA; ++j) part[i][j] = mma<OP>(af, bf[j], part[i][j]);
+                    }
+                }
+#pragma unroll
+                for (uint32_t i = 0; i < kTW; ++i) {
+                    f8a s;
+#pragma unroll
+                    for (uint32_t t = 0; t < 8; ++t) s[t] = __uint_as_float(((t < 4 ? now[i][b].x : now[i][b].y) >> (8u * (t % 4u)) & 0xFFu) << 23);
+#pragma unroll
+                    for (uint32_t j = 0; j < kTA; ++j) acc[i][j] += part[i][j] * s;
                 }
             }
             return;

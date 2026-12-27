@@ -111,7 +111,7 @@ impl Pair {
             Pair::Int(4, _) => dev.weight(4, &pack4(&rng.codes(o * i, 4), o, i), o, i, scale).unwrap(),
             Pair::Int(..) => dev.weight(8, as_bytes(&rng.codes(o * i, 8)), o, i, scale).unwrap(),
             Pair::Float(f, _) => {
-                let (codes, blocks) = float_codes(rng, f, o, i);
+                let (codes, blocks) = float_codes(rng, f, o, i, true);
                 // about the magnitude of random 8-bit integers
                 let up = if f.element == ELEMENT_E2M1 { 8.0 } else { 1.0 };
                 dev.weight_float(f, &codes, &blocks, o, i, &scale.iter().map(|s| s * up).collect::<Vec<_>>()).unwrap()
@@ -128,12 +128,13 @@ impl Pair {
 
 /// Random codes and block scales of a format, in its packing: no NaN or infinity, block exponents within 7 octaves and,
 /// for 8-bit elements under a block scale, elements that stay inside E4M3's range (all a backend that holds E4M3 takes).
-fn float_codes(rng: &mut Rng, f: &FloatFormat, o: usize, d: usize) -> (Vec<u8>, Vec<u8>) {
+/// `together`: a row's block scales fold into its E4M3 codes exactly; otherwise any code under any scale, as a real mxfp8 file has.
+fn float_codes(rng: &mut Rng, f: &FloatFormat, o: usize, d: usize, together: bool) -> (Vec<u8>, Vec<u8>) {
     let codes = (0..o * f.stride(d))
         .map(|_| {
             let c = (rng.next() % 256) as u8;
             match f.element {
-                ELEMENT_E4M3 if f.block != 0 => (c & 0x87) | ((4 + (rng.next() % 7) as u8) << 3),
+                ELEMENT_E4M3 if f.block != 0 && together => (c & 0x87) | ((4 + (rng.next() % 7) as u8) << 3),
                 ELEMENT_E4M3 if c & 0x7f == 0x7f => c - 1,
                 ELEMENT_E5M2 if c & 0x7f >= 0x7c => c & 0x83,
                 _ => c,
@@ -447,7 +448,7 @@ fn float_sums_match_exact_arithmetic_in_every_format() {
         let mut rng = Rng(17 + d as u64);
         for s in &caps.floats {
             let f = &s.format;
-            let (codes, blocks) = float_codes(&mut rng, f, o, d);
+            let (codes, blocks) = float_codes(&mut rng, f, o, d, d == 256);
             let scale: Vec<f32> = (0..o).map(|i| (0.001 + i as f32 * 1e-4) * if i % 2 == 0 { 1.0 } else { -0.5 }).collect();
             let step: Vec<f32> = (0..t).map(|i| 1e-4 + i as f32 * 1e-6).collect();
             let (ac, av) = activation_codes(&mut rng, s.activation, t, d);
@@ -581,8 +582,8 @@ fn float_codes_are_refused_where_they_do_not_belong() {
     assert!(refused(&mx, &[0x11; 64], &[0xff; 4]).unwrap().contains("block scale"));
     assert!(refused(&FloatFormat { block: 32, ..fp8 }, &[1; 128], &[127; 4]).is_some(), "a block without a scale type");
     assert!(refused(&FloatFormat { element: 9, ..fp8 }, &[1; 128], &[]).is_some());
-    // block scales 80 octaves apart fit nothing these cards multiply, and are refused rather than rounded
-    assert!(refused(&mx, &[0x11; 64], &[127, 47, 127, 127]).unwrap().contains("exactly"));
+    // block scales 80 octaves apart fit neither E4M3 nor float16: refused rather than rounded, unless the product applies the scales itself
+    assert!(refused(&mx, &[0x11; 64], &[127, 47, 127, 127]).is_none_or(|e| e.contains("exactly")));
     let fw = dev.weight_float(&mx, &[0x11; 64], &[127, 126, 125, 127], 1, 128, &[1.0]).unwrap();
     let iw = dev.weight(8, &[1; 128], 1, 128, &[1.0]).unwrap();
     let (fa, ia) = (dev.codes(1, 128, CODES_E4M3).unwrap(), dev.codes(1, 128, 8).unwrap());
