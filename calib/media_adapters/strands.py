@@ -43,7 +43,7 @@ def answerer(release, *_):
     from strands_decider import vision as V
     from strands_decider.cpu_kernels import install
     from strands_decider.schema import SystemOneRequest
-    install(); engine = V.load_vision_engine(release); engine.model.torso.float()
+    install(); engine = V.load_vision_engine(release, V.VisionEngineConfig(device="cpu")); engine.model.float()
 
     def answer(request, images, videos):
         out = engine.evaluate(SystemOneRequest(**{**request, "images": [base64.b64encode(x.raw).decode() for x in images]})).model_dump()

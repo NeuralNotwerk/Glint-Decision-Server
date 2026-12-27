@@ -216,24 +216,31 @@ flowchart LR
   N210["glint_decision_server::tests::qwen35_graph::same"]
   N211["glint_decision_server::tests::qwen35_graph::every_level"]
   N212["glint_decision_server::tests::qwen35_graph::every_level_of"]
-  N213["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:223"]
+  N213["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:225"]
   N214["glint_decision_server::tests::qwen35_graph::branched"]
   N215["glint_decision_server::tests::qwen35_graph::group"]
   N216["glint_decision_server::tests::qwen35_graph::both_ways"]
-  N217["glint_decision_server::tests::qwen35_graph::chain"]
-  N218["glint_decision_server::tests::qwen35_graph::decider4b_branched_with_a_pointer_head"]
-  N219["glint_decision_server::tests::qwen35_graph::sensenova_full_attention_with_a_head_of_its_own"]
-  N220["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:316"]
-  N221["glint_decision_server::tests::qwen35_graph::pplx_several_questions_read_from_one_sequence"]
-  N222["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:332"]
-  N223["glint_decision_server::tests::qwen35_graph::d3_full_or_causal_attention_with_a_code_matrix"]
-  N224["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:354"]
-  N225["glint_decision_server::tests::qwen35_graph::decider_branched_read_from_the_vocabulary"]
-  N226["glint_decision_server::tests::qwen35_graph::intern_one_chain_read_at_several_places"]
-  N227["glint_decision_server::tests::qwen35_graph::strands_pointer_head_behind_a_layer_norm"]
-  N228["glint_decision_server::tests::qwen35_graph::h2o_full_attention_with_the_hidden_state_between_layers"]
-  N229["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:429"]
-  N230["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N217["glint_decision_server::tests::qwen35_graph::both_ways_with"]
+  N218["glint_decision_server::tests::qwen35_graph::chain"]
+  N219["glint_decision_server::tests::qwen35_graph::decider4b_branched_with_a_pointer_head"]
+  N220["glint_decision_server::tests::qwen35_graph::sensenova_full_attention_with_a_head_of_its_own"]
+  N221["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:322"]
+  N222["glint_decision_server::tests::qwen35_graph::pplx_several_questions_read_from_one_sequence"]
+  N223["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:338"]
+  N224["glint_decision_server::tests::qwen35_graph::d3_full_or_causal_attention_with_a_code_matrix"]
+  N225["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:360"]
+  N226["glint_decision_server::tests::qwen35_graph::decider_branched_read_from_the_vocabulary"]
+  N227["glint_decision_server::tests::qwen35_graph::intern_one_chain_read_at_several_places"]
+  N228["glint_decision_server::tests::qwen35_graph::strands_pointer_head_behind_a_layer_norm"]
+  N229["glint_decision_server::tests::qwen35_graph::h2o_full_attention_with_the_hidden_state_between_layers"]
+  N230["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:435"]
+  N231["glint_decision_server::tests::qwen35_graph::pictures_are_read"]
+  N232["glint_decision_server::tests::qwen35_graph::features"]
+  N233["glint_decision_server::tests::qwen35_graph::at"]
+  N234["glint_decision_server::tests::qwen35_graph::moved"]
+  N235["glint_decision_server::tests::qwen35_graph::pictures_in_the_state_at_every_level"]
+  N236["glint_decision_server::tests::qwen35_graph::one"]
+  N237["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N2 --> N1
   N3 --> N1
@@ -571,43 +578,53 @@ flowchart LR
   N212 -->|3x| N213
   N212 -->|2x| N210
   N212 --> N196
-  N216 --> N214
-  N216 --> N210
-  N218 --> N211
-  N218 --> N217
-  N218 --> N216
-  N219 --> N208
+  N216 --> N217
+  N217 --> N214
+  N217 --> N210
   N219 --> N211
-  N219 --> N217
-  N219 -->|3x| N220
-  N219 --> N214
-  N221 --> N211
-  N221 --> N217
-  N221 -->|3x| N222
-  N221 --> N210
-  N223 -->|2x| N208
-  N223 --> N211
-  N223 --> N217
-  N223 -->|3x| N224
-  N225 --> N211
-  N225 --> N217
-  N225 --> N216
+  N219 --> N218
+  N219 --> N216
+  N220 --> N208
+  N220 --> N211
+  N220 --> N218
+  N220 -->|3x| N221
+  N220 --> N214
+  N222 --> N211
+  N222 --> N218
+  N222 -->|3x| N223
+  N222 --> N210
+  N224 -->|2x| N208
+  N224 --> N211
+  N224 --> N218
+  N224 -->|3x| N225
   N226 --> N211
-  N226 --> N217
-  N226 --> N209
+  N226 --> N218
+  N226 --> N216
   N227 --> N211
-  N227 --> N216
-  N227 -->|2x| N198
-  N227 --> N208
-  N227 -->|2x| N204
-  N227 --> N196
-  N228 --> N217
+  N227 --> N218
+  N227 --> N209
   N228 --> N211
+  N228 --> N216
   N228 -->|2x| N198
   N228 --> N208
-  N228 --> N204
-  N228 -->|2x| N229
+  N228 -->|2x| N204
   N228 --> N196
+  N229 --> N218
+  N229 --> N211
+  N229 -->|2x| N198
+  N229 --> N208
+  N229 --> N204
+  N229 -->|2x| N230
+  N229 --> N196
+  N231 -->|2x| N232
+  N231 -->|3x| N233
+  N231 -->|3x| N234
+  N235 -->|4x| N211
+  N235 -->|4x| N231
+  N235 -->|2x| N217
+  N236 --> N218
+  N235 -->|2x| N236
+  N235 --> N218
   N32 -->|?2x| N20
   N32 -->|?2x| N48
   N32 -->|?2x| N71
@@ -655,53 +672,54 @@ flowchart LR
   N173 -->|?2x| N167
   N177 --> N122
   N211 --> N122
-  N230 -->|entry| N2
-  N230 -->|entry| N3
-  N230 -->|entry| N5
-  N230 -->|entry| N6
-  N230 -->|entry| N7
-  N230 -->|entry| N31
-  N230 -->|entry| N32
-  N230 -->|entry| N33
-  N230 -->|entry| N34
-  N230 -->|entry| N35
-  N230 -->|entry| N36
-  N230 -->|entry| N38
-  N230 -->|entry| N39
-  N230 -->|entry| N40
-  N230 -->|entry| N42
-  N230 -->|entry| N46
-  N230 -->|entry| N59
-  N230 -->|entry| N60
-  N230 -->|entry| N62
-  N230 -->|entry| N64
-  N230 -->|entry| N65
-  N230 -->|entry| N69
-  N230 -->|entry| N83
-  N230 -->|entry| N86
-  N230 -->|entry| N96
-  N230 -->|entry| N97
-  N230 -->|entry| N98
-  N230 -->|entry| N103
-  N230 -->|entry| N106
-  N230 -->|entry| N107
-  N230 -->|entry| N109
-  N230 -->|entry| N113
-  N230 -->|entry| N114
-  N230 -->|entry| N118
-  N230 -->|entry| N138
-  N230 -->|entry| N141
-  N230 -->|entry| N157
-  N230 -->|entry| N162
-  N230 -->|entry| N177
-  N230 -->|entry| N190
-  N230 -->|entry| N191
-  N230 -->|entry| N193
-  N230 -->|entry| N218
-  N230 -->|entry| N219
-  N230 -->|entry| N221
-  N230 -->|entry| N223
-  N230 -->|entry| N225
-  N230 -->|entry| N226
-  N230 -->|entry| N227
-  N230 -->|entry| N228
+  N237 -->|entry| N2
+  N237 -->|entry| N3
+  N237 -->|entry| N5
+  N237 -->|entry| N6
+  N237 -->|entry| N7
+  N237 -->|entry| N31
+  N237 -->|entry| N32
+  N237 -->|entry| N33
+  N237 -->|entry| N34
+  N237 -->|entry| N35
+  N237 -->|entry| N36
+  N237 -->|entry| N38
+  N237 -->|entry| N39
+  N237 -->|entry| N40
+  N237 -->|entry| N42
+  N237 -->|entry| N46
+  N237 -->|entry| N59
+  N237 -->|entry| N60
+  N237 -->|entry| N62
+  N237 -->|entry| N64
+  N237 -->|entry| N65
+  N237 -->|entry| N69
+  N237 -->|entry| N83
+  N237 -->|entry| N86
+  N237 -->|entry| N96
+  N237 -->|entry| N97
+  N237 -->|entry| N98
+  N237 -->|entry| N103
+  N237 -->|entry| N106
+  N237 -->|entry| N107
+  N237 -->|entry| N109
+  N237 -->|entry| N113
+  N237 -->|entry| N114
+  N237 -->|entry| N118
+  N237 -->|entry| N138
+  N237 -->|entry| N141
+  N237 -->|entry| N157
+  N237 -->|entry| N162
+  N237 -->|entry| N177
+  N237 -->|entry| N190
+  N237 -->|entry| N191
+  N237 -->|entry| N193
+  N237 -->|entry| N219
+  N237 -->|entry| N220
+  N237 -->|entry| N222
+  N237 -->|entry| N224
+  N237 -->|entry| N226
+  N237 -->|entry| N227
+  N237 -->|entry| N228
+  N237 -->|entry| N229
+  N237 -->|entry| N235
