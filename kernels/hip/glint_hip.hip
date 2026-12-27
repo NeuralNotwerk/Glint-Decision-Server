@@ -843,7 +843,8 @@ int glint_get_features(glint_device* dev, glint_features* f) {
                GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH | GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS |
                GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL | GLINT_OP_CONV_BRANCH | GLINT_OP_ATTENTION_TABLE |
                GLINT_OP_ACTIVATE | GLINT_OP_MASK_NEAR | GLINT_OP_ROPE_NO_NORM |
-               GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU;
+               GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU |
+               GLINT_OP_GELU_TANH | GLINT_OP_ATTENTION_AXES;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) |
                        (1ull << GLINT_BLOCK_GATED_ATTENTION) | (1ull << GLINT_BLOCK_CONV_BRANCH) |
                        (1ull << GLINT_BLOCK_PLAIN_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_FFN);
@@ -1497,6 +1498,54 @@ int glint_silu(glint_device* dev, const glint_buffer* x, glint_buffer* out) {
         prof PF(dev, "silu");
         if (kind) hipLaunchKernelGGL(glv::silu_kernel<float>, dim3(grid1(n)), dim3(256), 0, 0, (const float*) x->f, out->f, n);
         else hipLaunchKernelGGL(glv::silu_kernel<_Float16>, dim3(grid1(n)), dim3(256), 0, 0, (const _Float16*) x->p, out->p, n);
+        return 0;
+    })
+}
+
+int glint_gelu_tanh(glint_device* dev, const glint_buffer* x, glint_buffer* out) {
+    if (!dev || !x || !out) return fail(dev, "glint_gelu_tanh: NULL argument");
+    if (out->rows != x->rows || out->cols != x->cols) return fail(dev, "glint_gelu_tanh: out must have x's shape");
+    const int kind = kind_of({ x, out });
+    if (kind < 0) return fail(dev, "glint_gelu_tanh: float32 and float16 buffers in one call");
+    const int64_t n = (int64_t) (x->rows * x->cols);
+    if (!n) return 0;
+    GUARD(dev, {
+        prof PF(dev, "gelu_tanh");
+        if (kind) hipLaunchKernelGGL(glv::gelu_tanh_kernel<float>, dim3(grid1(n)), dim3(256), 0, 0, (const float*) x->f, out->f, n);
+        else hipLaunchKernelGGL(glv::gelu_tanh_kernel<_Float16>, dim3(grid1(n)), dim3(256), 0, 0, (const _Float16*) x->p, out->p, n);
+        return 0;
+    })
+}
+
+// each pair of a head turns by one of the row's positions
+int glint_attention_prepare_axes(glint_device* dev, glint_buffer* qkv, const glint_attn_shape* s, const glint_tensor* q_norm, const glint_tensor* k_norm, float eps,
+                                 double rope_theta, uint32_t rope_dim, uint32_t axes, const uint32_t* axis_of, const int32_t* positions) {
+    if (!dev || !qkv || !s || !axis_of || !positions || !q_norm != !k_norm) return fail(dev, "glint_attention_prepare_axes: NULL argument");
+    NO_F32(dev, "glint_attention_prepare_axes", qkv);
+    const uint64_t D = s->head_dim, H = s->heads, Hk = s->kv_heads, half = rope_dim / 2, T = qkv->rows;
+    if (!D || qkv->cols != (H + 2 * Hk) * D) return fail(dev, "glint_attention_prepare_axes: qkv must be [T, (heads + 2 kv_heads) * head_dim]");
+    if (q_norm && (q_norm->rows * q_norm->cols != D || k_norm->rows * k_norm->cols != D || !q_norm->f || !k_norm->f))
+        return fail(dev, "glint_attention_prepare_axes: norm width mismatch");
+    if (!rope_dim || rope_dim % 2 || rope_dim > D) return fail(dev, "glint_attention_prepare_axes: rope_dim must be even, above 0 and at most head_dim");
+    for (uint64_t i = 0; i < half; ++i)
+        if (axis_of[i] >= axes) return fail(dev, "glint_attention_prepare_axes: axis_of names an axis that is not there");
+    if (!T) return 0;
+    GUARD(dev, {
+        prof PF(dev, "attn_prepare");
+        const float* inv = rope_inv(dev, half, [&](uint64_t i) { return 1.0f / std::pow((float) rope_theta, (float) (2 * i) / (float) rope_dim); }, rope_theta,
+                                    0xffffffffu, rope_dim);
+        const std::vector<int32_t> hp(positions, positions + axes * T), ha(axis_of, axis_of + half);
+        int32_t* dp = dev->take<int32_t>(hp.size());
+        int32_t* da = nullptr;
+        try {
+            da = dev->take<int32_t>(half);
+            dev->up(dp, hp.data(), hp.size() * 4);
+            dev->up(da, ha.data(), half * 4);
+        } catch (...) { dev->give(dp); dev->give(da); throw; }
+        hipLaunchKernelGGL(glv::attn_prepare_axes_kernel<_Float16>, dim3(grid1(T * (H + Hk))), dim3(256), 0, 0, qkv->p, q_norm ? (const float*) q_norm->f : nullptr,
+                           k_norm ? (const float*) k_norm->f : nullptr, inv, (const int32_t*) da, (const int32_t*) dp, eps, (int64_t) T, (int) qkv->cols, (int) H, (int) Hk,
+                           (int) D, (int) rope_dim);
+        dev->give(dp); dev->give(da);  // in order on the stream: still ours until the kernel has run
         return 0;
     })
 }

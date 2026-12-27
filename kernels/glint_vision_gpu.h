@@ -64,6 +64,14 @@ template <class E> __global__ void gelu_kernel(const E* x, E* out, int64_t n) {
     st(out, i, v * 0.5f * (1.0f + erff(v * 0.70710678118654752440f)));
 }
 
+// The tanh form of the GELU. out may be x.
+template <class E> __global__ void gelu_tanh_kernel(const E* x, E* out, int64_t n) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const float v = ld(x, i);
+    st(out, i, v * 0.5f * (1.0f + tanhf(0.79788456080286535588f * (v + 0.044715f * v * v * v))));
+}
+
 // The encoder section's glint_activate: v = x + bias, then kind (GLINT_ACT_*): 0 v, 1 max(v, 0),
 // 2 gelu(v), 3 gelu(v[c]) * v[n + c] with n = d / 2. One thread a value; out may be x but for kind 3.
 template <class E> __global__ void activate_kernel(const E* x, const float* bias, uint32_t kind, E* out, int64_t T, int d) {
@@ -137,6 +145,40 @@ __global__ void attn_prepare_axial_kernel(E* qkv, const float* qn, const float* 
         const float c = cosf(ang), s = sinf(ang);
         st(qkv, base + k, a * c - b * s);
         st(qkv, base + k + hd, b * c + a * s);
+    }
+}
+
+// Attention step 1 with several positions a row (glint_attention_prepare_axes), in place; one thread
+// a head vector. qn and kn: float [D], or both null. inv [rope_dim / 2]: the angle rates; axis_of
+// [rope_dim / 2]: the axis each pair turns by; pos [axes * T], one axis after another.
+template <class E>
+__global__ void attn_prepare_axes_kernel(E* qkv, const float* qn, const float* kn, const float* inv, const int32_t* axis_of, const int32_t* pos, float eps, int64_t T,
+                                         int cols, int H, int Hk, int D, int rope_dim) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= T * (H + Hk)) return;
+    const int64_t t = i / (H + Hk);
+    const int     h = (int) (i - t * (H + Hk)), half = rope_dim / 2;
+    const int64_t base = t * cols + (int64_t) h * D;
+    const float*  w = h < H ? qn : kn;
+    float r = 1.0f;
+    if (w) {
+        float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+        int k = 0;
+        for (; k + 4 <= D; k += 4) {
+            const float a = ld(qkv, base + k), b = ld(qkv, base + k + 1), c = ld(qkv, base + k + 2), e = ld(qkv, base + k + 3);
+            s0 += a * a; s1 += b * b; s2 += c * c; s3 += e * e;
+        }
+        for (; k < D; ++k) { const float a = ld(qkv, base + k); s0 += a * a; }
+        r = 1.0f / sqrtf(((s0 + s1) + (s2 + s3)) / (float) D + eps);
+        for (k = rope_dim; k < D; ++k) st(qkv, base + k, w[k] * (ld(qkv, base + k) * r));
+    }
+    for (int k = 0; k < half; ++k) {
+        float a = ld(qkv, base + k), b = ld(qkv, base + k + half);
+        if (w) { a = w[k] * (a * r); b = w[k + half] * (b * r); }
+        const float ang = (float) pos[(int64_t) axis_of[k] * T + t] * inv[k];
+        const float c = cosf(ang), s = sinf(ang);
+        st(qkv, base + k, a * c - b * s);
+        st(qkv, base + k + half, b * c + a * s);
     }
 }
 

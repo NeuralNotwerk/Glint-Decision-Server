@@ -1,0 +1,17 @@
+// The tanh form of the GELU, element-wise: out = v / 2 * (1 + tanh(sqrt(2 / pi) * (v + 0.044715 v^3))).
+// (1 + tanh(p)) / 2 is the logistic function of 2 p, which has no large argument to overflow in
+// GLSL's tanh. dst may be x.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols; } p;
+layout(binding = 0) readonly buffer X { FT x[]; };
+layout(binding = 1) buffer O { FT dst[]; };
+void main() {
+    const uint c = gl_GlobalInvocationID.x, r = gl_GlobalInvocationID.y;
+    if (c >= p.cols) return;
+    const uint e = r * p.cols + c;
+    const float v = float(x[e]);
+    const float q = clamp(2.0 * 0.79788456080286535588 * (v + 0.044715 * v * v * v), -80.0, 80.0);
+    dst[e] = FT(v / (1.0 + exp(-q)));
+}

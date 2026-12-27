@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 527 node(s) standing for 3070 callable(s).
+%% cgg: ROLLED UP to `type` — 529 node(s) standing for 3096 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -13,7 +13,7 @@ flowchart LR
   N4["glint_decision_server::backend::Caps ⟨3 fns⟩"]
   N5["glint_decision_server::backend ⟨4 fns⟩"]
   N6["glint_decision_server::backend::Inner ⟨1 fn⟩"]
-  N7["glint_decision_server::backend::Device ⟨61 fns, 83 internal⟩"]
+  N7["glint_decision_server::backend::Device ⟨63 fns, 85 internal⟩"]
   N8["glint_decision_server::backend::Buffer ⟨2 fns⟩"]
   N9["glint_decision_server::backend::Codes ⟨2 fns⟩"]
   N10["glint_decision_server::check::Tolerance ⟨2 fns⟩"]
@@ -299,241 +299,243 @@ flowchart LR
   N290["glint_graph_create_scorer ⟨6 fns⟩"]
   N291["glint_graph_run_scorer ⟨6 fns⟩"]
   N292["glint_conv2d_depthwise ⟨6 fns⟩"]
-  N293["glint_silu ⟨6 fns⟩"]
-  N294["glint_cpu ⟨18 fns, 99 internal⟩"]
-  N295["gck ⟨46 fns, 67 internal⟩"]
-  N296["GLV_H2F ⟨2 fns⟩"]
-  N297["GLV_F2H ⟨2 fns⟩"]
-  N298["glint_device ⟨32 fns, 13 internal⟩"]
-  N299["(anonymous)::scratch ⟨8 fns⟩"]
-  N300["(anonymous)::prof ⟨6 fns⟩"]
-  N301["gemm_check ⟨3 fns⟩"]
-  N302["linear_wide ⟨3 fns⟩"]
-  N303["attn_shape_check ⟨1 fn⟩"]
-  N304["gdn_shape_bad ⟨1 fn⟩"]
-  N305["pointer_check ⟨1 fn⟩"]
-  N306["norm_out_ok ⟨1 fn⟩"]
-  N307["pair_ok ⟨1 fn⟩"]
-  N308["now_s ⟨5 fns⟩"]
-  N309["OK ⟨3 fns⟩"]
-  N310["main ⟨54 fns⟩"]
-  N311["st::json ⟨4 fns, 2 internal⟩"]
-  N312["st::json_parser ⟨8 fns, 34 internal⟩"]
-  N313["st ⟨2 fns⟩"]
-  N314["st::tensor ⟨2 fns⟩"]
-  N315["st::file ⟨8 fns⟩"]
-  N316["CK ⟨1 fn⟩"]
-  N317["rng ⟨6 fns, 2 internal⟩"]
-  N318["ref_gemm ⟨2 fns⟩"]
-  N319["f2h ⟨2 fns⟩"]
-  N320["scale_one ⟨1 fn⟩"]
-  N321["pack ⟨13 fns⟩"]
-  N322["dbuf ⟨8 fns⟩"]
-  N323["launch ⟨1 fn⟩"]
-  N324["check_one ⟨1 fn⟩"]
-  N325["run_random ⟨3 fns⟩"]
-  N326["run_golden ⟨2 fns⟩"]
-  N327["run_codes ⟨1 fn⟩"]
-  N328["run_bench ⟨2 fns⟩"]
-  N329["glenc ⟨11 fns, 39 internal⟩"]
-  N330["glenc::Temps ⟨6 fns⟩"]
-  N331["glv ⟨22 fns, 70 internal⟩"]
-  N332["ghk ⟨36 fns, 26 internal⟩"]
-  N333["GUARD ⟨2 fns⟩"]
-  N334["NO_F32 ⟨2 fns⟩"]
-  N335["kind_of ⟨2 fns⟩"]
-  N336["rope_inv ⟨1 fn⟩"]
-  N337["prepare_launch ⟨1 fn⟩"]
-  N338["rows_from ⟨1 fn⟩"]
-  N339["gemm_launch ⟨2 fns⟩"]
-  N340["spans_of ⟨1 fn⟩"]
-  N341["prepare_rope ⟨1 fn⟩"]
-  N342["prepare_table ⟨1 fn⟩"]
-  N343["one_chain ⟨2 fns⟩"]
-  N344["predecessors ⟨1 fn⟩"]
-  N345["Lib ⟨5 fns, 1 internal⟩"]
-  N346["Rng ⟨4 fns, 2 internal⟩"]
-  N347["pack4 ⟨1 fn⟩"]
-  N348["unpack4 ⟨1 fn⟩"]
-  N349["ref_dot ⟨2 fns⟩"]
-  N350["h2f ⟨1 fn⟩"]
-  N351["half_cmp ⟨1 fn⟩"]
-  N352["up_weight ⟨1 fn⟩"]
-  N353["run_attn ⟨1 fn⟩"]
-  N354["per_thread_prolog ⟨1 fn⟩"]
-  N355["mma ⟨2 fns⟩"]
-  N356["check ⟨2 fns⟩"]
-  N357["peak ⟨2 fns⟩"]
-  N358["do_check ⟨2 fns⟩"]
-  N359["do_rate ⟨2 fns⟩"]
-  N360["rd ⟨1 fn⟩"]
-  N361["hwmon ⟨1 fn⟩"]
-  N362["pbits ⟨1 fn⟩"]
-  N363["psigned ⟨1 fn⟩"]
-  N364["opc ⟨1 fn⟩"]
-  N365["kdim ⟨1 fn⟩"]
-  N366["bbytes ⟨1 fn⟩"]
-  N367["abytes ⟨1 fn⟩"]
-  N368["pname ⟨1 fn⟩"]
-  N369["getel ⟨1 fn⟩"]
-  N370["mtname ⟨1 fn⟩"]
-  N371["report_device ⟨1 fn⟩"]
-  N372["ASP ⟨1 fn⟩"]
-  N373["is_target ⟨1 fn⟩"]
-  N374["check_combo ⟨1 fn⟩"]
-  N375["handler_at_235 ⟨1 fn⟩"]
-  N376["layout_demo ⟨1 fn⟩"]
-  N377["handler_at_307 ⟨1 fn⟩"]
-  N378["check_row ⟨1 fn⟩"]
-  N379["bench_reg ⟨1 fn⟩"]
-  N380["handler_at_354 ⟨1 fn⟩"]
-  N381["bench_reg_f16 ⟨1 fn⟩"]
-  N382["handler_at_398 ⟨1 fn⟩"]
-  N383["bench_gemm ⟨1 fn⟩"]
-  N384["handler_at_455 ⟨1 fn⟩"]
-  N385["bench_gemm_f16 ⟨1 fn⟩"]
-  N386["handler_at_515 ⟨1 fn⟩"]
-  N387["show ⟨1 fn⟩"]
-  N388["DOT ⟨1 fn⟩"]
-  N389["COOP ⟨1 fn⟩"]
-  N390["rnd ⟨3 fns⟩"]
-  N391["Probe ⟨2 fns⟩"]
-  N392["glint_device::arena ⟨2 fns⟩"]
-  N393["fail ⟨1 fn⟩"]
-  N394["NOT_YET ⟨1 fn⟩"]
-  N395["wide ⟨1 fn⟩"]
-  N396["handler_at_493 ⟨1 fn⟩"]
-  N397["handler_at_522 ⟨1 fn⟩"]
-  N398["handler_at_588 ⟨1 fn⟩"]
-  N399["handler_at_621 ⟨1 fn⟩"]
-  N400["gsk ⟨96 fns, 4 internal⟩"]
-  N401["VARIANTS ⟨1 fn⟩"]
-  N402["launch_int ⟨1 fn⟩"]
-  N403["X ⟨2 fns⟩"]
-  N404["launch_f16 ⟨1 fn⟩"]
-  N405["tst ⟨5 fns⟩"]
-  N406["tst::rng ⟨3 fns, 1 internal⟩"]
-  N407["ref ⟨6 fns, 4 internal⟩"]
-  N408["MUST ⟨1 fn⟩"]
-  N409["gemm_i32 ⟨1 fn⟩"]
-  N410["gemm_f16o ⟨1 fn⟩"]
-  N411["quant ⟨1 fn⟩"]
-  N412["tiles_for ⟨1 fn⟩"]
-  N413["unpack_act ⟨1 fn⟩"]
-  N414["tally ⟨1 fn⟩"]
-  N415["run_model ⟨1 fn⟩"]
-  N416["run_float ⟨1 fn⟩"]
-  N417["run_ffn ⟨1 fn⟩"]
-  N418["api ⟨8 fns, 2 internal⟩"]
-  N419["rvec ⟨2 fns⟩"]
-  N420["compare ⟨2 fns⟩"]
-  N421["buf ⟨1 fn⟩"]
-  N422["tens ⟨1 fn⟩"]
-  N423["report ⟨1 fn⟩"]
-  N424["now ⟨3 fns⟩"]
-  N425["branches ⟨1 fn⟩"]
-  N426["gdn ⟨1 fn⟩"]
-  N427["attention ⟨1 fn⟩"]
-  N428["mk ⟨1 fn⟩"]
-  N429["cmp_buf ⟨1 fn⟩"]
-  N430["mkt ⟨1 fn⟩"]
-  N431["mkw ⟨1 fn⟩"]
-  N432["PICK ⟨1 fn⟩"]
-  N433["glint_x_weight_upload_e4m3 ⟨1 fn⟩"]
-  N434["glint_x_gemm_float ⟨1 fn⟩"]
-  N435["prof_print ⟨1 fn⟩"]
-  N436["pointer_error ⟨1 fn⟩"]
-  N437["gvk ⟨7 fns⟩"]
-  N438["gvk::Ctx ⟨16 fns, 19 internal⟩"]
-  N439["erfc_ ⟨2 fns⟩"]
-  N440["at ⟨1 fn⟩"]
-  N441["dot4 ⟨1 fn⟩"]
-  N442["e4m3 ⟨1 fn⟩"]
-  N443["sym ⟨2 fns⟩"]
-  N444["FN ⟨2 fns⟩"]
-  N445["silu ⟨1 fn⟩"]
-  N446["audio_requests ⟨7 fns, 5 internal⟩"]
-  N447["calibrate ⟨11 fns, 2 internal⟩"]
-  N448["d1q ⟨15 fns, 7 internal⟩"]
-  N449["d1q::Group ⟨4 fns, 1 internal⟩"]
-  N450["d1q::QLinear ⟨2 fns⟩"]
-  N451["control ⟨6 fns, 25 internal⟩"]
-  N452["dq ⟨93 fns, 49 internal⟩"]
-  N453["dq::CallerText ⟨3 fns⟩"]
-  N454["dq::D3 ⟨3 fns, 1 internal⟩"]
-  N455["tokens_server::Prompts ⟨1 fn⟩"]
-  N456["tricky ⟨34 fns, 3 internal⟩"]
-  N457["dq::Decider ⟨23 fns, 14 internal⟩"]
-  N458["ablate ⟨1 fn⟩"]
-  N459["dq::Group ⟨6 fns⟩"]
-  N460["dq::PerHeadGatedNorm ⟨2 fns⟩"]
-  N461["eq ⟨1 fn⟩"]
-  N462["golden ⟨7 fns⟩"]
-  N463["gptq_check ⟨1 fn⟩"]
-  N464["kev_ref ⟨1 fn⟩"]
-  N465["kev_release ⟨7 fns, 6 internal⟩"]
-  N466["sample ⟨1 fn⟩"]
-  N467["selftest ⟨13 fns, 1 internal⟩"]
-  N468["edge_requests ⟨1 fn⟩"]
-  N469["evalq ⟨1 fn⟩"]
-  N470["fp8 ⟨6 fns, 6 internal⟩"]
-  N471["answer_cases ⟨5 fns, 1 internal⟩"]
-  N472["dq::Inline ⟨1 fn⟩"]
-  N473["dq::Engine ⟨6 fns, 4 internal⟩"]
-  N474["dq::Server ⟨2 fns⟩"]
-  N475["dq.Server::__init__ ⟨1 fn⟩"]
-  N476["tiny ⟨3 fns⟩"]
-  N477["dq::Text ⟨2 fns⟩"]
-  N478["lq ⟨30 fns, 21 internal⟩"]
-  N479["lq::HeadLayer ⟨2 fns⟩"]
-  N480["lq.HeadLayer::__init__ ⟨1 fn⟩"]
-  N481["lq::Laya ⟨4 fns, 2 internal⟩"]
-  N482["lq::Group ⟨4 fns, 1 internal⟩"]
-  N483["lq::QLinear ⟨3 fns, 1 internal⟩"]
-  N484["lq::Recorder ⟨3 fns⟩"]
-  N485["lq::Decider ⟨4 fns, 2 internal⟩"]
-  N486["media_ref::Reader ⟨1 fn⟩"]
-  N487["media_ref ⟨3 fns, 2 internal⟩"]
-  N488["dq::Weights ⟨3 fns⟩"]
-  N489["ranges ⟨5 fns, 4 internal⟩"]
-  N490["dq::Deciding ⟨3 fns, 1 internal⟩"]
-  N491["qwen35_pack ⟨6 fns, 5 internal⟩"]
-  N492["ref_audio ⟨3 fns, 1 internal⟩"]
-  N493["build ⟨2 fns⟩"]
-  N494["dq::SenseNova ⟨3 fns, 1 internal⟩"]
-  N495["dq::QLinear ⟨2 fns⟩"]
-  N496["spans ⟨2 fns⟩"]
-  N497["tiny_requests ⟨2 fns, 7 internal⟩"]
-  N498["tokens_ref::Reader ⟨1 fn⟩"]
-  N499["typed_stats ⟨1 fn⟩"]
-  N500["v2score ⟨5 fns, 21 internal⟩"]
-  N501["vision_pack ⟨3 fns, 6 internal⟩"]
-  N502["vision_ref ⟨4 fns, 2 internal⟩"]
-  N503["glint_decision_server::tests::abi_constants ⟨7 fns, 5 internal⟩"]
-  N504["glint_decision_server::tests::backend_conformance ⟨88 fns, 353 internal⟩"]
-  N505["glint_decision_server::tests::backend_conformance::Rng ⟨5 fns, 4 internal⟩"]
-  N506["glint_decision_server::tests::laya_graph ⟨12 fns, 26 internal⟩"]
-  N507["glint_decision_server::tests::laya_graph::Rng ⟨2 fns, 1 internal⟩"]
-  N508["glint_decision_server::tests::laya_graph::File ⟨5 fns, 4 internal⟩"]
-  N509["glint_decision_server::tests::lfm2_graph ⟨12 fns, 66 internal⟩"]
-  N510["glint_decision_server::tests::lfm2_graph::Rng ⟨2 fns, 1 internal⟩"]
-  N511["glint_decision_server::tests::lfm2_graph::File ⟨3 fns, 1 internal⟩"]
-  N512["glint_decision_server::tests::model_file ⟨2 fns, 3 internal⟩"]
-  N513["glint_decision_server::tests::nemotron_graph ⟨11 fns, 47 internal⟩"]
-  N514["glint_decision_server::tests::nemotron_graph::Rng ⟨2 fns, 1 internal⟩"]
-  N515["glint_decision_server::tests::nemotron_graph::File ⟨3 fns, 1 internal⟩"]
-  N516["glint_decision_server::tests::plain_attention ⟨12 fns, 31 internal⟩"]
-  N517["glint_decision_server::tests::plain_attention::Rng ⟨4 fns, 3 internal⟩"]
-  N518["glint_decision_server::tests::qwen35_graph ⟨27 fns, 88 internal⟩"]
-  N519["glint_decision_server::tests::qwen35_graph::Rng ⟨2 fns, 1 internal⟩"]
-  N520["glint_decision_server::tests::qwen35_graph::Container ⟨3 fns, 4 internal⟩"]
-  N521["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 187 cases — INFERRED⟩"]
-  N522["&lt;framework-entry&gt;::network::axum ⟨7 framework entries — INFERRED⟩"]
-  N523["&lt;framework-entry&gt;::lifecycle::cuda ⟨42 framework entries — INFERRED⟩"]
-  N524["&lt;framework-entry&gt;::lifecycle::hip ⟨25 framework entries — INFERRED⟩"]
-  N525["&lt;framework-entry&gt;::lifecycle::sycl ⟨55 framework entries — INFERRED⟩"]
-  N526["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨1 framework entry — INFERRED⟩"]
-  N7 -->|69x| N5
+  N293["glint_gelu_tanh ⟨6 fns⟩"]
+  N294["glint_attention_prepare_axes ⟨6 fns⟩"]
+  N295["glint_silu ⟨6 fns⟩"]
+  N296["glint_cpu ⟨18 fns, 99 internal⟩"]
+  N297["gck ⟨46 fns, 67 internal⟩"]
+  N298["GLV_H2F ⟨2 fns⟩"]
+  N299["GLV_F2H ⟨2 fns⟩"]
+  N300["glint_device ⟨32 fns, 13 internal⟩"]
+  N301["(anonymous)::scratch ⟨8 fns⟩"]
+  N302["(anonymous)::prof ⟨6 fns⟩"]
+  N303["gemm_check ⟨3 fns⟩"]
+  N304["linear_wide ⟨3 fns⟩"]
+  N305["attn_shape_check ⟨1 fn⟩"]
+  N306["gdn_shape_bad ⟨1 fn⟩"]
+  N307["pointer_check ⟨1 fn⟩"]
+  N308["norm_out_ok ⟨1 fn⟩"]
+  N309["pair_ok ⟨1 fn⟩"]
+  N310["now_s ⟨5 fns⟩"]
+  N311["OK ⟨3 fns⟩"]
+  N312["main ⟨55 fns⟩"]
+  N313["st::json ⟨4 fns, 2 internal⟩"]
+  N314["st::json_parser ⟨8 fns, 34 internal⟩"]
+  N315["st ⟨2 fns⟩"]
+  N316["st::tensor ⟨2 fns⟩"]
+  N317["st::file ⟨8 fns⟩"]
+  N318["CK ⟨1 fn⟩"]
+  N319["rng ⟨6 fns, 2 internal⟩"]
+  N320["ref_gemm ⟨2 fns⟩"]
+  N321["f2h ⟨2 fns⟩"]
+  N322["scale_one ⟨1 fn⟩"]
+  N323["pack ⟨13 fns⟩"]
+  N324["dbuf ⟨8 fns⟩"]
+  N325["launch ⟨1 fn⟩"]
+  N326["check_one ⟨1 fn⟩"]
+  N327["run_random ⟨3 fns⟩"]
+  N328["run_golden ⟨2 fns⟩"]
+  N329["run_codes ⟨1 fn⟩"]
+  N330["run_bench ⟨2 fns⟩"]
+  N331["glenc ⟨11 fns, 39 internal⟩"]
+  N332["glenc::Temps ⟨6 fns⟩"]
+  N333["glv ⟨24 fns, 96 internal⟩"]
+  N334["ghk ⟨36 fns, 26 internal⟩"]
+  N335["GUARD ⟨2 fns⟩"]
+  N336["NO_F32 ⟨2 fns⟩"]
+  N337["kind_of ⟨2 fns⟩"]
+  N338["rope_inv ⟨1 fn⟩"]
+  N339["prepare_launch ⟨1 fn⟩"]
+  N340["rows_from ⟨1 fn⟩"]
+  N341["gemm_launch ⟨2 fns⟩"]
+  N342["spans_of ⟨1 fn⟩"]
+  N343["prepare_rope ⟨1 fn⟩"]
+  N344["prepare_table ⟨1 fn⟩"]
+  N345["one_chain ⟨2 fns⟩"]
+  N346["predecessors ⟨1 fn⟩"]
+  N347["Lib ⟨5 fns, 1 internal⟩"]
+  N348["Rng ⟨4 fns, 2 internal⟩"]
+  N349["pack4 ⟨1 fn⟩"]
+  N350["unpack4 ⟨1 fn⟩"]
+  N351["ref_dot ⟨2 fns⟩"]
+  N352["h2f ⟨1 fn⟩"]
+  N353["half_cmp ⟨1 fn⟩"]
+  N354["up_weight ⟨1 fn⟩"]
+  N355["run_attn ⟨1 fn⟩"]
+  N356["per_thread_prolog ⟨1 fn⟩"]
+  N357["mma ⟨2 fns⟩"]
+  N358["check ⟨2 fns⟩"]
+  N359["peak ⟨2 fns⟩"]
+  N360["do_check ⟨2 fns⟩"]
+  N361["do_rate ⟨2 fns⟩"]
+  N362["rd ⟨1 fn⟩"]
+  N363["hwmon ⟨1 fn⟩"]
+  N364["pbits ⟨1 fn⟩"]
+  N365["psigned ⟨1 fn⟩"]
+  N366["opc ⟨1 fn⟩"]
+  N367["kdim ⟨1 fn⟩"]
+  N368["bbytes ⟨1 fn⟩"]
+  N369["abytes ⟨1 fn⟩"]
+  N370["pname ⟨1 fn⟩"]
+  N371["getel ⟨1 fn⟩"]
+  N372["mtname ⟨1 fn⟩"]
+  N373["report_device ⟨1 fn⟩"]
+  N374["ASP ⟨1 fn⟩"]
+  N375["is_target ⟨1 fn⟩"]
+  N376["check_combo ⟨1 fn⟩"]
+  N377["handler_at_235 ⟨1 fn⟩"]
+  N378["layout_demo ⟨1 fn⟩"]
+  N379["handler_at_307 ⟨1 fn⟩"]
+  N380["check_row ⟨1 fn⟩"]
+  N381["bench_reg ⟨1 fn⟩"]
+  N382["handler_at_354 ⟨1 fn⟩"]
+  N383["bench_reg_f16 ⟨1 fn⟩"]
+  N384["handler_at_398 ⟨1 fn⟩"]
+  N385["bench_gemm ⟨1 fn⟩"]
+  N386["handler_at_455 ⟨1 fn⟩"]
+  N387["bench_gemm_f16 ⟨1 fn⟩"]
+  N388["handler_at_515 ⟨1 fn⟩"]
+  N389["show ⟨1 fn⟩"]
+  N390["DOT ⟨1 fn⟩"]
+  N391["COOP ⟨1 fn⟩"]
+  N392["rnd ⟨3 fns⟩"]
+  N393["Probe ⟨2 fns⟩"]
+  N394["glint_device::arena ⟨2 fns⟩"]
+  N395["fail ⟨1 fn⟩"]
+  N396["NOT_YET ⟨1 fn⟩"]
+  N397["wide ⟨1 fn⟩"]
+  N398["handler_at_493 ⟨1 fn⟩"]
+  N399["handler_at_522 ⟨1 fn⟩"]
+  N400["handler_at_588 ⟨1 fn⟩"]
+  N401["handler_at_621 ⟨1 fn⟩"]
+  N402["gsk ⟨98 fns, 4 internal⟩"]
+  N403["VARIANTS ⟨1 fn⟩"]
+  N404["launch_int ⟨1 fn⟩"]
+  N405["X ⟨2 fns⟩"]
+  N406["launch_f16 ⟨1 fn⟩"]
+  N407["tst ⟨5 fns⟩"]
+  N408["tst::rng ⟨3 fns, 1 internal⟩"]
+  N409["ref ⟨6 fns, 4 internal⟩"]
+  N410["MUST ⟨1 fn⟩"]
+  N411["gemm_i32 ⟨1 fn⟩"]
+  N412["gemm_f16o ⟨1 fn⟩"]
+  N413["quant ⟨1 fn⟩"]
+  N414["tiles_for ⟨1 fn⟩"]
+  N415["unpack_act ⟨1 fn⟩"]
+  N416["tally ⟨1 fn⟩"]
+  N417["run_model ⟨1 fn⟩"]
+  N418["run_float ⟨1 fn⟩"]
+  N419["run_ffn ⟨1 fn⟩"]
+  N420["api ⟨8 fns, 2 internal⟩"]
+  N421["rvec ⟨2 fns⟩"]
+  N422["compare ⟨2 fns⟩"]
+  N423["buf ⟨1 fn⟩"]
+  N424["tens ⟨1 fn⟩"]
+  N425["report ⟨1 fn⟩"]
+  N426["now ⟨3 fns⟩"]
+  N427["branches ⟨1 fn⟩"]
+  N428["gdn ⟨1 fn⟩"]
+  N429["attention ⟨1 fn⟩"]
+  N430["mk ⟨1 fn⟩"]
+  N431["cmp_buf ⟨1 fn⟩"]
+  N432["mkt ⟨1 fn⟩"]
+  N433["mkw ⟨1 fn⟩"]
+  N434["PICK ⟨1 fn⟩"]
+  N435["glint_x_weight_upload_e4m3 ⟨1 fn⟩"]
+  N436["glint_x_gemm_float ⟨1 fn⟩"]
+  N437["prof_print ⟨1 fn⟩"]
+  N438["pointer_error ⟨1 fn⟩"]
+  N439["gvk ⟨7 fns⟩"]
+  N440["gvk::Ctx ⟨16 fns, 19 internal⟩"]
+  N441["erfc_ ⟨2 fns⟩"]
+  N442["at ⟨1 fn⟩"]
+  N443["dot4 ⟨1 fn⟩"]
+  N444["e4m3 ⟨1 fn⟩"]
+  N445["sym ⟨2 fns⟩"]
+  N446["FN ⟨2 fns⟩"]
+  N447["silu ⟨1 fn⟩"]
+  N448["audio_requests ⟨7 fns, 5 internal⟩"]
+  N449["calibrate ⟨11 fns, 2 internal⟩"]
+  N450["d1q ⟨15 fns, 7 internal⟩"]
+  N451["d1q::Group ⟨4 fns, 1 internal⟩"]
+  N452["d1q::QLinear ⟨2 fns⟩"]
+  N453["control ⟨6 fns, 25 internal⟩"]
+  N454["dq ⟨93 fns, 49 internal⟩"]
+  N455["dq::CallerText ⟨3 fns⟩"]
+  N456["dq::D3 ⟨3 fns, 1 internal⟩"]
+  N457["tokens_server::Prompts ⟨1 fn⟩"]
+  N458["tricky ⟨34 fns, 3 internal⟩"]
+  N459["dq::Decider ⟨23 fns, 14 internal⟩"]
+  N460["ablate ⟨1 fn⟩"]
+  N461["dq::Group ⟨6 fns⟩"]
+  N462["dq::PerHeadGatedNorm ⟨2 fns⟩"]
+  N463["eq ⟨1 fn⟩"]
+  N464["golden ⟨7 fns⟩"]
+  N465["gptq_check ⟨1 fn⟩"]
+  N466["kev_ref ⟨1 fn⟩"]
+  N467["kev_release ⟨7 fns, 6 internal⟩"]
+  N468["sample ⟨1 fn⟩"]
+  N469["selftest ⟨13 fns, 1 internal⟩"]
+  N470["edge_requests ⟨1 fn⟩"]
+  N471["evalq ⟨1 fn⟩"]
+  N472["fp8 ⟨6 fns, 6 internal⟩"]
+  N473["answer_cases ⟨5 fns, 1 internal⟩"]
+  N474["dq::Inline ⟨1 fn⟩"]
+  N475["dq::Engine ⟨6 fns, 4 internal⟩"]
+  N476["dq::Server ⟨2 fns⟩"]
+  N477["dq.Server::__init__ ⟨1 fn⟩"]
+  N478["tiny ⟨3 fns⟩"]
+  N479["dq::Text ⟨2 fns⟩"]
+  N480["lq ⟨30 fns, 21 internal⟩"]
+  N481["lq::HeadLayer ⟨2 fns⟩"]
+  N482["lq.HeadLayer::__init__ ⟨1 fn⟩"]
+  N483["lq::Laya ⟨4 fns, 2 internal⟩"]
+  N484["lq::Group ⟨4 fns, 1 internal⟩"]
+  N485["lq::QLinear ⟨3 fns, 1 internal⟩"]
+  N486["lq::Recorder ⟨3 fns⟩"]
+  N487["lq::Decider ⟨4 fns, 2 internal⟩"]
+  N488["media_ref::Reader ⟨1 fn⟩"]
+  N489["media_ref ⟨3 fns, 2 internal⟩"]
+  N490["dq::Weights ⟨3 fns⟩"]
+  N491["ranges ⟨5 fns, 4 internal⟩"]
+  N492["dq::Deciding ⟨3 fns, 1 internal⟩"]
+  N493["qwen35_pack ⟨6 fns, 5 internal⟩"]
+  N494["ref_audio ⟨3 fns, 1 internal⟩"]
+  N495["build ⟨2 fns⟩"]
+  N496["dq::SenseNova ⟨3 fns, 1 internal⟩"]
+  N497["dq::QLinear ⟨2 fns⟩"]
+  N498["spans ⟨2 fns⟩"]
+  N499["tiny_requests ⟨2 fns, 7 internal⟩"]
+  N500["tokens_ref::Reader ⟨1 fn⟩"]
+  N501["typed_stats ⟨1 fn⟩"]
+  N502["v2score ⟨5 fns, 21 internal⟩"]
+  N503["vision_pack ⟨3 fns, 6 internal⟩"]
+  N504["vision_ref ⟨4 fns, 2 internal⟩"]
+  N505["glint_decision_server::tests::abi_constants ⟨7 fns, 5 internal⟩"]
+  N506["glint_decision_server::tests::backend_conformance ⟨91 fns, 367 internal⟩"]
+  N507["glint_decision_server::tests::backend_conformance::Rng ⟨5 fns, 4 internal⟩"]
+  N508["glint_decision_server::tests::laya_graph ⟨12 fns, 26 internal⟩"]
+  N509["glint_decision_server::tests::laya_graph::Rng ⟨2 fns, 1 internal⟩"]
+  N510["glint_decision_server::tests::laya_graph::File ⟨5 fns, 4 internal⟩"]
+  N511["glint_decision_server::tests::lfm2_graph ⟨12 fns, 66 internal⟩"]
+  N512["glint_decision_server::tests::lfm2_graph::Rng ⟨2 fns, 1 internal⟩"]
+  N513["glint_decision_server::tests::lfm2_graph::File ⟨3 fns, 1 internal⟩"]
+  N514["glint_decision_server::tests::model_file ⟨2 fns, 3 internal⟩"]
+  N515["glint_decision_server::tests::nemotron_graph ⟨11 fns, 47 internal⟩"]
+  N516["glint_decision_server::tests::nemotron_graph::Rng ⟨2 fns, 1 internal⟩"]
+  N517["glint_decision_server::tests::nemotron_graph::File ⟨3 fns, 1 internal⟩"]
+  N518["glint_decision_server::tests::plain_attention ⟨12 fns, 31 internal⟩"]
+  N519["glint_decision_server::tests::plain_attention::Rng ⟨4 fns, 3 internal⟩"]
+  N520["glint_decision_server::tests::qwen35_graph ⟨27 fns, 88 internal⟩"]
+  N521["glint_decision_server::tests::qwen35_graph::Rng ⟨2 fns, 1 internal⟩"]
+  N522["glint_decision_server::tests::qwen35_graph::Container ⟨3 fns, 4 internal⟩"]
+  N523["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 188 cases — INFERRED⟩"]
+  N524["&lt;framework-entry&gt;::network::axum ⟨7 framework entries — INFERRED⟩"]
+  N525["&lt;framework-entry&gt;::lifecycle::cuda ⟨44 framework entries — INFERRED⟩"]
+  N526["&lt;framework-entry&gt;::lifecycle::hip ⟨25 framework entries — INFERRED⟩"]
+  N527["&lt;framework-entry&gt;::lifecycle::sycl ⟨57 framework entries — INFERRED⟩"]
+  N528["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨1 framework entry — INFERRED⟩"]
+  N7 -->|71x| N5
   N7 --> N1
   N7 -->|2x| N2
   N7 -->|2x| N3
@@ -692,7 +694,7 @@ flowchart LR
   N220 -->|8x| N219
   N222 -->|21x| N220
   N222 -->|8x| N219
-  N228 -->|56x| N225
+  N228 -->|57x| N225
   N231 -->|7x| N225
   N233 -->|20x| N225
   N235 -->|20x| N225
@@ -782,496 +784,508 @@ flowchart LR
   N291 -->|10x| N225
   N292 -->|35x| N225
   N293 -->|22x| N225
-  N298 -->|6x| N225
-  N299 -->|2x| N298
-  N225 -->|151x| N298
+  N294 -->|41x| N225
+  N295 -->|22x| N225
+  N300 -->|6x| N225
+  N301 -->|2x| N300
+  N225 -->|151x| N300
   N229 -->|2x| N225
-  N229 -->|16x| N298
+  N229 -->|16x| N300
   N232 -->|4x| N225
-  N239 -->|3x| N298
+  N239 -->|3x| N300
   N241 -->|7x| N225
-  N241 -->|4x| N298
-  N240 -->|7x| N298
-  N242 -->|9x| N298
-  N243 -->|8x| N298
-  N301 -->|7x| N225
-  N251 -->|3x| N301
-  N252 -->|3x| N301
-  N252 -->|13x| N298
-  N302 -->|3x| N225
-  N253 -->|3x| N302
-  N303 --> N225
-  N256 --> N303
-  N257 --> N303
-  N257 -->|2x| N299
-  N262 -->|3x| N302
-  N263 --> N303
-  N263 -->|10x| N298
-  N264 --> N303
-  N264 -->|12x| N298
-  N267 --> N304
-  N305 -->|3x| N225
-  N268 --> N305
-  N270 -->|14x| N307
-  N270 -->|6x| N306
-  N270 -->|2x| N304
-  N225 -->|25x| N299
-  N275 --> N305
-  N279 -->|3x| N299
-  N281 -->|2x| N299
-  N282 --> N299
-  N287 -->|2x| N299
-  N310 -->|85x| N309
-  N310 -->|27x| N308
-  N313 -->|2x| N312
-  N315 -->|2x| N313
-  N315 -->|4x| N311
-  N320 --> N319
-  N322 -->|3x| N316
-  N323 -->|2x| N316
-  N324 -->|2x| N321
-  N324 -->|2x| N317
-  N324 -->|8x| N322
-  N324 -->|3x| N316
-  N324 -->|2x| N323
-  N324 --> N318
-  N324 --> N320
-  N325 -->|3x| N317
+  N241 -->|4x| N300
+  N240 -->|7x| N300
+  N242 -->|9x| N300
+  N243 -->|8x| N300
+  N303 -->|7x| N225
+  N251 -->|3x| N303
+  N252 -->|3x| N303
+  N252 -->|13x| N300
+  N304 -->|3x| N225
+  N253 -->|3x| N304
+  N305 --> N225
+  N256 --> N305
+  N257 --> N305
+  N257 -->|2x| N301
+  N262 -->|3x| N304
+  N263 --> N305
+  N263 -->|10x| N300
+  N264 --> N305
+  N264 -->|12x| N300
+  N267 --> N306
+  N307 -->|3x| N225
+  N268 --> N307
+  N270 -->|14x| N309
+  N270 -->|6x| N308
+  N270 -->|2x| N306
+  N225 -->|25x| N301
+  N275 --> N307
+  N279 -->|3x| N301
+  N281 -->|2x| N301
+  N282 --> N301
+  N287 -->|2x| N301
+  N294 -->|28x| N300
+  N312 -->|85x| N311
+  N312 -->|27x| N310
+  N315 -->|2x| N314
+  N317 -->|2x| N315
+  N317 -->|4x| N313
+  N322 --> N321
+  N324 -->|3x| N318
   N325 -->|2x| N318
-  N325 --> N324
-  N326 --> N324
-  N327 -->|2x| N317
-  N327 --> N324
-  N328 -->|10x| N322
-  N328 -->|2x| N316
-  N328 -->|8x| N308
-  N328 -->|5x| N317
-  N328 -->|2x| N321
-  N328 -->|4x| N323
-  N328 -->|2x| N319
-  N310 --> N316
-  N310 -->|3x| N325
-  N310 -->|2x| N326
-  N310 --> N327
-  N310 -->|2x| N328
-  N330 -->|3x| N329
-  N329 -->|15x| N330
-  N228 -->|2x| N333
-  N231 -->|2x| N333
-  N232 -->|2x| N333
-  N233 -->|2x| N333
-  N233 -->|8x| N298
-  N234 -->|6x| N298
-  N235 -->|2x| N333
-  N235 -->|8x| N298
-  N236 -->|6x| N298
-  N237 -->|2x| N333
-  N237 -->|4x| N298
-  N238 -->|3x| N298
-  N239 -->|2x| N333
-  N241 -->|2x| N333
-  N242 -->|2x| N333
-  N244 -->|2x| N333
-  N244 -->|4x| N298
-  N245 -->|2x| N333
-  N245 -->|3x| N298
-  N246 -->|2x| N333
-  N246 -->|5x| N298
-  N247 -->|2x| N333
-  N247 -->|4x| N298
-  N336 -->|2x| N298
-  N337 --> N225
-  N338 -->|2x| N225
-  N338 --> N333
-  N338 -->|3x| N298
-  N248 -->|2x| N334
-  N248 --> N338
-  N258 -->|2x| N334
-  N258 --> N338
-  N249 -->|2x| N335
-  N249 -->|3x| N333
-  N250 -->|2x| N334
-  N250 -->|2x| N333
-  N251 -->|2x| N334
-  N251 -->|2x| N333
-  N251 -->|3x| N339
-  N252 -->|2x| N333
-  N252 -->|2x| N339
-  N254 -->|2x| N335
-  N254 -->|3x| N333
-  N253 -->|2x| N335
-  N253 -->|3x| N333
+  N326 -->|2x| N323
+  N326 -->|2x| N319
+  N326 -->|8x| N324
+  N326 -->|3x| N318
+  N326 -->|2x| N325
+  N326 --> N320
+  N326 --> N322
+  N327 -->|3x| N319
+  N327 -->|2x| N320
+  N327 --> N326
+  N328 --> N326
+  N329 -->|2x| N319
+  N329 --> N326
+  N330 -->|10x| N324
+  N330 -->|2x| N318
+  N330 -->|8x| N310
+  N330 -->|5x| N319
+  N330 -->|2x| N323
+  N330 -->|4x| N325
+  N330 -->|2x| N321
+  N312 --> N318
+  N312 -->|3x| N327
+  N312 -->|2x| N328
+  N312 --> N329
+  N312 -->|2x| N330
+  N332 -->|3x| N331
+  N331 -->|15x| N332
+  N228 -->|2x| N335
+  N231 -->|2x| N335
+  N232 -->|2x| N335
+  N233 -->|2x| N335
+  N233 -->|8x| N300
+  N234 -->|6x| N300
+  N235 -->|2x| N335
+  N235 -->|8x| N300
+  N236 -->|6x| N300
+  N237 -->|2x| N335
+  N237 -->|4x| N300
+  N238 -->|3x| N300
+  N239 -->|2x| N335
+  N241 -->|2x| N335
+  N242 -->|2x| N335
+  N244 -->|2x| N335
+  N244 -->|4x| N300
+  N245 -->|2x| N335
+  N245 -->|3x| N300
+  N246 -->|2x| N335
+  N246 -->|5x| N300
+  N247 -->|2x| N335
+  N247 -->|4x| N300
+  N338 -->|2x| N300
+  N339 --> N225
+  N340 -->|2x| N225
+  N340 --> N335
+  N340 -->|3x| N300
+  N248 -->|2x| N336
+  N248 --> N340
+  N258 -->|2x| N336
+  N258 --> N340
+  N249 -->|2x| N337
+  N249 -->|3x| N335
+  N250 -->|2x| N336
+  N250 -->|2x| N335
+  N251 -->|2x| N336
+  N251 -->|2x| N335
+  N251 -->|3x| N341
+  N252 -->|2x| N335
+  N252 -->|2x| N341
+  N254 -->|2x| N337
+  N254 -->|3x| N335
+  N253 -->|2x| N337
+  N253 -->|3x| N335
+  N255 -->|2x| N337
   N255 -->|2x| N335
-  N255 -->|2x| N333
-  N256 -->|2x| N333
-  N256 --> N336
-  N256 --> N337
-  N257 -->|2x| N335
-  N257 -->|6x| N333
-  N257 -->|28x| N298
-  N257 --> N340
-  N259 -->|2x| N334
-  N259 -->|2x| N333
-  N259 -->|13x| N298
-  N261 -->|2x| N335
-  N261 -->|3x| N333
-  N265 -->|2x| N334
-  N265 -->|2x| N333
-  N262 -->|2x| N335
-  N262 -->|3x| N333
-  N282 -->|2x| N333
-  N282 -->|9x| N298
+  N256 -->|2x| N335
+  N256 --> N338
+  N256 --> N339
+  N257 -->|2x| N337
+  N257 -->|6x| N335
+  N257 -->|28x| N300
+  N257 --> N342
+  N259 -->|2x| N336
+  N259 -->|2x| N335
+  N259 -->|13x| N300
+  N261 -->|2x| N337
+  N261 -->|3x| N335
+  N265 -->|2x| N336
+  N265 -->|2x| N335
+  N262 -->|2x| N337
+  N262 -->|3x| N335
+  N282 -->|2x| N335
+  N282 -->|9x| N300
+  N283 -->|2x| N337
   N283 -->|2x| N335
-  N283 -->|2x| N333
+  N284 -->|2x| N337
   N284 -->|2x| N335
-  N284 -->|2x| N333
+  N285 -->|2x| N337
   N285 -->|2x| N335
-  N285 -->|2x| N333
+  N286 -->|2x| N337
   N286 -->|2x| N335
-  N286 -->|2x| N333
-  N287 -->|2x| N333
-  N287 -->|21x| N298
-  N341 -->|5x| N225
-  N341 --> N334
-  N341 --> N333
-  N341 --> N336
-  N341 -->|4x| N298
-  N341 --> N337
-  N263 --> N341
-  N342 -->|6x| N225
-  N342 --> N334
-  N342 --> N333
-  N342 -->|6x| N298
-  N264 --> N342
+  N287 -->|2x| N335
+  N287 -->|21x| N300
+  N343 -->|5x| N225
+  N343 --> N336
+  N343 --> N335
+  N343 --> N338
+  N343 -->|4x| N300
+  N343 --> N339
+  N263 --> N343
+  N344 -->|6x| N225
+  N344 --> N336
+  N344 --> N335
+  N344 -->|6x| N300
+  N264 --> N344
   N266 -->|2x| N255
-  N266 -->|2x| N334
-  N266 -->|2x| N333
-  N266 --> N344
-  N266 -->|5x| N298
-  N267 -->|2x| N334
-  N267 -->|2x| N333
-  N267 --> N344
-  N267 -->|22x| N298
-  N268 -->|2x| N334
-  N268 -->|2x| N333
-  N268 -->|19x| N298
-  N270 -->|2x| N333
-  N299 -->|2x| N239
-  N299 -->|2x| N242
-  N299 -->|2x| N250
-  N299 -->|2x| N240
-  N299 -->|2x| N243
-  N273 -->|2x| N334
-  N273 -->|2x| N333
-  N273 -->|58x| N299
-  N273 --> N344
-  N273 -->|2x| N341
+  N266 -->|2x| N336
+  N266 -->|2x| N335
+  N266 --> N346
+  N266 -->|5x| N300
+  N267 -->|2x| N336
+  N267 -->|2x| N335
+  N267 --> N346
+  N267 -->|22x| N300
+  N268 -->|2x| N336
+  N268 -->|2x| N335
+  N268 -->|19x| N300
+  N270 -->|2x| N335
+  N301 -->|2x| N239
+  N301 -->|2x| N242
+  N301 -->|2x| N250
+  N301 -->|2x| N240
+  N301 -->|2x| N243
+  N273 -->|2x| N336
+  N273 -->|2x| N335
+  N273 -->|58x| N301
+  N273 --> N346
   N273 -->|2x| N343
-  N273 --> N342
+  N273 -->|2x| N345
+  N273 --> N344
   N280 --> N225
+  N292 -->|2x| N337
   N292 -->|2x| N335
-  N292 -->|2x| N333
+  N295 -->|2x| N337
+  N295 -->|2x| N335
+  N293 -->|2x| N337
   N293 -->|2x| N335
-  N293 -->|2x| N333
-  N289 -->|2x| N334
-  N289 -->|2x| N333
-  N351 -->|2x| N319
-  N352 -->|2x| N345
-  N352 --> N347
-  N325 -->|5x| N346
-  N325 --> N352
-  N325 -->|7x| N345
-  N325 --> N351
-  N326 -->|14x| N345
-  N326 --> N348
-  N326 --> N350
-  N326 --> N318
-  N326 --> N351
-  N328 -->|5x| N346
+  N294 -->|2x| N336
+  N294 -->|2x| N335
+  N294 --> N338
+  N289 -->|2x| N336
+  N289 -->|2x| N335
+  N353 -->|2x| N321
+  N354 -->|2x| N347
+  N354 --> N349
+  N327 -->|5x| N348
+  N327 --> N354
+  N327 -->|7x| N347
+  N327 --> N353
+  N328 -->|14x| N347
+  N328 --> N350
   N328 --> N352
-  N328 -->|10x| N345
-  N328 -->|2x| N349
-  N353 -->|5x| N346
-  N353 -->|13x| N345
-  N353 -->|2x| N308
-  N310 -->|2x| N345
-  N310 --> N353
-  N356 -->|2x| N355
-  N357 -->|2x| N355
-  N310 -->|7x| N358
-  N310 -->|7x| N359
-  N359 -->|3x| N360
-  N310 --> N361
-  N364 -->|4x| N362
-  N365 --> N364
-  N366 --> N365
-  N366 --> N362
-  N367 --> N365
-  N367 --> N362
-  N349 --> N365
-  N349 -->|3x| N362
-  N349 -->|2x| N369
-  N349 -->|2x| N363
-  N371 -->|10x| N372
-  N371 -->|4x| N370
-  N374 --> N366
-  N374 --> N367
-  N374 -->|4x| N317
-  N374 -->|8x| N362
-  N374 -->|2x| N349
-  N374 -->|2x| N368
-  N374 --> N365
-  N376 --> N366
-  N376 --> N367
-  N376 --> N365
-  N376 -->|3x| N317
-  N376 -->|7x| N362
+  N328 --> N320
+  N328 --> N353
+  N330 -->|5x| N348
+  N330 --> N354
+  N330 -->|10x| N347
+  N330 -->|2x| N351
+  N355 -->|5x| N348
+  N355 -->|13x| N347
+  N355 -->|2x| N310
+  N312 -->|2x| N347
+  N312 --> N355
+  N358 -->|2x| N357
+  N359 -->|2x| N357
+  N312 -->|7x| N360
+  N312 -->|7x| N361
+  N361 -->|3x| N362
+  N312 --> N363
+  N366 -->|4x| N364
+  N367 --> N366
+  N368 --> N367
+  N368 --> N364
+  N369 --> N367
+  N369 --> N364
+  N351 --> N367
+  N351 -->|3x| N364
+  N351 -->|2x| N371
+  N351 -->|2x| N365
+  N373 -->|10x| N374
+  N373 -->|4x| N372
+  N376 --> N368
   N376 --> N369
-  N376 --> N363
-  N376 -->|2x| N368
-  N378 -->|6x| N374
-  N379 --> N366
-  N379 --> N367
-  N379 -->|3x| N317
-  N379 -->|2x| N308
-  N379 --> N349
-  N379 --> N365
-  N381 -->|3x| N317
-  N381 -->|2x| N308
-  N383 --> N366
-  N383 --> N367
-  N383 --> N365
-  N383 -->|5x| N317
-  N383 -->|4x| N308
-  N383 --> N349
-  N385 -->|5x| N317
-  N385 -->|4x| N308
-  N310 --> N373
-  N310 --> N371
-  N310 -->|5x| N376
-  N310 -->|6x| N378
-  N310 -->|4x| N374
-  N310 -->|6x| N379
-  N310 -->|11x| N387
-  N310 --> N381
-  N310 -->|4x| N383
-  N310 --> N385
-  N310 -->|3x| N390
-  N310 -->|8x| N391
-  N298 -->|5x| N392
-  N228 -->|2x| N393
-  N231 --> N393
-  N233 -->|2x| N393
-  N235 -->|3x| N393
-  N237 -->|2x| N393
-  N239 -->|2x| N393
-  N241 -->|2x| N393
-  N242 -->|2x| N393
-  N244 -->|2x| N393
-  N245 --> N393
-  N246 --> N393
-  N247 --> N393
-  N248 -->|4x| N393
-  N248 --> N333
-  N248 -->|3x| N298
-  N258 -->|4x| N393
+  N376 -->|4x| N319
+  N376 -->|8x| N364
+  N376 -->|2x| N351
+  N376 -->|2x| N370
+  N376 --> N367
+  N378 --> N368
+  N378 --> N369
+  N378 --> N367
+  N378 -->|3x| N319
+  N378 -->|7x| N364
+  N378 --> N371
+  N378 --> N365
+  N378 -->|2x| N370
+  N380 -->|6x| N376
+  N381 --> N368
+  N381 --> N369
+  N381 -->|3x| N319
+  N381 -->|2x| N310
+  N381 --> N351
+  N381 --> N367
+  N383 -->|3x| N319
+  N383 -->|2x| N310
+  N385 --> N368
+  N385 --> N369
+  N385 --> N367
+  N385 -->|5x| N319
+  N385 -->|4x| N310
+  N385 --> N351
+  N387 -->|5x| N319
+  N387 -->|4x| N310
+  N312 --> N375
+  N312 --> N373
+  N312 -->|5x| N378
+  N312 -->|6x| N380
+  N312 -->|4x| N376
+  N312 -->|6x| N381
+  N312 -->|11x| N389
+  N312 --> N383
+  N312 -->|4x| N385
+  N312 --> N387
+  N312 -->|3x| N392
+  N312 -->|8x| N393
+  N300 -->|5x| N394
+  N228 -->|2x| N395
+  N231 --> N395
+  N233 -->|2x| N395
+  N235 -->|3x| N395
+  N237 -->|2x| N395
+  N239 -->|2x| N395
+  N241 -->|2x| N395
+  N242 -->|2x| N395
+  N244 -->|2x| N395
+  N245 --> N395
+  N246 --> N395
+  N247 --> N395
+  N248 -->|4x| N395
+  N248 --> N335
+  N248 -->|3x| N300
+  N258 -->|4x| N395
   N258 --> N248
-  N249 -->|5x| N393
-  N250 -->|3x| N393
-  N301 -->|3x| N393
-  N251 -->|2x| N393
-  N251 -->|3x| N298
-  N252 --> N393
-  N254 -->|3x| N393
-  N253 -->|3x| N393
-  N255 -->|3x| N393
-  N256 -->|4x| N393
-  N256 -->|6x| N298
-  N257 -->|16x| N393
-  N259 -->|4x| N393
-  N260 -->|2x| N393
-  N261 -->|3x| N393
-  N265 -->|3x| N393
-  N262 -->|5x| N393
-  N263 -->|5x| N393
-  N263 --> N334
-  N263 --> N333
-  N266 -->|5x| N393
-  N267 -->|10x| N393
-  N268 -->|6x| N393
-  N282 -->|4x| N393
-  N283 -->|4x| N393
-  N284 -->|3x| N393
-  N285 -->|4x| N393
-  N286 -->|6x| N393
-  N287 -->|4x| N393
-  N288 --> N394
-  N264 -->|5x| N393
-  N264 --> N334
-  N264 --> N333
-  N270 -->|5x| N393
-  N273 -->|2x| N393
-  N274 --> N394
-  N277 --> N394
-  N280 --> N394
-  N275 --> N394
-  N276 --> N394
-  N281 --> N394
-  N292 -->|6x| N393
-  N293 -->|3x| N393
-  N289 -->|5x| N393
-  N290 --> N394
-  N291 --> N394
-  N248 -->|?| N395
-  N258 -->|?| N395
-  N250 -->|?| N395
-  N251 -->|?| N395
-  N259 -->|?| N395
-  N265 -->|?| N395
-  N263 -->|?| N395
-  N266 -->|?| N395
-  N267 -->|?| N395
-  N268 -->|?| N395
-  N288 -->|?| N393
-  N264 -->|?| N395
-  N273 -->|?| N395
-  N274 -->|?| N393
-  N277 -->|?| N393
-  N280 -->|?| N393
-  N275 -->|?| N393
-  N276 -->|?| N393
-  N281 -->|?| N393
-  N289 -->|?| N395
-  N290 -->|?| N393
-  N291 -->|?| N393
-  N402 --> N401
-  N404 --> N401
-  N310 --> N404
-  N310 -->|2x| N402
-  N310 -->|16x| N408
-  N325 -->|19x| N322
-  N325 -->|2x| N412
-  N325 --> N409
-  N325 --> N410
-  N325 --> N411
-  N325 --> N413
-  N415 --> N412
-  N415 -->|16x| N322
-  N415 -->|2x| N409
-  N415 -->|7x| N414
-  N415 --> N411
-  N415 --> N413
-  N415 --> N410
-  N416 -->|16x| N322
-  N416 --> N412
+  N249 -->|5x| N395
+  N250 -->|3x| N395
+  N303 -->|3x| N395
+  N251 -->|2x| N395
+  N251 -->|3x| N300
+  N252 --> N395
+  N254 -->|3x| N395
+  N253 -->|3x| N395
+  N255 -->|3x| N395
+  N256 -->|4x| N395
+  N256 -->|6x| N300
+  N257 -->|16x| N395
+  N259 -->|4x| N395
+  N260 -->|2x| N395
+  N261 -->|3x| N395
+  N265 -->|3x| N395
+  N262 -->|5x| N395
+  N263 -->|5x| N395
+  N263 --> N336
+  N263 --> N335
+  N266 -->|5x| N395
+  N267 -->|10x| N395
+  N268 -->|6x| N395
+  N282 -->|4x| N395
+  N283 -->|4x| N395
+  N284 -->|3x| N395
+  N285 -->|4x| N395
+  N286 -->|6x| N395
+  N287 -->|4x| N395
+  N288 --> N396
+  N264 -->|5x| N395
+  N264 --> N336
+  N264 --> N335
+  N270 -->|5x| N395
+  N273 -->|2x| N395
+  N274 --> N396
+  N277 --> N396
+  N280 --> N396
+  N275 --> N396
+  N276 --> N396
+  N281 --> N396
+  N292 -->|6x| N395
+  N293 -->|3x| N395
+  N294 -->|6x| N395
+  N295 -->|3x| N395
+  N289 -->|5x| N395
+  N290 --> N396
+  N291 --> N396
+  N248 -->|?| N397
+  N258 -->|?| N397
+  N250 -->|?| N397
+  N251 -->|?| N397
+  N259 -->|?| N397
+  N265 -->|?| N397
+  N263 -->|?| N397
+  N266 -->|?| N397
+  N267 -->|?| N397
+  N268 -->|?| N397
+  N288 -->|?| N395
+  N264 -->|?| N397
+  N273 -->|?| N397
+  N274 -->|?| N395
+  N277 -->|?| N395
+  N280 -->|?| N395
+  N275 -->|?| N395
+  N276 -->|?| N395
+  N281 -->|?| N395
+  N294 -->|?| N397
+  N289 -->|?| N397
+  N290 -->|?| N395
+  N291 -->|?| N395
+  N404 --> N403
+  N406 --> N403
+  N312 --> N406
+  N312 -->|2x| N404
+  N312 -->|16x| N410
+  N327 -->|19x| N324
+  N327 -->|2x| N414
+  N327 --> N411
+  N327 --> N412
+  N327 --> N413
+  N327 --> N415
+  N417 --> N414
+  N417 -->|16x| N324
+  N417 -->|2x| N411
+  N417 -->|7x| N416
+  N417 --> N413
+  N417 --> N415
   N417 --> N412
-  N417 -->|14x| N322
-  N310 --> N415
-  N310 --> N416
-  N310 --> N417
-  N419 -->|6x| N390
-  N421 -->|2x| N309
-  N422 --> N309
-  N423 --> N421
-  N423 --> N422
-  N423 --> N309
-  N426 -->|5x| N419
-  N426 --> N390
-  N426 --> N425
-  N426 -->|4x| N421
-  N426 -->|4x| N422
-  N426 -->|4x| N309
-  N426 -->|2x| N424
-  N426 --> N423
-  N426 --> N420
-  N427 -->|2x| N419
-  N427 -->|2x| N390
-  N427 --> N425
-  N427 -->|3x| N421
-  N427 -->|2x| N422
-  N427 -->|6x| N309
-  N427 -->|2x| N424
-  N427 --> N420
-  N310 -->|5x| N426
-  N310 -->|3x| N427
-  N428 -->|4x| N309
-  N429 -->|2x| N309
-  N429 --> N420
-  N430 -->|2x| N309
-  N431 -->|2x| N390
-  N431 -->|4x| N309
-  N310 -->|12x| N419
-  N310 -->|16x| N428
-  N310 -->|8x| N430
-  N310 -->|13x| N429
-  N310 --> N420
-  N310 -->|7x| N431
-  N228 -->|35x| N432
-  N249 -->|2x| N298
-  N250 --> N298
-  N433 -->|2x| N225
-  N433 --> N235
-  N434 -->|6x| N225
-  N434 --> N298
-  N253 --> N298
-  N254 -->|2x| N298
-  N255 --> N298
-  N258 --> N298
-  N259 --> N435
-  N269 -->|14x| N298
+  N418 -->|16x| N324
+  N418 --> N414
+  N419 --> N414
+  N419 -->|14x| N324
+  N312 --> N417
+  N312 --> N418
+  N312 --> N419
+  N421 -->|6x| N392
+  N423 -->|2x| N311
+  N424 --> N311
+  N425 --> N423
+  N425 --> N424
+  N425 --> N311
+  N428 -->|5x| N421
+  N428 --> N392
+  N428 --> N427
+  N428 -->|4x| N423
+  N428 -->|4x| N424
+  N428 -->|4x| N311
+  N428 -->|2x| N426
+  N428 --> N425
+  N428 --> N422
+  N429 -->|2x| N421
+  N429 -->|2x| N392
+  N429 --> N427
+  N429 -->|3x| N423
+  N429 -->|2x| N424
+  N429 -->|6x| N311
+  N429 -->|2x| N426
+  N429 --> N422
+  N312 -->|5x| N428
+  N312 -->|3x| N429
+  N430 -->|4x| N311
+  N431 -->|2x| N311
+  N431 --> N422
+  N432 -->|2x| N311
+  N433 -->|2x| N392
+  N433 -->|4x| N311
+  N312 -->|12x| N421
+  N312 -->|16x| N430
+  N312 -->|8x| N432
+  N312 -->|13x| N431
+  N312 --> N422
+  N312 -->|7x| N433
+  N228 -->|36x| N434
+  N249 -->|2x| N300
+  N250 --> N300
+  N435 -->|2x| N225
+  N435 --> N235
+  N436 -->|6x| N225
+  N436 --> N300
+  N253 --> N300
+  N254 -->|2x| N300
+  N255 --> N300
+  N258 --> N300
+  N259 --> N437
+  N269 -->|14x| N300
   N269 -->|7x| N225
   N225 -->|52x| N269
   N279 --> N244
-  N261 -->|2x| N298
-  N265 --> N298
-  N262 --> N298
-  N268 --> N436
-  N268 --> N435
-  N281 --> N436
-  N281 --> N298
-  N283 -->|2x| N298
-  N284 -->|2x| N298
-  N286 -->|3x| N298
-  N292 -->|2x| N298
-  N293 -->|2x| N298
-  N289 -->|2x| N298
-  N438 -->|17x| N437
-  N310 -->|2x| N440
-  N310 -->|2x| N439
-  N310 --> N441
-  N310 -->|3x| N442
-  N310 -->|20x| N444
-  N310 -->|2x| N443
-  N310 -->|5x| N424
-  N310 -->|2x| N445
-  N449 -->|4x| N448
-  N450 --> N448
-  N454 -->|3x| N452
-  N457 -->|24x| N452
-  N473 -->|3x| N452
-  N474 -->|4x| N452
-  N457 -->|2x| N474
-  N477 -->|3x| N452
-  N457 -->|2x| N477
-  N479 --> N480
-  N481 -->|8x| N478
-  N482 --> N478
-  N485 -->|7x| N478
-  N490 -->|4x| N452
-  N494 -->|5x| N452
-  N504 -->|?98x| N505
-  N508 -->|3x| N507
-  N508 --> N506
-  N506 -->|24x| N508
-  N511 --> N510
-  N509 -->|?2x| N510
-  N509 -->|11x| N511
-  N515 --> N514
-  N513 -->|?2x| N514
-  N513 -->|9x| N515
-  N516 -->|?11x| N517
-  N520 -->|3x| N519
-  N518 -->|21x| N520
+  N261 -->|2x| N300
+  N265 --> N300
+  N262 --> N300
+  N268 --> N438
+  N268 --> N437
+  N281 --> N438
+  N281 --> N300
+  N283 -->|2x| N300
+  N284 -->|2x| N300
+  N286 -->|3x| N300
+  N292 -->|2x| N300
+  N295 -->|2x| N300
+  N293 -->|2x| N300
+  N289 -->|2x| N300
+  N440 -->|17x| N439
+  N312 -->|2x| N442
+  N312 -->|2x| N441
+  N312 --> N443
+  N312 -->|3x| N444
+  N312 -->|20x| N446
+  N312 -->|2x| N445
+  N312 -->|5x| N426
+  N312 -->|2x| N447
+  N451 -->|4x| N450
+  N452 --> N450
+  N456 -->|3x| N454
+  N459 -->|24x| N454
+  N475 -->|3x| N454
+  N476 -->|4x| N454
+  N459 -->|2x| N476
+  N479 -->|3x| N454
+  N459 -->|2x| N479
+  N481 --> N482
+  N483 -->|8x| N480
+  N484 --> N480
+  N487 -->|7x| N480
+  N492 -->|4x| N454
+  N496 -->|5x| N454
+  N506 -->|?102x| N507
+  N510 -->|3x| N509
+  N510 --> N508
+  N508 -->|24x| N510
+  N513 --> N512
+  N511 -->|?2x| N512
+  N511 -->|11x| N513
+  N517 --> N516
+  N515 -->|?2x| N516
+  N515 -->|9x| N517
+  N518 -->|?11x| N519
+  N522 -->|3x| N521
+  N520 -->|21x| N522
   N11 -->|16x| N19
   N11 -->|?2x| N135
   N11 -->|?6x| N7
@@ -1658,7 +1672,7 @@ flowchart LR
   N205 --> N211
   N209 --> N199
   N209 --> N198
-  N210 -->|?| N504
+  N210 -->|?| N506
   N210 -->|3x| N199
   N210 --> N198
   N210 --> N197
@@ -1672,294 +1686,298 @@ flowchart LR
   N223 -->|?4x| N22
   N223 -->|?| N36
   N223 -->|?| N134
-  N225 --> N294
-  N228 --> N294
-  N271 -->|2x| N329
-  N272 -->|5x| N329
-  N273 -->|10x| N329
-  N278 -->|3x| N329
-  N290 -->|3x| N329
-  N225 -->|21x| N300
-  N249 -->|4x| N300
-  N251 -->|3x| N300
-  N302 -->|3x| N300
-  N254 -->|4x| N300
-  N255 -->|3x| N300
-  N256 -->|4x| N300
-  N257 -->|8x| N300
-  N261 -->|4x| N300
-  N282 -->|3x| N300
-  N283 -->|3x| N300
-  N284 -->|3x| N300
-  N285 -->|3x| N300
-  N286 -->|3x| N300
-  N287 -->|4x| N300
-  N292 -->|3x| N300
-  N293 -->|3x| N300
-  N289 -->|3x| N300
-  N225 -->|6x| N295
-  N235 --> N295
-  N242 --> N295
-  N304 --> N295
-  N270 -->|6x| N329
-  N291 --> N329
-  N310 -->|?5x| N228
-  N310 -->|?9x| N230
-  N310 -->|?17x| N239
-  N310 -->|?11x| N245
-  N310 -->|?10x| N233
-  N310 -->|?| N263
-  N310 -->|?4x| N257
-  N310 -->|?11x| N244
-  N310 -->|?10x| N232
-  N310 -->|?10x| N240
-  N310 -->|?| N234
-  N310 -->|?7x| N229
-  N310 -->|?5x| N267
-  N310 -->|?| N256
-  N326 -->|19x| N315
-  N326 --> N317
-  N327 -->|4x| N315
-  N321 --> N295
-  N323 -->|4x| N295
-  N324 --> N295
-  N326 -->|2x| N313
-  N326 -->|5x| N311
-  N327 --> N313
-  N327 -->|2x| N311
-  N328 --> N295
-  N329 -->|?| N230
-  N330 -->|?| N240
-  N330 -->|?| N243
-  N330 -->|?| N239
-  N330 -->|?| N242
-  N330 -->|?| N250
-  N329 -->|?| N233
-  N329 -->|?2x| N234
-  N329 -->|?2x| N283
-  N329 -->|?2x| N289
-  N329 -->|?4x| N251
-  N329 -->|?| N263
-  N329 -->|?| N257
-  N329 -->|?2x| N261
-  N329 -->|?2x| N248
-  N329 -->|?| N273
-  N329 -->|?| N258
-  N329 -->|?| N262
-  N329 -->|?| N284
-  N329 -->|?| N259
-  N338 --> N300
-  N250 -->|2x| N300
-  N253 -->|2x| N300
-  N265 -->|2x| N300
-  N262 -->|2x| N300
-  N341 --> N300
-  N342 --> N300
-  N266 -->|2x| N300
-  N267 -->|6x| N300
-  N235 -->|5x| N332
-  N242 --> N332
-  N345 -->|?| N228
-  N345 -->|?2x| N230
-  N345 -->|?| N231
-  N326 -->|2x| N314
-  N391 -->|4x| N438
-  N310 -->|28x| N438
-  N310 -->|20x| N437
-  N228 --> N298
-  N248 --> N300
-  N263 -->|2x| N300
-  N264 -->|2x| N300
-  N273 --> N300
-  N235 -->|2x| N400
-  N237 --> N400
-  N242 --> N400
-  N246 --> N400
-  N247 -->|2x| N400
-  N249 -->|2x| N400
-  N250 -->|2x| N400
-  N339 -->|3x| N400
-  N254 -->|2x| N400
-  N302 -->|2x| N400
-  N253 --> N400
-  N255 -->|2x| N400
-  N256 -->|2x| N400
-  N257 -->|12x| N400
-  N259 --> N400
-  N261 -->|2x| N400
-  N265 --> N400
-  N262 --> N400
-  N263 --> N400
-  N266 --> N400
-  N267 -->|10x| N400
-  N268 --> N400
-  N282 -->|3x| N400
-  N283 -->|2x| N400
-  N284 -->|2x| N400
-  N286 -->|2x| N400
-  N287 -->|2x| N400
-  N264 --> N400
-  N273 --> N400
-  N292 -->|2x| N400
-  N293 -->|2x| N400
-  N289 --> N400
-  N310 -->|14x| N406
-  N310 -->|24x| N405
-  N402 --> N400
-  N310 -->|3x| N400
-  N310 --> N313
-  N310 -->|10x| N315
-  N310 -->|?3x| N231
-  N310 -->|?| N227
-  N310 -->|?| N226
-  N310 -->|3x| N311
-  N310 -->|?| N235
-  N310 -->|?| N237
-  N310 -->|?2x| N242
-  N310 -->|?| N247
-  N310 -->|?2x| N252
-  N310 -->|3x| N407
-  N310 -->|?| N250
-  N310 -->|?| N251
-  N310 -->|?| N246
-  N310 -->|?2x| N236
-  N310 -->|?| N238
-  N310 -->|?2x| N243
-  N325 -->|10x| N406
-  N415 -->|12x| N315
-  N416 -->|4x| N406
-  N417 -->|11x| N315
-  N409 -->|2x| N400
-  N410 -->|2x| N400
-  N411 -->|2x| N400
-  N413 --> N400
-  N325 -->|6x| N400
-  N325 --> N405
-  N325 -->|3x| N407
-  N415 --> N313
-  N415 -->|4x| N311
-  N415 -->|2x| N314
-  N415 -->|5x| N400
-  N415 -->|3x| N407
-  N415 --> N405
-  N416 -->|5x| N407
-  N416 -->|5x| N400
-  N416 -->|2x| N405
-  N417 --> N313
-  N417 -->|3x| N311
-  N417 -->|7x| N400
-  N417 -->|2x| N407
-  N310 --> N418
-  N418 -->|?2x| N228
-  N418 -->|?2x| N230
-  N298 -->|16x| N438
-  N298 -->|2x| N437
-  N225 -->|?4x| N438
-  N225 -->|2x| N437
-  N228 -->|5x| N438
-  N229 -->|13x| N438
-  N231 --> N438
-  N233 -->|2x| N438
-  N233 -->|5x| N437
-  N235 -->|2x| N438
-  N237 --> N438
-  N244 --> N437
-  N245 --> N437
-  N259 --> N437
-  N273 --> N438
+  N225 --> N296
+  N228 --> N296
+  N271 -->|2x| N331
+  N272 -->|5x| N331
+  N273 -->|10x| N331
+  N278 -->|3x| N331
+  N290 -->|3x| N331
+  N225 -->|21x| N302
+  N249 -->|4x| N302
+  N251 -->|3x| N302
+  N304 -->|3x| N302
+  N254 -->|4x| N302
+  N255 -->|3x| N302
+  N256 -->|4x| N302
+  N257 -->|8x| N302
+  N261 -->|4x| N302
+  N282 -->|3x| N302
+  N283 -->|3x| N302
+  N284 -->|3x| N302
+  N285 -->|3x| N302
+  N286 -->|3x| N302
+  N287 -->|4x| N302
+  N292 -->|3x| N302
+  N295 -->|3x| N302
+  N293 -->|3x| N302
+  N294 -->|4x| N302
+  N289 -->|3x| N302
+  N225 -->|6x| N297
+  N235 --> N297
+  N242 --> N297
+  N306 --> N297
+  N270 -->|6x| N331
+  N291 --> N331
+  N312 -->|?5x| N228
+  N312 -->|?9x| N230
+  N312 -->|?17x| N239
+  N312 -->|?11x| N245
+  N312 -->|?10x| N233
+  N312 -->|?| N263
+  N312 -->|?4x| N257
+  N312 -->|?11x| N244
+  N312 -->|?10x| N232
+  N312 -->|?10x| N240
+  N312 -->|?| N234
+  N312 -->|?7x| N229
+  N312 -->|?5x| N267
+  N312 -->|?| N256
+  N328 -->|19x| N317
+  N328 --> N319
+  N329 -->|4x| N317
+  N323 --> N297
+  N325 -->|4x| N297
+  N326 --> N297
+  N328 -->|2x| N315
+  N328 -->|5x| N313
+  N329 --> N315
+  N329 -->|2x| N313
+  N330 --> N297
+  N331 -->|?| N230
+  N332 -->|?| N240
+  N332 -->|?| N243
+  N332 -->|?| N239
+  N332 -->|?| N242
+  N332 -->|?| N250
+  N331 -->|?| N233
+  N331 -->|?2x| N234
+  N331 -->|?2x| N283
+  N331 -->|?2x| N289
+  N331 -->|?4x| N251
+  N331 -->|?| N263
+  N331 -->|?| N257
+  N331 -->|?2x| N261
+  N331 -->|?2x| N248
+  N331 -->|?| N273
+  N331 -->|?| N258
+  N331 -->|?| N262
+  N331 -->|?| N284
+  N331 -->|?| N259
+  N340 --> N302
+  N250 -->|2x| N302
+  N253 -->|2x| N302
+  N265 -->|2x| N302
+  N262 -->|2x| N302
+  N343 --> N302
+  N344 --> N302
+  N266 -->|2x| N302
+  N267 -->|6x| N302
+  N235 -->|5x| N334
+  N242 --> N334
+  N347 -->|?| N228
+  N347 -->|?2x| N230
+  N347 -->|?| N231
+  N328 -->|2x| N316
+  N393 -->|4x| N440
+  N312 -->|28x| N440
+  N312 -->|20x| N439
+  N228 --> N300
+  N248 --> N302
+  N263 -->|2x| N302
+  N264 -->|2x| N302
+  N273 --> N302
+  N235 -->|2x| N402
+  N237 --> N402
+  N242 --> N402
+  N246 --> N402
+  N247 -->|2x| N402
+  N249 -->|2x| N402
+  N250 -->|2x| N402
+  N341 -->|3x| N402
+  N254 -->|2x| N402
+  N304 -->|2x| N402
+  N253 --> N402
+  N255 -->|2x| N402
+  N256 -->|2x| N402
+  N257 -->|12x| N402
+  N259 --> N402
+  N261 -->|2x| N402
+  N265 --> N402
+  N262 --> N402
+  N263 --> N402
+  N266 --> N402
+  N267 -->|10x| N402
+  N268 --> N402
+  N282 -->|3x| N402
+  N283 -->|2x| N402
+  N284 -->|2x| N402
+  N286 -->|2x| N402
+  N287 -->|2x| N402
+  N264 --> N402
+  N273 --> N402
+  N292 -->|2x| N402
+  N293 -->|2x| N402
+  N294 --> N402
+  N295 -->|2x| N402
+  N289 --> N402
+  N312 -->|14x| N408
+  N312 -->|24x| N407
+  N404 --> N402
+  N312 -->|3x| N402
+  N312 --> N315
+  N312 -->|10x| N317
+  N312 -->|?3x| N231
+  N312 -->|?| N227
+  N312 -->|?| N226
+  N312 -->|3x| N313
+  N312 -->|?| N235
+  N312 -->|?| N237
+  N312 -->|?2x| N242
+  N312 -->|?| N247
+  N312 -->|?2x| N252
+  N312 -->|3x| N409
+  N312 -->|?| N250
+  N312 -->|?| N251
+  N312 -->|?| N246
+  N312 -->|?2x| N236
+  N312 -->|?| N238
+  N312 -->|?2x| N243
+  N327 -->|10x| N408
+  N417 -->|12x| N317
+  N418 -->|4x| N408
+  N419 -->|11x| N317
+  N411 -->|2x| N402
+  N412 -->|2x| N402
+  N413 -->|2x| N402
+  N415 --> N402
+  N327 -->|6x| N402
+  N327 --> N407
+  N327 -->|3x| N409
+  N417 --> N315
+  N417 -->|4x| N313
+  N417 -->|2x| N316
+  N417 -->|5x| N402
+  N417 -->|3x| N409
+  N417 --> N407
+  N418 -->|5x| N409
+  N418 -->|5x| N402
+  N418 -->|2x| N407
+  N419 --> N315
+  N419 -->|3x| N313
+  N419 -->|7x| N402
+  N419 -->|2x| N409
+  N312 --> N420
+  N420 -->|?2x| N228
+  N420 -->|?2x| N230
+  N300 -->|16x| N440
+  N300 -->|2x| N439
+  N225 -->|?4x| N440
+  N225 -->|2x| N439
+  N228 -->|5x| N440
+  N229 -->|13x| N440
+  N231 --> N440
+  N233 -->|2x| N440
+  N233 -->|5x| N439
+  N235 -->|2x| N440
+  N237 --> N440
+  N244 --> N439
+  N245 --> N439
+  N259 --> N439
+  N273 --> N440
   N279 -->|?6x| N269
-  N279 --> N438
+  N279 --> N440
   N281 -->|?4x| N269
-  N281 --> N438
-  N448 -->|?| N449
-  N448 -->|?| N482
-  N448 -->|?| N459
-  N448 -->|?| N450
-  N448 -->|?| N483
-  N448 -->|?| N495
-  N454 -->|?| N453
-  N452 -->|?| N453
-  N459 -->|6x| N448
-  N452 -->|?2x| N449
-  N452 -->|?2x| N482
-  N452 -->|?2x| N459
-  N452 -->|2x| N448
-  N452 -->|?| N460
-  N452 -->|3x| N465
-  N457 -->|2x| N465
-  N461 --> N452
-  N462 -->|12x| N448
-  N462 -->|2x| N452
-  N474 -->|?| N473
-  N462 -->|?| N482
-  N481 -->|?| N452
-  N482 -->|2x| N448
-  N483 -->|3x| N448
-  N483 -->|?2x| N482
-  N478 -->|?2x| N449
-  N478 -->|?2x| N482
-  N478 -->|?2x| N459
-  N478 -->|?| N450
-  N478 -->|?| N483
-  N478 -->|?| N495
-  N478 --> N448
-  N481 -->|?| N479
-  N467 -->|?| N481
-  N487 -->|2x| N492
-  N447 -->|2x| N452
-  N452 -->|?| N457
-  N457 -->|?2x| N488
-  N489 -->|?| N487
-  N489 -->|?| N502
-  N452 -->|?| N450
-  N452 -->|?| N483
-  N452 -->|?| N495
-  N407 -->|?| N476
-  N467 -->|?4x| N457
-  N456 --> N452
-  N500 -->|2x| N496
-  N502 -->|2x| N492
-  N504 -->|430x| N7
-  N504 -->|?15x| N26
-  N504 -->|?15x| N45
-  N504 -->|7x| N1
-  N504 -->|2x| N0
-  N506 -->|2x| N107
-  N506 --> N19
-  N506 -->|4x| N7
-  N506 -->|8x| N108
-  N509 --> N19
-  N509 --> N122
-  N509 -->|5x| N7
-  N509 -->|6x| N123
-  N512 -->|2x| N7
-  N512 --> N22
-  N512 --> N11
-  N513 -->|2x| N140
-  N513 --> N19
-  N513 -->|4x| N7
-  N513 -->|11x| N141
-  N516 -->|51x| N7
-  N517 -->|2x| N7
-  N516 -->|?3x| N26
-  N516 -->|?3x| N45
-  N516 --> N1
-  N518 -->|2x| N7
-  N518 -->|9x| N166
-  N518 --> N19
-  N518 -->|13x| N168
-  N518 -->|3x| N70
-  N518 -->|2x| N175
-  N518 -->|?5x| N28
-  N518 -->|?5x| N108
-  N518 -->|?5x| N123
-  N518 -->|?5x| N141
-  N518 --> N156
-  N518 -->|2x| N49
-  N518 --> N59
-  N518 --> N97
-  N518 -->|5x| N185
-  N518 -->|2x| N84
+  N281 --> N440
+  N450 -->|?| N451
+  N450 -->|?| N484
+  N450 -->|?| N461
+  N450 -->|?| N452
+  N450 -->|?| N485
+  N450 -->|?| N497
+  N456 -->|?| N455
+  N454 -->|?| N455
+  N461 -->|6x| N450
+  N454 -->|?2x| N451
+  N454 -->|?2x| N484
+  N454 -->|?2x| N461
+  N454 -->|2x| N450
+  N454 -->|?| N462
+  N454 -->|3x| N467
+  N459 -->|2x| N467
+  N463 --> N454
+  N464 -->|12x| N450
+  N464 -->|2x| N454
+  N476 -->|?| N475
+  N464 -->|?| N484
+  N483 -->|?| N454
+  N484 -->|2x| N450
+  N485 -->|3x| N450
+  N485 -->|?2x| N484
+  N480 -->|?2x| N451
+  N480 -->|?2x| N484
+  N480 -->|?2x| N461
+  N480 -->|?| N452
+  N480 -->|?| N485
+  N480 -->|?| N497
+  N480 --> N450
+  N483 -->|?| N481
+  N469 -->|?| N483
+  N489 -->|2x| N494
+  N449 -->|2x| N454
+  N454 -->|?| N459
+  N459 -->|?2x| N490
+  N491 -->|?| N489
+  N491 -->|?| N504
+  N454 -->|?| N452
+  N454 -->|?| N485
+  N454 -->|?| N497
+  N409 -->|?| N478
+  N469 -->|?4x| N459
+  N458 --> N454
+  N502 -->|2x| N498
+  N504 -->|2x| N494
+  N506 -->|444x| N7
+  N506 -->|?16x| N26
+  N506 -->|?16x| N45
+  N506 -->|8x| N1
+  N506 -->|2x| N0
+  N508 -->|2x| N107
+  N508 --> N19
+  N508 -->|4x| N7
+  N508 -->|8x| N108
+  N511 --> N19
+  N511 --> N122
+  N511 -->|5x| N7
+  N511 -->|6x| N123
+  N514 -->|2x| N7
+  N514 --> N22
+  N514 --> N11
+  N515 -->|2x| N140
+  N515 --> N19
+  N515 -->|4x| N7
+  N515 -->|11x| N141
+  N518 -->|51x| N7
+  N519 -->|2x| N7
+  N518 -->|?3x| N26
+  N518 -->|?3x| N45
+  N518 --> N1
+  N520 -->|2x| N7
+  N520 -->|9x| N166
+  N520 --> N19
+  N520 -->|13x| N168
+  N520 -->|3x| N70
+  N520 -->|2x| N175
+  N520 -->|?5x| N28
+  N520 -->|?5x| N108
+  N520 -->|?5x| N123
+  N520 -->|?5x| N141
+  N520 --> N156
+  N520 -->|2x| N49
+  N520 --> N59
+  N520 --> N97
+  N520 -->|5x| N185
+  N520 -->|2x| N84
   N7 -->|?ffi 5x| N226
   N7 -->|?ffi 5x| N227
   N7 -->|?ffi 5x| N228
@@ -2024,108 +2042,112 @@ flowchart LR
   N7 -->|?ffi 5x| N290
   N7 -->|?ffi 5x| N291
   N7 -->|?ffi 10x| N292
-  N7 -->|?ffi 5x| N293
-  N521 -->|entry 3x| N12
-  N521 -->|entry 3x| N21
-  N521 -->|entry| N23
-  N521 -->|entry 3x| N32
-  N521 -->|entry 9x| N42
-  N521 -->|entry 4x| N48
-  N521 -->|entry 3x| N54
-  N521 -->|entry 5x| N56
-  N521 -->|entry 2x| N63
-  N521 -->|entry 6x| N69
-  N521 -->|entry 8x| N79
-  N521 -->|entry 4x| N83
-  N521 -->|entry 6x| N92
-  N521 -->|entry 2x| N96
-  N521 -->|entry 2x| N101
-  N521 -->|entry 5x| N106
-  N521 -->|entry| N116
-  N521 -->|entry 4x| N121
-  N521 -->|entry 3x| N129
-  N521 -->|entry| N138
-  N521 -->|entry 2x| N142
-  N521 -->|entry| N148
-  N521 -->|entry 5x| N154
-  N521 -->|entry 3x| N160
-  N521 -->|entry 7x| N165
-  N521 -->|entry| N171
-  N521 -->|entry 2x| N174
-  N521 -->|entry| N179
-  N521 -->|entry 7x| N182
-  N521 -->|entry| N190
-  N521 -->|entry 5x| N194
-  N521 -->|entry 3x| N201
-  N521 -->|entry 9x| N205
-  N521 -->|entry 5x| N208
-  N521 -->|entry 3x| N211
-  N521 -->|entry 7x| N216
-  N521 -->|entry| N218
-  N521 -->|entry 5x| N222
-  N522 -->|entry 7x| N223
-  N523 -->|entry 22x| N295
-  N523 -->|entry 18x| N331
-  N524 -->|entry 23x| N332
-  N523 -->|entry| N356
-  N523 -->|entry| N357
-  N524 -->|entry| N356
-  N524 -->|entry| N357
-  N525 -->|entry| N375
-  N525 -->|entry| N377
-  N525 -->|entry| N380
-  N525 -->|entry| N382
-  N525 -->|entry| N384
-  N525 -->|entry| N386
-  N526 -->|entry 38x| N310
-  N525 -->|entry| N396
-  N525 -->|entry| N397
-  N525 -->|entry| N398
-  N525 -->|entry| N399
-  N525 -->|entry 48x| N400
-  N521 -->|entry 4x| N503
-  N521 -->|entry 24x| N504
-  N521 -->|entry 2x| N506
-  N521 -->|entry| N509
-  N521 -->|entry| N512
-  N521 -->|entry| N513
-  N521 -->|entry 3x| N516
-  N521 -->|entry 8x| N518
-  N225 -->|?dispatch 16x| N295
-  N225 -->|?dispatch| N331
-  N249 -->|?dispatch 2x| N331
-  N302 -->|?dispatch 2x| N331
-  N254 -->|?dispatch 2x| N331
-  N255 -->|?dispatch 2x| N331
-  N256 -->|?dispatch 2x| N331
-  N257 -->|?dispatch 8x| N331
-  N261 -->|?dispatch 2x| N331
-  N262 -->|?dispatch| N295
-  N282 -->|?dispatch 6x| N331
-  N283 -->|?dispatch 4x| N331
-  N284 -->|?dispatch 4x| N331
-  N285 -->|?dispatch 4x| N331
-  N286 -->|?dispatch 4x| N331
-  N287 -->|?dispatch 4x| N331
-  N292 -->|?dispatch 4x| N331
-  N293 -->|?dispatch 4x| N331
-  N289 -->|?dispatch 2x| N331
-  N337 -->|?dispatch 2x| N332
-  N338 -->|?dispatch| N332
-  N249 -->|?dispatch 2x| N332
-  N250 -->|?dispatch 2x| N332
-  N339 -->|?dispatch 2x| N332
-  N254 -->|?dispatch| N332
-  N253 -->|?dispatch| N332
-  N255 -->|?dispatch| N332
-  N257 -->|?dispatch 7x| N332
-  N259 -->|?dispatch| N332
-  N261 -->|?dispatch| N332
-  N265 -->|?dispatch| N332
-  N262 -->|?dispatch| N332
-  N342 -->|?dispatch| N332
-  N266 -->|?dispatch| N332
-  N267 -->|?dispatch 4x| N332
-  N268 -->|?dispatch 2x| N332
-  N358 -->|?dispatch 2x| N356
-  N359 -->|?dispatch 2x| N357
+  N7 -->|?ffi 5x| N295
+  N7 -->|?ffi 10x| N293
+  N7 -->|?ffi 5x| N294
+  N523 -->|entry 3x| N12
+  N523 -->|entry 3x| N21
+  N523 -->|entry| N23
+  N523 -->|entry 3x| N32
+  N523 -->|entry 9x| N42
+  N523 -->|entry 4x| N48
+  N523 -->|entry 3x| N54
+  N523 -->|entry 5x| N56
+  N523 -->|entry 2x| N63
+  N523 -->|entry 6x| N69
+  N523 -->|entry 8x| N79
+  N523 -->|entry 4x| N83
+  N523 -->|entry 6x| N92
+  N523 -->|entry 2x| N96
+  N523 -->|entry 2x| N101
+  N523 -->|entry 5x| N106
+  N523 -->|entry| N116
+  N523 -->|entry 4x| N121
+  N523 -->|entry 3x| N129
+  N523 -->|entry| N138
+  N523 -->|entry 2x| N142
+  N523 -->|entry| N148
+  N523 -->|entry 5x| N154
+  N523 -->|entry 3x| N160
+  N523 -->|entry 7x| N165
+  N523 -->|entry| N171
+  N523 -->|entry 2x| N174
+  N523 -->|entry| N179
+  N523 -->|entry 7x| N182
+  N523 -->|entry| N190
+  N523 -->|entry 5x| N194
+  N523 -->|entry 3x| N201
+  N523 -->|entry 9x| N205
+  N523 -->|entry 5x| N208
+  N523 -->|entry 3x| N211
+  N523 -->|entry 7x| N216
+  N523 -->|entry| N218
+  N523 -->|entry 5x| N222
+  N524 -->|entry 7x| N223
+  N525 -->|entry 22x| N297
+  N525 -->|entry 20x| N333
+  N526 -->|entry 23x| N334
+  N525 -->|entry| N358
+  N525 -->|entry| N359
+  N526 -->|entry| N358
+  N526 -->|entry| N359
+  N527 -->|entry| N377
+  N527 -->|entry| N379
+  N527 -->|entry| N382
+  N527 -->|entry| N384
+  N527 -->|entry| N386
+  N527 -->|entry| N388
+  N528 -->|entry 39x| N312
+  N527 -->|entry| N398
+  N527 -->|entry| N399
+  N527 -->|entry| N400
+  N527 -->|entry| N401
+  N527 -->|entry 49x| N402
+  N523 -->|entry 4x| N505
+  N523 -->|entry 25x| N506
+  N523 -->|entry 2x| N508
+  N523 -->|entry| N511
+  N523 -->|entry| N514
+  N523 -->|entry| N515
+  N523 -->|entry 3x| N518
+  N523 -->|entry 8x| N520
+  N225 -->|?dispatch 16x| N297
+  N225 -->|?dispatch| N333
+  N249 -->|?dispatch 2x| N333
+  N304 -->|?dispatch 2x| N333
+  N254 -->|?dispatch 2x| N333
+  N255 -->|?dispatch 2x| N333
+  N256 -->|?dispatch 2x| N333
+  N257 -->|?dispatch 8x| N333
+  N261 -->|?dispatch 2x| N333
+  N262 -->|?dispatch| N297
+  N282 -->|?dispatch 6x| N333
+  N283 -->|?dispatch 4x| N333
+  N284 -->|?dispatch 4x| N333
+  N285 -->|?dispatch 4x| N333
+  N286 -->|?dispatch 4x| N333
+  N287 -->|?dispatch 4x| N333
+  N292 -->|?dispatch 4x| N333
+  N295 -->|?dispatch 4x| N333
+  N293 -->|?dispatch 4x| N333
+  N294 -->|?dispatch 2x| N333
+  N289 -->|?dispatch 2x| N333
+  N339 -->|?dispatch 2x| N334
+  N340 -->|?dispatch| N334
+  N249 -->|?dispatch 2x| N334
+  N250 -->|?dispatch 2x| N334
+  N341 -->|?dispatch 2x| N334
+  N254 -->|?dispatch| N334
+  N253 -->|?dispatch| N334
+  N255 -->|?dispatch| N334
+  N257 -->|?dispatch 7x| N334
+  N259 -->|?dispatch| N334
+  N261 -->|?dispatch| N334
+  N265 -->|?dispatch| N334
+  N262 -->|?dispatch| N334
+  N344 -->|?dispatch| N334
+  N266 -->|?dispatch| N334
+  N267 -->|?dispatch 4x| N334
+  N268 -->|?dispatch 2x| N334
+  N360 -->|?dispatch 2x| N358
+  N361 -->|?dispatch 2x| N359
