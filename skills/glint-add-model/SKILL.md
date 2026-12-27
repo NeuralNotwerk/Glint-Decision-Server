@@ -59,6 +59,10 @@ as complete.
 - **Supported means:** a calibrated build of that format, served by that backend, bit-exact where
   the format has an exact check, run on the card, and compared with float32 over the whole
   evaluation set with the figures recorded.
+- **The CPU backend runs every format, with no exception.** It is the reference every device
+  kernel is judged against, so it needs a kernel for each format however slow: NVFP4 included,
+  weights and activations. A format is not added to any device backend before the CPU has it. On
+  the CPU a missing cell is never a hardware limit; it is unfinished work.
 - **The only cells that may be anything else** are the ones `docs/builds-matrix.md` records as
   impossible or untestable for the hardware itself, not for the model: a format the hardware has no
   way to run even decoded, and hardware nobody here has (NVFP4's native path needs an NVIDIA
