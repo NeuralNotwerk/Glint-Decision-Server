@@ -55,7 +55,7 @@ SUPPORT = {
     "cuda": ("NVIDIA Ada (RTX 4090), CUDA", "cuda", [("native", PROVEN), ("widened to int8", WAITS), ("native", PROVEN), ("native", COARSE), ("native FP8, scales folded in", COARSE),
              ("to native FP8", COARSE), ("to float16", PROVEN)]),
     "cuda-blackwell": ("NVIDIA Blackwell (RTX 50), CUDA", "cuda-blackwell", [("native", UNTESTED), ("widened to int8", UNTESTED), ("no instruction: two int8 products", UNTESTED),
-                       ("native", UNTESTED), ("native", UNTESTED), ("native", UNTESTED), ("**native**", "**native, untested by us**")]),
+                       ("native", UNTESTED), ("native; ours folds the scales into FP8", UNTESTED), ("native; ours goes to native FP8", UNTESTED), ("**native**", "**native, untested by us**")]),
     "vulkan": ("Vulkan (Xe2, RDNA4, Ada)", "vulkan", [("native", PROVEN), ("widened to int8", WAITS), ("no driver has it: as int8", WAITS), ("native on RDNA4 and Ada; Xe2: to float16", WAITS),
                ("native FP8, or to float16", WAITS), ("native FP8, or to float16", WAITS), ("to float16", WAITS)]),
     "metal": ("Apple M4, Metal", "metal", [("shader arithmetic", "proven on tiny models"), ("shader arithmetic", "proven on tiny models"), ("widened to int8", "written, never run on a Mac")]

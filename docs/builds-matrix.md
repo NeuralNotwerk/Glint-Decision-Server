@@ -71,11 +71,23 @@ FP8 activations are native nowhere; that pair (`nvfp4-fp8`) runs decoded on the 
 |---|---|---|
 | GeForce RTX 50 (sm_120), DGX Spark (sm_121) | `mma.sync ... mxf4nvf4.block_scale` | **written from the documentation, compiles with toolkit 13.2, NEVER RUN: needs a Blackwell tester** (`docs/testing-nvfp4-blackwell.md`) |
 | Data-centre Blackwell (sm_100) | has the product as `tcgen05.mma`, another kind of kernel, not written; decoded | compiles, never run |
-| RTX 4090 and older, from sm_80 | decoded in registers to float16, exactly | compiles, waits for a card session |
+| RTX 4090 and older, from sm_80 | decoded in registers to float16, exactly | runs: laya's 148 products right on an RTX 4090 |
 | CPU | decoded to float32; the reference | runs |
 
 cuBLASLt of toolkit 13.2 has no NVFP4 product in its header, so the instruction is the way in. The backend asks the code that
 runs on the card whether it holds the native kernel; `nvfp4=decode` forces the other path, so that a tester can compare them.
+
+### Is there an "NVFP8"?
+
+None that we could find defined. NVIDIA's documents have two 8-bit block-scaled forms, and both use powers of two on Blackwell:
+
+- **MXFP8**: E4M3 elements, an E8M0 scale per 32. This is what the hardware takes: the instruction manual lists the scale type
+  UE8M0, and no other, for 8-bit elements (PTX ISA, tables 68 and 69; UE4M3 scales go with E2M1 elements only).
+- **FP8 blockwise scaling** in Transformer Engine: E4M3 elements with a float32 scale per 128. On Blackwell those scales can
+  only be powers of two, and the recipe is "emulated with MXFP8" (Transformer Engine, "FP8 Blockwise Scaling").
+
+So Glint's `mxfp8` is the 8-bit format to give a Blackwell card, beside plain `fp8`. Glint's CUDA kernel folds the MXFP8 and MXFP4
+scales into E4M3 bytes and multiplies those; the block-scaled 8-bit instruction (`mxf8f6f4`) is not used.
 
 ### Does the R9700 have MXFP4 hardware?
 
@@ -113,8 +125,8 @@ does. Nothing is approximated at load.
 ### Apple Silicon: what Metal offers, and what the backend has
 
 The Metal backend (`kernels/metal`) runs 8-bit weights, and 4-bit weights with 8-bit activations. It has been tested on one M4 with
-tiny random models only; no real model has run on it. It has no small-float products: what follows about those is from documents
-and other people's measurements, except the decode rates in `kernels/metal/README.md`, measured on that M4 in Low Power Mode.
+tiny random models only; no real model has run on it. Its small-float products are written and have never run on a Mac. What follows
+is from documents and other people's measurements, except the decode rates in `kernels/metal/README.md`, measured on that M4 in Low Power Mode.
 
 - **The M4 GPU has no matrix unit.** Apple's "neural accelerators" in the GPU came with the A19 and M5. On an M4 Max, Metal's
   `matmul2d` runs as ordinary shader arithmetic, and the 8-bit float version reaches 0.94 of the fp16 rate. So on an M4 every
@@ -132,14 +144,12 @@ and other people's measurements, except the decode rates in `kernels/metal/READM
   are below float16 and below int8, so they save memory on an M4 and cost speed.
 - **M5** is said to accelerate `matmul2d`. For which of these types is not established here.
 
-| Build | What the Metal backend has or would need on an M4 |
+| Build | What the Metal backend has on an M4 |
 |---|---|
-| w8a8, w8a8e | Written: exact int32 sums, checked when the device opens. No real model run yet. |
-| mixed int4/int8, w4a4 | 4-bit weights are written (same rate as 8-bit, half the memory). 4-bit activations have no product of their own; `a4=1` widens them to bytes, for tests. |
-| fp8 | Bytes held as they are, decoded to fp16 in the kernel, float32 sums. |
-| mxfp4, mxfp4+fp8 | The fp8 kernel: this format folds into E4M3 bytes at upload. Or packed codes decoded in the kernel, for memory. |
-| mxfp8 | fp16 weights from the upload, exact, at twice the memory of fp8. |
-| nvfp4 | The same for the weights; 4-bit float activations are not written. |
+| w8a8, w8a8e | Exact int32 sums, checked when the device opens. No real model run yet. |
+| w4a8 | Packed 4-bit weights as an operand: the 8-bit rate, half the memory. |
+| mixed int4/int8, w4a4 | 4-bit activations have no product of their own and are widened to bytes. |
+| fp8, mxfp8, mxfp4, nvfp4 | Never run. Weights stay packed, are decoded to fp16 in the kernel, float32 sums; on macOS 27 the FP8 and MX types themselves. |
 
 Memory bandwidth will limit such a machine before the products do, so the smaller files are the ones to try first. That is an
 expectation, not a measurement.
@@ -301,7 +311,7 @@ Evaluated on 175 held-out real requests, 545 answers. Differences of a cell are 
 | w4a4 | not built | not built | not built | not built | not built (kernel untested by us) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a Mac) |
 | **fp8** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0222 / 0.104 / 0.210, 25 changed; 140 tokens/s | **outside limits** (Arc Pro B70); 0.0228 / 0.117 / 0.349, 28 changed; 18,332 tokens/s | **outside limits** (Radeon AI PRO R9700); 0.0222 / 0.110 / 0.144, 31 changed; 36,062 tokens/s | **outside limits** (RTX 4090); 0.0220 / 0.102 / 0.137, 25 changed; 24,442 tokens/s; products up to 3% of their size off the reference, open | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet |
 | mxfp8 | not built | not built | not built | not built (kernel runs; products outside our tolerance, open) | not built (kernel untested by us) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a Mac) |
-| **mxfp4** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0524 / 0.268 / 0.868, 55 changed; 124 tokens/s | **outside limits** (Arc Pro B70); 0.0529 / 0.265 / 0.883, 54 changed; 18,802 tokens/s | **outside limits** (Radeon AI PRO R9700); 0.0536 / 0.251 / 0.843, 50 changed; 35,480 tokens/s | **outside limits** (RTX 4090); 0.0534 / 0.246 / 0.881, 52 changed; 25,579 tokens/s; products up to 3% of their size off the reference, open | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet |
+| **mxfp4** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0524 / 0.268 / 0.868, 55 changed; 124 tokens/s | **outside limits** (Arc Pro B70); 0.0529 / 0.265 / 0.883, 54 changed; 18,802 tokens/s | **outside limits** (Radeon AI PRO R9700); 0.0536 / 0.251 / 0.843, 50 changed; 35,480 tokens/s | **outside limits** (RTX 4090); 0.0534 / 0.246 / 0.881, 52 changed; 25,579 tokens/s; products up to 3% of their size off the reference, open | native; ours goes to native FP8, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet |
 | mxfp4 + fp8 | not built | not built | not built | not built (kernel runs; products outside our tolerance, open) | not built (kernel untested by us) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a Mac) |
 | **nvfp4, weights and activations (native on NVIDIA Blackwell only)** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0655 / 0.301 / 0.468, 74 changed; 95 tokens/s | built, not run here | built, not run here | **outside limits** (RTX 4090); 0.0616 / 0.258 / 0.506, 76 changed; 20,182 tokens/s | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet |
 
