@@ -34,3 +34,23 @@ def open_release(release):
             out.append({"ids": ids, "ends": [len(ids) - 1]})
         return out, seen
     return encode
+
+
+def answerer(release):
+    os.environ.update({"DQ_BUNDLE": release, "DQ_CONTROLS": "release"})
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "d3"))
+    import dq
+    rt = dq.runtime(); d3 = rt.D3.from_pretrained(release, device="cpu", batch_size=1)
+    assert d3.fast is None
+    d3.backbone.float().eval()
+
+    def answer(request, images, videos):
+        d3.load_videos = lambda v, strict=False: v
+        import numpy as np
+        clips = []
+        for frames, fps in videos:
+            at = rt.video_sample_indices(len(frames), fps); clips.append(rt._video([np.asarray(frames[i].convert("RGB")) for i in at], at, fps, len(frames)))
+        q = d3.prepare(request.get("state"), request["questions"], images, clips)
+        if q.errors: raise ValueError(str(q.errors))
+        return d3.respond(q, *d3.run(q))
+    return answer

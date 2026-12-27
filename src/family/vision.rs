@@ -120,7 +120,7 @@ fn uint(v: &Value, what: &str) -> Result<usize> {
     }
 }
 
-fn levels(p: &Value, what: &str) -> Result<[[f32; 256]; 3]> {
+pub(crate) fn levels(p: &Value, what: &str) -> Result<[[f32; 256]; 3]> {
     for key in ["do_resize", "do_rescale", "do_normalize", "do_convert_rgb"] {
         if p[key].as_bool() != Some(true) {
             bail!("{what}.{key} is not true: this processor is not the one gds reproduces");
@@ -166,7 +166,7 @@ fn normalised_apart(rescale: f64, mean: f32, std: f32) -> [[f32; 256]; 3] {
 }
 
 /// Python's `round`: halves to the even neighbour.
-fn py_round(x: f64) -> f64 {
+pub(crate) fn py_round(x: f64) -> f64 {
     x.round_ties_even()
 }
 

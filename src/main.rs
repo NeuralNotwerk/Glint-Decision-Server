@@ -323,10 +323,16 @@ fn run() -> Result<bool> {
         }
         Command::Tower { release, family, vision, backend, backend_dir, backend_opt, requests, expect, tolerance, out } => {
             let dev = open(&backend, backend_dir.as_ref(), &backend_opt)?;
-            let sight = glint::family::qwen35::media::Sight::open(&dev, &vision)?;
             let mut text = family::find(&family)?.text(&Source { manifest: None, release: &release.release, vision: None, audio: None }, release.max_tokens)?;
             text.media(release.media.limits());
-            glint::check::vision(text.as_ref(), &|p| sight.values(p, None), &requests, &expect, out.as_deref(), tolerance)
+            let see: Box<dyn Fn(&glint::family::Prepared) -> Result<Option<(usize, usize, Vec<f32>)>>> = if family == "lfm2" {
+                let tower = glint::family::lfm2::tower::Tower::open(&dev, &vision)?;
+                Box::new(move |p| tower.features(p.visuals.iter().flat_map(|v| &v.frames), None).and_then(|f| Ok(Some((f.rows, f.cols, f.read(0, f.rows)?)))))
+            } else {
+                let sight = glint::family::qwen35::media::Sight::open(&dev, &vision)?;
+                Box::new(move |p| sight.values(p, None))
+            };
+            glint::check::vision(text.as_ref(), &*see, &requests, &expect, out.as_deref(), tolerance)
         }
         Command::Media { release, family, requests, expect, expect_pixels, lossy_levels, mel_tolerance } => {
             let mut text = family::find(&family)?.text(&Source { manifest: None, release: &release.release, vision: None, audio: None }, release.max_tokens)?;

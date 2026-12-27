@@ -45,3 +45,29 @@ def open_release(release):
             ids += it["ids"][c:]; group += [k + 1] * (len(it["ids"]) - c); end.append(len(ids) - 1)
         return [{"ids": ids, "state": c, "group": group, "ends": [end[s + k - 1] for _, _, s, k in index]}], seen
     return encode
+
+
+def answerer(release, vision):
+    """`VisionReader.score` with the text model in float32 in the image-text model, as `VisionReader.__init__` puts it there."""
+    encode = open_release(release)
+    import dq, torch
+    from decider.systemone import combine_isolated
+    from safetensors.torch import load_file
+    from transformers import AutoConfig, AutoModelForImageTextToText
+    dec = dq.Decider(); cfg = AutoConfig.from_pretrained(os.path.join(release, "vision"))
+    with torch.device("meta"): vlm = AutoModelForImageTextToText.from_config(cfg, dtype=torch.float32)
+    vlm.model.language_model = dec.model; vlm.lm_head = None
+    tower = type(vlm.model.visual)._from_config(cfg.vision_config, dtype=torch.float32)
+    tower.load_state_dict({k.split("visual.", 1)[1]: v.float() for k, v in load_file(vision).items()}, strict=True); vlm.model.visual = tower; vlm.eval()
+    pad = dec.tok.convert_tokens_to_ids("<|image_pad|>")
+
+    def answer(request, images, videos):
+        (seq,), seen = encode(request, images, videos)
+        rqs, index, items, _, T = dq.prepare(dec.tok, request, dec.serve); p = []; n = seq["state"]
+        for k, (it, t) in enumerate(zip(items, T)):
+            ids = torch.tensor([seq["ids"][:n] + [i for i, g in zip(seq["ids"], seq["group"]) if g == k + 1]])
+            h = vlm.model(input_ids=ids, attention_mask=torch.ones_like(ids), mm_token_type_ids=(ids == pad).long(), use_cache=False, **seen).last_hidden_state[0, -1]
+            p.append(((dec.head[:it["nopts"][0]] @ h) / t).softmax(-1).tolist())
+        probs = [combine_isolated([p[s + j][1] for j in range(k)])[0] if kind == "iso" else p[s] for _, kind, s, k in index]
+        return {"answers": {m["id"]: dq.gds_answer(m, q) for m, q in zip(dq.meta_of(rqs), probs)}, "usage": {"input_tokens": len(seq["ids"]), "output_tokens": 0}}
+    return answer

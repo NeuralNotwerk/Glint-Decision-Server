@@ -20,7 +20,7 @@ pub mod sound;
 
 use crate::contract::Refusal;
 pub use resample::Rgb;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
 /// What a server takes, set by its options.
@@ -79,6 +79,34 @@ pub struct Video {
 
 fn invalid<T>(msg: impl Into<String>) -> Result<T, Refusal> {
     Err(Refusal::Invalid(msg.into()))
+}
+
+/// The media part of `GET /v1/capabilities` for a model that takes pictures (`most` a request, when its release says),
+/// and video if `video`.
+pub fn capabilities(l: &Limits, most: Option<usize>, video: bool) -> Value {
+    if let Err(why) = &l.pictures {
+        return json!({"served": false, "why": why});
+    }
+    let mut forms = vec!["data URL", "base64"];
+    if l.dir.is_some() {
+        forms.push("path under the media folder");
+    }
+    let mut out = json!({
+        "served": true, "kinds": ["image"], "forms": forms, "max_items": most.map_or(l.max_items, |n| n.min(l.max_items)),
+        "max_bytes": l.max_bytes, "max_pixels": l.max_pixels, "pictures": ["PNG", "JPEG"], "video": false, "audio": false,
+    });
+    if video {
+        out["kinds"] = json!(["image", "video"]);
+        out["max_frames"] = l.max_frames.into();
+        out["video"] = match &l.files {
+            Some(f) => json!({
+                "forms": ["frames with fps", "a video file"], "containers": ["MP4 / MOV", "WebM / Matroska"], "codecs": clip::CODECS,
+                "max_bytes": f.max_bytes, "max_seconds": f.max_seconds,
+            }),
+            None => json!({"forms": ["frames with fps"]}),
+        };
+    }
+    out
 }
 
 /// Standard base64 (RFC 4648), padded, no line breaks: what Python's

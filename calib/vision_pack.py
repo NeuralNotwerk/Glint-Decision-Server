@@ -4,11 +4,11 @@
 
 Every tensor of the vision tower and its projector in the release's `*.safetensors` is copied byte for byte in its
 own precision (bfloat16) under `vision.<the release's name>`. A release on the Qwen3.5 trunk has them under `visual.`;
-SenseNova-Decision's heads for boxes and time spans go with them.
+SenseNova-Decision's heads for boxes and time spans go with them. d1-3B's SigLIP2 and its projector are named as d1's.
 
   --tower   the folder the tower is taken from, for a release that uses its base model's and ships none.
   --for     the release the file is for, as the model file's manifest names it under `source`; by default RELEASE_DIR's
-            repository and revision. gds refuses a Qwen3.5 vision file for another release than its model's.
+            repository and revision. gds refuses a Qwen3.5 or a d1-3B vision file for another release than its model's.
 
 An omni checkpoint's audio encoder, audio projector and
 speech decoder are left out, by name: the audio input's are audio_pack.py's, the speech output's nobody's. A tensor of any other part stops the copy. Nothing is quantized and nothing is rounded: this is a copy.
@@ -87,6 +87,8 @@ def main(kind="vision", take=VISION, leave=LEFT_OUT):
                "tensors": len(names), "values": 0, "quantized": "nothing: every tensor is the release's own, byte for byte"}
     if qwen:
         section.update({"for": option("--for") or named(rel), "config": config["vision_config"], **{k: config[k] for k in ("image_token_id", "video_token_id")}})
+    arch = {} if qwen else json.load(open(os.path.join(rel, "config.json")))
+    if arch.get("model_type") == "lfm2_vl": section["for"] = option("--for") or named(rel)
     entries, blobs = {}, []  # (name, dtype, shape, source path, source base, source entry)
     if into:
         mhead, mbase = header(into)
@@ -98,7 +100,7 @@ def main(kind="vision", take=VISION, leave=LEFT_OUT):
         manifest[kind] = section
         if kind == "vision": manifest["vision_tower"] = "included, float, as released (see \"vision\")"
     else:
-        manifest = {"format": f"d1q-{kind}-1", **({} if qwen else {"family": "d1", "arch": json.load(open(os.path.join(rel, "config.json")))}), kind: section}
+        manifest = {"format": f"d1q-{kind}-1", **({} if qwen else {"family": "lfm2" if arch.get("model_type") == "lfm2_vl" else "d1", "arch": arch}), kind: section}
     for k in names:
         e = head[k]
         count = 1

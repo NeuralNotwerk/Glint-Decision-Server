@@ -18,7 +18,7 @@
 
 use crate::backend::*;
 use crate::d1q::SafeTensors;
-use crate::family::load::{buffer, float, raw};
+use crate::family::load::{buffer, float, on_host};
 use crate::family::Frame;
 use crate::model::Cancelled;
 use anyhow::{anyhow, bail, Context, Result};
@@ -116,16 +116,6 @@ pub struct Tower {
     fc1: Affine,
     fc2: Affine,
     attention_rows: usize,
-}
-
-/// A float tensor of the file as float32.
-fn on_host(st: &SafeTensors, name: &str) -> Result<Vec<f32>> {
-    let (code, b) = raw(st, name)?;
-    Ok(if code == DTYPE_F32 {
-        b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()
-    } else {
-        b.chunks_exact(2).map(|c| f32::from_bits((u16::from_le_bytes([c[0], c[1]]) as u32) << 16)).collect()
-    })
 }
 
 /// Where position `index` of `size` falls in the table: its two neighbours and their weights

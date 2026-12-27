@@ -21,7 +21,7 @@ use crate::family::{Frame, Kind, Prepared, Sequence, Source, Visual};
 use crate::media::decode::Look;
 use crate::media::{self, Limits};
 use anyhow::{anyhow, bail, Result};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 use std::sync::atomic::AtomicBool;
 
 pub const IMAGE: &str = "<|image_pad|>";
@@ -123,30 +123,7 @@ impl Reader {
 
     /// The media part of `GET /v1/capabilities`.
     pub fn capabilities(&self) -> Value {
-        let l = &self.limits;
-        if let Err(why) = &l.pictures {
-            return json!({"served": false, "why": why});
-        }
-        let mut forms = vec!["data URL", "base64"];
-        if l.dir.is_some() {
-            forms.push("path under the media folder");
-        }
-        let mut out = json!({
-            "served": true, "kinds": ["image"], "forms": forms, "max_items": self.pictures.map_or(l.max_items, |n| n.min(l.max_items)),
-            "max_bytes": l.max_bytes, "max_pixels": l.max_pixels, "pictures": ["PNG", "JPEG"], "video": false, "audio": false,
-        });
-        if self.video {
-            out["kinds"] = json!(["image", "video"]);
-            out["max_frames"] = l.max_frames.into();
-            out["video"] = match &l.files {
-                Some(f) => json!({
-                    "forms": ["frames with fps", "a video file"], "containers": ["MP4 / MOV", "WebM / Matroska"], "codecs": media::clip::CODECS,
-                    "max_bytes": f.max_bytes, "max_seconds": f.max_seconds,
-                }),
-                None => json!({"forms": ["frames with fps"]}),
-            };
-        }
-        out
+        media::capabilities(&self.limits, self.pictures, self.video)
     }
 }
 
@@ -176,19 +153,19 @@ pub struct Sight {
 }
 
 /// The section of a file's manifest that describes its tower, with the file's `vision_config` under `config`.
-fn described(st: &SafeTensors) -> Result<Value> {
+pub fn described(st: &SafeTensors) -> Result<Value> {
     let raw = st.metadata.get("manifest").ok_or_else(|| anyhow!("the file has no manifest"))?;
     let manifest: Value = serde_json::from_str(raw)?;
     Ok(manifest["vision"].clone())
 }
 
 /// Whether a file carries a vision section.
-fn has_section(st: &SafeTensors) -> bool {
+pub fn has_section(st: &SafeTensors) -> bool {
     st.entries.keys().any(|k| k.starts_with("vision."))
 }
 
 /// A vision file names the release it serves; any other model's is refused.
-fn same_release(section: &Value, src: &Source) -> Result<()> {
+pub fn same_release(section: &Value, src: &Source) -> Result<()> {
     let (Some(of), Some(model)) = (section["for"].as_str(), src.manifest.map(|m| m.source.as_str()).filter(|s| !s.is_empty())) else {
         bail!("the vision file does not say which release it is for, or the model file does not say which it is of: they cannot be told to belong together");
     };

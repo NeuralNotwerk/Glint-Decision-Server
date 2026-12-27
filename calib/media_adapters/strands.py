@@ -33,3 +33,19 @@ def open_release(release):
             out.append(one)
         return out, seen
     return encode
+
+
+def answerer(release, *_):
+    """The package's own `VisionEngine`, its bfloat16 base and adapter in float32."""
+    os.environ["DQ_BUNDLE"] = release
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "strands"))
+    import dq
+    from strands_decider import vision as V
+    from strands_decider.cpu_kernels import install
+    from strands_decider.schema import SystemOneRequest
+    install(); engine = V.load_vision_engine(release); engine.model.torso.float()
+
+    def answer(request, images, videos):
+        out = engine.evaluate(SystemOneRequest(**{**request, "images": [base64.b64encode(x.raw).decode() for x in images]})).model_dump()
+        return {"answers": out["answers"], "usage": {"input_tokens": out["usage"]["input_tokens"], "output_tokens": 0}}
+    return answer

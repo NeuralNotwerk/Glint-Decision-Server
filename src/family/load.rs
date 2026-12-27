@@ -65,6 +65,16 @@ pub fn raw<'a>(st: &'a SafeTensors, name: &str) -> Result<(u32, &'a [u8])> {
     Ok((code, st.bytes(name, &dtype)?.0))
 }
 
+/// A float tensor of the file as float32.
+pub fn on_host(st: &SafeTensors, name: &str) -> Result<Vec<f32>> {
+    let (code, b) = raw(st, name)?;
+    Ok(if code == DTYPE_F32 {
+        b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect()
+    } else {
+        b.chunks_exact(2).map(|c| f32::from_bits((u16::from_le_bytes([c[0], c[1]]) as u32) << 16)).collect()
+    })
+}
+
 /// A buffer of a media encoder: float32 where the backend has them. In float16
 /// buffers the features land 1e-3 to 9e-3 from the float model
 /// (docs/multimodal.md, section 9).
