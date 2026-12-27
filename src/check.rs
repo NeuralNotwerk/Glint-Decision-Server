@@ -756,12 +756,33 @@ pub fn media(text: &dyn Text, path: &Path, expect: &Path, expect_pixels: &Path, 
     Ok(bad == 0)
 }
 
+/// A `.safetensors` file of float32 matrices.
+fn write_tensors(path: &Path, tensors: &[(String, [usize; 2], Vec<f32>)]) -> Result<()> {
+    let (mut head, mut at) = (serde_json::Map::new(), 0usize);
+    for (name, shape, values) in tensors {
+        let end = at + values.len() * 4;
+        head.insert(name.clone(), serde_json::json!({"dtype": "F32", "shape": shape, "data_offsets": [at, end]}));
+        at = end;
+    }
+    let mut text = serde_json::to_vec(&head)?;
+    text.resize(text.len().next_multiple_of(8), b' ');
+    let mut f = std::io::BufWriter::new(std::fs::File::create(path).with_context(|| path.display().to_string())?);
+    f.write_all(&(text.len() as u64).to_le_bytes())?;
+    f.write_all(&text)?;
+    for v in tensors.iter().flat_map(|(_, _, values)| values) {
+        f.write_all(&v.to_le_bytes())?;
+    }
+    Ok(f.flush()?)
+}
+
 /// `gds vision`: the picture, video and audio features of each request's media against the
-/// release's float model (`calib/vision_ref.py`, `calib/audio_ref.py`), before any language layer.
+/// release's float model (`calib/vision_ref.py`), before any language layer.
 /// Per request: the relative error of the whole feature matrix
 /// (|ours - theirs| / |theirs|, Euclidean), the largest absolute difference
-/// and the lowest cosine of any one token's feature row.
-pub fn vision(engine: &Engine, path: &Path, expect: &Path, hold_rel: f64) -> Result<bool> {
+/// and the lowest cosine of any one token's feature row. `out` keeps ours under
+/// the reference's names, with each clip's mel frames (`calib/audio_encoder_ref.py` reads those).
+pub fn vision(engine: &Engine, path: &Path, expect: &Path, out: Option<&Path>, hold_rel: f64) -> Result<bool> {
+    let mut kept: Vec<(String, [usize; 2], Vec<f32>)> = Vec::new();
     let rows = read_jsonl(path)?;
     let reqs = requests_of(&rows);
     let tensors = SafeTensors::open(expect)?;
@@ -793,6 +814,16 @@ pub fn vision(engine: &Engine, path: &Path, expect: &Path, hold_rel: f64) -> Res
         }
         if at != n * cols {
             bail!("request {id}: {n} feature rows for {} placeholder tokens", at / cols);
+        }
+        if out.is_some() {
+            for (mine, name) in ours.iter().zip(["image_features", "video_features", "audio_features"]) {
+                if !mine.is_empty() {
+                    kept.push((format!("{id}.{name}"), [mine.len() / cols, cols], mine.clone()));
+                }
+            }
+            for (k, mel) in prep.visuals.iter().filter_map(|v| v.mel.as_ref()).enumerate() {
+                kept.push((format!("{id}.audio{k}.mel"), [mel.frames, mel.values.len() / mel.frames.max(1)], mel.values.clone()));
+            }
         }
         let (mut num, mut den, mut abs, mut cos) = (0f64, 0f64, 0f64, 1f64);
         let mut ok = true;
@@ -837,6 +868,9 @@ pub fn vision(engine: &Engine, path: &Path, expect: &Path, hold_rel: f64) -> Res
             eprintln!("  {id}: relative error {rel:.3e}, largest difference {abs:.3e}, lowest cosine {cos:.6}");
             bad += 1;
         }
+    }
+    if let Some(path) = out {
+        write_tensors(path, &kept)?;
     }
     println!("vision: {done} requests with media, {tokens} feature rows, {:.1} s in the encoders", seconds);
     println!(

@@ -181,12 +181,15 @@ enum Command {
         load: Load,
         #[arg(long)]
         requests: PathBuf,
-        /// Reference features (calib/vision_ref.py, calib/audio_ref.py): its .safetensors
+        /// Reference features (calib/vision_ref.py): its .safetensors
         #[arg(long)]
         expect: PathBuf,
         /// Largest relative error of a request's features
         #[arg(long, default_value_t = 1e-3)]
         tolerance: f64,
+        /// Write the features computed here, and each clip's mel frames, to this .safetensors
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// Compare each request's tokens, pixel tensors and mel frames with the release's own processor
     Media {
@@ -285,9 +288,9 @@ fn run() -> Result<bool> {
             text.media(release.media.limits());
             glint::check::tokens(text.as_ref(), &requests, expect.as_deref(), out.as_deref())
         }
-        Command::Vision { load: l, requests, expect, tolerance } => {
+        Command::Vision { load: l, requests, expect, tolerance, out } => {
             let engine = load(&l)?;
-            glint::check::vision(&engine, &requests, &expect, tolerance)
+            glint::check::vision(&engine, &requests, &expect, out.as_deref(), tolerance)
         }
         Command::Media { release, family, requests, expect, expect_pixels, lossy_levels, mel_tolerance } => {
             let mut text = family::find(&family)?.text(&Source { manifest: None, release: &release.release, vision: None, audio: None }, release.max_tokens)?;

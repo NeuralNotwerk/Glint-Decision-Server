@@ -238,6 +238,11 @@ with the vision weights loaded.
 - Other NVIDIA generations are unprobed. sm_90 and later need the 8-bit build (no 4-bit form) and
   would want TMA in place of `cp.async`.
 
+## Audio encoder (operation bits 19 and 20, flag bit 10)
+
+What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`): the kernels of `../glint_vision_gpu.h`, shared with HIP and described in its
+README. **Not run on a card**: compiled only; the kernels' arithmetic was run as plain C++ on the host, their dispatch was not.
+
 ## Encoder section (feature level 4)
 
 What the `laya` family needs (`docs/laya.md`): `glint_activate` (`../glint_vision_gpu.h`), the near mask (a window each way inside a

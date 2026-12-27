@@ -239,6 +239,16 @@ loaded.
 Not yet: the whole forward (with or without features); the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
 fp16 step on 0.006% of values (never more).
 
+## Audio encoder (operation bits 19 and 20, flag bit 10)
+
+What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`), in `../glint_vision_gpu.h`, shared with CUDA:
+`glint_conv2d_depthwise`, `glint_silu`, and `glint_conv_gate`, `glint_attention_prepare` and window-mask `glint_attention` on float32
+buffers. One thread a value, or a head vector; the attention streams its softmax over the window's keys in registers (heads of at
+most 256 values), which is meant for a window of 32 and not for a long one.
+
+**Not run on a card**: compiled only. The kernels' arithmetic was run as plain C++ on the host against double precision (within 2e-6);
+their dispatch was not.
+
 ## Encoder section (feature level 4)
 
 What the `laya` family needs (`docs/laya.md`): `glint_activate` (`../glint_vision_gpu.h`), the near mask (a window each way inside a

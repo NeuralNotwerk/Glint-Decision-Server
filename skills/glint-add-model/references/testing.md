@@ -106,6 +106,19 @@ float32 implementations may show on this file.
 - A calibrated model has margins a random one lacks. The control explains a fixture; it never
   excuses a real build that misses its holds.
 
+**An encoder is judged on identical input.** When a media encoder (`gds vision`) misses its hold,
+separate it from its feature extractor before looking for a fault: write what `gds` fed it
+(`gds vision --out`) and run the release's encoder on exactly that. For d1-Omni's audio the pure tones
+missed 1e-3 by a factor of eleven end to end and were within 5e-6 on the same frames: a logarithm shows the
+reference's own float32 noise in empty bands. Redo the reference's extractor in float64 to say so
+with a number, and judge the extractor only where its reference means something.
+
+**A device kernel without its card.** A Vulkan library runs on Mesa's llvmpipe, a software device,
+in a container with no card attached (`VK_ICD_FILENAMES=.../lvp_icd.json`, `--backend-opt cpu=1`): the
+conformance cases and even a real encoder. Plain CUDA-dialect kernels (one thread a value, no shared
+memory) run as C++ with `blockIdx`, `blockDim` and `threadIdx` as variables. Neither replaces the card: dispatch,
+half precision, limits and speed are proven there only.
+
 ## 7. Answers over the evaluation set
 
     gds check --backend <name> ... --model <file> --release <folder> \
