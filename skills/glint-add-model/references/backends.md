@@ -1,7 +1,7 @@
 # Developing on each architecture
 
 One C ABI, `kernels/glint_backend.h`, sits between the host and every backend. A backend is a
-shared library `libglint_<name>.so`. It reports what it has through `glint_get_features` (feature
+shared library `libglint_<name>.so` (`.dylib` on macOS). It reports what it has through `glint_get_features` (feature
 level, operation bits, block kinds, flags) and which (weight bits, activation bits) pairs it runs.
 `gds backend --backend <name> --backend-dir <dir>` prints that report.
 

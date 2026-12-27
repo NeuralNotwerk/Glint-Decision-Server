@@ -102,7 +102,7 @@ struct Load {
     model: Vec<PathBuf>,
     #[command(flatten)]
     release: Release,
-    /// Device backend: a name (libglint_<name>.so is looked up) or a path to the library
+    /// Device backend: a name (libglint_<name>.so is looked up, .dylib on macOS) or a path to the library
     #[arg(long, default_value = "cpu")]
     backend: String,
     /// Folder holding the backend libraries (else $GLINT_BACKEND_DIR, else beside the executable)

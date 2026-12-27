@@ -226,10 +226,16 @@ template <class P>
 void launch(glint_device* d, const Kernel& k, std::initializer_list<Bind> binds, const P& p, MTLSize grid, NSUInteger group, bool threads, std::initializer_list<NSUInteger> local = {}) {
     if (!grid.width || !grid.height || !grid.depth) return;
     id<MTLComputePipelineState> ps = pipeline(d, k.name, k.sel, k.tensor);
+    const NSUInteger room = ps.maxTotalThreadsPerThreadgroup;
+    if (threads) group = std::min(group, room);
+    else if (group > room) refuse("metal: kernel " + k.name + " needs threadgroups of " + std::to_string(group) + " threads, this GPU gives it " + std::to_string(room));
     if (!d->cb) {
         d->cb = [d->queue commandBuffer];
         d->enc = [d->cb computeCommandEncoder];
-        if (!d->enc) refuse("metal: no command encoder");
+        if (!d->enc) {
+            d->cb = nil; // or the next launch would encode into nothing and report success
+            refuse("metal: no command encoder");
+        }
     }
     [d->enc setComputePipelineState:ps];
     NSUInteger i = 0;
@@ -614,6 +620,7 @@ int glint_get_features(glint_device* dev, glint_features* f) {
 }
 
 int glint_sync(glint_device* dev) {
+    if (!dev) return fail(dev, "glint_sync: NULL argument");
     GUARD_BEGIN
     wait(dev);
     return 0;
@@ -640,6 +647,7 @@ int glint_weight_upload(glint_device* dev, uint32_t bits, const void* codes, uin
     if (!dev || !codes || !scale || !out) return fail(dev, "glint_weight_upload: NULL argument");
     if (bits != 8 && bits != 4) return fail(dev, "glint_weight_upload: bits must be 8 or 4");
     GUARD_BEGIN
+    need(rows * cols < (1ull << 32), "glint_weight_upload: more than 2^32 values"); // the shaders index in 32 bits
     std::unique_ptr<glint_weight> w(new glint_weight());
     w->rows = rows, w->cols = cols, w->bits = bits;
     w->packed = bits == 4 && dev->tensor && cols % 2 == 0;
@@ -704,6 +712,7 @@ int glint_codes_alloc(glint_device* dev, uint64_t rows, uint64_t cols, uint32_t 
     if (!dev || !out) return fail(dev, "glint_codes_alloc: NULL argument");
     if (bits != 8 && bits != 4) return fail(dev, "glint_codes_alloc: bits must be 8 or 4");
     GUARD_BEGIN
+    need(rows * cols < (1ull << 32), "glint_codes_alloc: more than 2^32 values");
     std::unique_ptr<glint_codes> c(new glint_codes());
     c->rows = rows, c->cols = cols, c->bits = bits;
     c->codes = take(dev, rows * cols);
@@ -824,6 +833,7 @@ int glint_gemm_i32(glint_device* dev, const glint_codes* a, const glint_weight* 
     if (!dev || !a || !w || !out) return fail(dev, "glint_gemm_i32: NULL argument");
     GUARD_BEGIN
     need(a->cols == w->cols, "glint_gemm_i32: activation width does not match the weight");
+    need(a->rows * w->rows < (1ull << 32), "glint_gemm_i32: more than 2^32 sums");
     Temps t(dev);
     id<MTLBuffer> sums = t.get(a->rows * w->rows * 4);
     gemm(dev, a, w, sums, true, false);
@@ -1044,7 +1054,8 @@ int glint_attention(glint_device* dev, const glint_buffer* qkv, const glint_buff
         n = q0 + nq - i0;
         if (narrow) n = std::min<uint64_t>(n, std::max<uint64_t>(256, (p.window + 31ull) / 32 * 32));
         auto [j0, j1] = keys(i0, i0 + n);
-        const uint64_t most = std::max<uint64_t>(1, dev->attn_bytes / (4 * H * (j1 - j0)));
+        // at most 2^31 scores whatever attn_mb says: the shaders index them in 32 bits
+        const uint64_t most = std::max<uint64_t>(1, std::min<uint64_t>(dev->attn_bytes, 8ull << 30) / (4 * H * (j1 - j0)));
         if (n > most) {
             n = most >= 32 ? most / 32 * 32 : most;
             std::tie(j0, j1) = keys(i0, i0 + n);
@@ -1511,6 +1522,7 @@ int glint_block_run(glint_device* dev, const glint_block* block, const glint_run
             for (uint64_t i = 1; one && i < T; ++i) one = ctx->group[i] == ctx->group[0];
             if (!one) throw std::runtime_error("glint_block_run: a full-attention block takes one chain (state_len == rows) with one group id for every row");
         }
+        need(!branch || ctx->state_len >= T || ctx->group, "glint_block_run: a branched sequence needs group ids for the rows after the state");
         glint_run_context chain{ctx->pos0, T, nullptr};
         const std::vector<int32_t> pos = branch_positions(branch ? ctx : &chain, T);
         must(dev, glint_attention_prepare_rope(dev, qkv, &c.shape, c.q_norm, c.k_norm, c.eps, c.rope_theta, c.rope_dim, pos.data()));

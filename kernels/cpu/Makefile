@@ -16,6 +16,9 @@
 
 ARCH     ?= native
 OUT      ?= ../../target/backends
+# set here, so that variables of these names in the environment do not reach the command line
+WARN     :=
+OMP_LIB  :=
 
 ifeq ($(shell uname -s),Darwin)
 EXT      := dylib

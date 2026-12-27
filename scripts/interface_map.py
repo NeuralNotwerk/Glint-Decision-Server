@@ -10,8 +10,8 @@ import re
 import sys
 
 root, out = sys.argv[1], sys.argv[2]
-BACKENDS = ["cpu", "sycl", "hip", "cuda", "vulkan"]
-SOURCES = (".cpp", ".cc", ".hip", ".cu", ".hpp", ".cuh", ".h")
+BACKENDS = ["cpu", "sycl", "hip", "cuda", "vulkan", "metal"]
+SOURCES = (".cpp", ".cc", ".mm", ".hip", ".cu", ".hpp", ".cuh", ".h")
 
 
 def read(path):

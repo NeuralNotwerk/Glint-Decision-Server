@@ -1,8 +1,9 @@
 # Glint Metal backend (Apple silicon GPUs)
 
 `libglint_metal.dylib` implements `../glint_backend.h` in full on the GPU of a Mac with Apple silicon: the stage, block and
-whole-forward levels, every operation and feature flag the CPU backend reports. Written and measured on an M4; it opens
-on M1 and later (untested there), and refuses other GPUs.
+whole-forward levels, every operation and feature flag the CPU backend reports (`glint_graph_load`, which no backend has,
+returns an error). Written and tested on one M4, with tiny random models only: **no real model has run on it**. It is meant to
+open on M1 and later (never tried) and refuses other GPUs.
 
 | File | What |
 |---|---|
@@ -173,5 +174,22 @@ Sources: [1] https://developer.apple.com/metal/Metal-Shading-Language-Specificat
 - The tanh GELU and the multi-axis rotary embedding (pictures on the Qwen3.5 trunks) pass their conformance case; no picture
   request of those families has run here.
 - Blocks and the graph run the stages in order, encoded together; there is no fused kernel.
-- `scripts/codemap.sh` and `scripts/interface_map.py` do not map this backend yet; `cgg` was not on the Mac.
 - The product tile (32 x 32, one simdgroup) was chosen on one shape on one chip.
+
+Open from a review on Linux, by reading (2026-12-27):
+
+- **Rebuild and repeat the tests above first.** The review changed `glint_metal.mm` without a Mac: a failed command encoder no
+  longer leaves an empty command buffer behind, threadgroups are held to what a pipeline allows, sizes past the shaders'
+  32-bit indices and a missing group list are refused, `glint_sync(NULL)` fails cleanly. Only type-checked, against stand-in
+  declarations of Apple's headers. The results above are from the code before these changes.
+- Uploads that are not copied (`adopt`) are mapped copy-on-write. Pages of a mapped model file that nobody has touched may still
+  be read from the file later, so rewriting the file in place under a running server could change the weights, which the ABI
+  does not allow for. Try it on the Mac; `copy=1` is safe. The mapping has also never held a file of several GB, nor a model
+  near `recommendedMaxWorkingSetSize`.
+- The check at open covers one shape (37 rows, 70 outputs, 1,408 wide). `gemm=simd` with a width that is not a multiple of 4 runs
+  another path, which the check does not see (quantized widths are multiples of 128, so no model file reaches it).
+- If the 4-bit product fails its check or does not compile (macOS 26.0 to 26.3 have no int4 operand), the 8-bit tensor product
+  is dropped with it and everything runs on simdgroup matrices: exact, but slower than need be, and only `device_name` says so.
+- On systems before macOS 26 the request for Metal 4 shaders is expected to return an error; if it raises an exception instead,
+  the device does not open unless `gemm=simd` is given.
+- Freed request buffers up to `pool_mb`, and all memory for host arrays, are kept until the device is closed.
