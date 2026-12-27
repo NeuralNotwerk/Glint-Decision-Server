@@ -8,11 +8,14 @@ FAMILY: a folder of calib/ ("d1": calib/ itself). SETTINGS.json, kept outside th
     work         the scripts' work folder: stats/ is in it, or linked     release  the release's folder, for the tokenizer
     requests     the evaluation set (JSON lines)                          reference its float32 answers
     sample       a few of its requests, for the simulation (optional)     gds, backend_dir, threads (8), keep_free_gb (60)
+    judge        "sample": hold gds on the CPU to float32 on the sample only, where the whole set would take hours; the
+                 figures that count then come from a card
     builds       {name: configuration} added to, or in place of, BUILDS   gds_family  the name `gds check --family` takes (FAMILY)
 
 Per build: build.py for each pair the configuration names (GPTQ: codes, row scales and block scales; a finished matrix is
 kept, so a stopped run goes on where it was), pack.py, golden.py, `gds check` on the CPU backend at stages, blocks and
-graph, the simulation on the sample against gds, and the whole evaluation set against float32. One line a build goes to
+graph, the simulation on the sample against gds, and the whole evaluation set against float32. DQ_EQ in `env`: the model equalised by eq.py, whose solved matrices have a folder of
+their own. One line a build goes to
 WORK/every_format.jsonl: exact or not, the figures, the verdict. Figures outside the limits are a result to publish with
 the file; products that are not right are a bug, and the only thing that makes this script fail."""
 import datetime, json, os, re, subprocess, sys
@@ -73,8 +76,8 @@ for b in names:
     if cfg.get("sample"):
         stem = os.path.basename(cfg["sample"]).rsplit(".", 1)[0]; script(f"{b}.evalq", "evalq", n, cfg["sample"], configs, b)
         out["against_simulation"] = compared(run(f"{b}.gds.sample", gds + ["--requests", cfg["sample"], "--expect", path("out", f"{stem}.{b}.jsonl")], ok=range(-20, 256))[1])
-    rc, text = run(f"{b}.gds.judge", gds + ["--requests", cfg["requests"], "--expect", cfg["reference"], "--out", path("out", f"eval.gds-cpu.{b}.jsonl")], ok=range(-20, 256))
-    out["against_float32"] = compared(text); out["within_limits"] = rc == 0; out["minutes"] = round((datetime.datetime.now() - start).total_seconds() / 60, 1)
+    rc, text = run(f"{b}.gds.judge", gds + ["--requests", cfg["sample"] if cfg.get("judge") == "sample" else cfg["requests"], "--expect", cfg["reference"], "--out", path("out", f"eval.gds-cpu.{b}.jsonl")], ok=range(-20, 256))
+    out["against_float32"] = compared(text); out["within_limits"] = rc == 0; out["judged_on"] = cfg.get("judge", "requests"); out["minutes"] = round((datetime.datetime.now() - start).total_seconds() / 60, 1)
     if not right or not out["against_float32"]: wrong.append(b)
     with open(path("every_format.jsonl"), "a") as f: f.write(json.dumps(out) + "\n")
     print(json.dumps({k: v for k, v in out.items() if k not in ("config", "file")}), flush=True)
