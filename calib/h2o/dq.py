@@ -21,7 +21,7 @@ d4 = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(d4)
 d1q = d4.d1q
 # the parts of it that depend on the trunk only
 globals().update({n: getattr(d4, n) for n in (
-    "GROUP_OF", "HEADS", "wrap", "cache_dir", "cache_path", "choose", "install", "split_q", "container_linears", "gptq", "best_alpha",
+    "GROUP_OF", "HEADS", "wrap", "stats_path", "cache_dir", "cache_path", "choose", "install", "split_q", "container_linears", "gptq", "best_alpha",
     "eq_expand", "eq_shared", "PerHeadGatedNorm", "equalize", "eq_stats", "read_rows")})
 WORK, BUNDLE, EQ = d4.WORK, d4.BUNDLE, d4.EQ
 REPO, REV = "h2oai/h2o-lightning-4b", os.path.basename(os.path.normpath(BUNDLE))
