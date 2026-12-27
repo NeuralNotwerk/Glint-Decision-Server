@@ -14,7 +14,7 @@ for i,(s,) in enumerate(S):
         q={}
         for k in ("department","topic","month")[v:v+2] if i%2 else ("month","department","topic")[v:v+2]:
             ins,c=T[k]; keys=list(c); n=max(11,rng.randint(11,len(keys))) if len(keys)>13 else len(keys); pick=sorted(rng.sample(keys,n),key=keys.index)
-            q[k]={"type":"choice","instructions":ins,"criteria":{x:c[x] for x in pick} if isinstance(c,dict) else pick}
+            q[k]={"type":"choice","instructions":ins,"criteria":{x:c[x] for x in pick} if isinstance(c,dict) else {x:None for x in pick}}
         R.append({"id":f"wide-{i}-{v}","purpose":"wide","request":{"state":s if v else {"channel":"mail","text":s},"questions":q}})
 open(sys.argv[1],"w").writelines(json.dumps(r,ensure_ascii=False)+"\n" for r in R)
 print(len(R),"requests",sum(len(r["request"]["questions"]) for r in R),"questions, options",sorted({len(q["criteria"]) for r in R for q in r["request"]["questions"].values()}))

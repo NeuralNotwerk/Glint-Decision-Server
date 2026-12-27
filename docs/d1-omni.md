@@ -231,7 +231,43 @@ leave them out), and `calib/tiny_requests.py` its request sets. With
 `D1_REPO=<out folder>` every command above runs in minutes. Both work for
 d1-2B's release too.
 
-## Results so far (CPU backend only)
+## The calibrated 8-bit build
+
+Made 2026-12-27 on a CPU (16 threads) with the commands above. Compared with
+the release in float32; the requests are real ones held out from calibration
+unless named otherwise. Backend: CPU. "Changed" is a `noul` that crosses 0.5
+or another option or level picked.
+
+| Step | Result |
+|---|---|
+| Calibration | 249 text requests, 323,317 tokens, 3,196 s |
+| Solve | 142 matrices, every one by GPTQ, 1,024 s |
+| Integer sums, real golden request | 142 of 142 exact at the `stages`, `blocks` and `graph` levels |
+| Speed, 16 threads of a busy EPYC 7532 | 145 tokens a second (219,871 tokens in 1,520 s) |
+
+| Compared | Answers | Mean | p99 | Largest | Changed |
+|---|---|---|---|---|---|
+| `gds`, text, 86 requests | 262 | 0.0065 | 0.036 | 0.041 | 2 (0.8%) |
+| the Python simulation, 131 of those answers | 131 | 0.0058 | 0.033 | 0.044 | 3 (2.3%) |
+| `gds` against the simulation | 131 | 0.0063 | 0.032 | 0.034 | 1 (0.8%) |
+| `score`, 40 invented requests | 120 | 0.0076 | 0.023 | 0.024 | 1 (0.8%) |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0074 | 0.029 | 0.029 | 0 |
+| pictures and video, 43 requests | 344 | 0.0050 | 0.027 | 0.044 | 2 (0.6%) |
+| boxes, estimates, several choices, 23 requests | 171 | 0.0037 | 0.043 | 0.059 | 2 (1.2%) |
+| **audio, 50 requests** | 165 | 0.0091 | 0.033 | 0.033 | **3 (1.8%)** |
+
+Text and pictures are inside the family's holds (mean 0.01, 1.5% changed).
+**Audio is not, by one answer**: 1.5% of 165 is two. The three were close in
+the float model: a `noul` at 0.4999 (here 0.514), and two `score` answers with
+a cumulative probability of 0.496 and 0.475 at the median (here 0.523 and
+0.505; the boundary is 0.5). The float model with `gds`'s audio features
+changed none, so the shift is the integer language model's, not the encoder's.
+Audio's mean is 1.4 times the text's and its largest difference is smaller.
+The set is too small to tell 1.8% from 1.5%, and is mostly tones and noise. So
+the build is usable for audio, with that stated; calibrating on real speech,
+which this work had none of, is the first thing to try if it matters.
+
+## Results before the build (CPU backend only)
 
 | Check | Result |
 |---|---|
@@ -280,26 +316,17 @@ of a busy machine. No card has been timed.
 
 ## Not yet done
 
-- **No calibrated file exists.** The full calibration, the build, and its
-  answers against the float model on the evaluation set are all to do, so
-  nothing is known yet about the accuracy of an integer d1-Omni-2B.
-- No answers with media were compared on the real model: only the tower's
-  features were. The release's float answers for 67 such requests were made
-  for that comparison.
 - On cards only the small random model has run (2026-12-26, SYCL, HIP, CUDA and
   Vulkan on three cards): 31 of 31 products exact at `w8a8`, and at `w4a4` where
   the backend has the pair; answers mean 0.0032 to 0.0033 from the simulation at `w8a8`.
-- No speed was measured.
+- No speed was measured on a card.
 - **Audio on a card.** The operations are written for SYCL, HIP, CUDA and
   Vulkan and compile; none has run on a card. The HIP and CUDA kernels have
   been run as plain C++ on the host against double arithmetic (within 2e-6),
   not their dispatch; the SYCL ones not at all.
-- **Audio answers of an integer build of the real model**: there is no such
-  build. The figures above are the real encoder in the release's float model,
-  and the whole path on the small random model.
-- Calibration has only text requests. Whether the language model's activation
-  ranges, fitted on text, hold on audio rows has to be measured on the first
-  calibrated file.
+- Calibration has only text requests, and the audio answers sit one decision
+  over the family's hold (above). No audio was added to calibration.
+- No equalised or 4-bit build was made.
 - Accuracy on speech was not measured: two short recordings prove arithmetic,
   not hearing.
 - Audio features are made again for every request; nothing is cached.
