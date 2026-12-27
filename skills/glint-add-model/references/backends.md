@@ -16,7 +16,8 @@ A backend can be driven at three levels. Each higher level must reproduce the st
 ## The order for a new operation
 
 1. Specify it in `kernels/glint_backend.h` (exact arithmetic, shapes, integer and float parts,
-   masks) under a new feature level, with a bit a backend sets when it has it.
+   masks) as an appended section, with a bit a backend sets when it has it. A whole class of models gets a
+   new feature level; a single operation is optional and looked up by name.
 2. Implement it on **CPU**. Add its case to `tests/backend_conformance.rs`.
 3. Implement the **stage** on each device backend. Run conformance there.
 4. Add it to each backend's **blocks**, then **graph**, where that backend has those levels.
@@ -29,17 +30,17 @@ and measures its rate on the real card. A kernel is written only for what the pr
 
 ## What each backend is
 
-| | CPU | SYCL | HIP | CUDA | Vulkan |
-|---|---|---|---|---|---|
-| Folder | `kernels/cpu/` | `kernels/sycl/` | `kernels/hip/` | `kernels/cuda/` | `kernels/vulkan/` |
-| Hardware | x86-64, ARM64 | Intel Arc (Xe2) | AMD RDNA 4 | NVIDIA, capability 8.0 to 8.9 | any Vulkan 1.3 driver with 8-bit integers |
-| Integer matrix path | exact int8 SIMD kernels chosen at run time | XMX `dpas` | WMMA | tensor cores (`mma.sync`) | `VK_KHR_cooperative_matrix`, else packed dot product, else plain int8 |
-| 8-bit x 8-bit | yes | yes | yes | yes | yes |
-| 4-bit x 4-bit | yes (exact, slow) | yes, about 2x the 8-bit rate | yes, about 1.8x | yes, about 1.7x | no: the drivers list only 8-bit |
-| Working float | float32 | float16 | float16 | float16 | float16 (`float=32` option) |
-| Levels | stages, blocks, graph | stages, blocks | stages, blocks | stages, blocks, graph | stages, blocks, graph |
-| Branched sequences | yes | yes | yes | yes | yes |
-| Builds in | host compiler | oneAPI container | ROCm container | CUDA toolkit container | its own image (`Dockerfile`) |
+| | CPU | SYCL | HIP | CUDA | Vulkan | Metal |
+|---|---|---|---|---|---|---|
+| Folder | `kernels/cpu/` | `kernels/sycl/` | `kernels/hip/` | `kernels/cuda/` | `kernels/vulkan/` | `kernels/metal/` |
+| Hardware | x86-64, ARM64 | Intel Arc (Xe2) | AMD RDNA 4 | NVIDIA, capability 8.0 to 8.9 | any Vulkan 1.3 driver with 8-bit integers | Apple silicon (run on one M4) |
+| Integer matrix path | exact int8 SIMD kernels chosen at run time | XMX `dpas` | WMMA | tensor cores (`mma.sync`) | `VK_KHR_cooperative_matrix`, else packed dot product, else plain int8 | `matmul2d` (macOS 26), else `simdgroup_float8x8` on exact integers |
+| 8-bit x 8-bit | yes | yes | yes | yes | yes | yes |
+| 4-bit x 4-bit | yes (exact, slow) | yes, about 2x the 8-bit rate | yes, about 1.8x | yes, about 1.7x | not written: the drivers list only 8-bit, so it would be widened | widened, for tests (`a4=1`) |
+| Working float | float32 | float16 | float16 | float16 | float16 (`float=32` option) | float16 (`float=32` option) |
+| Levels | stages, blocks, graph | stages, blocks | stages, blocks | stages, blocks, graph | stages, blocks, graph | stages, blocks, graph |
+| Branched sequences | yes | yes | yes | yes | yes | yes |
+| Builds in | host compiler | oneAPI container | ROCm container | CUDA toolkit container | its own image (`Dockerfile`) | Apple's command-line tools |
 
 Each backend's README is the authority for its options, measurements and what is not done. Update
 it when you change the backend.
@@ -64,7 +65,7 @@ it when you change the backend.
     kernels/sycl/serve.sh ...
 
 - Kernels are ESIMD around `dpas`. `gsk_gemm.hpp` (integer GEMM), `gsk_float.hpp`,
-  `gsk_stage.hpp`, `gsk_level2.hpp` (the second family's operations), `gsk_quant.hpp`.
+  `gsk_stage.hpp`, `gsk_level2.hpp` (the Qwen3.5 trunk's operations), `gsk_quant.hpp`, `gsk_vision.hpp` (the towers').
 - `run.sh` sets `UR_LOADER_USE_LEVEL_ZERO_V2=0`: the newer adapter crashes on this stack. Keep it.
 - No whole-graph level yet. A new block goes into the block dispatcher and its stage form both.
 - Kernel programs are cached on disk (`SYCL_CACHE_PERSISTENT`); the first load after a rebuild is
@@ -90,7 +91,7 @@ it when you change the backend.
     kernels/cuda/run.sh <tag> <seconds> <program> [args]
     kernels/cuda/serve.sh <tag> [gds serve options]
 
-- `gck_gemm.cuh` (tensor-core integer GEMM), `gck_attn.cuh`, `gck_gdn.cuh`, `gck_ops.cuh`,
+- `gck_gemm.cuh` (tensor-core integer GEMM), `gck_nvfp4.cuh`, `gck_attn.cuh`, `gck_gdn.cuh`, `gck_ops.cuh`,
   `glint_cuda.cu`.
 - The 4-bit tensor-core form is documented as removed from the next compute capability. Guard it
   by capability and list the pair only where the probe passed.
@@ -115,7 +116,7 @@ it when you change the backend.
 ### Float codes on each backend
 
 One interface (`glint_weight_upload_float`, `GLINT_CODES_E4M3`), one widening step (`kernels/glint_float8.h`), a product per
-backend: E4M3 x E4M3 on AMD RDNA4 and NVIDIA from Ada on, float16 on Intel, float32 on the CPU. `docs/builds-matrix.md` says which
+backend: E4M3 x E4M3 on AMD RDNA4 and NVIDIA from Ada on, float16 on Intel, float32 on the CPU; Metal has none yet. `docs/builds-matrix.md` says which
 format loads where. A new backend picks the narrowest type its matrix instruction takes and refuses what does not fit it.
 
 ### Metal (Apple silicon, `kernels/metal`)
@@ -127,8 +128,7 @@ format loads where. A new backend picks the narrowest type its matrix instructio
 
 ### Not started
 
-Rockchip NPUs. Begin each with a probe, as above. A new backend
-implements the level 1 stages first and passes `backend_conformance` before anything else.
+Rockchip NPUs. Begin with a probe, as above. A new backend implements the level 1 stages first and passes `backend_conformance` before anything else.
 
 ## Checklist for one operation on one backend
 

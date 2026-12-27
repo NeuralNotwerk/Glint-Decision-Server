@@ -181,7 +181,8 @@ half precision, limits and speed are proven there only.
 
 ## The matrix to fill in
 
-Per build that passed on CPU, per backend, per card:
+Per build whose products are right on the CPU, per backend, per card. A build outside the accuracy limits is run on
+every backend like any other (`SKILL.md`, "Acceptance"):
 
 | | golden | answers vs simulation | answers vs float32 | timing |
 |---|---|---|---|---|
@@ -190,6 +191,7 @@ Per build that passed on CPU, per backend, per card:
 | HIP, each AMD card | | | | |
 | CUDA, each NVIDIA card | | | | |
 | Vulkan, one card of each vendor | | | | |
+| Metal | | | | |
 
 A cell is either a result or a stated reason it is empty.
 
@@ -226,7 +228,7 @@ make questions of 11 or more options and scores for traffic that has none; write
 | Golden passes, answers drift evenly | float precision; try the backend's float32 option where it has one |
 | Golden passes, a few answers far out | long inputs or many options: an overflow, a buffer limit, a branch restart |
 | Everything passes on CPU and fails on every device the same way | the build or the expected answers, not the kernels |
-| A build fails accuracy on every backend including CPU | the build. Record it as failed |
+| A build is outside the limits on every backend including CPU | the build. Record its figures; it is published with them |
 | HIP: `tensor_upload: copy to device: invalid argument` on the first tensor | `TMPDIR` is not writable in the container |
 | "no device visible" in a container that has the card | an empty `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES` from a sourced environment file |
 

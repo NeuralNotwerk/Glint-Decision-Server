@@ -39,8 +39,8 @@ A backend lists (8,8) before (4,4) unless told otherwise, so the 8-bit build sta
     golden.py ...                   # one request: inputs, codes, exact int32 sums
     evalq.py ...                    # exact integer simulation over the evaluation set
 
-Accept it on the evaluation set against float32 (mean, 99th percentile, largest difference,
-decisions changed, production decisions changed) before making any other type.
+Judge it on the evaluation set against float32 (mean, 99th percentile, largest difference,
+decisions changed, and changed among the decisions that are acted on) before making any other type.
 
 ## `w8a8e` (channel equalisation)
 
@@ -73,7 +73,7 @@ measure). Equalisation does nothing for a weight problem.
 
 ## Small floats: `fp8`, `mxfp8`, `mxfp4`, `nvfp4`, and mixes
 
-NVFP4 is native on NVIDIA Blackwell only. On every card here it is decoded or not offered: never list it as native. Try laya first:
+NVFP4 is native on NVIDIA Blackwell only. On every card here it is decoded, or its kernel is not written: never list it as native. Try laya first:
 its `fp8` changed 25 of 545 decisions and its `mxfp4` 55, where `w8a8` changed 11 (`docs/laya.md`).
 
 Every family's `build.py` takes a format's name in place of the weight bits, and `e4m3` for the activations. The statistics
@@ -96,8 +96,9 @@ are the ones kept from `calibrate.py`, so nothing is calibrated twice:
 
 ## Recording a build
 
-For every build attempted, passed or failed: the configuration, the calibration set's size, the
-evaluation figures against float32 and against the simulation, and the verdict. A failed build
-stays in the record so it is not tried again blind.
+For every build, inside the limits or not: the configuration, the calibration set's size, the
+evaluation figures against float32 and against the simulation, and the verdict, in
+`docs/results/<model>.json`. A build outside the limits is published all the same, with its figures in
+the card and in the matrix (`SKILL.md`, "Acceptance").
 
 Model files, statistics and request files stay outside the repository.
