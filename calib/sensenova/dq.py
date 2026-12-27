@@ -214,6 +214,27 @@ def wrap(dec):
     return q, groups
 
 
+def stream(dec):
+    """With DQ_STREAM=1 the trunk's layers live in a bfloat16 file mapped from the work folder, and each is widened to
+    float32 only while it runs: the same values, checked here, and the same results, for half a trunk or more less
+    memory and about a second more a sequence. For calibrate.py and ref.py; not with codes installed."""
+    if not os.environ.get("DQ_STREAM"): return
+    layers = dec.model.model.language_model.layers
+    params = [p for l in layers for p in l.parameters()]; os.makedirs(WORK, exist_ok=True); path = os.path.join(WORK, f"stream.{os.getpid()}.bin")
+    open(path, "wb").close(); os.truncate(path, 2 * sum(p.numel() for p in params))
+    flat = torch.from_file(path, shared=True, size=sum(p.numel() for p in params), dtype=torch.bfloat16); os.unlink(path); at = 0
+    empty = torch.empty(0); held = {}
+    for p in params:
+        part = flat[at:at + p.numel()].view(p.shape); at += p.numel(); part.copy_(p.data)
+        assert torch.equal(part.float(), p.data), "a weight that bfloat16 does not hold exactly"
+        held[p] = part; p.data = empty
+    def widen(layer, *_):
+        for p in layer.parameters(): p.data = held[p].float()
+    def drop(layer, *_):
+        for p in layer.parameters(): p.data = empty
+    for l in layers: l.register_forward_pre_hook(widen, prepend=True); l.register_forward_hook(drop)
+
+
 def cache_path(name, w, a): return os.path.join(WORK, "builds", "cache-eq" if EQ else "cache", f"{name}.w{w}a{a}.pt")
 
 
