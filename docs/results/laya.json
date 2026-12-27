@@ -60,6 +60,13 @@
    "source": "docs/laya.md",
    "fails": true,
    "what": "4-bit integer weights and activations, every matrix"
+  },
+  "w8a4-mix": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-w8a4-mix.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in some layers, 8-bit in the others",
+   "bytes": 543468476
   }
  },
  "runs": [
@@ -351,6 +358,18 @@
    "speed": "25,285 tokens/s",
    "note": "option fp8=native: 3 of 148 products over tolerance",
    "option": "fp8=native",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a4-mix",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0502,
+   "p99": 0.253,
+   "max": 0.903,
+   "changed": 51,
    "source": "docs/laya.md"
   }
  ]
