@@ -319,7 +319,8 @@ bit-identical to the release's loader (426 tensors) and the answers agree to 6e-
 
 Not yet done: a calibrated file of a kev model (only the small random fixture has been through the integer build);
 its answers against the float model on real requests, and so whether the family's `answer_holds`, measured on
-Decider-4B, suit it; any device; states longer than Decider-4B's 8,192 tokens on a real model; kev-0.8b beyond the
+Decider-4B, suit it; the real model on any device (the small fixture passes on every card,
+`docs/qwen35.md`); states longer than Decider-4B's 8,192 tokens on a real model; kev-0.8b beyond the
 graph test on its shape. TokenRhythm/NeoHorse-Jev-4B, Decider-4B's parent, uses Decider-4B's rendering with its own
 limits (2,048, 8,192, 32,768 tokens, 16 questions) and a package laid out differently: `dq.py` would need its
 loader pointed there; it also takes pictures, which this family does not. kev-0.5b, kev-0.6b and kev-8b have other

@@ -167,7 +167,8 @@ CPU reference and measures its rate on the real device (`kernels/probe/`).
 | CPU backend speed | About 250 tokens a second at 16 threads on an EPYC 7532 (AVX2) while other jobs loaded the host: 0.3 requests a second on 800-token requests, and about 130 tokens a second on 10,000-token requests, where attention dominates. llama.cpp on the same CPU was measured earlier at about 1 request a second, so this backend is correct but not yet fast. Only the AVX2 kernel has run on real hardware. |
 | HIP / CUDA / Vulkan backends | Behind the ABI and proven on d1 (integer sums bit-exact, answers within the holds): see the Backends table and `kernels/hip/README.md`, `kernels/cuda/README.md`, `kernels/vulkan/README.md`. Each is tuned on its own; only the oracle is shared. |
 | Metal backend | None yet. |
-| Block and whole-forward levels of the ABI | Blocks: host, CPU and SYCL. Whole forward: host and CPU only (as the stage operations in order), so a fused backend has a reference at each level. |
+| Block and whole-forward levels of the ABI | Blocks: every backend. Whole forward: CPU (as the stage operations in order, so a fused backend has a reference at each level), CUDA and Vulkan; not SYCL or HIP. |
+| `decider`, `intern`, `strands`, `h2o`, kev on the cards | Small calibrated random models only: 26 of 26 integer sums exact on every backend and card at every level it has (`docs/qwen35.md`). No calibrated file of a real model yet. |
 
 ## Results so far (639 real requests, against the 32-bit float model)
 

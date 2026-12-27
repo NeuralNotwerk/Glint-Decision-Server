@@ -253,6 +253,11 @@ choice of tile block: HIP's own kernel is 1.5 to 2.5 times faster on the R9700, 
 With less than about 3 GiB free on a card, requests of several thousand tokens fail with a
 clean out-of-memory error and the server keeps serving (seen on the RTX 4090 at 2.2 GiB free).
 
+## Whole forward: pointer head behind a layer norm, hidden-state taps
+
+`glint_graph_create_pointer_layernorm` (feature bit 6, `strands`) and `glint_graph_run_taps` (bit 7, `h2o`). On an Arc Pro B70, a
+Radeon AI PRO R9700 and an RTX 4090, 2026-12-26: `backend_conformance` 17 of 17, `qwen35_graph` 6 of 6 at all three levels.
+
 ## SenseNova-Decision-4B (`sensenova`, calibrated 8-bit build, 2026-12-26)
 
 Full attention (`GLINT_FEATURE_FULL_ATTENTION`): a gated-attention block created with the set mask

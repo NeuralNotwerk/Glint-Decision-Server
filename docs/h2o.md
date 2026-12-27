@@ -206,6 +206,6 @@ together, and nothing about the accuracy of a real build.
 - The real calibration, any build of the real model, and its accuracy.
 - This family's own answer holds. `Family::answer_holds` returns
   Decider-4B's until two correct runs of a real file are compared.
-- Any card. The device code compiles or passes a syntax check only.
+- The real model on any card. The small model passes on every one (`docs/qwen35.md`).
 - Speed: nothing is measured.
 - Pictures, which the release serves.

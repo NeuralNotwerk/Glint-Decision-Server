@@ -92,14 +92,13 @@ No function, operation or feature bit was added, and no kernel changed. The
 family needs what decider4b needs (feature level 2) without the pointer head,
 plus `glint_head` or `glint_graph_create` / `glint_graph_run` of level 1.
 One thing the header leaves unsaid: `glint_graph_run` is here given level 2
-blocks and `(state_len, group)` of a branched causal sequence. The CPU backend
-does this (tested); CUDA and Vulkan do by reading their code, unproven on a
-card. SYCL and HIP have no whole-forward level and serve at blocks.
+blocks and `(state_len, group)` of a branched causal sequence. The CPU backend,
+CUDA and Vulkan do this (tested on the cards). SYCL and HIP have no whole-forward level and serve at blocks.
 
 The 2B and 0.8B have one value head per key head in the gated delta net,
 where decider4b has two. `tests/backend_conformance.rs` has that shape too
-now (`gated_delta_net_with_one_value_head_per_key_head`); it has run on the
-CPU backend only.
+(`gated_delta_net_with_one_value_head_per_key_head`), and it passes on the CPU
+backend and every card.
 
 ## Conversion
 
@@ -122,7 +121,7 @@ whatever the file says, for a sibling whose file differs.
 
 ## Checked so far
 
-All on the CPU backend. The request files are not in the repository.
+On the CPU backend; `docs/qwen35.md` has the cards. The request files are not in the repository.
 
 - Tokens: identical to the release's on 126 synthetic corner cases (47 of
   them refused by both), 14 generic edge cases and 708 real requests
@@ -142,7 +141,7 @@ All on the CPU backend. The request files are not in the repository.
 - Calibration on a real set, and any accuracy figure on requests the
   calibration has not seen. `w8a8e` was only built for the random small model.
 - `answer_holds` is decider4b's, not measured for this family.
-- No run on any GPU backend.
+- The real model on any card.
 - The 4B and 0.8B: neither loaded nor their tokens checked.
 - Which `noul` temperature a published file should carry.
 - Pictures, `independent: false`, the chat and schema-first layouts.

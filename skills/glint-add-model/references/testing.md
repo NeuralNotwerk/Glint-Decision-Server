@@ -69,6 +69,11 @@ absolute threshold tuned on the CPU backend fails there for no fault of the back
 
     GLINT_TEST_MODEL=<file> GLINT_TEST_RELEASE=<folder> ... cargo test --release --test model_file -- --ignored
 
+A tiny random model is a test of sums, levels and code paths, not of answers. At 4 bits its answers
+can move by 0.9 on a card that works in float16 with every integer sum exact. Before calling that a
+kernel fault, run the control: the Python simulation with its GEMM inputs and outputs rounded to
+float16 moves them as far.
+
 ## 7. Answers over the evaluation set
 
     gds check --backend <name> ... --model <file> --release <folder> \
