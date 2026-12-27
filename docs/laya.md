@@ -8,8 +8,8 @@ redistributing are allowed with the notices kept.
 
 It answers `noul`, `choice` and `score` questions. It is the first family
 here whose trunk is an encoder. State of the work: the prompt, the graph, the
-CPU backend and the conversion scripts are done and tested; **no calibrated
-build of the real model exists**.
+CPU backend and the conversion scripts are done and tested, and the root
+checkpoint has a calibrated 8-bit build ("The calibrated 8-bit build").
 Every backend has run it on a card, with a small model ("On the cards").
 
 ## Request to tokens
@@ -167,7 +167,71 @@ request code in float32 as the reference:
 output's name. Written against transformers 5.7.0 and torch 2.11.0; the
 release was saved with transformers 5.0.0.
 
-## Results
+## The calibrated 8-bit build
+
+Made 2026-12-26 from revision `ed6524f5`: 273 real requests, 1,065 questions,
+311,585 tokens in this layout, chosen by the rule in the build's RECIPE.md;
+120 matrices solved by GPTQ, none rounded; 586 MB. On 16 threads of a busy
+EPYC 7532 the pass took 28 minutes and the solve 8.
+
+| CPU backend | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| held-out real requests against float32 | 545 | 0.0093 | 0.051 | 0.138 | 11 (2.0%) |
+| of them `noul` | 411 | 0.0080 | 0.046 | 0.069 | 7 (1.7%) |
+| of them `choice` | 134 | 0.0135 | 0.061 | 0.138 | 4 (3.0%) |
+| `score`, 40 invented requests | 120 | 0.0115 | 0.044 | 0.047 | 3 (2.5%) |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0094 | 0.199 | 0.199 | 0 |
+| the exact simulation against float32, a sample | 132 | 0.0077 | 0.025 | 0.031 | 2 (1.5%) |
+| the CPU backend against the simulation, the same sample | 132 | 0.0088 | 0.038 | 0.044 | 2 (1.5%) |
+
+- Golden: 148 of 148 products bit-exact at the stages, blocks and graph levels.
+- The backend is as far from the simulation as either is from float32, so
+  there is no error left to look for in the backend or the solve: this is the
+  model's sensitivity to 8-bit activations. The build is accepted.
+- All 11 changed decisions were ones float32 gave with a margin under 0.1
+  (103 of the 545 answers have one).
+- **11 options or more.** At temperature 0.10 the logits' errors count ten
+  times. In 57 of the 60 answers nothing moved by more than 0.05 because the
+  model is nearly certain; two of the three it was unsure of (confidence 0.71
+  and 0.47) moved by 0.2. No pick changed, but such an answer's
+  probability is worth little more than its pick.
+- **Cut states.** 326 of the 545 sequences fill the 512 tokens, so most held-out
+  states were cut, by the release and by `gds` alike. The figures compare the
+  same cut text; they say nothing about what the cut costs.
+- Speed on the CPU backend: 317 tokens a second.
+- `answer_holds`: mean 0.018, 99th percentile 0.08, largest 0.28, 4% changed.
+
+### On the cards
+
+2026-12-27, one request at a time, float16 between the integer products. Golden:
+148 of 148 products bit-exact on every backend and card at the stages and blocks
+levels, and at the graph level on CUDA and Vulkan (SYCL and HIP have none).
+
+| Run, held-out requests (545 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0087 | 0.041 | 0.086 | 14 (2.6%) | 22,914 |
+| Arc Pro B70, Vulkan | 0.0087 | 0.044 | 0.072 | 16 (2.9%) | 22,914 |
+| Radeon R9700, HIP | 0.0090 | 0.046 | 0.095 | 11 (2.0%) | 37,285 |
+| Radeon R9700, Vulkan | 0.0084 | 0.044 | 0.127 | 12 (2.2%) | 26,188 |
+| RTX 4090, CUDA | 0.0090 | 0.051 | 0.106 | 16 (2.9%) | 26,827 |
+| RTX 4090, Vulkan | 0.0088 | 0.045 | 0.067 | 13 (2.4%) | 24,174 |
+
+| Over the six runs | Mean | Largest | Decisions changed |
+|---|---|---|---|
+| `score`, 40 invented requests, 120 answers | 0.0107 to 0.0115 | 0.046 to 0.073 | 1 to 7 |
+| `choice` of 11 to 23 options, 60 answers | 0.0072 to 0.0111 | 0.137 to 0.274 | 0 to 1 |
+| the held-out answers against the CPU backend's | 0.0099 to 0.0105 | 0.069 to 0.114 | 9 to 14 |
+
+- The cards are as close to float32 as the CPU is. float16 does not hurt the
+  scores multiplied by ten more than 8-bit activations already do.
+- **An unsure answer among 11 or more options is not repeatable**: between two
+  correct runs (CUDA and the CPU) one moved by 0.45. Its pick changed in one of
+  360 card answers. Use the pick, not its probability.
+- `score` changed 1 to 7 of 120 levels (up to 5.8%, over the family's 4% hold on
+  two pairs); all ten questions concerned were within 0.03 of the boundary
+  between two levels in float32. The hold was not raised for them.
+
+## Earlier results
 
 All on CPU, with synthetic requests. These show that the pieces fit together;
 none of them measures the model's accuracy.
@@ -247,14 +311,9 @@ Neither says anything about the accuracy of a calibrated model.
 
 ## Not yet done
 
-- **No calibration.** There is no usable build of the real model at any
-  width. The files of the smoke above must not be served.
-- **No accuracy figures** for the real model on real requests, at any width.
+- Only the 8-bit build exists: no equalised or 4-bit one.
 - SYCL and HIP have no whole-forward level.
-- `Family::answer_holds` is d1's. It must be set from two correct runs of the
-  calibrated build.
 - The siblings have not been converted or run.
-- No speed figure on a quiet machine.
-- The GPU backends keep the activations in float16; whether that holds the
-  scores of 11-option questions, which are multiplied by ten, on the calibrated
-  model is not known.
+- `answer_holds` rests on the CPU and six card runs of one set of 545 answers.
+- Real requests with `score` questions or more than ten options: our traffic
+  has none.

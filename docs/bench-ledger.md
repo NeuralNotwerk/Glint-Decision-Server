@@ -74,3 +74,19 @@ Earlier, 28 threads with the first build (before the attention rewrite), host le
 requests, 894,837 tokens in 3,523 s = 254 tokens/s; short requests ran at about 400 tokens/s.
 For comparison, on record: llama.cpp on this CPU answered about 1 request/s (rejected as too slow for production);
 the Python simulation takes a median 7.6 s per request.
+
+
+## laya, d1-3B, d1-Omni-2B, w8a8, six backend and card pairs (2026-12-27, 7:46 to 8:35 AM EST)
+
+`gds check --requests`, one request at a time, default options, held-out real requests; seconds are device time. B70: beside
+the production decider, whose load at the time was not recorded. Cards at their usual power caps.
+
+| Run | laya, 175 requests, 219,979 tokens | d1-Omni-2B, 86 requests, 219,871 tokens | d1-3B, 85 requests, 219,772 tokens |
+|---|---|---|---|
+| Arc Pro B70, SYCL | 9.6 s, 22,914 tokens/s | 17.3 s, 12,709 tokens/s | 16.5 s, 13,320 tokens/s |
+| Arc Pro B70, Vulkan | 9.6 s, 22,914 tokens/s | 25.4 s, 8,656 tokens/s | 38.3 s, 5,738 tokens/s |
+| R9700, HIP | 5.9 s, 37,285 tokens/s | 7.5 s, 29,316 tokens/s | 10.9 s, 20,163 tokens/s |
+| R9700, Vulkan | 8.4 s, 26,188 tokens/s | 17.3 s, 12,709 tokens/s | 25.3 s, 8,687 tokens/s |
+| RTX 4090, CUDA | 8.2 s, 26,827 tokens/s | 8.8 s, 24,985 tokens/s | 13.1 s, 16,776 tokens/s |
+| RTX 4090, Vulkan | 9.1 s, 24,174 tokens/s | 24.7 s, 8,902 tokens/s | 36.2 s, 6,071 tokens/s |
+| CPU, 16 threads, host busy | 694 s, 317 tokens/s | 1,520 s, 145 tokens/s | 1,748 s, 126 tokens/s |

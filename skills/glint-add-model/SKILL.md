@@ -109,10 +109,19 @@ else calls what you are about to change. For a narrower question, run cgg yourse
   minutes apart; one good reading is often a neighbour restarting. Run a small guard beside a
   long pass that stops your own process (matched by its full script path, nothing wider) when
   memory runs short, never while a checkpoint is being written, and resume from the checkpoint.
+- **Lower the peak instead of waiting for it.** The float32 trunk is often half of a pass's memory.
+  `DQ_STREAM=1` (the Qwen3.5 families, `calib/sensenova/dq.py`) keeps it in a mapped bfloat16 file
+  and widens one layer at a time, with the same statistics bit for bit; `nemotron` runs layer by
+  layer. State what a pass really adds: resident memory includes the mapped file.
+- **Never edit a script a job is running.** The shell reads it as it goes. Write a new file and
+  rename it over the old one, and wrap long scripts in a function that ends in `exit`.
 - **A refused command is final.** If a command is denied, or a tool or library is missing, write
   down what is missing and carry on with what you have. Never reach the same end another way (a
   different installer, a download, a wrapper). If the release pins a library version that is not
   installed, compare against the installed one and record the difference.
+- **Test the first checkpoint, the resume and every folder on the tiny model.** A pass that never
+  made its statistics folder died at its first checkpoint after minutes of work. Kill a tiny run
+  once, continue it, and compare the statistics.
 - **Commit after every step that passes, and always before a long job.** Reviewed fixes that sit
   uncommitted for hours are lost with the session.
 - **Review once, early, and small.** If you want a review of your code, ask for one before the
@@ -353,6 +362,10 @@ one job on a card at a time:
 Each backend's `run.sh` runs one program on one card in that backend's container; its README
 shows the invocations. A model file's manifest names its family; a file packed before that needs
 `--family`.
+
+Dry-run **every item** of the card script first, in the same container with the same mounts and
+`--backend cpu`: a variable overwritten by a sourced file, a hidden card or a missing `--family`
+otherwise costs a second production window. On HIP, `TMPDIR` must be writable.
 
 On a machine whose cards serve production: prepare everything first, hold a card for minutes, not
 hours, restart what was stopped and confirm it serves again, and never reset, unbind or
