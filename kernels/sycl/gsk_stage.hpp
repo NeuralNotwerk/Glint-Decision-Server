@@ -34,6 +34,25 @@ inline sycl::event conv_gate_f(sycl::queue & q, const sycl::half * bcx, const sy
     });
 }
 
+// The same over a branched sequence (glint_conv_gate_branch): a tap reads the row so many steps back
+// along the row's own chain, pred [T] being the row before each row (-1: none). Taps add up in the
+// order above, so a chain gives the same bits either way.
+inline sycl::event conv_gate_branch_f(sycl::queue & q, const sycl::half * bcx, const sycl::half * kernel, const int32_t * pred, sycl::half * out, size_t T, size_t C,
+                                      size_t KW) {
+    return q.parallel_for(sycl::range<2>(T, C), [=](sycl::id<2> idx) {
+        const size_t t = idx[0], c = idx[1];
+        float s = 0.0f;
+        for (size_t i = 0; i < KW; ++i) {
+            int64_t src = (int64_t) t;
+            for (size_t back = KW - 1 - i; back > 0 && src >= 0; --back) src = pred[src];
+            if (src < 0) continue;  // before the chain's first row
+            const sycl::half * r = bcx + (size_t) src * 3 * C;
+            s += (float) kernel[c * KW + i] * ((float) r[c] * (float) r[2 * C + c]);
+        }
+        out[t * C + c] = (sycl::half) ((float) bcx[t * 3 * C + C + c] * s);
+    });
+}
+
 // Attention step 1, in place: RMS-normalise each Q and K head vector (weights qn / kn, float [D]),
 // then rotate by the precomputed cos / sin tables (float [T, D / 2]).
 inline sycl::event attn_prepare_f(sycl::queue & q, sycl::half * qkv, size_t T, size_t cols, size_t H, size_t Hk, size_t D, const float * qn,
@@ -82,11 +101,13 @@ inline sycl::event attn_pack(sycl::queue & q, const sycl::half * qkv, size_t col
 
 struct attn_args {
     const sycl::half * qkv; size_t cols; uint32_t T, H, Hk;
-    uint32_t mode;            // 0: window; 1: set mask (state_len, group); 2: branch mask (state_len, group)
+    uint32_t mode;            // 0: window; 1: set mask (state_len, group); 2: branch mask (state_len, group);
+                              // 3: near mask (window each way, group)
     uint32_t window; uint32_t state_len;
     const int32_t * group;    // set and branch masks: group ids, padded to whole key blocks
     const uint32_t * blocks;  // set and branch masks: per query tile, two ranges of key blocks [b0, b1) and [b2, b3)
                               // that together hold every key any of its rows sees (the second may be empty)
+                              // near mask: the rows [lo, hi) of the sequences its rows belong to, in the first two
     const sycl::half * gate;  // [T, H] logits or null
     sycl::half * out;         // [T, H * D]
     uint32_t q0, nq;
@@ -122,6 +143,11 @@ template <int NS> sycl::event attention_x(sycl::queue & q, attn_args a) {
             b0 = a.blocks[4 * tile]; b1 = a.blocks[4 * tile + 1]; b2 = a.blocks[4 * tile + 2]; b3 = a.blocks[4 * tile + 3];
             #pragma unroll
             for (int r = 0; r < 8; ++r) gi[r] = a.group[i0 + r < a.T ? i0 + r : a.T - 1];
+            if (a.mode == 3) {  // cut to the window (window <= T)
+                const uint32_t lo = i0 > a.window ? i0 - a.window : 0, hi = i0 + 8 + a.window;
+                b0 = (b0 > lo ? b0 : lo) / 16;
+                b1 = ((b1 < hi ? b1 : hi) + 15) / 16;
+            }
         } else {
             b0 = i0 + 1 > a.window ? (i0 + 1 - a.window) / 16 : 0;
             b1 = (i0 + 7 < a.T ? i0 + 7 : a.T - 1) / 16 + 1;
@@ -147,6 +173,7 @@ template <int NS> sycl::event attention_x(sycl::queue & q, attn_args a) {
                 const int i = (int) (i0 + r);
                 es::simd_mask<16> ok = jv < (int) a.T;
                 if (a.mode == 1) { if (i >= (int) a.state_len) ok &= (jv < (int) a.state_len) | (gj == gi[r]); }
+                else if (a.mode == 3) ok &= (gj == gi[r]) & (jv >= i - (int) a.window) & (jv <= i + (int) a.window);
                 else if (a.mode == 2) ok &= (jv <= i) & ((jv < (int) a.state_len) | (gj == gi[r]));
                 else ok &= (jv <= i) & (jv > i - (int) a.window);
                 es::simd<float, 16> f(0.0f);

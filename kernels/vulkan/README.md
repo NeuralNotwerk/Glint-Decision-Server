@@ -84,6 +84,15 @@ runs the state's rows, keeps its state matrix, and starts every branch from a co
 on the B50 at 16 / 32 heads of 128 x 128 (7.6 on the R9700, 5.1 on the RTX 4090;
 `test/gdn_time.cpp`, checked against the plain recurrence on the CPU).
 
+## Attention without Q/K norms (op bit 15, block kind 7)
+
+`glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
+(`docs/nemotron.md`): `rope3.comp` reads a host-made table of cos, sin and the query factor by position.
+Stages, blocks and the whole forward.
+Run on an Arc Pro B70, a Radeon AI PRO R9700 and an RTX 4090, 2026-12-26: `backend_conformance` 21 of 21, `plain_attention` 3 of 3,
+`nemotron_graph` at stages, blocks and whole forward, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
+products. No file of the real model exists yet, so its accuracy and speed here are unknown.
+
 ## Pictures and video (ABI feature level 3)
 
 The six vision operations and float32 buffers (`glint_buffer_alloc_f32`), in which the host runs
@@ -345,3 +354,15 @@ library (`libEGL_nvidia.so.0`; `libGLX_nvidia.so.0` does not load without an X s
 - The SYCL backend: the measuring method, and the arithmetic every backend must reproduce
   (`../cpu/glint_cpu.cpp` is the reference).
 - Nothing from Oktin.
+
+## Encoder section (feature level 4)
+
+What the `laya` family needs (`docs/laya.md`): `glint_activate` (`activate.comp`), the near mask (a window each way inside a
+row's own sequence) and `glint_attention_prepare_rope` without norms, plus the encoder block kinds and the scorer graph from
+`../glint_encoder.h`, which is the code the CPU backend runs and its tests cover.
+
+Run on an Arc Pro B70, a Radeon AI PRO R9700 and an RTX 4090, 2026-12-26: `backend_conformance` 21 of 21, `laya_graph` 2 of 2 at stages, blocks and whole forward, one question at a
+time and packed. Golden sums: 28 of 28 on the small 8-bit model, and 148 of 148 on a smoke build of the real one (six short
+calibration requests: a proof of the shapes, not of the accuracy). The attention and rotary kernels
+were edited for this: the older families' golden checks still pass, and their small models' answers are bit for bit what they
+were before.

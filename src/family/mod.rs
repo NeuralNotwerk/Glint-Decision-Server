@@ -12,7 +12,7 @@
 //! have.
 //!
 //! Families here:
-//!  - `d1` (LiquidAI d1 / LFM3: convolution + set-attention trunk, answers
+//!  - `d1` (LiquidAI d1 / LFM3, the omni checkpoints without their audio: convolution + set-attention trunk, answers
 //!    read from vocabulary logits at one position per question);
 //!  - `decider4b` (roudone/Decider-4B: a pre-norm Qwen3.5-4B trunk, 24
 //!    gated-delta-net layers and 8 gated causal attention layers with
@@ -49,20 +49,42 @@
 //!    trunk and the 255-row head as in `sensenova`, in either of the releases'
 //!    two prompt protocols, one of which puts every question in one sequence).
 //!    `docs/pplx.md`.
+//!  - `lfm2` (LiquidAI d1-3B / LFM2.5: pre-norm causal convolutions and
+//!    ungated causal attention, d1's question text and vocabulary read, a
+//!    request as one branched sequence). `docs/lfm2.md` has the model, how it
+//!    differs from `d1` layer by layer, and what a backend implements.
+//!  - `nemotron` (nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16: a Ministral-3
+//!    trunk where every token sees every token, one sequence per question,
+//!    answers read from the vocabulary logits of the options' codes). It
+//!    needs `glint_attention_prepare_table` or the plain attention block;
+//!    `docs/nemotron.md`.
+//!  - `laya` (convaiinnovations/laya: a bidirectional ModernBERT encoder and
+//!    two transformer layers with biases as its decision head, answers read
+//!    by a small scorer at one marker token per option). Nothing is shared
+//!    between questions: each is a sequence of its own. It needs the
+//!    ABI's encoder section; `docs/laya.md`.
+//!  - `d3` (vllm-sr/d3-mini and the releases of its format, d3-nano, -lite,
+//!    -edge and grafanalabs/gavel-1-nano: a chat prompt with one-token option
+//!    codes, the same trunk use as `sensenova`, a 255-row code matrix). Text
+//!    requests only. `docs/d3.md`.
 //!
 //! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
-//! above but `d1` runs on, and what those families share (`docs/qwen35.md`).
+//! above but `d1`, `lfm2`, `nemotron` and `laya` runs on, and what those families share (`docs/qwen35.md`).
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
 //! the server.
 
 pub mod d1;
+pub mod d3;
 pub mod decider;
 pub mod decider4b;
 pub mod h2o;
 pub mod intern;
+pub mod laya;
+pub mod lfm2;
 pub mod load;
+pub mod nemotron;
 pub mod pplx;
 pub mod qwen35;
 pub mod sensenova;
@@ -219,7 +241,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 8] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &pplx::Pplx];
+static FAMILIES: [&dyn Family; 12] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &pplx::Pplx, &lfm2::Lfm2, &nemotron::Nemotron, &laya::Laya, &d3::D3];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -261,6 +283,7 @@ mod tests {
     #[test]
     fn a_file_is_served_only_by_a_family_this_build_has() {
         assert_eq!(of(&manifest(r#", "family": "d1", "arch": {"model_type": "lfm3_vl"}"#), None).unwrap().name(), "d1");
+        assert_eq!(of(&manifest(r#", "family": "d1", "arch": {"model_type": "lfm3_omni"}"#), None).unwrap().name(), "d1");
         assert_eq!(of(&manifest(""), Some("d1")).unwrap().name(), "d1");
         let e = |m: &Manifest, n| of(m, n).err().unwrap().to_string();
         assert!(e(&manifest(""), None).contains("names no model family"));
@@ -275,9 +298,17 @@ mod tests {
         assert!(e(&manifest(r#", "family": "sensenova", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "pplx", "arch": {"model_type": "pplx_decider"}"#), None).unwrap().name(), "pplx");
         assert!(e(&manifest(r#", "family": "pplx", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "d3", "arch": {"model_type": "qwen3_5"}"#), None).unwrap().name(), "d3");
+        assert!(e(&manifest(r#", "family": "d3", "arch": {"model_type": "qwen3_vl"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "decider");
         assert!(e(&manifest(r#", "family": "decider", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "intern", "arch": {"model_type": "qwen3_5_text"}"#), None).unwrap().name(), "intern");
         assert!(e(&manifest(r#", "family": "intern", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "lfm2", "arch": {"model_type": "lfm2_vl"}"#), None).unwrap().name(), "lfm2");
+        // the two LiquidAI trunks are not interchangeable
+        assert!(e(&manifest(r#", "family": "lfm2", "arch": {"model_type": "lfm3_vl"}"#), None).contains("no graph for architecture"));
+        assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "lfm2_vl"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "nemotron", "arch": {"model_type": "ministral3"}"#), None).unwrap().name(), "nemotron");
+        assert_eq!(of(&manifest(r#", "family": "laya", "arch": {"model_type": "modernbert"}"#), None).unwrap().name(), "laya");
     }
 }

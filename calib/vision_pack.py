@@ -2,8 +2,9 @@
 
   vision_pack.py RELEASE_DIR OUT.safetensors [--into MODEL.d1q.safetensors]
 
-Every tensor of the release's `model.safetensors` outside the language model is copied byte for byte in its own
-precision (bfloat16) under `vision.<the release's name>`. Nothing is quantized and nothing is rounded: this is a copy.
+Every tensor of the vision tower and its projector in the release's `model.safetensors` is copied byte for byte in its
+own precision (bfloat16) under `vision.<the release's name>`. An omni checkpoint's audio encoder, audio projector and
+speech decoder are left out, by name: gds has no use for them. A tensor of any other part stops the copy. Nothing is quantized and nothing is rounded: this is a copy.
 
 Without --into, OUT holds only the section and its manifest: one file for every build of the model, given to gds
 with `--vision OUT`. With --into, OUT is MODEL with the section added and `"vision"` in its manifest; MODEL is not
@@ -12,6 +13,8 @@ changed, and gds serves OUT with pictures without another option.
 Needs only the Python standard library. Reads OUT back and compares every vision tensor's bytes with the release's."""
 import sys, os, json, struct, hashlib
 
+VISION = ("vision_tower", "multi_modal_projector")
+LEFT_OUT = ("audio_encoder", "audio_projector", "codebook_embedding", "depth_decoder")
 DTYPE_BYTES = {"BF16": 2, "F16": 2, "F32": 4, "F64": 8, "I8": 1, "U8": 1, "I16": 2, "I32": 4, "I64": 8, "BOOL": 1}
 
 
@@ -33,9 +36,17 @@ def main():
     rel, out = args[0], args[1]
     src = os.path.join(rel, "model.safetensors")
     head, base = header(src)
-    names = sorted(k for k in head if k != "__metadata__" and "language_model" not in k)
+    parts = {}  # the module right under the model -> its tensors
+    for k in sorted(k for k in head if k != "__metadata__"):
+        parts.setdefault(k.removeprefix("model.").split(".")[0], []).append(k)
+    names = sorted(k for p in VISION for k in parts.get(p, []))
     if not names:
-        sys.exit("this release has no tensors outside its language model: nothing to pack")
+        sys.exit("this release has no vision tower: nothing to pack")
+    unknown = set(parts) - set(VISION) - set(LEFT_OUT) - {"language_model"}
+    if unknown:
+        sys.exit(f"this release has parts this script does not know: {', '.join(sorted(unknown))}")
+    for p in LEFT_OUT:
+        if p in parts: print(f"left out: {p}, {len(parts[p])} tensors")
     config = json.load(open(os.path.join(rel, "config.json")))
     # a Hub snapshot folder names its repository and revision; anything else is named by its folder
     parts = os.path.abspath(rel).split(os.sep)

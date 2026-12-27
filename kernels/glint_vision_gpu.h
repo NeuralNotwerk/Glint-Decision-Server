@@ -63,6 +63,21 @@ template <class E> __global__ void gelu_kernel(const E* x, E* out, int64_t n) {
     st(out, i, v * 0.5f * (1.0f + erff(v * 0.70710678118654752440f)));
 }
 
+// The encoder section's glint_activate: v = x + bias, then kind (GLINT_ACT_*): 0 v, 1 max(v, 0),
+// 2 gelu(v), 3 gelu(v[c]) * v[n + c] with n = d / 2. One thread a value; out may be x but for kind 3.
+template <class E> __global__ void activate_kernel(const E* x, const float* bias, uint32_t kind, E* out, int64_t T, int d) {
+    const int     n = kind == 3u ? d / 2 : d;
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= T * n) return;
+    const int64_t r = i / n;
+    const int     c = (int) (i - r * n);
+    float v = ld(x, r * d + c) + (bias ? bias[c] : 0.0f);
+    if (kind == 1u) v = v > 0.0f ? v : 0.0f;
+    else if (kind >= 2u) v = v * 0.5f * (1.0f + erff(v * 0.70710678118654752440f));
+    if (kind == 3u) v *= ld(x, r * d + n + c) + (bias ? bias[n + c] : 0.0f);
+    st(out, i, v);
+}
+
 // out = x, value for value (a merge of rows is a reshape where rows are contiguous)
 template <class E> __global__ void copy_kernel(const E* x, E* out, int64_t n) {
     const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;

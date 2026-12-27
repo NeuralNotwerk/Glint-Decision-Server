@@ -176,6 +176,25 @@ __global__ void conv_gate_kernel(const _Float16* __restrict__ bcx, const float* 
     O[idx] = (_Float16) (s * (float) bcx[(size_t) t * 3u * C + C + c]);
 }
 
+// The same over a branched sequence (glint_conv_gate_branch): a tap reads the row so many steps back
+// along the row's own chain, pred [T] being the row before each row (-1: none). Taps add up in the
+// order above, so a chain gives the same bits either way.
+__global__ void conv_gate_branch_kernel(const _Float16* __restrict__ bcx, const float* __restrict__ kernel, const int32_t* __restrict__ pred,
+                                        _Float16* __restrict__ O, uint32_t T, uint32_t C, uint32_t K) {
+    const size_t idx = (size_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= (size_t) T * C) return;
+    const uint32_t t = (uint32_t) (idx / C), c = (uint32_t) (idx % C);
+    float s = 0.0f;
+    for (uint32_t i = 0; i < K; ++i) {
+        int32_t src = (int32_t) t;
+        for (uint32_t back = K - 1u - i; back > 0 && src >= 0; --back) src = pred[src];
+        if (src < 0) continue;
+        const _Float16* r = bcx + (size_t) src * 3u * C;
+        s += kernel[(size_t) c * K + i] * ((float) r[c] * (float) r[2u * C + c]);
+    }
+    O[idx] = (_Float16) (s * (float) bcx[(size_t) t * 3u * C + C + c]);
+}
+
 // out[r] = table[ids[r]]
 __global__ void rows_kernel(const _Float16* __restrict__ table, const int32_t* __restrict__ ids, _Float16* __restrict__ O, uint32_t n,
                             uint32_t d) {
@@ -217,7 +236,7 @@ __global__ void head_kernel(const _Float16* __restrict__ X, const _Float16* __re
 // ---- attention, step 1: per-head RMSNorm of Q and K, then RoPE ----------------------------------
 // One thread per (row, head) over the H + Hk normalised heads. The first rope_dim elements of a head
 // turn in pairs (i, i + rope_dim / 2) by pos * inv[i]; inv [rope_dim / 2] (0 = no turn). pos is
-// positions[t], or pos0 + t when positions is NULL.
+// positions[t], or pos0 + t when positions is NULL. qn and kn NULL: rotated without being normalised.
 __global__ void attn_prepare_kernel(_Float16* qkv, const float* __restrict__ qn, const float* __restrict__ kn, const float* __restrict__ inv,
                                     const int32_t* __restrict__ positions, float pos0, float eps, uint32_t T, uint32_t cols, uint32_t H,
                                     uint32_t Hk, uint32_t D, uint32_t rope_dim) {
@@ -227,13 +246,21 @@ __global__ void attn_prepare_kernel(_Float16* qkv, const float* __restrict__ qn,
     const uint32_t t = (uint32_t) (idx / nh), h = (uint32_t) (idx % nh), half = rope_dim / 2u;
     _Float16* v = qkv + (size_t) t * cols + (size_t) h * D;
     const float* w = h < H ? qn : kn;
+    const float pos = positions ? (float) positions[t] : pos0 + (float) t;
+    if (!w) {  // no norms: the rotation alone
+        for (uint32_t i = 0; i < half; ++i) {
+            const float a = (float) v[i], b = (float) v[i + half], ang = pos * inv[i], c = cosf(ang), s = sinf(ang);
+            v[i] = (_Float16) (a * c - b * s);
+            v[i + half] = (_Float16) (b * c + a * s);
+        }
+        return;
+    }
     float p[4] = { 0, 0, 0, 0 };
     for (uint32_t k = 0; k < D; ++k) {
         const float x = (float) v[k];
         p[k & 3u] += x * x;
     }
     const float r = 1.0f / sqrtf(((p[0] + p[1]) + (p[2] + p[3])) / (float) D + eps);
-    const float pos = positions ? (float) positions[t] : pos0 + (float) t;
     for (uint32_t i = 0; i < half; ++i) {
         const float a = w[i] * ((float) v[i] * r), b = w[i + half] * ((float) v[i + half] * r);
         const float ang = pos * inv[i], c = cosf(ang), s = sinf(ang);
@@ -251,7 +278,7 @@ __global__ __launch_bounds__(256) void attn_prepare_row_kernel(_Float16* qkv, co
     __shared__ float s_r[256], s_c[256], s_s[256];
     const uint32_t t = blockIdx.x, tid = threadIdx.x, nh = H + Hk, half = rope_dim / 2u;
     _Float16* const row = qkv + (size_t) t * cols;
-    if (tid < nh) {
+    if (tid < nh && qn) {
         const _Float16* v = row + (size_t) tid * D;
         float p[4] = { 0, 0, 0, 0 };
         for (uint32_t k = 0; k < D; ++k) {
@@ -270,16 +297,44 @@ __global__ __launch_bounds__(256) void attn_prepare_row_kernel(_Float16* qkv, co
         const uint32_t h = p / half, i = p % half;
         _Float16* v = row + (size_t) h * D;
         const float* w = h < H ? qn : kn;
-        const float r = s_r[h];
-        const float a = w[i] * ((float) v[i] * r), b = w[i + half] * ((float) v[i + half] * r);
+        const float r = qn ? s_r[h] : 1.0f;
+        const float a = qn ? w[i] * ((float) v[i] * r) : (float) v[i], b = qn ? w[i + half] * ((float) v[i + half] * r) : (float) v[i + half];
         v[i] = (_Float16) (a * s_c[i] - b * s_s[i]);
         v[i + half] = (_Float16) (b * s_c[i] + a * s_s[i]);
     }
+    if (!qn) return;
     const uint32_t tail = D - rope_dim;
     for (uint32_t p = tid; p < nh * tail; p += 256u) {
         const uint32_t h = p / tail, k = rope_dim + p % tail;
         _Float16* v = row + (size_t) h * D;
         v[k] = (_Float16) ((h < H ? qn : kn)[k] * ((float) v[k] * s_r[h]));
+    }
+}
+
+// Attention, step 1, without norms (glint_attention_prepare_table): one block a row, for at most 256
+// pairs. The first `half` threads compute the row's cos / sin once for all its heads; every Q and K
+// head vector is rotated in pairs (i, i + half), and Q scaled by 1 + beta ln(1 + floor(p / span)).
+// p is positions[t], or pos0 + t when positions is NULL; angles are float32.
+__global__ __launch_bounds__(256) void attn_prepare_table_kernel(_Float16* qkv, const float* __restrict__ inv, const int32_t* __restrict__ positions,
+                                                                 uint32_t pos0, float span, float beta, uint32_t cols, uint32_t H, uint32_t Hk,
+                                                                 uint32_t half) {
+    __shared__ float s_c[256], s_s[256];
+    const uint32_t t = blockIdx.x, tid = threadIdx.x;
+    const float pos = positions ? (float) positions[t] : (float) (pos0 + t);
+    if (tid < half) {
+        const float ang = pos * inv[tid];
+        s_c[tid] = cosf(ang);
+        s_s[tid] = sinf(ang);
+    }
+    __syncthreads();
+    const float qs = span > 0.0f ? 1.0f + beta * logf(1.0f + floorf(pos / span)) : 1.0f;
+    _Float16* const row = qkv + (size_t) t * cols;
+    for (uint32_t p = tid; p < (H + Hk) * half; p += 256u) {
+        const uint32_t h = p / half, i = p % half;
+        _Float16* v = row + (size_t) h * 2u * half;
+        const float f = h < H ? qs : 1.0f, a = (float) v[i], b = (float) v[i + half];
+        v[i] = (_Float16) ((a * s_c[i] - b * s_s[i]) * f);
+        v[i + half] = (_Float16) ((b * s_c[i] + a * s_s[i]) * f);
     }
 }
 
@@ -316,9 +371,10 @@ struct AttnArgs {
     const _Float16* vf;    // packed values
     const _Float16* gate;  // [T][H] logits, or NULL
     _Float16*       out;   // [T][H * D]
-    const int32_t*  group; // [nb * 16] (set and branch masks)
+    const int32_t*  group; // [nb * 16] (set, branch and near masks); then the first row of each row's run of one id
+                           // and one past its last, [nb * 16] each (read by the near mask)
     uint32_t T, cols, H, Hk, D, q0, nq, nb;
-    uint32_t mask, window, state_len;  // mask: 0 window (also causal: a window of T), 1 set, 2 branch (window = all ones)
+    uint32_t mask, window, state_len;  // mask: 0 window (also causal: a window of T), 1 set, 2 branch (window = all ones), 3 near
     float    sscale;       // log2(e) / sqrt(D): scores are kept as base-2 exponents
 };
 
@@ -326,6 +382,7 @@ __device__ __forceinline__ bool attn_allowed(const AttnArgs& a, uint32_t i, uint
     if (j >= a.T) return false;
     if (a.mask == 1u) return i < a.state_len || j < a.state_len || gi == a.group[j];
     if (a.mask == 2u) return j <= i && (j < a.state_len || gi == a.group[j]);
+    if (a.mask == 3u) return gi == a.group[j] && (i > j ? i - j : j - i) <= a.window;
     return j <= i && i - j < a.window;
 }
 
@@ -364,7 +421,11 @@ __global__ __launch_bounds__(256) void attn_kernel(AttnArgs a) {
     float m = kNegInf, l = 0.0f;
 
     uint32_t kb0 = 0, kb1 = a.nb;
-    if (a.mask != 1u) {
+    if (a.mask == 3u) {  // the sequences of the wave's rows, cut to the window (window <= T)
+        const uint32_t ql = min(qr0 + 15u, a.T - 1u), first = (uint32_t) a.group[a.nb * 16u + qr0], end = (uint32_t) a.group[a.nb * 32u + ql];
+        kb0 = max(first, qr0 > a.window ? qr0 - a.window : 0u) / 16u;
+        kb1 = (min(end, ql + 1u + a.window) + 15u) / 16u;
+    } else if (a.mask != 1u) {
         kb0 = (qr0 + 1u > a.window ? qr0 + 1u - a.window : 0u) / 16u;
         kb1 = min(a.nb, (min(qr0 + 15u, a.T - 1u)) / 16u + 1u);
     }
@@ -382,7 +443,7 @@ __global__ __launch_bounds__(256) void attn_kernel(AttnArgs a) {
             S = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(kfr, qf[s], S);
         }
         const uint32_t klast = kb * 16u + 15u;
-        const bool full = klast < a.T && (a.mask == 1u   ? (qr0 + 15u < a.state_len || klast < a.state_len)
+        const bool full = klast < a.T && a.mask != 3u && (a.mask == 1u   ? (qr0 + 15u < a.state_len || klast < a.state_len)
                                           : a.mask == 2u ? (klast <= qr0 && klast < a.state_len)
                                                          : (klast <= qr0 && qr0 + 15u - kb * 16u < a.window));
         float sv[8];
@@ -452,7 +513,8 @@ __global__ void attn_scalar_kernel(AttnArgs a) {
     const _Float16* q = a.qkv + (size_t) i * a.cols + (size_t) head * a.D;
     const int gi = a.mask ? a.group[i] : 0;
     uint32_t j0 = 0, j1 = a.T;
-    if (a.mask != 1u) { j0 = i + 1u > a.window ? i + 1u - a.window : 0u; j1 = i + 1u; }
+    if (a.mask == 3u) { j0 = i > a.window ? i - a.window : 0u; j1 = min(a.T, i + 1u + a.window); }
+    else if (a.mask != 1u) { j0 = i + 1u > a.window ? i + 1u - a.window : 0u; j1 = i + 1u; }
     float m = kNegInf;
     for (uint32_t j = j0; j < j1; ++j) {
         if (!attn_allowed(a, i, j, gi)) continue;

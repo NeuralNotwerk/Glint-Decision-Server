@@ -1,0 +1,189 @@
+%% cgg: <framework-entry> nodes are SYNTHESIZED. No call to them exists
+%% in your source; they represent control entering from a framework.
+%% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
+%% missing entry is not proof that nothing calls in.
+flowchart LR
+  N0["glint_decision_server::backend::Features::missing"]
+  N1["glint_decision_server::backend::Device::name"]
+  N2["glint_decision_server::backend::Device::caps"]
+  N3["glint_decision_server::backend::Device::features"]
+  N4["glint_decision_server::backend::Device::require"]
+  N5["glint_decision_server::backend::Device::sync"]
+  N6["glint_decision_server::backend::Device::buffer"]
+  N7["glint_decision_server::backend::Device::embed"]
+  N8["glint_decision_server::backend::Device::rmsnorm"]
+  N9["glint_decision_server::backend::Device::gemm"]
+  N10["glint_decision_server::backend::Device::swiglu"]
+  N11["glint_decision_server::backend::Device::conv_gate"]
+  N12["glint_decision_server::backend::Device::attention"]
+  N13["glint_decision_server::backend::Device::gather"]
+  N14["glint_decision_server::backend::Device::head"]
+  N15["glint_decision_server::backend::Device::add"]
+  N16["glint_decision_server::backend::Device::attention_prepare_rope"]
+  N17["glint_decision_server::backend::Device::conv_gate_branch"]
+  N18["glint_decision_server::backend::Device::block"]
+  N19["glint_decision_server::backend::Device::block_run_rows"]
+  N20["glint_decision_server::backend::Device::graph"]
+  N21["glint_decision_server::backend::Device::graph_run"]
+  N22["glint_decision_server::contract::parse_body"]
+  N23["glint_decision_server::d1q::Manifest::from_file"]
+  N24["glint_decision_server::d1q::Manifest::cost"]
+  N25["glint_decision_server::family::d1::HfTokenizer::open"]
+  N26["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::new"]
+  N27["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::readout_groups"]
+  N28["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::prefix_text"]
+  N29["glint_decision_server::family::d1::prompt::Prompt&lt;E&gt;::suffix_text"]
+  N30["glint_decision_server::family::decider::prompt::Prompt&lt;T&gt;::new"]
+  N31["glint_decision_server::family::decider4b::prompt::Prompt&lt;T&gt;::new"]
+  N32["glint_decision_server::family::intern::prompt::Prompt&lt;T&gt;::new"]
+  N33["glint_decision_server::family::laya::prompt::Prompt&lt;T&gt;::new"]
+  N34["glint_decision_server::family::lfm2::graph::Spec::from_config"]
+  N35["glint_decision_server::family::lfm2::graph::Spec::num"]
+  N36["glint_decision_server::family::lfm2::graph::Spec::attn_shape"]
+  N37["glint_decision_server::family::lfm2::graph::&lt;Model as Drop&gt;::drop"]
+  N38["glint_decision_server::family::lfm2::graph::needs"]
+  N39["glint_decision_server::family::lfm2::graph::needs_branched"]
+  N40["glint_decision_server::family::lfm2::graph::Model::load"]
+  N41["glint_decision_server::family::lfm2::graph::Model::l"]
+  N42["glint_decision_server::family::lfm2::graph::Model::linear"]
+  N43["glint_decision_server::family::lfm2::graph::Model::linear_names"]
+  N44["glint_decision_server::family::lfm2::graph::Model::forward"]
+  N45["glint_decision_server::family::lfm2::graph::Model::check"]
+  N46["glint_decision_server::family::lfm2::graph::Model::finish"]
+  N47["glint_decision_server::family::lfm2::&lt;Lfm2 as Family&gt;::name"]
+  N48["glint_decision_server::family::lfm2::&lt;Lfm2 as Family&gt;::architectures"]
+  N49["glint_decision_server::family::lfm2::&lt;Lfm2 as Family&gt;::text"]
+  N50["glint_decision_server::family::lfm2::&lt;Lfm2 as Family&gt;::load"]
+  N51["glint_decision_server::family::lfm2::Lfm2Text::load"]
+  N52["glint_decision_server::family::lfm2::&lt;Lfm2Text as Text&gt;::prepare"]
+  N53["glint_decision_server::family::lfm2::&lt;Lfm2Text as Text&gt;::max_tokens"]
+  N54["glint_decision_server::family::lfm2::&lt;Lfm2Text as Text&gt;::limit_tokens"]
+  N55["glint_decision_server::family::lfm2::&lt;Lfm2Model as Loaded&gt;::level"]
+  N56["glint_decision_server::family::lfm2::&lt;Lfm2Model as Loaded&gt;::device"]
+  N57["glint_decision_server::family::lfm2::&lt;Lfm2Model as Loaded&gt;::linear"]
+  N58["glint_decision_server::family::lfm2::&lt;Lfm2Model as Loaded&gt;::linear_names"]
+  N59["glint_decision_server::family::lfm2::&lt;Lfm2Model as Loaded&gt;::probabilities"]
+  N60["glint_decision_server::family::lfm2::&lt;Lfm2Model as Loaded&gt;::score"]
+  N61["glint_decision_server::family::lfm2::&lt;Lfm2Model as Loaded&gt;::read"]
+  N62["glint_decision_server::family::lfm2::prompt::pack"]
+  N63["glint_decision_server::family::lfm2::prompt::tests::prompt"]
+  N64["glint_decision_server::family::lfm2::prompt::tests::noul"]
+  N65["glint_decision_server::family::lfm2::prompt::tests::text"]
+  N66["glint_decision_server::family::lfm2::prompt::tests::one_question_is_one_chain"]
+  N67["glint_decision_server::family::lfm2::prompt::tests::several_questions_branch_from_the_state"]
+  N68["glint_decision_server::family::lfm2::prompt::tests::special_tokens_in_the_callers_text_stay_tokens"]
+  N69["glint_decision_server::family::load::CodesPool&lt;'a&gt;::new"]
+  N70["glint_decision_server::family::load::CodesPool&lt;'a&gt;::quantize"]
+  N71["glint_decision_server::family::load::Loader&lt;'a&gt;::new"]
+  N72["glint_decision_server::family::load::Loader&lt;'a&gt;::float"]
+  N73["glint_decision_server::family::load::Loader&lt;'a&gt;::quant"]
+  N74["glint_decision_server::family::load::Loader&lt;'a&gt;::weight"]
+  N75["glint_decision_server::family::Source&lt;'_&gt;::read"]
+  N76["glint_decision_server::family::Source&lt;'_&gt;::arch"]
+  N77["glint_decision_server::family::nemotron::prompt::Prompt&lt;T&gt;::new"]
+  N78["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::new"]
+  N79["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
+  N80["glint_decision_server::model::Level::flag"]
+  N81["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
+  N82["glint_decision_server::readout::Calibration::load"]
+  N83["glint_decision_server::readout::Calibration::temperature"]
+  N84["glint_decision_server::readout::probabilities"]
+  N85["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N4 --> N3
+  N4 --> N0
+  N27 --> N27
+  N34 -->|7x| N35
+  N40 -->|2x| N38
+  N40 --> N39
+  N40 -->|15x| N41
+  N40 --> N36
+  N44 -->|5x| N45
+  N44 -->|2x| N46
+  N49 --> N51
+  N59 -->|2x| N60
+  N59 -->|2x| N61
+  N66 --> N63
+  N66 -->|2x| N62
+  N66 -->|2x| N64
+  N66 -->|2x| N65
+  N67 --> N63
+  N67 --> N62
+  N67 -->|2x| N64
+  N67 -->|3x| N65
+  N68 --> N63
+  N68 --> N62
+  N68 --> N64
+  N68 --> N65
+  N76 --> N75
+  N40 --> N23
+  N40 --> N2
+  N40 --> N3
+  N40 -->|2x| N80
+  N40 -->|3x| N1
+  N40 -->|2x| N0
+  N40 --> N4
+  N40 --> N24
+  N40 --> N71
+  N40 -->|7x| N72
+  N40 -->|6x| N73
+  N40 -->|6x| N74
+  N40 -->|2x| N18
+  N40 --> N20
+  N40 --> N5
+  N44 -->|?2x| N21
+  N44 -->|?9x| N6
+  N44 -->|?| N7
+  N46 -->|?| N6
+  N46 -->|?| N13
+  N46 -->|?| N8
+  N46 -->|?| N14
+  N44 -->|?| N19
+  N44 -->|?| N36
+  N44 --> N69
+  N44 -->|?2x| N8
+  N44 -->|6x| N70
+  N44 -->|?6x| N9
+  N44 -->|?| N17
+  N44 -->|?| N11
+  N44 -->|?| N16
+  N44 -->|?| N12
+  N44 -->|?2x| N15
+  N44 -->|?| N10
+  N50 --> N40
+  N50 --> N34
+  N50 --> N76
+  N51 --> N34
+  N51 --> N76
+  N51 --> N25
+  N51 --> N75
+  N51 --> N82
+  N51 --> N81
+  N51 -->|?| N26
+  N51 -->|?| N30
+  N51 -->|?| N31
+  N51 -->|?| N32
+  N51 -->|?| N33
+  N51 -->|?| N77
+  N51 -->|?| N78
+  N51 -->|?| N79
+  N52 --> N22
+  N52 --> N62
+  N52 --> N27
+  N52 --> N83
+  N57 --> N42
+  N58 --> N43
+  N61 --> N84
+  N59 -->|2x| N44
+  N62 --> N28
+  N62 --> N29
+  N63 -->|?| N26
+  N63 -->|?| N30
+  N63 -->|?| N31
+  N63 -->|?| N32
+  N63 -->|?| N33
+  N63 -->|?| N77
+  N63 -->|?| N78
+  N63 -->|?| N79
+  N85 -->|entry| N66
+  N85 -->|entry| N67
+  N85 -->|entry| N68

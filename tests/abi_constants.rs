@@ -1,5 +1,5 @@
 //! The bit of every feature and operation flag, read from `kernels/glint_backend.h`: no two flags of
-//! one kind share a bit, and the host's constants are the header's. Two branches that each append a
+//! one kind share a bit, no two block kinds a number, and the host's constants are the header's. Two branches that each append a
 //! flag merge cleanly as text and collide in meaning; this is the test that notices.
 
 use glint::backend::*;
@@ -49,6 +49,8 @@ fn feature_flags_are_distinct_and_the_hosts_match_the_header() {
         ("FULL_ATTENTION", FEATURE_FULL_ATTENTION),
         ("GRAPH_POINTER_LAYERNORM", FEATURE_GRAPH_POINTER_LAYERNORM),
         ("GRAPH_TAPS", FEATURE_GRAPH_TAPS),
+        ("UNGATED", FEATURE_UNGATED),
+        ("GRAPH_SCORER", FEATURE_GRAPH_SCORER),
     ]);
 }
 
@@ -69,5 +71,48 @@ fn operation_flags_are_distinct_and_the_hosts_match_the_header() {
         ("MERGE_ROWS", OP_MERGE_ROWS),
         ("CONV2D_GATE", OP_CONV2D_GATE),
         ("ATTENTION_AXIAL", OP_ATTENTION_AXIAL),
+        ("CONV_BRANCH", OP_CONV_BRANCH),
+        ("ATTENTION_TABLE", OP_ATTENTION_TABLE),
+        ("ACTIVATE", OP_ACTIVATE),
+        ("MASK_NEAR", OP_MASK_NEAR),
+        ("ROPE_NO_NORM", OP_ROPE_NO_NORM),
     ]);
+}
+
+/// The small numbers of one kind (`#define GLINT_BLOCK_X 3u`): distinct, and the host's.
+fn check_numbers(kind: &str, host: &[(&str, u32)]) {
+    let text = include_str!("../kernels/glint_backend.h");
+    let prefix = format!("#define GLINT_{kind}_");
+    let mut names = BTreeMap::new();
+    let mut owner: BTreeMap<u32, &str> = BTreeMap::new();
+    for rest in text.lines().filter_map(|l| l.strip_prefix(&prefix)) {
+        let mut parts = rest.split_whitespace();
+        let (name, value) = (parts.next().unwrap(), parts.next().unwrap());
+        let value: u32 = value.trim_end_matches('u').parse().unwrap();
+        if let Some(other) = owner.insert(value, name) {
+            panic!("GLINT_{kind}_{name} and GLINT_{kind}_{other} are both {value}");
+        }
+        names.insert(name, value);
+    }
+    assert_eq!(names, host.iter().copied().collect(), "the header's GLINT_{kind}_ numbers and this test's list differ: add the new one to src/backend.rs and here");
+}
+
+#[test]
+fn block_kinds_are_distinct_and_the_hosts_match_the_header() {
+    check_numbers("BLOCK", &[
+        ("CONV", BLOCK_CONV),
+        ("ATTENTION", BLOCK_ATTENTION),
+        ("FFN", BLOCK_FFN),
+        ("GDN", BLOCK_GDN),
+        ("GATED_ATTENTION", BLOCK_GATED_ATTENTION),
+        ("CONV_BRANCH", BLOCK_CONV_BRANCH),
+        ("PLAIN_ATTENTION", BLOCK_PLAIN_ATTENTION),
+        ("ENCODER_ATTENTION", BLOCK_ENCODER_ATTENTION),
+        ("ENCODER_FFN", BLOCK_ENCODER_FFN),
+    ]);
+}
+
+#[test]
+fn mask_kinds_are_distinct_and_the_hosts_match_the_header() {
+    check_numbers("MASK", &[("SET", MASK_SET), ("WINDOW", MASK_WINDOW), ("BRANCH", MASK_BRANCH), ("NEAR", MASK_NEAR)]);
 }

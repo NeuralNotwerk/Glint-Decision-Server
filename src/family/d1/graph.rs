@@ -260,8 +260,9 @@ impl Model {
                         kernel,
                         q_out: &quants[*q_out].1,
                         w_out: &weights[*w_out],
-                        norm_out: &l.post_operator_norm,
+                        norm_out: Some(&l.post_operator_norm),
                         eps,
+                        branch: false,
                     },
                     Operator::Attention { q_in, w_qkv, gate, q_norm, k_norm, q_out, w_o, sliding } => {
                         let (rope_theta, rope_angles) = if *sliding { spec.rope_sliding } else { spec.rope_full };

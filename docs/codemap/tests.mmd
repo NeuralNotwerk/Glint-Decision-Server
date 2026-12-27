@@ -7,340 +7,591 @@ flowchart LR
   N1["glint_decision_server::tests::abi_constants::check"]
   N2["glint_decision_server::tests::abi_constants::feature_flags_are_distinct_and_the_hosts_match_the_header"]
   N3["glint_decision_server::tests::abi_constants::operation_flags_are_distinct_and_the_hosts_match_the_header"]
-  N4["glint_decision_server::tests::backend_conformance::library"]
-  N5["glint_decision_server::tests::backend_conformance::device"]
-  N6["glint_decision_server::tests::backend_conformance::Rng::next"]
-  N7["glint_decision_server::tests::backend_conformance::Rng::unit"]
-  N8["glint_decision_server::tests::backend_conformance::Rng::floats"]
-  N9["glint_decision_server::tests::backend_conformance::Rng::codes"]
-  N10["glint_decision_server::tests::backend_conformance::Rng::signs"]
-  N11["glint_decision_server::tests::backend_conformance::tol"]
-  N12["glint_decision_server::tests::backend_conformance::assert_close"]
-  N13["glint_decision_server::tests::backend_conformance::pack4"]
-  N14["glint_decision_server::tests::backend_conformance::as_bytes"]
-  N15["glint_decision_server::tests::backend_conformance::ref_rmsnorm"]
-  N16["glint_decision_server::tests::backend_conformance::ref_rotate"]
-  N17["glint_decision_server::tests::backend_conformance::ref_gemm"]
-  N18["glint_decision_server::tests::backend_conformance::ref_prepare"]
-  N19["glint_decision_server::tests::backend_conformance::ref_attention"]
-  N20["glint_decision_server::tests::backend_conformance::capabilities_are_coherent"]
-  N21["glint_decision_server::tests::backend_conformance::integer_sums_are_exact_at_every_native_precision"]
-  N22["glint_decision_server::tests::backend_conformance::every_cpu_kernel_this_processor_has_is_exact"]
-  N23["glint_decision_server::tests::backend_conformance::quantizer_rotates_rounds_and_clamps"]
-  N24["glint_decision_server::tests::backend_conformance::float_stages_match_plain_arithmetic"]
-  N25["glint_decision_server::tests::backend_conformance::dot @ backend_conformance.rs:404"]
-  N26["glint_decision_server::tests::backend_conformance::attention_obeys_its_masks_in_any_query_ranges"]
-  N27["glint_decision_server::tests::backend_conformance::set @ backend_conformance.rs:438"]
-  N28["glint_decision_server::tests::backend_conformance::window"]
-  N29["glint_decision_server::tests::backend_conformance::set @ backend_conformance.rs:459"]
-  N30["glint_decision_server::tests::backend_conformance::blocks_and_graph_equal_the_stages_they_stand_for"]
-  N31["glint_decision_server::tests::backend_conformance::weight @ backend_conformance.rs:499"]
-  N32["glint_decision_server::tests::backend_conformance::quant @ backend_conformance.rs:506"]
-  N33["glint_decision_server::tests::backend_conformance::norm @ backend_conformance.rs:509"]
-  N34["glint_decision_server::tests::backend_conformance::quantize @ backend_conformance.rs:525"]
-  N35["glint_decision_server::tests::backend_conformance::attn"]
-  N36["glint_decision_server::tests::backend_conformance::ref_chain"]
-  N37["glint_decision_server::tests::backend_conformance::ref_prepare_rope"]
-  N38["glint_decision_server::tests::backend_conformance::ref_gdn"]
-  N39["glint_decision_server::tests::backend_conformance::silu"]
-  N40["glint_decision_server::tests::backend_conformance::chain_rows"]
-  N41["glint_decision_server::tests::backend_conformance::take_rows"]
-  N42["glint_decision_server::tests::backend_conformance::features_are_coherent"]
-  N43["glint_decision_server::tests::backend_conformance::level2_float_stages_match_plain_arithmetic"]
-  N44["glint_decision_server::tests::backend_conformance::lin"]
-  N45["glint_decision_server::tests::backend_conformance::branch_mask_is_each_question_alone_after_the_state"]
-  N46["glint_decision_server::tests::backend_conformance::sees"]
-  N47["glint_decision_server::tests::backend_conformance::gated_delta_net_is_the_recurrence_along_each_chain"]
-  N48["glint_decision_server::tests::backend_conformance::gated_delta_net_with_one_value_head_per_key_head"]
-  N49["glint_decision_server::tests::backend_conformance::gated_delta_net_along_each_chain"]
-  N50["glint_decision_server::tests::backend_conformance::up"]
-  N51["glint_decision_server::tests::backend_conformance::run @ backend_conformance.rs:952"]
-  N52["glint_decision_server::tests::backend_conformance::level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for"]
-  N53["glint_decision_server::tests::backend_conformance::weight @ backend_conformance.rs:1013"]
-  N54["glint_decision_server::tests::backend_conformance::quant @ backend_conformance.rs:1021"]
-  N55["glint_decision_server::tests::backend_conformance::norm @ backend_conformance.rs:1024"]
-  N56["glint_decision_server::tests::backend_conformance::blocks"]
-  N57["glint_decision_server::tests::backend_conformance::stages"]
-  N58["glint_decision_server::tests::backend_conformance::quantize @ backend_conformance.rs:1096"]
-  N59["glint_decision_server::tests::backend_conformance::run @ backend_conformance.rs:1149"]
-  N60["glint_decision_server::tests::backend_conformance::block_with"]
-  N61["glint_decision_server::tests::backend_conformance::start"]
-  N62["glint_decision_server::tests::backend_conformance::stages_under"]
-  N63["glint_decision_server::tests::backend_conformance::apart"]
-  N64["glint_decision_server::tests::backend_conformance::both"]
-  N65["glint_decision_server::tests::backend_conformance::grid_row"]
-  N66["glint_decision_server::tests::backend_conformance::level3_reports_are_coherent"]
-  N67["glint_decision_server::tests::backend_conformance::level3_vision_stages_match_plain_arithmetic"]
-  N68["glint_decision_server::tests::backend_conformance::level3_float32_buffers_compute_in_float32"]
-  N69["glint_decision_server::tests::backend_conformance::dot @ backend_conformance.rs:1361"]
-  N70["glint_decision_server::tests::backend_conformance::level3_stages"]
-  N71["glint_decision_server::tests::backend_conformance::mk"]
-  N72["glint_decision_server::tests::backend_conformance::at"]
-  N73["glint_decision_server::tests::backend_conformance::errors_are_reported_not_fatal"]
-  N74["glint_decision_server::tests::model_file::env"]
-  N75["glint_decision_server::tests::model_file::golden_file_passes_at_every_level"]
-  N76["glint_decision_server::tests::qwen35_graph::another_backend"]
-  N77["glint_decision_server::tests::qwen35_graph::library"]
-  N78["glint_decision_server::tests::qwen35_graph::device"]
-  N79["glint_decision_server::tests::qwen35_graph::Rng::next"]
-  N80["glint_decision_server::tests::qwen35_graph::Rng::unit"]
-  N81["glint_decision_server::tests::qwen35_graph::Container::put"]
-  N82["glint_decision_server::tests::qwen35_graph::Container::floats"]
-  N83["glint_decision_server::tests::qwen35_graph::Container::input"]
-  N84["glint_decision_server::tests::qwen35_graph::write_model"]
-  N85["glint_decision_server::tests::qwen35_graph::l"]
-  N86["glint_decision_server::tests::qwen35_graph::p"]
-  N87["glint_decision_server::tests::qwen35_graph::arch"]
-  N88["glint_decision_server::tests::qwen35_graph::close"]
-  N89["glint_decision_server::tests::qwen35_graph::same"]
-  N90["glint_decision_server::tests::qwen35_graph::every_level"]
-  N91["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:207"]
-  N92["glint_decision_server::tests::qwen35_graph::branched"]
-  N93["glint_decision_server::tests::qwen35_graph::group"]
-  N94["glint_decision_server::tests::qwen35_graph::both_ways"]
-  N95["glint_decision_server::tests::qwen35_graph::chain"]
-  N96["glint_decision_server::tests::qwen35_graph::decider4b_branched_with_a_pointer_head"]
-  N97["glint_decision_server::tests::qwen35_graph::sensenova_full_attention_with_a_head_of_its_own"]
-  N98["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:300"]
-  N99["glint_decision_server::tests::qwen35_graph::pplx_several_questions_read_from_one_sequence"]
-  N100["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:316"]
-  N101["glint_decision_server::tests::qwen35_graph::decider_branched_read_from_the_vocabulary"]
-  N102["glint_decision_server::tests::qwen35_graph::intern_one_chain_read_at_several_places"]
-  N103["glint_decision_server::tests::qwen35_graph::strands_pointer_head_behind_a_layer_norm"]
-  N104["glint_decision_server::tests::qwen35_graph::h2o_full_attention_with_the_hidden_state_between_layers"]
-  N105["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:394"]
-  N106["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N4["glint_decision_server::tests::abi_constants::check_numbers"]
+  N5["glint_decision_server::tests::abi_constants::block_kinds_are_distinct_and_the_hosts_match_the_header"]
+  N6["glint_decision_server::tests::abi_constants::mask_kinds_are_distinct_and_the_hosts_match_the_header"]
+  N7["glint_decision_server::tests::backend_conformance::library"]
+  N8["glint_decision_server::tests::backend_conformance::device"]
+  N9["glint_decision_server::tests::backend_conformance::Rng::next"]
+  N10["glint_decision_server::tests::backend_conformance::Rng::unit"]
+  N11["glint_decision_server::tests::backend_conformance::Rng::floats"]
+  N12["glint_decision_server::tests::backend_conformance::Rng::codes"]
+  N13["glint_decision_server::tests::backend_conformance::Rng::signs"]
+  N14["glint_decision_server::tests::backend_conformance::tol"]
+  N15["glint_decision_server::tests::backend_conformance::assert_close"]
+  N16["glint_decision_server::tests::backend_conformance::pack4"]
+  N17["glint_decision_server::tests::backend_conformance::as_bytes"]
+  N18["glint_decision_server::tests::backend_conformance::ref_rmsnorm"]
+  N19["glint_decision_server::tests::backend_conformance::ref_rotate"]
+  N20["glint_decision_server::tests::backend_conformance::ref_gemm"]
+  N21["glint_decision_server::tests::backend_conformance::ref_prepare"]
+  N22["glint_decision_server::tests::backend_conformance::ref_attention"]
+  N23["glint_decision_server::tests::backend_conformance::capabilities_are_coherent"]
+  N24["glint_decision_server::tests::backend_conformance::integer_sums_are_exact_at_every_native_precision"]
+  N25["glint_decision_server::tests::backend_conformance::every_cpu_kernel_this_processor_has_is_exact"]
+  N26["glint_decision_server::tests::backend_conformance::quantizer_rotates_rounds_and_clamps"]
+  N27["glint_decision_server::tests::backend_conformance::float_stages_match_plain_arithmetic"]
+  N28["glint_decision_server::tests::backend_conformance::dot @ backend_conformance.rs:404"]
+  N29["glint_decision_server::tests::backend_conformance::attention_obeys_its_masks_in_any_query_ranges"]
+  N30["glint_decision_server::tests::backend_conformance::set @ backend_conformance.rs:438"]
+  N31["glint_decision_server::tests::backend_conformance::window"]
+  N32["glint_decision_server::tests::backend_conformance::set @ backend_conformance.rs:459"]
+  N33["glint_decision_server::tests::backend_conformance::blocks_and_graph_equal_the_stages_they_stand_for"]
+  N34["glint_decision_server::tests::backend_conformance::weight @ backend_conformance.rs:499"]
+  N35["glint_decision_server::tests::backend_conformance::quant @ backend_conformance.rs:506"]
+  N36["glint_decision_server::tests::backend_conformance::norm @ backend_conformance.rs:509"]
+  N37["glint_decision_server::tests::backend_conformance::quantize @ backend_conformance.rs:525"]
+  N38["glint_decision_server::tests::backend_conformance::attn"]
+  N39["glint_decision_server::tests::backend_conformance::ref_chain"]
+  N40["glint_decision_server::tests::backend_conformance::ref_prepare_rope"]
+  N41["glint_decision_server::tests::backend_conformance::ref_gdn"]
+  N42["glint_decision_server::tests::backend_conformance::silu"]
+  N43["glint_decision_server::tests::backend_conformance::chain_rows"]
+  N44["glint_decision_server::tests::backend_conformance::take_rows"]
+  N45["glint_decision_server::tests::backend_conformance::features_are_coherent"]
+  N46["glint_decision_server::tests::backend_conformance::level2_float_stages_match_plain_arithmetic"]
+  N47["glint_decision_server::tests::backend_conformance::lin"]
+  N48["glint_decision_server::tests::backend_conformance::branch_mask_is_each_question_alone_after_the_state"]
+  N49["glint_decision_server::tests::backend_conformance::sees"]
+  N50["glint_decision_server::tests::backend_conformance::gated_delta_net_is_the_recurrence_along_each_chain"]
+  N51["glint_decision_server::tests::backend_conformance::gated_delta_net_with_one_value_head_per_key_head"]
+  N52["glint_decision_server::tests::backend_conformance::gated_delta_net_along_each_chain"]
+  N53["glint_decision_server::tests::backend_conformance::up"]
+  N54["glint_decision_server::tests::backend_conformance::run @ backend_conformance.rs:952"]
+  N55["glint_decision_server::tests::backend_conformance::level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for"]
+  N56["glint_decision_server::tests::backend_conformance::weight @ backend_conformance.rs:1013"]
+  N57["glint_decision_server::tests::backend_conformance::quant @ backend_conformance.rs:1021"]
+  N58["glint_decision_server::tests::backend_conformance::norm @ backend_conformance.rs:1024"]
+  N59["glint_decision_server::tests::backend_conformance::blocks @ backend_conformance.rs:1044"]
+  N60["glint_decision_server::tests::backend_conformance::stages @ backend_conformance.rs:1091"]
+  N61["glint_decision_server::tests::backend_conformance::quantize @ backend_conformance.rs:1096"]
+  N62["glint_decision_server::tests::backend_conformance::run @ backend_conformance.rs:1149"]
+  N63["glint_decision_server::tests::backend_conformance::block_with"]
+  N64["glint_decision_server::tests::backend_conformance::start"]
+  N65["glint_decision_server::tests::backend_conformance::stages_under"]
+  N66["glint_decision_server::tests::backend_conformance::apart"]
+  N67["glint_decision_server::tests::backend_conformance::both"]
+  N68["glint_decision_server::tests::backend_conformance::branched_convolution_continues_from_the_state"]
+  N69["glint_decision_server::tests::backend_conformance::run @ backend_conformance.rs:1305"]
+  N70["glint_decision_server::tests::backend_conformance::want"]
+  N71["glint_decision_server::tests::backend_conformance::prenorm_convolution_and_ungated_attention_blocks_equal_their_stages"]
+  N72["glint_decision_server::tests::backend_conformance::weight @ backend_conformance.rs:1371"]
+  N73["glint_decision_server::tests::backend_conformance::quant @ backend_conformance.rs:1378"]
+  N74["glint_decision_server::tests::backend_conformance::norm @ backend_conformance.rs:1381"]
+  N75["glint_decision_server::tests::backend_conformance::blocks @ backend_conformance.rs:1395"]
+  N76["glint_decision_server::tests::backend_conformance::stages @ backend_conformance.rs:1418"]
+  N77["glint_decision_server::tests::backend_conformance::quantize @ backend_conformance.rs:1422"]
+  N78["glint_decision_server::tests::backend_conformance::run @ backend_conformance.rs:1463"]
+  N79["glint_decision_server::tests::backend_conformance::grid_row"]
+  N80["glint_decision_server::tests::backend_conformance::level3_reports_are_coherent"]
+  N81["glint_decision_server::tests::backend_conformance::level3_vision_stages_match_plain_arithmetic"]
+  N82["glint_decision_server::tests::backend_conformance::level3_float32_buffers_compute_in_float32"]
+  N83["glint_decision_server::tests::backend_conformance::dot @ backend_conformance.rs:1576"]
+  N84["glint_decision_server::tests::backend_conformance::level3_stages"]
+  N85["glint_decision_server::tests::backend_conformance::mk"]
+  N86["glint_decision_server::tests::backend_conformance::at"]
+  N87["glint_decision_server::tests::backend_conformance::errors_are_reported_not_fatal"]
+  N88["glint_decision_server::tests::backend_conformance::ref_gelu"]
+  N89["glint_decision_server::tests::backend_conformance::ref_activation"]
+  N90["glint_decision_server::tests::backend_conformance::encoder_reports_are_coherent"]
+  N91["glint_decision_server::tests::backend_conformance::encoder_stages_match_plain_arithmetic"]
+  N92["glint_decision_server::tests::backend_conformance::near"]
+  N93["glint_decision_server::tests::laya_graph::library"]
+  N94["glint_decision_server::tests::laya_graph::options"]
+  N95["glint_decision_server::tests::laya_graph::Rng::next"]
+  N96["glint_decision_server::tests::laya_graph::Rng::unit"]
+  N97["glint_decision_server::tests::laya_graph::File::put"]
+  N98["glint_decision_server::tests::laya_graph::File::floats"]
+  N99["glint_decision_server::tests::laya_graph::File::group"]
+  N100["glint_decision_server::tests::laya_graph::File::linear"]
+  N101["glint_decision_server::tests::laya_graph::File::write"]
+  N102["glint_decision_server::tests::laya_graph::arch"]
+  N103["glint_decision_server::tests::laya_graph::spec"]
+  N104["glint_decision_server::tests::laya_graph::write_model"]
+  N105["glint_decision_server::tests::laya_graph::l @ laya_graph.rs:119"]
+  N106["glint_decision_server::tests::laya_graph::l @ laya_graph.rs:134"]
+  N107["glint_decision_server::tests::laya_graph::close"]
+  N108["glint_decision_server::tests::laya_graph::every_level_and_both_ways_of_running_a_request_agree"]
+  N109["glint_decision_server::tests::laya_graph::by_rows"]
+  N110["glint_decision_server::tests::laya_graph::another_checkpoint_is_refused_and_not_misread"]
+  N111["glint_decision_server::tests::laya_graph::refused"]
+  N112["glint_decision_server::tests::lfm2_graph::library"]
+  N113["glint_decision_server::tests::lfm2_graph::options"]
+  N114["glint_decision_server::tests::lfm2_graph::Rng::next"]
+  N115["glint_decision_server::tests::lfm2_graph::Rng::unit"]
+  N116["glint_decision_server::tests::lfm2_graph::File::put"]
+  N117["glint_decision_server::tests::lfm2_graph::File::floats"]
+  N118["glint_decision_server::tests::lfm2_graph::File::write"]
+  N119["glint_decision_server::tests::lfm2_graph::arch"]
+  N120["glint_decision_server::tests::lfm2_graph::write_model"]
+  N121["glint_decision_server::tests::lfm2_graph::group"]
+  N122["glint_decision_server::tests::lfm2_graph::linear"]
+  N123["glint_decision_server::tests::lfm2_graph::l"]
+  N124["glint_decision_server::tests::lfm2_graph::p"]
+  N125["glint_decision_server::tests::lfm2_graph::close"]
+  N126["glint_decision_server::tests::lfm2_graph::every_level_and_both_ways_of_running_a_request_agree"]
+  N127["glint_decision_server::tests::lfm2_graph::spec"]
+  N128["glint_decision_server::tests::lfm2_graph::by_rows"]
+  N129["glint_decision_server::tests::model_file::env"]
+  N130["glint_decision_server::tests::model_file::golden_file_passes_at_every_level"]
+  N131["glint_decision_server::tests::nemotron_graph::library"]
+  N132["glint_decision_server::tests::nemotron_graph::options"]
+  N133["glint_decision_server::tests::nemotron_graph::Rng::next"]
+  N134["glint_decision_server::tests::nemotron_graph::Rng::unit"]
+  N135["glint_decision_server::tests::nemotron_graph::File::put"]
+  N136["glint_decision_server::tests::nemotron_graph::File::floats"]
+  N137["glint_decision_server::tests::nemotron_graph::File::write"]
+  N138["glint_decision_server::tests::nemotron_graph::arch"]
+  N139["glint_decision_server::tests::nemotron_graph::write_model"]
+  N140["glint_decision_server::tests::nemotron_graph::group"]
+  N141["glint_decision_server::tests::nemotron_graph::linear"]
+  N142["glint_decision_server::tests::nemotron_graph::l"]
+  N143["glint_decision_server::tests::nemotron_graph::model_file"]
+  N144["glint_decision_server::tests::nemotron_graph::close"]
+  N145["glint_decision_server::tests::nemotron_graph::every_level_agrees_and_reads_both_ways"]
+  N146["glint_decision_server::tests::nemotron_graph::spec"]
+  N147["glint_decision_server::tests::plain_attention::library"]
+  N148["glint_decision_server::tests::plain_attention::device"]
+  N149["glint_decision_server::tests::plain_attention::Rng::next"]
+  N150["glint_decision_server::tests::plain_attention::Rng::floats"]
+  N151["glint_decision_server::tests::plain_attention::Rng::weight"]
+  N152["glint_decision_server::tests::plain_attention::Rng::quant"]
+  N153["glint_decision_server::tests::plain_attention::tol"]
+  N154["glint_decision_server::tests::plain_attention::assert_close"]
+  N155["glint_decision_server::tests::plain_attention::table"]
+  N156["glint_decision_server::tests::plain_attention::ref_prepare"]
+  N157["glint_decision_server::tests::plain_attention::rotation_by_table_and_the_query_scale"]
+  N158["glint_decision_server::tests::plain_attention::plain_attention_block_and_graph_equal_their_stages"]
+  N159["glint_decision_server::tests::plain_attention::quantize"]
+  N160["glint_decision_server::tests::plain_attention::a_backend_without_them_is_refused_by_name"]
+  N161["glint_decision_server::tests::plain_attention::e"]
+  N162["glint_decision_server::tests::plain_attention::device_with"]
+  N163["glint_decision_server::tests::qwen35_graph::another_backend"]
+  N164["glint_decision_server::tests::qwen35_graph::library"]
+  N165["glint_decision_server::tests::qwen35_graph::device"]
+  N166["glint_decision_server::tests::qwen35_graph::Rng::next"]
+  N167["glint_decision_server::tests::qwen35_graph::Rng::unit"]
+  N168["glint_decision_server::tests::qwen35_graph::Container::put"]
+  N169["glint_decision_server::tests::qwen35_graph::Container::floats"]
+  N170["glint_decision_server::tests::qwen35_graph::Container::input"]
+  N171["glint_decision_server::tests::qwen35_graph::write_model"]
+  N172["glint_decision_server::tests::qwen35_graph::l"]
+  N173["glint_decision_server::tests::qwen35_graph::p"]
+  N174["glint_decision_server::tests::qwen35_graph::arch"]
+  N175["glint_decision_server::tests::qwen35_graph::close"]
+  N176["glint_decision_server::tests::qwen35_graph::same"]
+  N177["glint_decision_server::tests::qwen35_graph::every_level"]
+  N178["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:210"]
+  N179["glint_decision_server::tests::qwen35_graph::branched"]
+  N180["glint_decision_server::tests::qwen35_graph::group"]
+  N181["glint_decision_server::tests::qwen35_graph::both_ways"]
+  N182["glint_decision_server::tests::qwen35_graph::chain"]
+  N183["glint_decision_server::tests::qwen35_graph::decider4b_branched_with_a_pointer_head"]
+  N184["glint_decision_server::tests::qwen35_graph::sensenova_full_attention_with_a_head_of_its_own"]
+  N185["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:303"]
+  N186["glint_decision_server::tests::qwen35_graph::pplx_several_questions_read_from_one_sequence"]
+  N187["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:319"]
+  N188["glint_decision_server::tests::qwen35_graph::d3_full_or_causal_attention_with_a_code_matrix"]
+  N189["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:341"]
+  N190["glint_decision_server::tests::qwen35_graph::decider_branched_read_from_the_vocabulary"]
+  N191["glint_decision_server::tests::qwen35_graph::intern_one_chain_read_at_several_places"]
+  N192["glint_decision_server::tests::qwen35_graph::strands_pointer_head_behind_a_layer_norm"]
+  N193["glint_decision_server::tests::qwen35_graph::h2o_full_attention_with_the_hidden_state_between_layers"]
+  N194["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:416"]
+  N195["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N2 --> N1
   N3 --> N1
   N5 --> N4
-  N7 --> N6
+  N6 --> N4
   N8 --> N7
-  N9 --> N6
-  N10 --> N6
-  N18 --> N15
-  N20 --> N5
-  N21 --> N5
-  N21 -->|?3x| N9
-  N21 --> N13
-  N21 --> N14
-  N21 --> N17
-  N21 --> N12
-  N21 --> N11
-  N22 -->|?3x| N9
-  N22 --> N17
-  N22 --> N4
-  N22 --> N14
-  N23 --> N5
-  N23 -->|?| N8
-  N23 -->|?| N10
-  N23 --> N16
-  N23 --> N11
-  N24 --> N5
-  N24 --> N11
-  N24 -->|?8x| N8
+  N10 --> N9
+  N11 --> N10
+  N12 --> N9
+  N13 --> N9
+  N21 --> N18
+  N23 --> N8
+  N24 --> N8
+  N24 -->|?3x| N12
+  N24 --> N16
+  N24 --> N17
+  N24 --> N20
   N24 --> N15
-  N24 -->|10x| N12
-  N24 -->|4x| N25
-  N26 --> N5
-  N26 -->|?4x| N8
-  N26 --> N11
-  N26 -->|2x| N18
-  N26 -->|6x| N12
-  N26 -->|4x| N19
-  N30 --> N5
-  N31 -->|?| N9
-  N31 --> N13
-  N31 --> N14
-  N30 -->|6x| N31
-  N32 -->|?| N10
-  N30 -->|6x| N32
-  N33 -->|?| N8
-  N30 -->|3x| N33
-  N30 -->|?4x| N8
-  N30 -->|6x| N34
-  N30 -->|2x| N35
-  N30 --> N11
-  N30 -->|3x| N12
-  N37 --> N15
-  N38 -->|2x| N39
-  N42 --> N5
-  N43 --> N5
-  N43 --> N11
-  N43 -->|?9x| N8
-  N43 -->|9x| N12
-  N43 -->|3x| N44
-  N43 --> N37
-  N43 --> N15
-  N45 --> N5
-  N45 -->|?3x| N8
-  N45 --> N11
-  N45 --> N36
-  N45 --> N37
-  N45 --> N19
-  N45 -->|4x| N12
-  N45 --> N40
-  N45 -->|2x| N41
-  N47 --> N49
-  N48 --> N49
-  N49 --> N5
-  N49 -->|?6x| N8
-  N49 -->|4x| N50
-  N49 --> N11
-  N49 -->|3x| N38
-  N49 -->|5x| N51
-  N49 -->|5x| N12
-  N49 -->|2x| N36
-  N49 --> N40
-  N49 -->|4x| N41
-  N52 --> N5
-  N53 -->|?| N9
-  N53 --> N13
-  N53 --> N14
-  N52 -->|10x| N53
-  N54 -->|?| N10
-  N52 -->|6x| N54
-  N55 -->|?| N8
-  N52 -->|4x| N55
-  N52 -->|?6x| N8
-  N52 --> N11
-  N57 -->|6x| N58
-  N57 --> N36
-  N59 --> N57
-  N59 --> N56
-  N59 -->|3x| N12
-  N52 --> N40
-  N52 -->|2x| N59
-  N52 -->|5x| N12
-  N62 --> N61
-  N64 -->|2x| N62
-  N52 -->|2x| N64
-  N52 -->|8x| N63
-  N52 --> N13
+  N24 --> N14
+  N25 -->|?3x| N12
+  N25 --> N20
+  N25 --> N7
+  N25 --> N17
+  N26 --> N8
+  N26 -->|?| N11
+  N26 -->|?| N13
+  N26 --> N19
+  N26 --> N14
+  N27 --> N8
+  N27 --> N14
+  N27 -->|?8x| N11
+  N27 --> N18
+  N27 -->|10x| N15
+  N27 -->|4x| N28
+  N29 --> N8
+  N29 -->|?4x| N11
+  N29 --> N14
+  N29 -->|2x| N21
+  N29 -->|6x| N15
+  N29 -->|4x| N22
+  N33 --> N8
+  N34 -->|?| N12
+  N34 --> N16
+  N34 --> N17
+  N33 -->|6x| N34
+  N35 -->|?| N13
+  N33 -->|6x| N35
+  N36 -->|?| N11
+  N33 -->|3x| N36
+  N33 -->|?4x| N11
+  N33 -->|6x| N37
+  N33 -->|2x| N38
+  N33 --> N14
+  N33 -->|3x| N15
+  N40 --> N18
+  N41 -->|2x| N42
+  N45 --> N8
+  N46 --> N8
+  N46 --> N14
+  N46 -->|?9x| N11
+  N46 -->|9x| N15
+  N46 -->|3x| N47
+  N46 --> N40
+  N46 --> N18
+  N48 --> N8
+  N48 -->|?3x| N11
+  N48 --> N14
+  N48 --> N39
+  N48 --> N40
+  N48 --> N22
+  N48 -->|4x| N15
+  N48 --> N43
+  N48 -->|2x| N44
+  N50 --> N52
+  N51 --> N52
+  N52 --> N8
+  N52 -->|?6x| N11
+  N52 -->|4x| N53
   N52 --> N14
-  N52 -->|2x| N60
-  N52 -->|3x| N61
-  N52 --> N56
-  N66 --> N5
-  N66 --> N65
-  N67 --> N5
-  N67 --> N70
-  N68 --> N5
-  N68 --> N70
-  N68 -->|?8x| N8
-  N68 -->|2x| N11
-  N68 -->|2x| N69
-  N68 -->|10x| N12
-  N68 --> N15
-  N68 --> N19
-  N70 --> N11
-  N70 -->|?10x| N8
-  N70 -->|20x| N71
-  N70 -->|10x| N12
-  N72 --> N65
-  N70 --> N65
-  N70 --> N72
-  N70 -->|2x| N15
-  N70 --> N19
-  N73 --> N5
-  N73 --> N4
-  N75 -->|3x| N74
+  N52 -->|3x| N41
+  N52 -->|5x| N54
+  N52 -->|5x| N15
+  N52 -->|2x| N39
+  N52 --> N43
+  N52 -->|4x| N44
+  N55 --> N8
+  N56 -->|?| N12
+  N56 --> N16
+  N56 --> N17
+  N55 -->|10x| N56
+  N57 -->|?| N13
+  N55 -->|6x| N57
+  N58 -->|?| N11
+  N55 -->|4x| N58
+  N55 -->|?6x| N11
+  N55 --> N14
+  N60 -->|6x| N61
+  N60 --> N39
+  N62 --> N60
+  N62 --> N59
+  N62 -->|3x| N15
+  N55 --> N43
+  N55 -->|2x| N62
+  N55 -->|5x| N15
+  N65 --> N64
+  N67 -->|2x| N65
+  N55 -->|2x| N67
+  N55 -->|8x| N66
+  N55 --> N16
+  N55 --> N17
+  N55 -->|2x| N63
+  N55 -->|3x| N64
+  N55 --> N59
+  N68 --> N8
+  N68 -->|?2x| N11
+  N68 -->|3x| N69
+  N68 -->|4x| N15
+  N68 -->|2x| N70
+  N68 -->|4x| N14
+  N68 --> N39
+  N68 --> N43
+  N68 -->|2x| N44
+  N71 --> N8
+  N72 -->|?| N12
+  N72 --> N16
+  N72 --> N17
+  N71 -->|6x| N72
+  N73 -->|?| N13
+  N71 -->|6x| N73
+  N74 -->|?| N11
+  N71 -->|3x| N74
+  N71 -->|?2x| N11
+  N71 --> N14
+  N76 -->|6x| N77
+  N76 --> N39
   N78 --> N76
-  N78 --> N77
+  N78 --> N75
+  N78 -->|2x| N15
+  N71 --> N43
+  N71 -->|2x| N78
+  N71 -->|2x| N15
+  N71 --> N75
+  N80 --> N8
   N80 --> N79
-  N82 --> N80
-  N82 --> N81
-  N83 -->|2x| N79
-  N83 -->|3x| N81
-  N84 -->|15x| N82
-  N84 -->|9x| N86
-  N84 -->|6x| N83
-  N84 -->|17x| N85
-  N89 --> N88
-  N90 --> N87
-  N90 --> N84
-  N90 -->|3x| N78
-  N90 -->|3x| N91
-  N90 -->|2x| N89
-  N90 --> N76
-  N94 --> N92
-  N94 --> N89
-  N96 --> N90
+  N81 --> N8
+  N81 --> N84
+  N82 --> N8
+  N82 --> N84
+  N82 -->|?8x| N11
+  N82 -->|2x| N14
+  N82 -->|2x| N83
+  N82 -->|10x| N15
+  N82 --> N18
+  N82 --> N22
+  N84 --> N14
+  N84 -->|?10x| N11
+  N84 -->|20x| N85
+  N84 -->|10x| N15
+  N86 --> N79
+  N84 --> N79
+  N84 --> N86
+  N84 -->|2x| N18
+  N84 --> N22
+  N87 --> N8
+  N87 --> N7
+  N89 -->|2x| N88
+  N90 --> N8
+  N91 --> N8
+  N91 -->|?4x| N11
+  N91 --> N89
+  N91 -->|6x| N15
+  N91 -->|6x| N14
+  N91 --> N22
   N96 --> N95
-  N96 --> N94
-  N97 --> N87
-  N97 --> N90
-  N97 --> N95
-  N97 -->|3x| N98
-  N97 --> N92
-  N99 --> N90
+  N98 --> N96
+  N98 --> N97
   N99 --> N95
-  N99 -->|3x| N100
-  N99 --> N89
-  N101 --> N90
-  N101 --> N95
-  N101 --> N94
-  N102 --> N90
-  N102 --> N95
-  N102 --> N88
-  N103 --> N90
-  N103 --> N94
-  N103 -->|2x| N78
-  N103 --> N87
-  N103 -->|2x| N84
-  N103 --> N76
-  N104 --> N95
-  N104 --> N90
-  N104 -->|2x| N78
-  N104 --> N87
-  N104 --> N84
-  N104 -->|2x| N105
-  N104 --> N76
-  N21 -->|?2x| N31
-  N21 -->|?2x| N53
-  N22 -->|?| N31
-  N22 -->|?| N53
-  N23 -->|?| N32
-  N23 -->|?| N54
-  N23 -->|?| N9
-  N23 -->|?| N34
-  N23 -->|?| N58
-  N31 -->|?2x| N53
-  N32 -->|?| N54
-  N34 -->|?| N9
-  N34 -->|?| N58
-  N53 -->|?2x| N31
-  N54 -->|?| N32
-  N58 -->|?| N9
-  N58 -->|?| N34
-  N62 -->|?2x| N9
-  N62 -->|?2x| N34
-  N62 -->|?2x| N58
-  N52 -->|?2x| N31
-  N106 -->|entry| N2
-  N106 -->|entry| N3
-  N106 -->|entry| N20
-  N106 -->|entry| N21
-  N106 -->|entry| N22
-  N106 -->|entry| N23
-  N106 -->|entry| N24
-  N106 -->|entry| N26
-  N106 -->|entry| N30
-  N106 -->|entry| N42
-  N106 -->|entry| N43
-  N106 -->|entry| N45
-  N106 -->|entry| N47
-  N106 -->|entry| N48
-  N106 -->|entry| N52
-  N106 -->|entry| N66
-  N106 -->|entry| N67
-  N106 -->|entry| N68
-  N106 -->|entry| N73
-  N106 -->|entry| N75
-  N106 -->|entry| N96
-  N106 -->|entry| N97
-  N106 -->|entry| N99
-  N106 -->|entry| N101
-  N106 -->|entry| N102
-  N106 -->|entry| N103
-  N106 -->|entry| N104
+  N99 --> N97
+  N100 --> N95
+  N100 -->|2x| N97
+  N101 --> N102
+  N103 -->|2x| N102
+  N104 -->|12x| N98
+  N104 -->|2x| N99
+  N104 -->|9x| N100
+  N104 --> N101
+  N108 --> N104
+  N108 -->|3x| N93
+  N108 -->|3x| N94
+  N108 -->|4x| N103
+  N108 -->|2x| N109
+  N108 -->|2x| N107
+  N111 -->|2x| N102
+  N110 -->|5x| N111
+  N110 -->|2x| N103
+  N115 --> N114
+  N117 --> N115
+  N117 --> N116
+  N121 -->|?| N114
+  N122 -->|?| N114
+  N120 -->|7x| N117
+  N120 -->|5x| N124
+  N120 -->|6x| N121
+  N120 -->|24x| N123
+  N120 -->|9x| N122
+  N120 --> N118
+  N120 --> N119
+  N126 --> N120
+  N127 --> N119
+  N126 -->|4x| N112
+  N126 -->|4x| N113
+  N126 -->|4x| N127
+  N126 -->|3x| N128
+  N126 -->|4x| N125
+  N130 -->|3x| N129
+  N134 --> N133
+  N136 --> N134
+  N136 --> N135
+  N140 -->|?| N133
+  N141 -->|?| N133
+  N139 -->|4x| N136
+  N139 -->|2x| N138
+  N139 --> N135
+  N139 -->|4x| N140
+  N139 -->|18x| N142
+  N139 -->|7x| N141
+  N139 --> N137
+  N143 --> N139
+  N145 -->|2x| N143
+  N146 --> N138
+  N145 -->|3x| N131
+  N145 -->|3x| N132
+  N145 -->|5x| N146
+  N145 --> N144
+  N148 --> N147
+  N150 --> N149
+  N151 --> N149
+  N152 --> N149
+  N157 --> N148
+  N157 -->|?| N150
+  N157 -->|8x| N155
+  N157 --> N156
+  N157 -->|3x| N154
+  N157 -->|2x| N153
+  N158 --> N148
+  N158 -->|?2x| N150
+  N158 -->|?4x| N152
+  N158 -->|?4x| N151
+  N158 --> N155
+  N158 -->|4x| N159
+  N158 --> N153
+  N158 -->|3x| N154
+  N160 -->|2x| N161
+  N160 --> N162
+  N162 --> N148
+  N162 --> N147
+  N165 --> N163
+  N165 --> N164
+  N167 --> N166
+  N169 --> N167
+  N169 --> N168
+  N170 -->|2x| N166
+  N170 -->|3x| N168
+  N171 -->|15x| N169
+  N171 -->|9x| N173
+  N171 -->|6x| N170
+  N171 -->|17x| N172
+  N176 --> N175
+  N177 --> N174
+  N177 --> N171
+  N177 -->|3x| N165
+  N177 -->|3x| N178
+  N177 -->|2x| N176
+  N177 --> N163
+  N181 --> N179
+  N181 --> N176
+  N183 --> N177
+  N183 --> N182
+  N183 --> N181
+  N184 --> N174
+  N184 --> N177
+  N184 --> N182
+  N184 -->|3x| N185
+  N184 --> N179
+  N186 --> N177
+  N186 --> N182
+  N186 -->|3x| N187
+  N186 --> N176
+  N188 -->|2x| N174
+  N188 --> N177
+  N188 --> N182
+  N188 -->|3x| N189
+  N190 --> N177
+  N190 --> N182
+  N190 --> N181
+  N191 --> N177
+  N191 --> N182
+  N191 --> N175
+  N192 --> N177
+  N192 --> N181
+  N192 -->|2x| N165
+  N192 --> N174
+  N192 -->|2x| N171
+  N192 --> N163
+  N193 --> N182
+  N193 --> N177
+  N193 -->|2x| N165
+  N193 --> N174
+  N193 --> N171
+  N193 -->|2x| N194
+  N193 --> N163
+  N24 -->|?2x| N34
+  N24 -->|?2x| N56
+  N24 -->|?2x| N72
+  N25 -->|?| N34
+  N25 -->|?| N56
+  N25 -->|?| N72
+  N26 -->|?| N35
+  N26 -->|?| N57
+  N26 -->|?| N73
+  N26 -->|?| N12
+  N26 -->|?| N37
+  N26 -->|?| N61
+  N26 -->|?| N77
+  N34 -->|?2x| N56
+  N34 -->|?2x| N72
+  N35 -->|?| N57
+  N35 -->|?| N73
+  N37 -->|?| N12
+  N37 -->|?| N61
+  N37 -->|?| N77
+  N56 -->|?2x| N34
+  N56 -->|?2x| N72
+  N57 -->|?| N35
+  N57 -->|?| N73
+  N61 -->|?| N12
+  N61 -->|?| N37
+  N61 -->|?| N77
+  N65 -->|?2x| N12
+  N65 -->|?2x| N37
+  N65 -->|?2x| N61
+  N65 -->|?2x| N77
+  N55 -->|?2x| N34
+  N55 -->|?2x| N72
+  N72 -->|?2x| N34
+  N72 -->|?2x| N56
+  N73 -->|?| N35
+  N73 -->|?| N57
+  N77 -->|?| N12
+  N77 -->|?| N37
+  N77 -->|?| N61
+  N121 -->|?| N116
+  N122 -->|?2x| N116
+  N140 -->|?| N135
+  N141 -->|?2x| N135
+  N195 -->|entry| N2
+  N195 -->|entry| N3
+  N195 -->|entry| N5
+  N195 -->|entry| N6
+  N195 -->|entry| N23
+  N195 -->|entry| N24
+  N195 -->|entry| N25
+  N195 -->|entry| N26
+  N195 -->|entry| N27
+  N195 -->|entry| N29
+  N195 -->|entry| N33
+  N195 -->|entry| N45
+  N195 -->|entry| N46
+  N195 -->|entry| N48
+  N195 -->|entry| N50
+  N195 -->|entry| N51
+  N195 -->|entry| N55
+  N195 -->|entry| N68
+  N195 -->|entry| N71
+  N195 -->|entry| N80
+  N195 -->|entry| N81
+  N195 -->|entry| N82
+  N195 -->|entry| N87
+  N195 -->|entry| N90
+  N195 -->|entry| N91
+  N195 -->|entry| N108
+  N195 -->|entry| N110
+  N195 -->|entry| N126
+  N195 -->|entry| N130
+  N195 -->|entry| N145
+  N195 -->|entry| N157
+  N195 -->|entry| N158
+  N195 -->|entry| N160
+  N195 -->|entry| N183
+  N195 -->|entry| N184
+  N195 -->|entry| N186
+  N195 -->|entry| N188
+  N195 -->|entry| N190
+  N195 -->|entry| N191
+  N195 -->|entry| N192
+  N195 -->|entry| N193

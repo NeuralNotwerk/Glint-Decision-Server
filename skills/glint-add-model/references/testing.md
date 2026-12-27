@@ -65,6 +65,18 @@ scaled so the difference is visible at the backend's own first precision and flo
 backend that lists 4-bit first, or keeps float16 buffers, gets different test tensors, and an
 absolute threshold tuned on the CPU backend fails there for no fault of the backend.
 
+**Look between the layers.** "N of N bit-exact" says nothing about the float path from one product
+to the next, so look at it on its own:
+
+    GLINT_CHECK_VERBOSE=1 gds check ... --golden <golden file> --level stages
+
+prints, for every GEMM input in the order of the pass, the share of codes the run itself produced
+that differ from the golden pass. Read that column from the top: at the first input it must be zero or a handful
+of ties, and it must grow slowly with depth. A jump at one input names the layer, and which half of
+it, where the fault is (rotary embedding, mask, norm, gate, residual); a wrong path shows tens of
+percent there from the first layer that uses it. Do this on the CPU backend before any card: later
+layers decorrelate even between two correct runs.
+
 `tests/model_file.rs` does the same at every level from `cargo test` when given a model:
 
     GLINT_TEST_MODEL=<file> GLINT_TEST_RELEASE=<folder> ... cargo test --release --test model_file -- --ignored
@@ -73,6 +85,26 @@ A tiny random model is a test of sums, levels and code paths, not of answers. At
 can move by 0.9 on a card that works in float16 with every integer sum exact. Before calling that a
 kernel fault, run the control: the Python simulation with its GEMM inputs and outputs rounded to
 float16 moves them as far.
+
+**The noise floor by perturbation.** The other control needs no second backend: run the Python
+simulation against itself with a relative disturbance of 1e-7 (about one float32 step) on the
+output of the embedding, and again on the output of every norm. That is the distance two correct
+float32 implementations may show on this file.
+
+- Run it for **each width separately**: 8-bit passing says nothing about 4-bit. Print the same
+  figures as `gds check` (mean, 99th percentile, largest, decisions changed) on the same requests.
+- `gds` at the control's distance: the fixture cannot judge the answers; say so and rely on the
+  sums, the conformance cases and the per-layer view. `gds` clearly above it: repeat at 1e-6. If
+  `gds` lies between the two, it is float noise entering at many places; above both, look for a
+  fault.
+- Seen so far on small random models, mean of `gds` / control at every norm at 1e-7 / at 1e-6:
+  lfm2 4-bit 0.038 / 0.029 / 0.057, d1-Omni 4-bit 0.0111 / 0.0080 / 0.0158, laya w4a8 0.0021 /
+  0.0019 / not run.
+- **A half-precision backend (SYCL, HIP, CUDA) has a floor of its own.** Disturb by 3e-4 (fp16
+  rounding) at every norm and compare the card with that. Seen on SYCL, mean of card / control:
+  lfm2 w8a8 0.0154 / 0.0159, w4a4 0.209 / 0.264, laya w8a8 0.0038 / 0.0037, w4a4 0.035 / 0.039.
+- A calibrated model has margins a random one lacks. The control explains a fixture; it never
+  excuses a real build that misses its holds.
 
 ## 7. Answers over the evaluation set
 

@@ -32,10 +32,20 @@ pub const BLOCK_FFN: u32 = 3;
 
 pub const BLOCK_GDN: u32 = 4;
 pub const BLOCK_GATED_ATTENTION: u32 = 5;
+/// Attention without Q/K norms or a gate, its rotary frequencies given as a table.
+pub const BLOCK_PLAIN_ATTENTION: u32 = 7;
 
 pub const MASK_SET: u32 = 1;
 pub const MASK_WINDOW: u32 = 2;
 pub const MASK_BRANCH: u32 = 3;
+// the encoder section
+pub const BLOCK_ENCODER_ATTENTION: u32 = 8;
+pub const BLOCK_ENCODER_FFN: u32 = 9;
+pub const MASK_NEAR: u32 = 4;
+pub const OP_ACTIVATE: u64 = 1 << 16;
+pub const OP_MASK_NEAR: u64 = 1 << 17;
+pub const OP_ROPE_NO_NORM: u64 = 1 << 18;
+pub const FEATURE_GRAPH_SCORER: u64 = 1 << 9;
 
 pub const OP_ADD: u64 = 1 << 0;
 pub const OP_LINEAR_BIAS: u64 = 1 << 1;
@@ -52,6 +62,15 @@ pub const OP_GELU: u64 = 1 << 10;
 pub const OP_MERGE_ROWS: u64 = 1 << 11;
 pub const OP_CONV2D_GATE: u64 = 1 << 12;
 pub const OP_ATTENTION_AXIAL: u64 = 1 << 13;
+/// Optional, looked up on its own: `glint_attention_prepare_table`.
+pub const OP_ATTENTION_TABLE: u64 = 1 << 15;
+
+/// The convolution block over a branched sequence.
+pub const BLOCK_CONV_BRANCH: u32 = 6;
+/// `glint_conv_gate_branch`, looked up on its own.
+pub const OP_CONV_BRANCH: u64 = 1 << 14;
+/// `GLINT_BLOCK_GATED_ATTENTION` without a gate (`w_gate == NULL`).
+pub const FEATURE_UNGATED: u64 = 1 << 8;
 
 pub const FEATURE_PRENORM: u64 = 1 << 0;
 pub const FEATURE_BRANCH: u64 = 1 << 1;
@@ -122,7 +141,12 @@ impl Features {
 
     /// The first thing in `needs` this backend lacks, by its header name.
     pub fn missing(&self, needs: &Features) -> Option<String> {
-        const OPS: [(u64, &str); 14] = [
+        const OPS: [(u64, &str); 19] = [
+            (OP_CONV_BRANCH, "the gated convolution over a branched sequence (glint_conv_gate_branch)"),
+            (OP_ATTENTION_TABLE, "the rotary embedding by frequency table (glint_attention_prepare_table)"),
+            (OP_ACTIVATE, "the activation with bias (glint_activate)"),
+            (OP_MASK_NEAR, "the near mask (GLINT_MASK_NEAR)"),
+            (OP_ROPE_NO_NORM, "the rotary embedding without normalisation (GLINT_OP_ROPE_NO_NORM)"),
             (OP_SCATTER, "the row scatter (glint_scatter)"),
             (OP_LAYERNORM, "layer normalisation (glint_layernorm)"),
             (OP_GELU, "the GELU activation (glint_gelu)"),
@@ -138,16 +162,22 @@ impl Features {
             (OP_MASK_BRANCH, "the branch mask (GLINT_MASK_BRANCH)"),
             (OP_GDN_BRANCH, "the gated-delta-net stage over a branched sequence (GLINT_OP_GDN_BRANCH)"),
         ];
-        const KINDS: [(u32, &str); 5] = [
+        const KINDS: [(u32, &str); 9] = [
+            (BLOCK_CONV_BRANCH, "the convolution block over a branched sequence (GLINT_BLOCK_CONV_BRANCH)"),
+            (BLOCK_PLAIN_ATTENTION, "the ungated attention block (GLINT_BLOCK_PLAIN_ATTENTION)"),
+            (BLOCK_ENCODER_ATTENTION, "the encoder attention block (GLINT_BLOCK_ENCODER_ATTENTION)"),
+            (BLOCK_ENCODER_FFN, "the encoder feed-forward block (GLINT_BLOCK_ENCODER_FFN)"),
             (BLOCK_CONV, "the convolution block (GLINT_BLOCK_CONV)"),
             (BLOCK_ATTENTION, "the attention block (GLINT_BLOCK_ATTENTION)"),
             (BLOCK_FFN, "the feed-forward block (GLINT_BLOCK_FFN)"),
             (BLOCK_GDN, "the gated-delta-net block (GLINT_BLOCK_GDN)"),
             (BLOCK_GATED_ATTENTION, "the gated attention block (GLINT_BLOCK_GATED_ATTENTION)"),
         ];
-        const FLAGS: [(u64, &str); 8] = [
+        const FLAGS: [(u64, &str); 10] = [
             (FEATURE_GRAPH_TAPS, "the whole forward with hidden states read between blocks (GLINT_FEATURE_GRAPH_TAPS)"),
             (FEATURE_GRAPH_POINTER_LAYERNORM, "a layer norm in front of a graph's pointer head (GLINT_FEATURE_GRAPH_POINTER_LAYERNORM)"),
+            (FEATURE_UNGATED, "the attention block without a gate (GLINT_FEATURE_UNGATED)"),
+            (FEATURE_GRAPH_SCORER, "the whole forward with a scorer (GLINT_FEATURE_GRAPH_SCORER)"),
             (FEATURE_BUFFER_F32, "float32 buffers (GLINT_FEATURE_BUFFER_F32)"),
             (FEATURE_GRAPH_FEATURES, "the whole forward with vision features (GLINT_FEATURE_GRAPH_FEATURES)"),
             (FEATURE_PRENORM, "pre-norm blocks (GLINT_FEATURE_PRENORM)"),
@@ -226,6 +256,48 @@ struct RawGatedAttn {
     reserved: u32,
 }
 
+/// `glint_rope_table`
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawRope {
+    inv_freq: *const f32,
+    pairs: u32,
+    scale_span: u32,
+    scale_beta: f64,
+}
+
+/// A rotary embedding given as its frequencies, one per pair of a head, and
+/// a query scale `1 + scale_beta * ln(1 + floor(position / scale_span))`
+/// (`scale_span` 0: none).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RopeTable {
+    pub inv_freq: Vec<f32>,
+    pub scale_span: u32,
+    pub scale_beta: f64,
+}
+
+impl RopeTable {
+    fn raw(&self) -> RawRope {
+        RawRope { inv_freq: self.inv_freq.as_ptr(), pairs: self.inv_freq.len() as u32, scale_span: self.scale_span, scale_beta: self.scale_beta }
+    }
+}
+
+/// `glint_plain_attention_block`
+#[repr(C)]
+struct RawPlainAttn {
+    norm_in: H,
+    q_in: H,
+    w_qkv: H,
+    q_out: H,
+    w_o: H,
+    norm_out: H,
+    eps: f32,
+    shape: AttnShape,
+    rope: RawRope,
+    mask_kind: u32,
+    reserved: u32,
+}
+
 /// `glint_pointer_request`
 #[repr(C)]
 struct RawPointerRequest {
@@ -236,6 +308,99 @@ struct RawPointerRequest {
     rows: *const i32,
     counts: *const u32,
     n_questions: u64,
+}
+
+/// `glint_encoder_attention_block`
+#[repr(C)]
+struct RawEncoderAttn {
+    norm: H,
+    norm_bias: H,
+    q_in: H,
+    w_qkv: H,
+    b_qkv: H,
+    q_out: H,
+    w_o: H,
+    b_o: H,
+    shape: AttnShape,
+    rope_theta: f64,
+    rope_dim: u32,
+    window: u32,
+    eps: f32,
+    reserved: u32,
+}
+
+/// `glint_encoder_ffn_block`
+#[repr(C)]
+struct RawEncoderFfn {
+    norm: H,
+    norm_bias: H,
+    q_in: H,
+    w_in: H,
+    b_in: H,
+    q_mid: H,
+    w_out: H,
+    b_out: H,
+    eps: f32,
+    activation: u32,
+}
+
+/// `glint_scorer`
+#[repr(C)]
+struct RawScorer {
+    embed: H,
+    embed_norm: H,
+    embed_bias: H,
+    trunk_blocks: u64,
+    final_norm: H,
+    final_bias: H,
+    types: H,
+    score_norm: H,
+    score_bias: H,
+    w1: H,
+    b1: H,
+    w2: H,
+    b2: f32,
+    eps: f32,
+}
+
+/// `glint_scorer_request`
+#[repr(C)]
+struct RawScorerRequest {
+    ids: *const i32,
+    types: *const i32,
+    n_tokens: u64,
+    state_len: u64,
+    group: *const i32,
+    rows: *const i32,
+    n_rows: u64,
+}
+
+/// `GLINT_ACT_*`
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Activation {
+    None = 0,
+    Relu = 1,
+    Gelu = 2,
+    /// `[T, 2n]` to `[T, n]`: gelu of the first half times the second.
+    Geglu = 3,
+}
+
+/// A scorer graph's tensors around its blocks (`glint_scorer`).
+pub struct Scorer<'a> {
+    pub embed: &'a Tensor,
+    pub embed_norm: &'a Tensor,
+    /// Blocks before the final norm and the type vectors.
+    pub trunk_blocks: usize,
+    pub final_norm: &'a Tensor,
+    pub types: &'a Tensor,
+    pub score_norm: &'a Tensor,
+    pub score_bias: &'a Tensor,
+    pub w1: &'a Tensor,
+    pub b1: &'a Tensor,
+    pub w2: &'a Tensor,
+    pub b2: f32,
+    pub eps: f32,
 }
 
 /// A pointer head's tensors on the device (`glint_pointer`).
@@ -424,7 +589,20 @@ struct RawRequest {
 
 /// What one block computes, in handles already on the device.
 pub enum BlockDesc<'a> {
-    Conv { norm_in: &'a Tensor, q_in: &'a Quant, w_in: &'a Weight, kernel: &'a Tensor, q_out: &'a Quant, w_out: &'a Weight, norm_out: &'a Tensor, eps: f32 },
+    /// `norm_out: None` is a pre-norm block (feature level 2). `branch`: the
+    /// convolution follows the run context's branched sequence
+    /// (`GLINT_BLOCK_CONV_BRANCH`), else it runs straight down the rows.
+    Conv {
+        norm_in: &'a Tensor,
+        q_in: &'a Quant,
+        w_in: &'a Weight,
+        kernel: &'a Tensor,
+        q_out: &'a Quant,
+        w_out: &'a Weight,
+        norm_out: Option<&'a Tensor>,
+        eps: f32,
+        branch: bool,
+    },
     Attention {
         norm_in: &'a Tensor,
         q_in: &'a Quant,
@@ -460,12 +638,13 @@ pub enum BlockDesc<'a> {
         eps: f32,
         shape: GdnShape,
     },
-    /// A pre-norm attention block with a per-element gate (feature level 2).
+    /// A pre-norm attention block with a per-element gate (feature level 2),
+    /// or without one (`w_gate: None`, `FEATURE_UNGATED`).
     GatedAttention {
         norm_in: &'a Tensor,
         q_in: &'a Quant,
         w_qkv: &'a Weight,
-        w_gate: &'a Weight,
+        w_gate: Option<&'a Weight>,
         q_norm: &'a Tensor,
         k_norm: &'a Tensor,
         q_out: &'a Quant,
@@ -479,6 +658,45 @@ pub enum BlockDesc<'a> {
         /// Full attention: the set mask with an empty state and one group.
         full: bool,
     },
+    /// A pre-norm attention block without Q/K norms or a gate, every row
+    /// seeing every row (`BLOCK_PLAIN_ATTENTION`). It runs over one chain:
+    /// `state_len` == rows and one group id.
+    PlainAttention { norm_in: &'a Tensor, q_in: &'a Quant, w_qkv: &'a Weight, q_out: &'a Quant, w_o: &'a Weight, eps: f32, shape: AttnShape, rope: &'a RopeTable },
+    /// A pre-norm encoder attention block (the encoder section).
+    EncoderAttention {
+        norm: Option<&'a Tensor>,
+        norm_bias: Option<&'a Tensor>,
+        q_in: &'a Quant,
+        w_qkv: &'a Weight,
+        b_qkv: Option<&'a Tensor>,
+        q_out: &'a Quant,
+        w_o: &'a Weight,
+        b_o: Option<&'a Tensor>,
+        eps: f32,
+        shape: AttnShape,
+        /// (theta, width), or no rotary embedding.
+        rope: Option<(f64, u32)>,
+        /// Rows seen each way; `u32::MAX` for the whole sequence.
+        window: u32,
+    },
+    /// A pre-norm encoder feed-forward block (the encoder section).
+    EncoderFfn {
+        norm: Option<&'a Tensor>,
+        norm_bias: Option<&'a Tensor>,
+        q_in: &'a Quant,
+        w_in: &'a Weight,
+        b_in: Option<&'a Tensor>,
+        q_mid: &'a Quant,
+        w_out: &'a Weight,
+        b_out: Option<&'a Tensor>,
+        eps: f32,
+        activation: Activation,
+    },
+}
+
+/// A handle that may be absent.
+fn or_null(t: Option<&Tensor>) -> H {
+    t.map_or(std::ptr::null_mut(), |t| t.h)
 }
 
 #[repr(C)]
@@ -498,8 +716,9 @@ pub enum Mask<'a> {
     Window(u32),
     /// Query i sees key j iff j <= i and (j < state_len or group[j] == group[i]).
     Branch { state_len: usize, group: &'a [i32] },
+    /// Query i sees key j iff |i - j| <= window and group[i] == group[j]; `None` is one sequence.
+    Near { window: u32, group: Option<&'a [i32]> },
 }
-
 
 struct Fns {
     abi_version: unsafe extern "C" fn() -> u32,
@@ -575,11 +794,23 @@ struct Fns3 {
 
 type GraphCreatePointerLayernorm = unsafe extern "C" fn(Dev, *const H, u64, H, H, f32, H, H, f32, *const RawPointer, *mut H) -> i32;
 type GraphRunTaps = unsafe extern "C" fn(Dev, H, *const RawRequest, *const RawTaps, *mut f32) -> i32;
+type ConvGateBranch = unsafe extern "C" fn(Dev, H, H, *const RawContext, H) -> i32;
+type PrepareTable = unsafe extern "C" fn(Dev, H, *const AttnShape, *const RawRope, *const i32) -> i32;
+/// The functions of the encoder section; present together or not at all.
+struct FnsEncoder {
+    activate: unsafe extern "C" fn(Dev, H, u32, H, H) -> i32,
+    graph_create_scorer: unsafe extern "C" fn(Dev, *const H, u64, *const RawScorer, *mut H) -> i32,
+    graph_run_scorer: unsafe extern "C" fn(Dev, H, *const RawScorerRequest, *mut f32) -> i32,
+}
 
 struct Inner {
     fns: Fns,
     fns2: Option<Fns2>,
     fns3: Option<Fns3>,
+    /// Optional, looked up on its own (`GLINT_OP_CONV_BRANCH`).
+    conv_gate_branch: Option<ConvGateBranch>,
+    prepare_table: Option<PrepareTable>,
+    encoder: Option<FnsEncoder>,
     dev: Dev,
     name: String,
     // Never unloaded: device runtimes (OpenMP here, SYCL / CUDA / HIP elsewhere)
@@ -725,6 +956,18 @@ impl Device {
             } else {
                 None
             };
+            let conv_gate_branch = lib.get::<ConvGateBranch>(b"glint_conv_gate_branch\0").ok().map(|f| *f);
+            let prepare_table = lib.get::<PrepareTable>(b"glint_attention_prepare_table\0").ok().map(|f| *f);
+            // The encoder section: told by its first symbol.
+            let encoder = if lib.get::<unsafe extern "C" fn()>(b"glint_activate\0").is_ok() {
+                Some(FnsEncoder {
+                    activate: sym!(lib, "glint_activate"),
+                    graph_create_scorer: sym!(lib, "glint_graph_create_scorer"),
+                    graph_run_scorer: sym!(lib, "glint_graph_run_scorer"),
+                })
+            } else {
+                None
+            };
             let abi = (fns.abi_version)();
             if abi != ABI_VERSION {
                 bail!("backend {} speaks ABI {abi}, this gds speaks {ABI_VERSION}", library.display());
@@ -736,7 +979,7 @@ impl Device {
                 let why = CStr::from_ptr((fns.last_error)(std::ptr::null_mut())).to_string_lossy().into_owned();
                 bail!("backend `{name}` could not open a device: {why}");
             }
-            Ok(Device(Arc::new(Inner { fns, fns2, fns3, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
+            Ok(Device(Arc::new(Inner { fns, fns2, fns3, conv_gate_branch, prepare_table, encoder, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
         }
     }
 
@@ -779,9 +1022,16 @@ impl Device {
         };
         let mut raw = RawFeatures { struct_size: std::mem::size_of::<RawFeatures>() as u32, ..Default::default() };
         self.check("get_features", unsafe { (f.get_features)(self.0.dev, &mut raw) })?;
+        const ENCODER_OPS: u64 = OP_ACTIVATE | OP_MASK_NEAR | OP_ROPE_NO_NORM;
+        if self.0.encoder.is_none() {
+            // nor of the encoder section without its symbols
+            raw.ops &= !ENCODER_OPS;
+            raw.block_kinds &= !((1 << BLOCK_ENCODER_ATTENTION) | (1 << BLOCK_ENCODER_FFN));
+            raw.flags &= !FEATURE_GRAPH_SCORER;
+        }
         if self.0.fns3.is_none() {
             // a library without the level 3 symbols has none of level 3, whatever it reports
-            raw.ops &= (1 << 8) - 1;
+            raw.ops &= ((1 << 8) - 1) | OP_CONV_BRANCH | OP_ATTENTION_TABLE | ENCODER_OPS;
             raw.flags &= !FEATURE_GRAPH_FEATURES;
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.buffer_alloc_f32.is_some()) {
@@ -792,6 +1042,12 @@ impl Device {
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.graph_run_taps.is_some()) {
             raw.flags &= !FEATURE_GRAPH_TAPS;
+        }
+        if self.0.conv_gate_branch.is_none() {
+            raw.ops &= !OP_CONV_BRANCH;
+        }
+        if self.0.prepare_table.is_none() {
+            raw.ops &= !OP_ATTENTION_TABLE;
         }
         Ok(Features { level: raw.feature_level, ops: raw.ops, block_kinds: raw.block_kinds, flags: raw.flags })
     }
@@ -815,6 +1071,10 @@ impl Device {
 
     fn fns3(&self) -> Result<&Fns3> {
         self.0.fns3.as_ref().ok_or_else(|| anyhow!("backend `{}` has no feature level 3 operations (the vision path)", self.0.name))
+    }
+
+    fn encoder(&self) -> Result<&FnsEncoder> {
+        self.0.encoder.as_ref().ok_or_else(|| anyhow!("backend `{}` has no encoder operations (glint_activate)", self.0.name))
     }
 
     pub fn sync(&self) -> Result<()> {
@@ -968,6 +1228,12 @@ impl Device {
                 }
                 RawMask { kind: MASK_BRANCH, window: 0, state_len: state_len as u64, group: group.as_ptr() }
             }
+            Mask::Near { window, group } => {
+                if group.is_some_and(|g| g.len() != qkv.rows) {
+                    bail!("attention: group ids for {} rows expected", qkv.rows);
+                }
+                RawMask { kind: MASK_NEAR, window, state_len: 0, group: group.map_or(std::ptr::null(), |g| g.as_ptr()) }
+            }
         };
         let g = gate.map_or(std::ptr::null_mut(), |b| b.h);
         self.check("attention", unsafe {
@@ -1024,6 +1290,16 @@ impl Device {
         })
     }
 
+    /// Rotate Q and K heads by a frequency table and scale the queries by position; nothing is normalised.
+    pub fn attention_prepare_table(&self, qkv: &Buffer, shape: &AttnShape, rope: &RopeTable, positions: Option<&[i32]>) -> Result<()> {
+        let f = self.0.prepare_table.ok_or_else(|| anyhow!("backend `{}` has no glint_attention_prepare_table", self.0.name))?;
+        if positions.is_some_and(|p| p.len() != qkv.rows) {
+            bail!("attention_prepare_table: positions for {} rows expected", qkv.rows);
+        }
+        let p = positions.map_or(std::ptr::null(), |p| p.as_ptr());
+        self.check("attention_prepare_table", unsafe { f(self.0.dev, qkv.h, shape, &rope.raw(), p) })
+    }
+
     /// out = x * sigmoid(gate), element by element. `out` may be `x`.
     pub fn gate(&self, x: &Buffer, gate: &Buffer, out: &Buffer) -> Result<()> {
         let f = self.fns2()?;
@@ -1053,6 +1329,16 @@ impl Device {
         })
     }
 
+    /// The gated convolution over a chain or a branched sequence: every
+    /// branch continues from the state's last rows (`GLINT_OP_CONV_BRANCH`).
+    pub fn conv_gate_branch(&self, bcx: &Buffer, kernel: &Tensor, rows: Rows, out: &Buffer) -> Result<()> {
+        let Some(f) = self.0.conv_gate_branch else {
+            bail!("backend `{}` has no convolution over a branched sequence (glint_conv_gate_branch)", self.0.name);
+        };
+        let ctx = self.context(rows, bcx.rows)?;
+        self.check("conv_gate_branch", unsafe { f(self.0.dev, bcx.h, kernel.h, &ctx, out.h) })
+    }
+
     /// The pointer read: per question, logits of its options. `x` holds each
     /// question's decide row then its option rows; `counts[i]` = 1 + options.
     pub fn pointer_head(&self, x: &Buffer, head: &Pointer, counts: &[u32]) -> Result<Vec<f32>> {
@@ -1079,6 +1365,71 @@ impl Device {
         })
     }
 
+    // --------------------------------------------------- encoder section
+
+    /// out = activation(x + bias).
+    pub fn activate(&self, x: &Buffer, activation: Activation, bias: Option<&Tensor>, out: &Buffer) -> Result<()> {
+        let f = self.encoder()?;
+        self.check("activate", unsafe { (f.activate)(self.0.dev, x.h, activation as u32, or_null(bias), out.h) })
+    }
+
+    /// `attention_prepare_rope` without normalising Q and K (`GLINT_OP_ROPE_NO_NORM`).
+    pub fn attention_rope(&self, qkv: &Buffer, shape: &AttnShape, rope_theta: f64, rope_dim: u32, positions: Option<&[i32]>) -> Result<()> {
+        let f = self.fns2()?;
+        if positions.is_some_and(|p| p.len() != qkv.rows) {
+            bail!("attention_rope: positions for {} rows expected", qkv.rows);
+        }
+        let (none, p) = (std::ptr::null_mut(), positions.map_or(std::ptr::null(), |p| p.as_ptr()));
+        self.check("attention_prepare_rope", unsafe { (f.attention_prepare_rope)(self.0.dev, qkv.h, shape, none, none, 0.0, rope_theta, rope_dim, p) })
+    }
+
+    /// Level 3 with a scorer. Blocks and tensors must outlive it.
+    pub fn graph_scorer(&self, blocks: &[Block], s: &Scorer) -> Result<Graph> {
+        let f = self.encoder()?;
+        let none = std::ptr::null_mut();
+        let raw: Vec<H> = blocks.iter().map(|b| b.h).collect();
+        let head = RawScorer {
+            embed: s.embed.h,
+            embed_norm: s.embed_norm.h,
+            embed_bias: none,
+            trunk_blocks: s.trunk_blocks as u64,
+            final_norm: s.final_norm.h,
+            final_bias: none,
+            types: s.types.h,
+            score_norm: s.score_norm.h,
+            score_bias: s.score_bias.h,
+            w1: s.w1.h,
+            b1: s.b1.h,
+            w2: s.w2.h,
+            b2: s.b2,
+            eps: s.eps,
+        };
+        let mut h: H = none;
+        self.check("graph_create_scorer", unsafe { (f.graph_create_scorer)(self.0.dev, raw.as_ptr(), raw.len() as u64, &head, &mut h) })?;
+        Ok(Graph { dev: self.clone(), h, width: s.embed.cols })
+    }
+
+    /// Packed sequences through a scorer graph: one logit per row of `rows`.
+    pub fn graph_run_scorer(&self, graph: &Graph, ids: &[i32], types: &[i32], seq: Rows, rows: &[i32]) -> Result<Vec<f32>> {
+        let f = self.encoder()?;
+        if types.len() != ids.len() {
+            bail!("graph_run_scorer: {} types for {} tokens", types.len(), ids.len());
+        }
+        let ctx = self.context(seq, ids.len())?;
+        let req = RawScorerRequest {
+            ids: ids.as_ptr(),
+            types: types.as_ptr(),
+            n_tokens: ids.len() as u64,
+            state_len: ctx.state_len,
+            group: ctx.group,
+            rows: rows.as_ptr(),
+            n_rows: rows.len() as u64,
+        };
+        let mut out = vec![0f32; rows.len()];
+        self.check("graph_run_scorer", unsafe { (f.graph_run_scorer)(self.0.dev, graph.h, &req, out.as_mut_ptr()) })?;
+        Ok(out)
+    }
+
     // ----------------------------------------------------- blocks, graph
 
     /// Level 2: one residual half of a layer. The handles in `desc` must outlive it.
@@ -1086,9 +1437,11 @@ impl Device {
         let mut h: H = std::ptr::null_mut();
         let rc = unsafe {
             match *desc {
-                BlockDesc::Conv { norm_in, q_in, w_in, kernel, q_out, w_out, norm_out, eps } => {
-                    let raw = RawConv { norm_in: norm_in.h, q_in: q_in.h, w_in: w_in.h, kernel: kernel.h, q_out: q_out.h, w_out: w_out.h, norm_out: norm_out.h, eps };
-                    (self.0.fns.block_create)(self.0.dev, BLOCK_CONV, (&raw as *const RawConv).cast(), &mut h)
+                BlockDesc::Conv { norm_in, q_in, w_in, kernel, q_out, w_out, norm_out, eps, branch } => {
+                    let norm_out = norm_out.map_or(std::ptr::null_mut(), |t| t.h);
+                    let raw = RawConv { norm_in: norm_in.h, q_in: q_in.h, w_in: w_in.h, kernel: kernel.h, q_out: q_out.h, w_out: w_out.h, norm_out, eps };
+                    let kind = if branch { BLOCK_CONV_BRANCH } else { BLOCK_CONV };
+                    (self.0.fns.block_create)(self.0.dev, kind, (&raw as *const RawConv).cast(), &mut h)
                 }
                 BlockDesc::Attention { norm_in, q_in, w_qkv, gate, q_norm, k_norm, q_out, w_o, norm_out, eps, shape, rope_theta, rope_angles, window } => {
                     let raw = RawAttn {
@@ -1140,7 +1493,7 @@ impl Device {
                         norm_in: norm_in.h,
                         q_in: q_in.h,
                         w_qkv: w_qkv.h,
-                        w_gate: w_gate.h,
+                        w_gate: w_gate.map_or(std::ptr::null_mut(), |w| w.h),
                         q_norm: q_norm.h,
                         k_norm: k_norm.h,
                         q_out: q_out.h,
@@ -1155,6 +1508,57 @@ impl Device {
                         reserved: 0,
                     };
                     (self.0.fns.block_create)(self.0.dev, BLOCK_GATED_ATTENTION, (&raw as *const RawGatedAttn).cast(), &mut h)
+                }
+                BlockDesc::PlainAttention { norm_in, q_in, w_qkv, q_out, w_o, eps, shape, rope } => {
+                    let raw = RawPlainAttn {
+                        norm_in: norm_in.h,
+                        q_in: q_in.h,
+                        w_qkv: w_qkv.h,
+                        q_out: q_out.h,
+                        w_o: w_o.h,
+                        norm_out: std::ptr::null_mut(),
+                        eps,
+                        shape,
+                        rope: rope.raw(),
+                        mask_kind: MASK_SET,
+                        reserved: 0,
+                    };
+                    (self.0.fns.block_create)(self.0.dev, BLOCK_PLAIN_ATTENTION, (&raw as *const RawPlainAttn).cast(), &mut h)
+                }
+                BlockDesc::EncoderAttention { norm, norm_bias, q_in, w_qkv, b_qkv, q_out, w_o, b_o, eps, shape, rope, window } => {
+                    let (rope_theta, rope_dim) = rope.unwrap_or((1.0, 0));
+                    let raw = RawEncoderAttn {
+                        norm: or_null(norm),
+                        norm_bias: or_null(norm_bias),
+                        q_in: q_in.h,
+                        w_qkv: w_qkv.h,
+                        b_qkv: or_null(b_qkv),
+                        q_out: q_out.h,
+                        w_o: w_o.h,
+                        b_o: or_null(b_o),
+                        shape,
+                        rope_theta,
+                        rope_dim,
+                        window,
+                        eps,
+                        reserved: 0,
+                    };
+                    (self.0.fns.block_create)(self.0.dev, BLOCK_ENCODER_ATTENTION, (&raw as *const RawEncoderAttn).cast(), &mut h)
+                }
+                BlockDesc::EncoderFfn { norm, norm_bias, q_in, w_in, b_in, q_mid, w_out, b_out, eps, activation } => {
+                    let raw = RawEncoderFfn {
+                        norm: or_null(norm),
+                        norm_bias: or_null(norm_bias),
+                        q_in: q_in.h,
+                        w_in: w_in.h,
+                        b_in: or_null(b_in),
+                        q_mid: q_mid.h,
+                        w_out: w_out.h,
+                        b_out: or_null(b_out),
+                        eps,
+                        activation: activation as u32,
+                    };
+                    (self.0.fns.block_create)(self.0.dev, BLOCK_ENCODER_FFN, (&raw as *const RawEncoderFfn).cast(), &mut h)
                 }
             }
         };

@@ -2,11 +2,12 @@
 // every Q / K head vector is normalised (r holds 1 / sqrt(mean square + eps) per head, from
 // headnorm.comp) and its first `rope` elements are rotated in pairs (i, i + rope / 2) by the
 // angle of the row's position; elements rope .. D - 1 are only normalised.
+// bare: Q and K are rotated without being normalised (r, qn and kn are not read).
 // cs holds cos then sin, [table row][rope / 2] each; row[t] is the table row of token row t.
 #version 460
 #include "common.glsl"
 layout(local_size_x = 64) in;
-layout(push_constant) uniform P { uint cols, D, H, NH, rope; } p;
+layout(push_constant) uniform P { uint cols, D, H, NH, rope, bare; } p;
 layout(binding = 0) buffer X { FT qkv[]; };
 layout(binding = 1) readonly buffer R { float r[]; };
 layout(binding = 2) readonly buffer QN { FT qn[]; };
@@ -17,6 +18,14 @@ void main() {
     const uint half_ = p.rope / 2;
     const uint i = gl_GlobalInvocationID.x, h = gl_GlobalInvocationID.y, t = gl_GlobalInvocationID.z;
     const uint b = t * p.cols + h * p.D;
+    if (p.bare != 0) {
+        if (i >= half_) return;
+        const float a = float(qkv[b + i]), bb = float(qkv[b + i + half_]);
+        const uint cb = uint(row[t]) * 2 * half_ + i;
+        qkv[b + i] = FT(a * cs[cb] - bb * cs[cb + half_]);
+        qkv[b + i + half_] = FT(bb * cs[cb] + a * cs[cb + half_]);
+        return;
+    }
     const float rr = r[t * p.NH + h];
     const bool isq = h < p.H;
     if (i < half_) {

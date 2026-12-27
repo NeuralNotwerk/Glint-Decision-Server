@@ -14,6 +14,10 @@
 //! (`fps`), all sized together under one pixel budget for the clip, paired
 //! in time (the last repeated when odd). Each pair is one grid of patches,
 //! written in the prompt as its time and its tokens.
+//!
+//! The omni checkpoints' processor (`processing_lfm3_omni.py`) is the same
+//! but for the arithmetic of a pair's time (`omni_times`), and its audio,
+//! which gds does not serve.
 
 use crate::family::{Frame, Visual};
 use crate::media::resample::{pillow_bicubic, torch_bicubic};
@@ -43,6 +47,10 @@ pub struct Processor {
     pub vision_end: String,
     pub image_token_id: u32,
     pub video_token_id: u32,
+    /// A pair's time as the omni processor computes it, (i + j) / (2 fps),
+    /// not as the vision-language one does, (i / fps + j / fps) / 2: the two
+    /// round to a different tenth of a second now and then.
+    pub omni_times: bool,
 }
 
 const MAX_RATIO: f64 = 200.0;
@@ -115,6 +123,9 @@ impl Processor {
         if vp["cap_pixels_per_frame"].as_bool() == Some(true) {
             bail!("video_processor.cap_pixels_per_frame is set: gds reproduces the uncapped sizing this release was trained with");
         }
+        if pc["vision_markers"].as_bool() == Some(false) {
+            bail!("processor_config.json turns vision_markers off: gds writes the markup with them");
+        }
         let lv = levels(ip, "image_processor")?;
         if levels(vp, "video_processor")? != lv {
             bail!("the video processor normalises differently from the image processor");
@@ -136,6 +147,7 @@ impl Processor {
             vision_end: "<|vision_end|>".into(),
             image_token_id: id("image_token_id")?,
             video_token_id: id("video_token_id")?,
+            omni_times: arch["model_type"].as_str() == Some("lfm3_omni"),
         }))
     }
 
@@ -324,8 +336,8 @@ impl Processor {
         for (k, pair) in sized.chunks(self.temporal).enumerate() {
             let frame = self.patches(&pair.iter().collect::<Vec<_>>());
             let tokens = frame.grid_h * frame.grid_w / (self.merge * self.merge);
-            let at = |i: usize| picked[k * self.temporal + i] as f64 / fps;
-            let time = (at(0) + at(self.temporal - 1)) / 2.0;
+            let (first, last) = (picked[k * self.temporal] as f64, picked[(k + 1) * self.temporal - 1] as f64);
+            let time = if self.omni_times { (first + last) / (2.0 * fps) } else { (first / fps + last / fps) / 2.0 };
             markup.push_str(&format!("<{time:.1} seconds>{}{}{}", self.vision_start, self.video_token.repeat(tokens), self.vision_end));
             frames.push(frame);
         }
@@ -439,6 +451,11 @@ pub(crate) mod tests {
         let dim = p.patch_dim();
         assert_eq!(last.pixels[..256], last.pixels[256..512]);
         assert_eq!(last.pixels.len(), last.grid_h * last.grid_w * dim);
+        // frames 468 and 483 of a 30 a second clip: 15.85 s, which the two processors' arithmetic rounds apart
+        let small = Rgb::new(32, 32, vec![0; 32 * 32 * 3]);
+        let time = |p: &Processor| p.sampled_video(&[468, 483], &[&small, &small], 30.0).unwrap().1[16..30].to_string();
+        assert_eq!(time(&p), "<15.9 seconds>");
+        assert_eq!(time(&Processor { omni_times: true, ..p.clone() }), "<15.8 seconds>");
         let no_rate = Video { fps: None, ..clip.clone() };
         assert!(p.video(&no_rate).unwrap_err().contains("fps"));
     }

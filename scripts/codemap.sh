@@ -22,11 +22,14 @@ map family-d1        src --filter 'family::d1' -n 1
 map family-qwen35    src --filter 'family::qwen35' -n 1      # the trunk the families below share
 map family-decider4b src --filter 'family::decider4b' -n 1
 map family-sensenova src --filter 'family::sensenova' -n 1
+map family-d3        src --filter 'family::d3' -n 1
 map family-decider   src --filter 'family::decider::' -n 1
 map family-intern     src --filter 'family::intern' -n 1
 map family-strands   src --filter 'family::strands' -n 1
 map family-h2o       src --filter 'family::h2o' -n 1
 map family-pplx      src --filter 'family::pplx' -n 1
+map family-lfm2      src --filter 'family::lfm2' -n 1
+map family-laya src --filter 'family::laya' -n 1
 map media            src --filter 'media::' -n 1
 map gpu              kernels/sycl kernels/hip kernels/cuda kernels/vulkan --rollup 100k
 map backend-cpu      kernels/cpu
