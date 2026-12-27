@@ -24,7 +24,7 @@ for gname, g in groups.items():
     alpha, relerr = dq.best_alpha(st["samples"], abits)
     Hn = H + torch.eye(H.shape[0], dtype=torch.float64) * relerr * torch.diag(H).mean()
     for ql in todo:
-        W = d1q.rotate_weight(ql.lin.weight.detach(), g.s)
+        W = d1q.rotate_weight(ql.lin.weight.detach().float(), g.s)
         codes, scale, e0, e1 = dq.gptq(W, Hn, wbits, 0.01)
         tmp = dq.cache_path(ql.name, wbits, abits) + ".tmp"
         torch.save({"codes": codes, "scale": scale, "alpha": alpha, "act_relerr": relerr, "err_start": e0, "err_gptq": e1, "hessian_rows": st["n"], "calibration": cal}, tmp)

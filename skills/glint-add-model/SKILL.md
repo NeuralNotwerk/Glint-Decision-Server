@@ -109,10 +109,16 @@ else calls what you are about to change. For a narrower question, run cgg yourse
   minutes apart; one good reading is often a neighbour restarting. Run a small guard beside a
   long pass that stops your own process (matched by its full script path, nothing wider) when
   memory runs short, never while a checkpoint is being written, and resume from the checkpoint.
-- **Lower the peak instead of waiting for it.** The float32 trunk is often half of a pass's memory.
-  `DQ_STREAM=1` (the Qwen3.5 families, `calib/sensenova/dq.py`) keeps it in a mapped bfloat16 file
-  and widens one layer at a time, with the same statistics bit for bit; `nemotron` runs layer by
-  layer. State what a pass really adds: resident memory includes the mapped file.
+- **Lower the peak instead of waiting for it.** `DQ_STREAM=1` with `calibrate_layers` (the
+  Qwen3.5 families, `calib/sensenova/calibrate_layers.py`) takes every sequence through one layer
+  before the next, from the mapped bfloat16 release and with the hidden states in a mapped file:
+  about 2 to 4 GB of private memory where the whole pass took 29 to 45, the same time, exact continuation
+  after any layer. `DQ_STREAM=1` serves `build`, `golden`, `evalq` and `ref` too, bit for bit.
+  Judge a job by its private memory (`Anonymous` in `/proc/PID/smaps_rollup`): resident memory
+  counts the mapped files, which the host can take back.
+- **Drive a layer-by-layer pass through the release's own entry point**, and hold its last hidden
+  states to the whole forward's, bit for bit. Calling the backbone directly skipped one release's
+  own encoder and ran it causally; the statistics would have looked normal.
 - **Never edit a script a job is running.** The shell reads it as it goes. Write a new file and
   rename it over the old one, and wrap long scripts in a function that ends in `exit`.
 - **A refused command is final.** If a command is denied, or a tool or library is missing, write
