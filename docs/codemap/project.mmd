@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 569 node(s) standing for 3415 callable(s).
+%% cgg: ROLLED UP to `type` — 569 node(s) standing for 3422 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -566,10 +566,10 @@ flowchart LR
   N557["glint_decision_server::tests::nemotron_graph::File ⟨3 fns, 1 internal⟩"]
   N558["glint_decision_server::tests::plain_attention ⟨12 fns, 31 internal⟩"]
   N559["glint_decision_server::tests::plain_attention::Rng ⟨4 fns, 3 internal⟩"]
-  N560["glint_decision_server::tests::qwen35_graph ⟨27 fns, 88 internal⟩"]
+  N560["glint_decision_server::tests::qwen35_graph ⟨34 fns, 111 internal⟩"]
   N561["glint_decision_server::tests::qwen35_graph::Rng ⟨2 fns, 1 internal⟩"]
   N562["glint_decision_server::tests::qwen35_graph::Container ⟨3 fns, 4 internal⟩"]
-  N563["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 211 cases — INFERRED⟩"]
+  N563["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 212 cases — INFERRED⟩"]
   N564["&lt;framework-entry&gt;::network::axum ⟨7 framework entries — INFERRED⟩"]
   N565["&lt;framework-entry&gt;::lifecycle::cuda ⟨44 framework entries — INFERRED⟩"]
   N566["&lt;framework-entry&gt;::lifecycle::hip ⟨25 framework entries — INFERRED⟩"]
@@ -2115,10 +2115,10 @@ flowchart LR
   N558 -->|48x| N7
   N559 -->|2x| N7
   N558 --> N1
-  N560 -->|2x| N7
+  N560 -->|4x| N7
   N560 -->|9x| N171
   N560 --> N19
-  N560 -->|13x| N175
+  N560 -->|15x| N175
   N560 -->|3x| N67
   N560 -->|2x| N194
   N560 -->|?5x| N28
@@ -2126,10 +2126,10 @@ flowchart LR
   N560 -->|?5x| N121
   N560 -->|?5x| N146
   N560 --> N161
-  N560 -->|2x| N46
-  N560 --> N56
-  N560 --> N95
-  N560 -->|5x| N208
+  N560 -->|3x| N46
+  N560 -->|2x| N56
+  N560 -->|2x| N95
+  N560 -->|6x| N208
   N560 -->|2x| N81
   N7 -->|?ffi 5x| N253
   N7 -->|?ffi 5x| N254
@@ -2271,7 +2271,7 @@ flowchart LR
   N563 -->|entry| N554
   N563 -->|entry| N555
   N563 -->|entry 3x| N558
-  N563 -->|entry 8x| N560
+  N563 -->|entry 9x| N560
   N252 -->|?dispatch 16x| N324
   N252 -->|?dispatch| N360
   N276 -->|?dispatch 2x| N360
