@@ -198,7 +198,7 @@ def files(d):
         for c in COLUMNS:
             math, kernel = kernel_of(row, c)
             run = next((r for r in d["runs"] if r["build"] == row and r["column"] == c), None)
-            how = "to float16" if c == "vulkan-intel" and row in FLOATS else "native" if math.strip("*").startswith("native") else math.strip("*")
+            how = "to float16" if c in ("vulkan-intel", "vulkan-nvidia") and row in FLOATS else "native" if math.strip("*").startswith("native") else math.strip("*")
             cells.append(f"{ {'clean': 'runs cleanly', 'slow': 'runs, slow', 'fails': 'runs', 'runs': 'runs, not judged'}[run['verdict']]}, {how}"
                          + (f", {run['speed']}" if run.get("speed") else "") if run else "not offered yet" if kernel == NONE else f"untested, {how}")
         out.append(f"| `{b['file']}` | {b['what']} | {b['bytes'] / 1e9:.2f} GB | {accuracy} | " + " | ".join(cells) + " |")
