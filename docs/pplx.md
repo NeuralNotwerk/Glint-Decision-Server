@@ -28,6 +28,16 @@ layouts. Another version, marker, pooling or attention mode is refused.
 LemonDecider's answers carry no `confidence` in its own code; `gds` sends one.
 Its weights are not read by the conversion scripts (its tokens are checked).
 
+**Licences and checksums**, read 2026-12-26. v1.3, v1.2, THX-02 and gavel are
+Apache-2.0. **LemonDecider's licence is unclear**: its model card names none.
+Its `LICENSE` is the Apache-2.0 text and its `NOTICE` gives the backbone
+(Apache-2.0) and parts of the protocol code (MIT, `LICENSE.code`), but nothing
+says under which terms its own trained weights are offered. Ask its authors
+before publishing a converted copy. In v1.3, `release-manifest.json` has
+SHA-256 values that do not match the published `NOTICE`, `README.md` and
+`tokenizer.json`, and lists three `locate-span/` files that are not in the
+repository; both weight files, the read-out and the source match.
+
 ## Request to tokens
 
 `src/family/pplx/prompt.rs` ports `pplx_decider/protocol.py`.

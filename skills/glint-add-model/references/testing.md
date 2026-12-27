@@ -100,6 +100,9 @@ float32 implementations may show on this file.
 - Seen so far on small random models, mean of `gds` / control at every norm at 1e-7 / at 1e-6:
   lfm2 4-bit 0.038 / 0.029 / 0.057, d1-Omni 4-bit 0.0111 / 0.0080 / 0.0158, laya w4a8 0.0021 /
   0.0019 / not run.
+- **A half-precision backend (SYCL, HIP, CUDA) has a floor of its own.** Disturb by 3e-4 (fp16
+  rounding) at every norm and compare the card with that. Seen on SYCL, mean of card / control:
+  lfm2 w8a8 0.0154 / 0.0159, w4a4 0.209 / 0.264, laya w8a8 0.0038 / 0.0037, w4a4 0.035 / 0.039.
 - A calibrated model has margins a random one lacks. The control explains a fixture; it never
   excuses a real build that misses its holds.
 
