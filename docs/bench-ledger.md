@@ -79,7 +79,7 @@ the Python simulation takes a median 7.6 s per request.
 ## laya, d1-3B, d1-Omni-2B, w8a8, six backend and card pairs (2026-12-27, 7:46 to 8:35 AM EST)
 
 `gds check --requests`, one request at a time, default options, held-out real requests; seconds are device time. B70: beside
-another process on the card, which was idle or nearly so. Cards at their usual power caps.
+the production decider, whose load at the time was not recorded. Cards at their usual power caps.
 
 | Run | laya, 175 requests, 219,979 tokens | d1-Omni-2B, 86 requests, 219,871 tokens | d1-3B, 85 requests, 219,772 tokens |
 |---|---|---|---|
