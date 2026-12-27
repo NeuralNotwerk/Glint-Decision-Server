@@ -18,6 +18,7 @@ A family states how it uses the trunk in one `Use`:
 | `decider4b` (Decider-4B, kev) | causal | one branched sequence | pointer head |
 | `decider` | causal | one branched sequence | vocabulary rows (option letters) |
 | `sensenova` | every row sees every row | one chain a question | a head of 255 rows of its own |
+| `d3` | every row sees every row, or causal, as the release says | one chain a question | a head of 255 rows of its own |
 
 - **Branched** means the state once, then every question continuing from its
   end. On a backend without branches the same request runs as one causal chain
