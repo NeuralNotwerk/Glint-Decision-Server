@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 523 node(s) standing for 3009 callable(s).
+%% cgg: ROLLED UP to `type` — 523 node(s) standing for 3025 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -297,8 +297,8 @@ flowchart LR
   N288["glint_activate ⟨6 fns⟩"]
   N289["glint_graph_create_scorer ⟨6 fns⟩"]
   N290["glint_graph_run_scorer ⟨6 fns⟩"]
-  N291["glint_conv2d_depthwise ⟨1 fn⟩"]
-  N292["glint_silu ⟨1 fn⟩"]
+  N291["glint_conv2d_depthwise ⟨4 fns⟩"]
+  N292["glint_silu ⟨4 fns⟩"]
   N293["glint_cpu ⟨18 fns, 99 internal⟩"]
   N294["gck ⟨46 fns, 67 internal⟩"]
   N295["GLV_H2F ⟨2 fns⟩"]
@@ -336,7 +336,7 @@ flowchart LR
   N327["run_bench ⟨2 fns⟩"]
   N328["glenc ⟨11 fns, 39 internal⟩"]
   N329["glenc::Temps ⟨6 fns⟩"]
-  N330["glv ⟨17 fns, 62 internal⟩"]
+  N330["glv ⟨22 fns, 70 internal⟩"]
   N331["ghk ⟨36 fns, 26 internal⟩"]
   N332["GUARD ⟨2 fns⟩"]
   N333["NO_F32 ⟨2 fns⟩"]
@@ -525,7 +525,7 @@ flowchart LR
   N516["glint_decision_server::tests::qwen35_graph::Container ⟨3 fns, 4 internal⟩"]
   N517["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 183 cases — INFERRED⟩"]
   N518["&lt;framework-entry&gt;::network::axum ⟨7 framework entries — INFERRED⟩"]
-  N519["&lt;framework-entry&gt;::lifecycle::cuda ⟨37 framework entries — INFERRED⟩"]
+  N519["&lt;framework-entry&gt;::lifecycle::cuda ⟨42 framework entries — INFERRED⟩"]
   N520["&lt;framework-entry&gt;::lifecycle::hip ⟨25 framework entries — INFERRED⟩"]
   N521["&lt;framework-entry&gt;::lifecycle::sycl ⟨51 framework entries — INFERRED⟩"]
   N522["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨1 framework entry — INFERRED⟩"]
@@ -707,9 +707,9 @@ flowchart LR
   N251 -->|12x| N224
   N252 -->|24x| N224
   N253 -->|24x| N224
-  N254 -->|19x| N224
-  N255 -->|26x| N224
-  N256 -->|65x| N224
+  N254 -->|23x| N224
+  N255 -->|28x| N224
+  N256 -->|71x| N224
   N257 -->|22x| N224
   N258 -->|27x| N224
   N259 -->|8x| N224
@@ -776,8 +776,8 @@ flowchart LR
   N288 -->|29x| N224
   N289 -->|7x| N224
   N290 -->|10x| N224
-  N291 -->|5x| N224
-  N292 -->|2x| N224
+  N291 -->|21x| N224
+  N292 -->|15x| N224
   N297 -->|6x| N224
   N298 -->|2x| N297
   N224 -->|241x| N297
@@ -897,14 +897,13 @@ flowchart LR
   N253 -->|3x| N332
   N252 -->|2x| N334
   N252 -->|3x| N332
-  N254 -->|2x| N333
+  N254 --> N334
   N254 -->|2x| N332
-  N255 -->|2x| N333
   N255 -->|2x| N332
   N255 --> N335
   N255 --> N336
   N256 -->|2x| N334
-  N256 -->|4x| N332
+  N256 -->|5x| N332
   N256 -->|27x| N297
   N256 --> N339
   N258 -->|2x| N333
@@ -966,6 +965,10 @@ flowchart LR
   N272 -->|2x| N342
   N272 --> N341
   N279 --> N224
+  N291 --> N334
+  N291 --> N332
+  N292 --> N334
+  N292 --> N332
   N288 -->|2x| N333
   N288 -->|2x| N332
   N350 -->|2x| N318
@@ -1077,7 +1080,9 @@ flowchart LR
   N253 -->|3x| N392
   N252 -->|3x| N392
   N254 -->|3x| N392
+  N254 --> N333
   N255 -->|5x| N392
+  N255 --> N333
   N255 -->|6x| N297
   N256 -->|14x| N392
   N258 -->|4x| N392
@@ -1671,7 +1676,9 @@ flowchart LR
   N250 -->|3x| N299
   N301 -->|3x| N299
   N253 -->|4x| N299
-  N256 -->|5x| N299
+  N254 -->|3x| N299
+  N255 -->|4x| N299
+  N256 -->|7x| N299
   N260 -->|4x| N299
   N281 -->|3x| N299
   N282 -->|3x| N299
@@ -1679,6 +1686,8 @@ flowchart LR
   N284 -->|3x| N299
   N285 -->|3x| N299
   N286 -->|4x| N299
+  N291 -->|2x| N299
+  N292 -->|2x| N299
   N288 -->|3x| N299
   N224 -->|6x| N294
   N234 --> N294
@@ -1734,8 +1743,6 @@ flowchart LR
   N337 --> N299
   N249 -->|2x| N299
   N252 -->|2x| N299
-  N254 -->|2x| N299
-  N255 -->|3x| N299
   N264 -->|2x| N299
   N261 -->|2x| N299
   N340 --> N299
@@ -1988,7 +1995,7 @@ flowchart LR
   N517 -->|entry 5x| N221
   N518 -->|entry 7x| N222
   N519 -->|entry 22x| N294
-  N519 -->|entry 13x| N330
+  N519 -->|entry 18x| N330
   N520 -->|entry 23x| N331
   N519 -->|entry| N355
   N519 -->|entry| N356
@@ -2019,7 +2026,9 @@ flowchart LR
   N248 -->|?dispatch 2x| N330
   N301 -->|?dispatch 2x| N330
   N253 -->|?dispatch 2x| N330
-  N256 -->|?dispatch 6x| N330
+  N254 -->|?dispatch 2x| N330
+  N255 -->|?dispatch 2x| N330
+  N256 -->|?dispatch 8x| N330
   N260 -->|?dispatch 2x| N330
   N261 -->|?dispatch| N294
   N281 -->|?dispatch 6x| N330
@@ -2028,6 +2037,8 @@ flowchart LR
   N284 -->|?dispatch 4x| N330
   N285 -->|?dispatch 4x| N330
   N286 -->|?dispatch 4x| N330
+  N291 -->|?dispatch 4x| N330
+  N292 -->|?dispatch 4x| N330
   N288 -->|?dispatch 2x| N330
   N336 -->|?dispatch 2x| N331
   N337 -->|?dispatch| N331
