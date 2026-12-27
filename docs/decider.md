@@ -178,8 +178,8 @@ may read 0.1 from one correct run and 0.6 from another.
 
 The file carries the release's 0.05: it is the release's choice, and `gds`
 serves a release as it is. A caller who wants yes/no answers that say how
-certain the model is needs 3.185 (`arch.decider.temperature_by_type.noul` in
-the manifest, before packing: `decider_config.json`).
+certain the model is needs 3.185: `calib/decider/retemper.py` writes a copy of
+the packed file with that one number changed.
 
 `Family::answer_holds` is twice the distance between the two correct runs, at
 0.05: mean 0.03, 5% of decisions. The 99th percentile and the largest
