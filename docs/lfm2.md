@@ -160,6 +160,27 @@ is a `noul` that crosses 0.5 or another option or level picked.
 - Speed on the CPU backend: 126 tokens a second (219,772 tokens in 1,748 s).
 - The family keeps d1's `answer_holds`: every figure on real requests is inside.
 
+### On the cards
+
+2026-12-27, one request at a time, float16 between the integer products. Golden:
+166 of 166 products bit-exact on every backend and card at the stages and blocks
+levels, and at the graph level on CUDA and Vulkan (SYCL and HIP have none).
+
+| Run, held-out requests (259 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0068 | 0.059 | 0.068 | 5 (1.9%) | 13,320 |
+| Arc Pro B70, Vulkan | 0.0059 | 0.037 | 0.057 | 3 (1.2%) | 5,738 |
+| Radeon R9700, HIP | 0.0068 | 0.032 | 0.067 | 3 (1.2%) | 20,163 |
+| Radeon R9700, Vulkan | 0.0066 | 0.044 | 0.060 | 2 (0.8%) | 8,687 |
+| RTX 4090, CUDA | 0.0064 | 0.044 | 0.063 | 2 (0.8%) | 16,776 |
+| RTX 4090, Vulkan | 0.0059 | 0.033 | 0.036 | 5 (1.9%) | 6,071 |
+
+| Over the six runs | Mean | Largest | Decisions changed |
+|---|---|---|---|
+| `score`, 40 invented requests, 120 answers | 0.0060 to 0.0075 | 0.032 to 0.049 | 0 to 2 |
+| `choice` of 11 to 23 options, 60 answers | 0.0060 to 0.0080 | 0.025 to 0.040 | 1 to 2 |
+| the held-out answers against the CPU backend's | 0.0069 to 0.0078 | 0.060 to 0.068 | 2 to 3 |
+
 ## Earlier results
 
 - Tokens: identical to the release's runner on 1,143 real requests
@@ -223,7 +244,6 @@ float16 rounding (3e-4) at every norm:
 
 ## Not yet done
 
-- The calibrated build has run on no card, and no card's speed was measured.
 - No equalised 8-bit build script for this family; the plain build did not need one.
 - No 4-bit or mixed build of the real model.
 - Pictures are refused; the release accepts them.

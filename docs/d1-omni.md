@@ -267,6 +267,52 @@ The set is too small to tell 1.8% from 1.5%, and is mostly tones and noise. So
 the build is usable for audio, with that stated; calibrating on real speech,
 which this work had none of, is the first thing to try if it matters.
 
+### On the cards
+
+2026-12-27, one request at a time, float16 between the integer products. Golden:
+142 of 142 products bit-exact on every backend and card at the stages and blocks
+levels, and at the graph level on CUDA and Vulkan (SYCL and HIP have none).
+
+| Run, held-out requests (262 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0059 | 0.033 | 0.045 | 1 (0.4%) | 12,709 |
+| Arc Pro B70, Vulkan | 0.0060 | 0.042 | 0.045 | 3 (1.1%) | 8,656 |
+| Radeon R9700, HIP | 0.0056 | 0.028 | 0.035 | 2 (0.8%) | 29,316 |
+| Radeon R9700, Vulkan | 0.0062 | 0.044 | 0.054 | 6 (2.3%) | 12,709 |
+| RTX 4090, CUDA | 0.0058 | 0.029 | 0.041 | 1 (0.4%) | 24,985 |
+| RTX 4090, Vulkan | 0.0057 | 0.032 | 0.034 | 5 (1.9%) | 8,902 |
+
+| Over the six runs | Mean | Largest | Decisions changed |
+|---|---|---|---|
+| `score`, 40 invented requests, 120 answers | 0.0075 to 0.0085 | 0.025 to 0.035 | 1 to 2 |
+| `choice` of 11 to 23 options, 60 answers | 0.0062 to 0.0072 | 0.017 to 0.037 | 0 to 0 |
+| the held-out answers against the CPU backend's | 0.0065 to 0.0073 | 0.041 to 0.063 | 1 to 4 |
+
+**Audio and pictures on the cards** (the first run of the audio operations on
+any card, SYCL's first run at all). `backend_conformance` passes 24 of 24 on each
+of the six pairs, and on Vulkan also with `float=32`. 43 of the 51 audio
+requests ran: seven compressed clips need `--ffmpeg`, which the test containers
+lack, and one is a refusal the release makes too.
+
+| Run | Encoder, 458 s of sound | Worst relative error | Audio: mean, largest, changed of 144 | Pictures: mean, largest, changed of 344 | Boxes and estimates: mean, largest, changed of 171 |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.9 s | 4.7e-06 | 0.0089, 0.033, 3 | 0.0052, 0.034, 2 | 0.0037, 0.059, 1 |
+| Arc Pro B70, Vulkan | 1.5 s | 5.5e-06 | 0.0095, 0.045, 4 | 0.0049, 0.031, 2 | 0.0039, 0.042, 1 |
+| Radeon R9700, HIP | 1.7 s | 5.5e-06 | 0.0087, 0.035, 5 | 0.0046, 0.031, 1 | 0.0038, 0.043, 2 |
+| Radeon R9700, Vulkan | 2.0 s | 5.6e-06 | 0.0095, 0.033, 5 | 0.0053, 0.036, 0 | 0.0037, 0.034, 2 |
+| RTX 4090, CUDA | 1.0 s | 5.5e-06 | 0.0084, 0.039, 2 | 0.0050, 0.025, 3 | 0.0034, 0.044, 3 |
+| RTX 4090, Vulkan | 1.3 s | 5.9e-06 | 0.0094, 0.039, 4 | 0.0045, 0.028, 0 | 0.0038, 0.043, 1 |
+
+- The encoder's reference is the release's on the same mel frames (held to
+  1e-3). 458 seconds of sound take 0.9 to 2.0 s on a card, 12.1 s on 14 CPU threads.
+- Device memory with model and audio encoder loaded and running, GiB: Arc Pro B70, SYCL 3.0, Arc Pro B70, Vulkan 2.4, Radeon R9700, HIP 2.9, Radeon R9700, Vulkan 2.4, RTX 4090, CUDA 3.0, RTX 4090, Vulkan 2.5.
+- **Audio changes 2 to 5 of 144 decisions, over the 1.5% hold on most runs.** All
+  of them, over all seven runs, are the same seven questions, each within 0.026
+  of its boundary in the float model. No clear answer changed. Mean and largest
+  difference are inside the holds everywhere.
+- The small random model with audio, pictures and video answers alike at every
+  level a backend has.
+
 ## Results before the build (CPU backend only)
 
 | Check | Result |
@@ -316,14 +362,7 @@ of a busy machine. No card has been timed.
 
 ## Not yet done
 
-- On cards only the small random model has run (2026-12-26, SYCL, HIP, CUDA and
-  Vulkan on three cards): 31 of 31 products exact at `w8a8`, and at `w4a4` where
-  the backend has the pair; answers mean 0.0032 to 0.0033 from the simulation at `w8a8`.
-- No speed was measured on a card.
-- **Audio on a card.** The operations are written for SYCL, HIP, CUDA and
-  Vulkan and compile; none has run on a card. The HIP and CUDA kernels have
-  been run as plain C++ on the host against double arithmetic (within 2e-6),
-  not their dispatch; the SYCL ones not at all.
+- Compressed sound formats were decoded on the CPU backend's runs only.
 - Calibration has only text requests, and the audio answers sit one decision
   over the family's hold (above). No audio was added to calibration.
 - No equalised or 4-bit build was made.

@@ -201,6 +201,36 @@ EPYC 7532 the pass took 28 minutes and the solve 8.
 - Speed on the CPU backend: 317 tokens a second.
 - `answer_holds`: mean 0.018, 99th percentile 0.08, largest 0.28, 4% changed.
 
+### On the cards
+
+2026-12-27, one request at a time, float16 between the integer products. Golden:
+148 of 148 products bit-exact on every backend and card at the stages and blocks
+levels, and at the graph level on CUDA and Vulkan (SYCL and HIP have none).
+
+| Run, held-out requests (545 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0087 | 0.041 | 0.086 | 14 (2.6%) | 22,914 |
+| Arc Pro B70, Vulkan | 0.0087 | 0.044 | 0.072 | 16 (2.9%) | 22,914 |
+| Radeon R9700, HIP | 0.0090 | 0.046 | 0.095 | 11 (2.0%) | 37,285 |
+| Radeon R9700, Vulkan | 0.0084 | 0.044 | 0.127 | 12 (2.2%) | 26,188 |
+| RTX 4090, CUDA | 0.0090 | 0.051 | 0.106 | 16 (2.9%) | 26,827 |
+| RTX 4090, Vulkan | 0.0088 | 0.045 | 0.067 | 13 (2.4%) | 24,174 |
+
+| Over the six runs | Mean | Largest | Decisions changed |
+|---|---|---|---|
+| `score`, 40 invented requests, 120 answers | 0.0107 to 0.0115 | 0.046 to 0.073 | 1 to 7 |
+| `choice` of 11 to 23 options, 60 answers | 0.0072 to 0.0111 | 0.137 to 0.274 | 0 to 1 |
+| the held-out answers against the CPU backend's | 0.0099 to 0.0105 | 0.069 to 0.114 | 9 to 14 |
+
+- The cards are as close to float32 as the CPU is. float16 does not hurt the
+  scores multiplied by ten more than 8-bit activations already do.
+- **An unsure answer among 11 or more options is not repeatable**: between two
+  correct runs (CUDA and the CPU) one moved by 0.45. Its pick changed in one of
+  360 card answers. Use the pick, not its probability.
+- `score` changed 1 to 7 of 120 levels (up to 5.8%, over the family's 4% hold on
+  two pairs); all ten questions concerned were within 0.03 of the boundary
+  between two levels in float32. The hold was not raised for them.
+
 ## Earlier results
 
 All on CPU, with synthetic requests. These show that the pieces fit together;
@@ -281,12 +311,9 @@ Neither says anything about the accuracy of a calibrated model.
 
 ## Not yet done
 
-- The calibrated build has run on no card. The device backends keep the
-  activations in float16; whether that holds the scores of 11-option
-  questions, which are multiplied by ten, is not known.
 - Only the 8-bit build exists: no equalised or 4-bit one.
 - SYCL and HIP have no whole-forward level.
 - The siblings have not been converted or run.
-- `answer_holds` rests on the CPU backend and a sample of 132 answers.
+- `answer_holds` rests on the CPU and six card runs of one set of 545 answers.
 - Real requests with `score` questions or more than ten options: our traffic
   has none.
