@@ -29,12 +29,15 @@
 pub mod prompt;
 
 use super::qwen35::graph::{Model, ReadOut, Spec, Use};
+use super::qwen35::media::{Reader, Sight};
 use super::qwen35::softmax;
 use super::qwen35::tokenizer::Tokenizer;
+use super::vision::{Bounds, Fit};
 use super::{Family, Loaded, Prepared, Source, Text};
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
 use crate::d1q::SafeTensors;
+use crate::media::decode::{Alpha, Look};
 use crate::model::{Level, LinearRef, Trace};
 use anyhow::{anyhow, bail, Context, Result};
 use prompt::{EncodeSpans, Span};
@@ -93,6 +96,10 @@ impl Settings {
     }
 }
 
+/// `VisionEngineConfig`: a picture's longer side after the release's own resize, and the most pictures a request.
+const LONG_SIDE: usize = 448;
+const PICTURES: usize = 4;
+
 /// The trunk as this family uses it: causal, branched when it may be, read by a pointer head behind a layer norm.
 pub fn uses(branch: bool) -> Use {
     Use { who: "the strands family (Qwen3.5 trunk with a layer norm and a pointer head)", full_attention: false, branch, read: ReadOut::Pointer { norm: true }, taps: Vec::new() }
@@ -116,7 +123,9 @@ impl Family for Strands {
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let arch = src.manifest.and_then(|m| m.arch.as_ref()).ok_or_else(|| anyhow!("a strands model file carries its architecture in its manifest (`arch`)"))?;
         let rows = std::env::var_os("GLINT_STRANDS_ROWS").is_some_and(|v| v != "0" && !v.is_empty());
-        Ok(Box::new(StrandsModel { model: Model::load(dev, file, Spec::from_config(arch)?, level, uses(!rows))? }))
+        let model = Model::load(dev, file, Spec::from_config(arch)?, level, uses(!rows))?;
+        let sight = Sight::load(dev, file, src, model.spec.hidden)?;
+        Ok(Box::new(StrandsModel { model, sight }))
     }
 }
 
@@ -131,6 +140,7 @@ pub struct StrandsText {
     tok: Tokenizer,
     settings: Settings,
     max_tokens: usize,
+    reader: Reader,
 }
 
 impl StrandsText {
@@ -144,14 +154,18 @@ impl StrandsText {
         if ids(true)? != ids(false)? {
             bail!("the tokenizer adds special tokens, which this family does not place");
         }
-        Ok(StrandsText { tok, settings, max_tokens })
+        let bounds = Bounds { fit: Fit::Pillow { long_side: LONG_SIDE }, ..Bounds::QWEN35 };
+        let reader = Reader::new(&tok, bounds, false, Some(PICTURES))?.opened(Look { upright: true, alpha: Alpha::Channel });
+        Ok(StrandsText { tok, settings, max_tokens, reader })
     }
 }
 
 impl Text for StrandsText {
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
         let (state, asked) = prompt::parse(body)?;
-        let packed = prompt::pack(&self.tok, &state, &asked, self.settings.max_length, self.max_tokens)?;
+        let (shown, visuals): (Vec<_>, Vec<_>) = self.reader.read(&self.tok, crate::contract::body_object(body)?)?.into_iter().map(|s| (s.ids, s.visual)).unzip();
+        let packed = prompt::pack(&self.tok, &state, &shown, &asked, self.settings.max_length, self.max_tokens)?;
+        self.reader.only_ours(&packed.sequences, &visuals)?;
         Ok(Prepared {
             slot_readouts: Vec::new(),
             temperatures: asked.iter().map(|a| self.settings.temperature(&a.question)).collect(),
@@ -159,7 +173,7 @@ impl Text for StrandsText {
             readouts: packed.options.iter().map(|o| o.iter().map(|p| vec![*p]).collect()).collect(),
             input_tokens: packed.sequences.iter().map(|s| s.ids.len()).sum(),
             sequences: packed.sequences,
-            visuals: Vec::new(),
+            visuals,
         })
     }
     fn max_tokens(&self) -> usize {
@@ -167,11 +181,19 @@ impl Text for StrandsText {
     }
     fn limit_tokens(&mut self, n: usize) {
         self.max_tokens = self.max_tokens.min(n);
+        self.reader.limit_rows(n);
+    }
+    fn media(&mut self, limits: crate::media::Limits) {
+        self.reader.set(limits);
+    }
+    fn capabilities(&self) -> Value {
+        serde_json::json!({"question_types": ["noul", "choice", "score"], "max_tokens": self.max_tokens, "media": self.reader.capabilities()})
     }
 }
 
 pub struct StrandsModel {
     pub model: Model,
+    sight: Sight,
 }
 
 impl Loaded for StrandsModel {
@@ -187,14 +209,22 @@ impl Loaded for StrandsModel {
     fn linear_names(&self) -> Vec<String> {
         self.model.linear_names()
     }
+    fn takes_media(&self) -> Result<(), String> {
+        self.sight.takes_media()
+    }
+    fn vision_features(&self, prep: &Prepared, cancel: Option<&AtomicBool>) -> Result<Option<(usize, usize, Vec<f32>)>> {
+        self.sight.values(prep, cancel)
+    }
 
     fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, mut trace: Option<Trace>) -> Result<Vec<Vec<f64>>> {
         let mut out = Vec::with_capacity(prep.questions.len());
+        let features = self.sight.features(prep, cancel)?;
         for seq in &prep.sequences {
+            let placed = self.sight.place(features.as_ref(), prep, &seq.ids)?;
             // per question: its last row, then its options' rows
             let options = &prep.readouts[seq.first..seq.first + seq.ends.len()];
             let read: Vec<Vec<usize>> = seq.ends.iter().zip(options).map(|(end, o)| std::iter::once(*end).chain(o.iter().map(|o| o[0] as usize)).collect()).collect();
-            for logits in self.model.branches(seq, &read, None, cancel, trace.as_mut().map(|t| &mut **t as Trace))? {
+            for logits in self.model.branches(seq, &read, None, placed.as_ref(), cancel, trace.as_mut().map(|t| &mut **t as Trace))? {
                 let k = out.len();
                 let mut p = softmax(&logits, prep.temperatures[k])?;
                 if matches!(prep.questions[k].1, Question::Noul { .. }) {

@@ -195,7 +195,7 @@ impl Loaded for DeciderModel {
         // per question: its decide row, then its option rows
         let read: Vec<Vec<usize>> = seq.ends.iter().zip(&prep.readouts).map(|(end, options)| std::iter::once(*end).chain(options.iter().map(|o| o[0] as usize)).collect()).collect();
         self.model
-            .branches(seq, &read, None, cancel, trace)?
+            .branches(seq, &read, None, None, cancel, trace)?
             .iter()
             .zip(&prep.questions)
             .zip(&prep.temperatures)

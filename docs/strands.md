@@ -79,8 +79,9 @@ serves one contract for every family: a refusal is HTTP 400 (the release: 422);
 a `score` answer is the median level and `confidence` the largest probability
 (the release: the expected level, and a formula with its `ordinal_smoothing`);
 answers are not rounded to four digits; `usage.input_tokens` counts what `gds`
-processes. `images` is refused, as by the release's text engine; so are `image`
-and `media`, which the release would ignore. Two are not deliberate: JSON that
+processes. Pictures (`images` or `media`, at most four) are read when the server
+has the vision file (`--vision`, `docs/multimodal.md`), as by the release's
+vision engine; the tower is the base model's, which the release does not carry. Two are not deliberate: JSON that
 escapes half a surrogate pair is refused here and read by Python, and `NaN` or
 `Infinity` as a bare word is not JSON here and is to Python.
 

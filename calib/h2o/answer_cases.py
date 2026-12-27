@@ -23,14 +23,15 @@ import dq
 reads = []; now = {}
 def read(ids, labels):
     x = r6(r.normal(0, now["spread"], len(labels))).astype(np.float32).astype(float); lp = x - np.log(np.exp(x).sum()); reads.append((labels, x.tolist())); return lp.tolist(), now["residual"]
-srv = dq.Server(read); sh = dq.shim_module(); cases = []
+srv = dq.Server(read, lambda ids, urls, pixels: ids); sh = dq.shim_module(); cases = []
 qs = [{"type": "noul", "instructions": "a"}, {"type": "noul", "instructions": "a", "criteria": {"no": "n", "yes": "y"}}, {"type": "noul", "criteria": {"false": "f", "maybe": "m", "true": "t"}},
       {"type": "choice", "criteria": {"a": "x"}}, {"type": "choice", "criteria": {"a": "x", "b": "y"}}, {"type": "choice", "criteria": {"a": "x", "b": "I don't know", "c": "z"}},
       {"type": "choice", "criteria": {k: k for k in "abcdefg"}}, {"type": "choice", "criteria": {"idk": None, "b": "y", "c": "not sure"}}, {"type": "choice", "criteria": {f"o{i}": i for i in range(30)}},
       {"type": "score", "criteria": ["l", "m", "h"]}]
-for i in range(140):
+png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+for i in range(200):      # the last 60 with a picture
     q = qs[i % len(qs)]; mode = ("aa", "decision_index", "jevbench")[i // len(qs) % 3]; reads.clear()
-    now.update(spread=(0.7, 2.0, 5.0)[i % 3], residual=r6(r.normal(0, 1.5, W)).astype(np.float32)); body = {"state": "s" * (1 + i), "questions": {"q": q}, "mode": mode}
+    now.update(spread=(0.7, 2.0, 5.0)[i % 3], residual=r6(r.normal(0, 1.5, W)).astype(np.float32)); body = {"state": "s" * (1 + i), "questions": {"q": q}, "mode": mode, **({"images": [png]} if i >= 140 else {})}
     _, out = srv.decide(body); a = out["answers"]["q"]; c = srv.shims[mode].c; order = lambda labels, x: x
     if q["type"] == "noul":
         t = sh._positive_index(c.options(q)[0]); order = lambda labels, x: [x[t]] + x[:t] + x[t + 1:]

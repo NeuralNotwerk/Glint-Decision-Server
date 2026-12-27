@@ -305,6 +305,7 @@ impl<E: Encode> Prompt<E> {
             Question::Box { instructions } => format!(
                 "{instructions}\n\nPresence is yes or no. {EDGE_LEGEND} Reply with yes or no at present, then one number at top, bottom, left and right."
             ),
+            Question::Bbox { .. } | Question::Span { .. } => anyhow::bail!("d1 has no such question"),
             Question::Boxes { instructions, .. } => format!(
                 "{instructions}\n\nEvery one of them, {INSTANCES} at most, in reading order (left edge, then top). Present k is yes when there are at least k. {EDGE_LEGEND} Reply with yes or no at each present, then its top, bottom, left and right."
             ),
@@ -411,7 +412,7 @@ impl<E: Encode> Prompt<E> {
                     GridSlot::Coded(bins) => self.readout_groups(&bins),
                 }
             }
-            Question::Multiple { .. } | Question::Box { .. } | Question::Boxes { .. } => {
+            Question::Multiple { .. } | Question::Box { .. } | Question::Boxes { .. } | Question::Bbox { .. } | Question::Span { .. } => {
                 anyhow::bail!("a question with several answer positions has no single readout")
             }
             Question::Noul { .. } => {

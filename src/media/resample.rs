@@ -120,9 +120,9 @@ fn pillow_coeffs(in_size: usize, out_size: usize) -> Coeffs {
 
 fn torch_coeffs(in_size: usize, out_size: usize) -> Coeffs {
     let (bounds, k, ksize, largest) = float_coeffs(in_size, out_size, torch_kernel, true);
-    // the most bits at which the largest coefficient still fits an int16
+    // the most bits (22 at most) at which the largest coefficient still fits an int16: 16 or more past a halving
     let mut precision = 0u32;
-    while precision < 15 {
+    while precision < 22 {
         let next = (0.5 + largest * (1u64 << (precision + 1)) as f64) as i64;
         if next >= (1 << 15) {
             break;
@@ -235,6 +235,8 @@ mod tests {
 
     #[test]
     fn coefficients_sum_to_one_in_fixed_point() {
+        // torch's, measured: 4000 x 3000 brought down to 1472 x 1088
+        assert_eq!([torch_coeffs(4000, 1472).precision, torch_coeffs(3000, 1088).precision], [16, 16]);
         let c = pillow_coeffs(1000, 37);
         for (xx, (_, n)) in c.bounds.iter().enumerate() {
             let s: i64 = c.taps[xx * c.ksize..xx * c.ksize + n].iter().map(|v| *v as i64).sum();

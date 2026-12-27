@@ -35,6 +35,9 @@ const SYSTEM: &str = "You are a careful decision assistant. Use the state and de
 const YES: &str = "The answer is yes (affirmative, or align with the claim).";
 const NO: &str = "The answer is no (negative, or disagree with the claim).";
 
+/// The most pictures of a request.
+pub const PICTURES: usize = 8;
+
 /// The release's limits (`DecisionEngine`, `validate_request`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
@@ -84,7 +87,7 @@ fn truthy(v: &Value) -> bool {
 
 /// A request body as its state and questions, refusing what the release
 /// refuses, and what a caller of `gds` could only mean as something this
-/// family does not answer: media, `multiple`, and a score's levels as an
+/// family does not answer: video, `multiple`, and a score's levels as an
 /// object of numbers (the answer has nowhere to put such keys). Other
 /// unknown fields are ignored, as the release ignores them.
 pub fn parse<'a>(body: &'a Value, limits: &Limits) -> Result<(&'a Value, Vec<Asked>), Refusal> {
@@ -94,8 +97,8 @@ pub fn parse<'a>(body: &'a Value, limits: &Limits) -> Result<(&'a Value, Vec<Ask
     let Some(state) = obj.get("state") else {
         return invalid("\"state\" is required (it may be text, an object, a list, or null)");
     };
-    if ["images", "image", "media", "videos"].iter().any(|k| obj.get(*k).is_some_and(truthy)) {
-        return invalid("media is not served for this model: text states only");
+    if let Some(k) = ["image", "video", "videos", "audio"].iter().find(|k| obj.get(**k).is_some_and(truthy)) {
+        return invalid(format!("\"{k}\" is not taken by this model: it reads a text state and the pictures in \"images\" or \"media\""));
     }
     let Some(questions) = obj.get("questions").and_then(Value::as_object).filter(|m| (1..=limits.questions).contains(&m.len())) else {
         return invalid(format!("\"questions\" must be an object of 1 to {} questions", limits.questions));
@@ -147,8 +150,8 @@ pub fn parse<'a>(body: &'a Value, limits: &Limits) -> Result<(&'a Value, Vec<Ask
     Ok((state, asked))
 }
 
-/// The text the release tokenizes: `compile_row` through the chat template.
-pub fn render(state: &Value, asked: &[Asked]) -> Result<String, Refusal> {
+/// The text the release tokenizes, `compile_row` through the chat template, in two parts: pictures go between them.
+pub fn render(state: &Value, asked: &[Asked]) -> Result<[String; 2], Refusal> {
     let mut user = String::from("Return one answer for every field using the supplied answer symbols.\n\n## State\n");
     user.push_str(&dumps_indent2(state));
     user.push_str("\n## Decision schema\n");
@@ -174,10 +177,12 @@ pub fn render(state: &Value, asked: &[Asked]) -> Result<String, Refusal> {
         reasoning = before.rsplit("<think>").next().unwrap_or(before).trim_matches(py_space);
         content = skeleton.rsplit("</think>").next().unwrap_or("").trim_start_matches('\n');
     }
-    Ok(format!(
-        "<|im_start|>system\n{SYSTEM}<|im_end|>\n<|im_start|>user\n{}<|im_end|>\n<|im_start|>assistant\n<think>\n{reasoning}\n</think>\n\n{content}<|im_end|>\n",
+    let head = format!("<|im_start|>system\n{SYSTEM}<|im_end|>\n<|im_start|>user\n");
+    let rest = format!(
+        "{}<|im_end|>\n<|im_start|>assistant\n<think>\n{reasoning}\n</think>\n\n{content}<|im_end|>\n",
         user.trim_matches(py_space)
-    ))
+    );
+    Ok([head, rest])
 }
 
 pub struct Prompt<T: Encode> {
@@ -202,9 +207,17 @@ impl<T: Encode> Prompt<T> {
     }
 
     /// The request as one chain. Every question's answer position is the
-    /// token before its `<decision>`.
-    pub fn pack(&self, state: &Value, asked: &[Asked]) -> Result<Sequence, Refusal> {
-        let ids = self.tok.encode(&render(state, asked)?).map_err(Refusal::Failed)?;
+    /// token before its `<decision>`. `shown`: the pictures' tokens.
+    pub fn pack(&self, shown: &[u32], state: &Value, asked: &[Asked]) -> Result<Sequence, Refusal> {
+        let [head, rest] = render(state, asked)?;
+        let ids = if shown.is_empty() {
+            self.tok.encode(&(head + &rest)).map_err(Refusal::Failed)?
+        } else {
+            let mut ids = self.tok.encode(&head).map_err(Refusal::Failed)?;
+            ids.extend(shown);
+            ids.extend(self.tok.encode(&rest).map_err(Refusal::Failed)?);
+            ids
+        };
         if ids.len() > self.limits.tokens {
             return Err(Refusal::TooLong { tokens: ids.len(), limit: self.limits.tokens });
         }
@@ -236,7 +249,7 @@ mod tests {
 
     fn text(body: Value) -> Result<String, Refusal> {
         let (state, asked) = parse(&body, &Limits::default())?;
-        render(state, &asked)
+        render(state, &asked).map(|t| t.concat())
     }
 
     #[test]
@@ -270,7 +283,7 @@ p: Plain? \n    A = no: The answer is no (negative, or disagree with the claim).
         let t = text(json!({"state": "s", "questions": {"a": {"type": "noul"}, "b</think>c": {"type": "noul"}}})).unwrap();
         assert!(t.ends_with("<|im_start|>assistant\n<think>\n{\n    \"a\": \"<decision>\",\n    \"b\n</think>\n\nc\": \"<decision>\"\n}<|im_end|>\n"));
         let p = Prompt::new(Chars, Limits::default()).unwrap();
-        let pack = |body: Value| parse(&body, &p.limits).and_then(|(s, a)| p.pack(s, &a));
+        let pack = |body: Value| parse(&body, &p.limits).and_then(|(s, a)| p.pack(&[], s, &a));
         assert_eq!(pack(json!({"state": "s", "questions": {"a": {"type": "noul"}, "b</think>c": {"type": "noul"}}})).unwrap().ends.len(), 2);
         assert!(matches!(pack(json!({"state": "s", "questions": {"a": {"type": "noul"}, "b<think></think>c": {"type": "noul"}}})), Err(Refusal::Invalid(_))));
     }
@@ -280,7 +293,7 @@ p: Plain? \n    A = no: The answer is no (negative, or disagree with the claim).
         let p = Prompt::new(Chars, Limits { tokens: 2000, questions: 16 }).unwrap();
         let body = json!({"state": "s", "questions": {"a": {"type": "noul"}, "b": {"type": "noul"}}});
         let (state, asked) = parse(&body, &p.limits).unwrap();
-        let s = p.pack(state, &asked).unwrap();
+        let s = p.pack(&[], state, &asked).unwrap();
         assert_eq!(s.ends.len(), 2);
         for e in &s.ends {
             assert_eq!((s.ids[*e], s.ids[e + 1]), ('"' as u32, 1));
@@ -290,7 +303,7 @@ p: Plain? \n    A = no: The answer is no (negative, or disagree with the claim).
         let n = s.ids.len();
         for (tokens, fits) in [(n, true), (n - 1, false)] {
             let p = Prompt::new(Chars, Limits { tokens, questions: 16 }).unwrap();
-            assert_eq!(p.pack(state, &asked).is_ok(), fits, "a limit of {tokens} for {n} tokens");
+            assert_eq!(p.pack(&[], state, &asked).is_ok(), fits, "a limit of {tokens} for {n} tokens");
         }
     }
 
@@ -316,7 +329,7 @@ p: Plain? \n    A = no: The answer is no (negative, or disagree with the claim).
         assert!(!refused(json!({"state": "s", "questions": many(16)})));
         assert!(refused(json!({"state": "s", "questions": many(17)})));
         // and what gds cannot answer in its own terms
-        assert!(refused(json!({"state": "s", "questions": q, "images": ["a.png"]})));
+        assert!(refused(json!({"state": "s", "questions": q, "videos": ["a.mp4"]})));
         assert!(refused(json!({"state": "s", "questions": {"q": {"type": "choice", "multiple": true, "criteria": {"a": null}}}})));
         assert!(refused(json!({"state": "s", "questions": {"q": {"type": "score", "criteria": {"1": "a", "5": "b"}}}})));
     }

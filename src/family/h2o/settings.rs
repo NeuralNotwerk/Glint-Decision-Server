@@ -107,6 +107,37 @@ impl Temperature {
     }
 }
 
+/// How requests with pictures are read (`serve_config.json`, "image").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pictures {
+    pub most: usize,
+    /// A picture's pixels, in the first read and in the second one of an unsure answer.
+    pub pixels: usize,
+    pub reread_pixels: usize,
+    pub reread_below: f64,
+    pub temperature: Temperature,
+}
+
+impl Pictures {
+    fn from_config(c: &Value) -> Result<Pictures> {
+        let n = |k: &str| c[k].as_u64().filter(|n| *n > 0).map(|n| n as usize).ok_or_else(|| anyhow!("serve_config.json: image.{k}"));
+        if !matches!(c["orders"], Value::Null) && c["orders"] != "inherit" {
+            bail!("serve_config.json: image.orders is not served");
+        }
+        Ok(Pictures {
+            most: n("max_images")?,
+            pixels: n("max_pixels")?,
+            reread_pixels: n("reread_budget")?,
+            reread_below: c["reread_below"].as_f64().filter(|f| *f > 0.0 && *f <= 1.0).ok_or_else(|| anyhow!("serve_config.json: image.reread_below"))?,
+            temperature: Temperature::parse(&c["temperature"], "image")?,
+        })
+    }
+    /// `image_state_tokens`: the most tokens a picture takes in either read.
+    pub fn tokens(&self) -> usize {
+        self.pixels.max(self.reread_pixels).div_ceil(32 * 32) + 2
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub system: String,
@@ -119,6 +150,8 @@ pub struct Settings {
     pub noul: Temperature,
     pub noul_floor: f64,
     pub idk_below: f64,
+    /// None: the release is served for text only.
+    pub pictures: Option<Pictures>,
     /// The context the release serves; a state is cut to it less `HEADROOM`.
     pub context: usize,
 }
@@ -154,6 +187,7 @@ impl Settings {
             noul: Temperature::parse(&t["noul"], "noul")?,
             noul_floor: c["noul_floor"].as_f64().filter(|f| (0.0..1.0).contains(f)).ok_or_else(|| anyhow!("serve_config.json: noul_floor"))?,
             idk_below: c["idk"]["cutoff"].as_f64().filter(|f| (0.0..=1.0).contains(f)).ok_or_else(|| anyhow!("serve_config.json: idk.cutoff"))?,
+            pictures: c["image"].is_object().then(|| Pictures::from_config(&c["image"])).transpose()?,
             context: 131_072,
         })
     }
@@ -171,6 +205,7 @@ impl Settings {
             noul: t(serde_json::json!(0.97)),
             noul_floor: 0.801,
             idk_below: 0.8,
+            pictures: Some(Pictures { most: 8, pixels: 1_638_400, reread_pixels: 3_276_800, reread_below: 0.8, temperature: t(serde_json::json!({"2": 1.08, "3": 0.81, "4": 0.81, "5": 0.97, ">=6": 1.13})) }),
             context: 131_072,
         }
     }
