@@ -233,8 +233,9 @@ The tiling is the 4-bit integer kernel's, with one more 16-byte copy a row for t
 - **Decoded**, everywhere else from sm_80: a code times its scale is a fp16 number exactly, multiplied with `m16n8k16`. Compiled; runs
   on the RTX 4090 in the next card session. Expect well below the int8 rate: it is the fp16 instruction plus the decoding.
 
-`GDS_ARCH=blackwell kernels/cuda/build.sh lib` builds for sm_100, sm_120a and sm_121a; `GDS_ARCH="sm_89 blackwell"` for those and the
-RTX 40. The default stays sm_89. Data-centre Blackwell (sm_100) has the product in `tcgen05.mma` only, which is not written: it decodes.
+`GDS_ARCH=blackwell kernels/cuda/build.sh lib` builds for sm_100f, sm_120a and sm_121a; `GDS_ARCH="sm_89 blackwell"` for those and the
+RTX 40. The default stays sm_89. Data-centre Blackwell (sm_100, sm_103)
+has the product in `tcgen05.mma` only: `gck_nvfp4_sm100.cuh`, written from the documentation and never run.
 
 ## Pictures and video (ABI feature level 3)
 

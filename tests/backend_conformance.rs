@@ -382,6 +382,9 @@ fn float_formats_are_reported_with_their_feature_flag() {
         println!("{} native {} held in {} bits, rate {}", s.name(), s.native, s.weight_bits, s.relative_rate);
     }
     if std::env::var_os("GLINT_TEST_BACKEND").is_none() {
+        // the CPU backend runs every number format there is, however slowly
+        let pairs: Vec<_> = caps.precisions.iter().map(|p| (p.weight_bits, p.activation_bits)).collect();
+        assert!([(8, 8), (4, 8), (8, 4), (4, 4)].iter().all(|p| pairs.contains(p)), "{pairs:?}");
         assert_eq!(caps.floats.iter().map(|s| s.name()).collect::<Vec<_>>(), ["fp8", "e5m2", "fp4", "mxfp8", "mxfp4", "nvfp4", "nvfp4 x nvfp4"]);
     }
 }

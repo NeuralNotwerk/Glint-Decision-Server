@@ -89,7 +89,7 @@ struct glint_device {
     bool           fp8_half = false;   // E4M3 codes multiplied as fp16: always before compute capability 8.9
     bool           w4a8_wide = false, s4_native = false;  // 4-bit weights widened at upload; the 4 x 4 instruction exists and is used
     bool           list_w4a4 = false, host_tables = false, profile = false, attn_blas = false;
-    bool           nvfp4_native = false;  // the NVFP4 product by the block-scaled tensor-core instruction (gck_nvfp4.cuh)
+    int            nvfp4_native = 0;      // the NVFP4 product by a block-scaled tensor-core instruction: which (nvfp4_native_probe)
     uint64_t       ffn_rows = 2048, gdn_rows = 1024, attn_bytes = (uint64_t) 128 << 20;
 
     // Request memory (buffers, codes, scratch) is recycled by size class: allocation is slow
@@ -689,14 +689,14 @@ int glint_open(const char * options, glint_device ** out) {
         const bool has_s4 = dev->cc_major == 8 || (dev->cc_major == 7 && dev->cc_minor >= 5);
         dev->s4_native = has_s4 && w4a4 != 2;
         dev->list_w4a4 = w4a4 != 0 && !dev->w4a8_wide;
-        if (!decode && dev->cc_major == 12) {  // asked of the code that runs here: a library built for other cards has no such kernel
+        if (!decode && (dev->cc_major == 12 || dev->cc_major == 10)) {  // asked of the code that runs here: a library built for other cards has no such kernel
             int * d = nullptr, has = 0;
             ck(cudaMalloc(&d, sizeof(int)), "device allocation");
             nvfp4_native_probe<<<1, 1>>>(d);
             const cudaError_t e = cudaMemcpy(&has, d, sizeof(int), cudaMemcpyDeviceToHost);
             cudaFree(d);
             ck(e, "NVFP4 probe");
-            dev->nvfp4_native = has != 0;
+            dev->nvfp4_native = has;
         }
         int l2 = 0;
         cudaDeviceGetAttribute(&l2, cudaDevAttrL2CacheSize, dev->ordinal);

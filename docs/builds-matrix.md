@@ -70,7 +70,7 @@ FP8 activations are native nowhere; that pair (`nvfp4-fp8`) runs decoded on the 
 | Card | How it runs | State |
 |---|---|---|
 | GeForce RTX 50 (sm_120), DGX Spark (sm_121) | `mma.sync ... mxf4nvf4.block_scale` | **written from the documentation, compiles with toolkit 13.2, NEVER RUN: needs a Blackwell tester** (`docs/testing-nvfp4-blackwell.md`) |
-| Data-centre Blackwell (sm_100) | has the product as `tcgen05.mma`, another kind of kernel, not written; decoded | compiles, never run |
+| Data-centre Blackwell (sm_100, sm_103) | `tcgen05.mma ... mxf4nvf4.block_scale`, another kind of kernel (`kernels/cuda/gck_nvfp4_sm100.cuh`) | **the same: from the documentation, compiles, NEVER RUN** |
 | RTX 4090 and older, from sm_80 | decoded in registers to float16, exactly | runs: laya's 148 products right on an RTX 4090 |
 | CPU | decoded to float32; the reference | runs |
 
