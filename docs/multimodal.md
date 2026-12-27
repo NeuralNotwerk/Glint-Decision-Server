@@ -84,9 +84,40 @@ release's do (correlation 0.99, 0.88, 0.97; with the pictures shuffled 99% of
 trials are under 0.40). That proves order and placement, not a real model's
 accuracy.
 
-**Real models**: being measured (`calib/qwen35_media_answers.py`,
-`calib/lfm2/media_answers.py`, then `gds check`). Until a model has a row here,
-how well its text-only calibration holds for pictures is not known.
+**Real models**, the calibrated 8-bit files on the CPU backend against each
+release's own code in float32 (`calib/qwen35_media_answers.py`,
+`calib/lfm2/media_answers.py`, then `gds check`): 23 requests, 117 answers (48
+`noul`, 46 `choice`, 23 `score`), on a photograph of parcels and variants of it,
+test pictures, two and three pictures, and one text request.
+
+| Family | Mean difference | 99th percentile | Largest | Decisions changed | The same file on text (CPU) |
+|---|---|---|---|---|---|
+| `decider` | 0.0039; `choice` alone 0.0060 | 0.026 | 0.030 | 0 | 0.0059, yes/no at temperature 3.185 |
+| `strands` | 0.0038 | 0.013 | 0.013 | 0 | 0.0050 |
+| `sensenova` | 0.0043 | 0.026 | 0.033 | 1 | 0.0101 |
+| `d3`, **a smoke build** | 0.0041 | 0.023 | 0.028 | 0 | not measured |
+| `lfm2` | 0.0042 | 0.023 | 0.031 | 0 | 0.0062 |
+| `intern` | 0.0088 | 0.035 | 0.077 | **3** | 8 of 264 decisions changed |
+| `d1` | section 9 | | | | |
+
+So text-only calibration holds on these pictures for `decider`, `strands`,
+`sensenova` and `lfm2`: none is clearly further from its float model than it is
+on text. **`intern` fails its limit on changed decisions (2.6% against 1.5%), as
+it does on text (3.0%)**; its three changes are near ties of the float model
+(margins under 0.03). Three limits of this check. The pictures are few and easy,
+and a sure answer moves little. decider's 48 `noul` answers all read 0 or 1 at the
+temperature it ships with (0.05), so they show only that no decision changed;
+its `choice` figure is the one to compare. And `pplx`, `h2o` and `d3`
+had no calibrated file of the real model when this was measured: for them it is
+not known. d3's row is a file solved from 7 short requests (`docs/d3.md`); it
+shows that pictures go through the real model rightly, not what a calibrated
+file will give.
+
+Video, 3 requests of 9 answers, too few to judge: `sensenova` mean 0.0020,
+largest 0.008; `d3` 0.0035, 0.014. SenseNova's boxes and time spans, 30: where
+the model's own confidence is 0.5 or more (11) an edge moves 0.012 of the side
+or the length at most, 0.003 on average; below that (19) 0.020 on average and
+0.14 at most.
 
 ### Boxes and time spans
 
@@ -121,8 +152,10 @@ how well its text-only calibration holds for pictures is not known.
 Two operations were added for these towers and trunks, at the end of the ABI:
 `GLINT_OP_GELU_TANH` and `GLINT_OP_ATTENTION_AXES` (`glint_gelu_tanh`,
 `glint_attention_prepare_axes`: positions given per axis, for the trunk's
-picture tokens). All five backends have them. On SYCL, HIP, CUDA and Vulkan
-they are **compiled and not yet run**; the figures above are the CPU backend's.
+picture tokens). Every backend has them. On SYCL, HIP, CUDA and Vulkan they are
+**compiled and not yet run**; on Metal they pass the conformance test
+(`kernels/metal/README.md`), no picture has been through a model there. The
+figures above are the CPU backend's.
 The trunk's attention layers are driven stage by stage in a request with
 pictures, the other layers as blocks.
 
