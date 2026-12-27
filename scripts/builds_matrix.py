@@ -73,11 +73,11 @@ def cell(d, row, col):
             return {"cpu": "not built (decoded, not native)", "cuda": "not built (decoded, not native; kernel written, never run on a card)",
                     "cuda-blackwell": "not built (native, untested by us)"}[col]
         return "not built (kernel written, never run on a card)" if row in FLOATS and col != "cpu" else "not built"
-    if col == "cuda-blackwell":
-        return "native, untested by us" + ("; the build itself fails accuracy" if build.get("fails") else "") if row == "nvfp4" else "untested by us"
+    if col == "cuda-blackwell" and row == "nvfp4":
+        return "native, untested by us" + ("; the build itself fails accuracy" if build.get("fails") else "")
     if build.get("fails"):
         return "not run: the build itself fails accuracy"
-    return "built; no real model has run on Metal yet" if col == "metal" else "built, not run here"
+    return {"metal": "built; no real model has run on Metal yet", "cuda-blackwell": "untested by us"}.get(col, "built, not run here")
 
 
 def build_cell(d, row):

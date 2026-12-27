@@ -93,4 +93,4 @@ in reading the rates.
 - [CUTLASS](https://github.com/NVIDIA/cutlass) (BSD-3-Clause), `include/cute/arch/mma_sm120.hpp` and
   `include/cute/atom/mma_traits_sm120.hpp`: operand order and register layouts, read for facts; no code was taken.
 - [Model Optimizer](https://github.com/NVIDIA/Model-Optimizer), `modelopt/torch/quantization/qtensor/nvfp4_tensor.py`, and
-  [compressed-tensors](https://github.com/neuralmagic/compressed-tensors), `quant_scheme.py`: the definition of the format.
+  [compressed-tensors](https://github.com/vllm-project/compressed-tensors), `quant_scheme.py`: the definition of the format.
