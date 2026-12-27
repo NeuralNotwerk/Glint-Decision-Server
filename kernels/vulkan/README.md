@@ -84,6 +84,15 @@ runs the state's rows, keeps its state matrix, and starts every branch from a co
 on the B50 at 16 / 32 heads of 128 x 128 (7.6 on the R9700, 5.1 on the RTX 4090;
 `test/gdn_time.cpp`, checked against the plain recurrence on the CPU).
 
+## Attention without Q/K norms (op bit 15, block kind 7)
+
+`glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
+(`docs/nemotron.md`): `rope3.comp` reads a host-made table of cos, sin and the query factor by position.
+Stages, blocks and the whole forward. The installed host's `glslc` compiled the shader; the library
+itself was only syntax-checked, so `build.sh` still has to be run.
+**Written and compiled, never run on a card.** First run: `cargo test --release --test
+plain_attention` and `--test nemotron_graph` with `GLINT_TEST_BACKEND` set to this library.
+
 ## Pictures and video (ABI feature level 3)
 
 The six vision operations and float32 buffers (`glint_buffer_alloc_f32`), in which the host runs

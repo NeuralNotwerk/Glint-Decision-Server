@@ -71,6 +71,7 @@ fn operation_flags_are_distinct_and_the_hosts_match_the_header() {
         ("CONV2D_GATE", OP_CONV2D_GATE),
         ("ATTENTION_AXIAL", OP_ATTENTION_AXIAL),
         ("CONV_BRANCH", OP_CONV_BRANCH),
+        ("ATTENTION_TABLE", OP_ATTENTION_TABLE),
     ]);
 }
 
@@ -101,5 +102,6 @@ fn block_kinds_are_distinct_and_the_hosts_match_the_header() {
         ("GDN", BLOCK_GDN),
         ("GATED_ATTENTION", BLOCK_GATED_ATTENTION),
         ("CONV_BRANCH", BLOCK_CONV_BRANCH),
+        ("PLAIN_ATTENTION", BLOCK_PLAIN_ATTENTION),
     ]);
 }

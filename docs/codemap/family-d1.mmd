@@ -188,29 +188,33 @@ flowchart LR
   N182["glint_decision_server::family::load::Loader&lt;'a&gt;::weight"]
   N183["glint_decision_server::family::Source&lt;'_&gt;::read"]
   N184["glint_decision_server::family::Source&lt;'_&gt;::arch"]
-  N185["glint_decision_server::family::pplx::&lt;Pplx as Family&gt;::text"]
-  N186["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::new"]
-  N187["glint_decision_server::family::sensenova::SenseNovaText::load"]
-  N188["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
-  N189["glint_decision_server::run"]
-  N190["glint_decision_server::media::clip::Clip::frames"]
-  N191["glint_decision_server::media::refuse_audio"]
-  N192["glint_decision_server::media::parse"]
-  N193["glint_decision_server::media::present"]
-  N194["glint_decision_server::media::resample::Rgb::new"]
-  N195["glint_decision_server::media::resample::pillow_bicubic"]
-  N196["glint_decision_server::media::resample::torch_bicubic"]
-  N197["glint_decision_server::model::Level::flag"]
-  N198["glint_decision_server::pyjson::dumps_indent2"]
-  N199["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
-  N200["glint_decision_server::readout::Calibration::load"]
-  N201["glint_decision_server::readout::Calibration::temperature"]
-  N202["glint_decision_server::readout::Grid::step"]
-  N203["glint_decision_server::readout::Grid::value"]
-  N204["glint_decision_server::readout::answer_typed"]
-  N205["glint_decision_server::readout::probabilities"]
-  N206["glint_decision_server::server::capabilities"]
-  N207["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N185["glint_decision_server::family::nemotron::NemotronText::load"]
+  N186["glint_decision_server::family::nemotron::&lt;NemotronText as Text&gt;::prepare"]
+  N187["glint_decision_server::family::nemotron::prompt::Prompt&lt;T&gt;::new"]
+  N188["glint_decision_server::family::nemotron::prompt::Prompt&lt;T&gt;::sequences"]
+  N189["glint_decision_server::family::pplx::&lt;Pplx as Family&gt;::text"]
+  N190["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::new"]
+  N191["glint_decision_server::family::sensenova::SenseNovaText::load"]
+  N192["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
+  N193["glint_decision_server::run"]
+  N194["glint_decision_server::media::clip::Clip::frames"]
+  N195["glint_decision_server::media::refuse_audio"]
+  N196["glint_decision_server::media::parse"]
+  N197["glint_decision_server::media::present"]
+  N198["glint_decision_server::media::resample::Rgb::new"]
+  N199["glint_decision_server::media::resample::pillow_bicubic"]
+  N200["glint_decision_server::media::resample::torch_bicubic"]
+  N201["glint_decision_server::model::Level::flag"]
+  N202["glint_decision_server::pyjson::dumps_indent2"]
+  N203["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
+  N204["glint_decision_server::readout::Calibration::load"]
+  N205["glint_decision_server::readout::Calibration::temperature"]
+  N206["glint_decision_server::readout::Grid::step"]
+  N207["glint_decision_server::readout::Grid::value"]
+  N208["glint_decision_server::readout::answer_typed"]
+  N209["glint_decision_server::readout::probabilities"]
+  N210["glint_decision_server::server::capabilities"]
+  N211["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N4 --> N3
   N35 --> N33
   N36 --> N37
@@ -330,8 +334,8 @@ flowchart LR
   N164 --> N165
   N164 -->|2x| N166
   N184 --> N183
-  N192 --> N191
-  N203 --> N202
+  N196 --> N195
+  N207 --> N206
   N32 --> N41
   N32 -->|?| N78
   N44 --> N2
@@ -343,7 +347,7 @@ flowchart LR
   N44 -->|?| N69
   N49 --> N42
   N49 --> N2
-  N49 -->|2x| N197
+  N49 -->|2x| N201
   N49 -->|3x| N1
   N49 --> N43
   N49 --> N179
@@ -380,41 +384,43 @@ flowchart LR
   N64 --> N45
   N64 -->|2x| N184
   N64 -->|2x| N183
-  N64 --> N200
-  N64 --> N199
+  N64 --> N204
+  N64 --> N203
   N64 -->|?| N88
   N64 -->|?| N168
   N64 -->|?| N170
   N64 -->|?| N172
-  N64 -->|?| N186
-  N64 -->|?| N188
+  N64 -->|?| N187
+  N64 -->|?| N190
+  N64 -->|?| N192
   N64 --> N97
   N64 --> N144
   N66 --> N40
   N66 --> N39
-  N66 --> N191
-  N66 --> N193
-  N66 --> N192
+  N66 --> N195
+  N66 --> N197
+  N66 --> N196
   N66 --> N157
-  N66 --> N108
+  N66 -->|?| N108
+  N66 -->|?| N188
   N66 --> N100
-  N66 --> N201
-  N70 --> N204
+  N66 --> N205
+  N70 --> N208
   N72 -->|?| N3
   N72 -->|?| N139
   N75 --> N51
   N76 --> N52
   N78 --> N72
   N79 --> N53
-  N79 --> N205
-  N94 --> N203
+  N79 --> N209
+  N94 --> N207
   N94 --> N33
   N94 --> N34
-  N95 --> N203
+  N95 --> N207
   N98 --> N35
-  N98 -->|?2x| N202
+  N98 -->|?2x| N206
   N102 --> N35
-  N103 -->|?| N198
+  N103 -->|?| N202
   N115 -->|?5x| N98
   N115 -->|4x| N36
   N116 -->|?3x| N102
@@ -423,6 +429,7 @@ flowchart LR
   N118 -->|?5x| N105
   N118 -->|?| N106
   N119 -->|?| N108
+  N119 -->|?| N188
   N119 -->|?| N105
   N119 -->|?2x| N106
   N121 --> N38
@@ -430,6 +437,7 @@ flowchart LR
   N123 -->|2x| N37
   N123 -->|?| N107
   N123 -->|?| N108
+  N123 -->|?| N188
   N123 -->|?| N100
   N123 -->|?| N97
   N123 -->|?| N98
@@ -456,91 +464,109 @@ flowchart LR
   N138 -->|?2x| N19
   N138 -->|?| N25
   N139 --> N23
-  N153 --> N195
-  N153 --> N196
-  N155 --> N190
-  N156 --> N196
+  N153 --> N199
+  N153 --> N200
+  N155 --> N194
+  N156 --> N200
   N160 -->|?7x| N149
   N160 -->|?2x| N148
   N161 -->|?5x| N151
   N161 -->|?| N150
-  N162 --> N194
+  N162 --> N198
   N162 -->|?| N152
   N162 -->|?| N153
-  N165 --> N194
+  N165 --> N198
   N164 -->|?| N154
   N164 -->|?| N147
-  N164 --> N194
+  N164 --> N198
   N166 -->|?| N156
   N167 --> N184
   N167 -->|?| N88
   N167 -->|?| N168
   N167 -->|?| N170
   N167 -->|?| N172
-  N167 -->|?| N186
-  N167 -->|?| N188
+  N167 -->|?| N187
+  N167 -->|?| N190
+  N167 -->|?| N192
   N169 -->|?| N88
   N169 -->|?| N168
   N169 -->|?| N170
   N169 -->|?| N172
-  N169 -->|?| N186
-  N169 -->|?| N188
+  N169 -->|?| N187
+  N169 -->|?| N190
+  N169 -->|?| N192
   N171 -->|?| N88
   N171 -->|?| N168
   N171 -->|?| N170
   N171 -->|?| N172
-  N171 -->|?| N186
-  N171 -->|?| N188
+  N171 -->|?| N187
+  N171 -->|?| N190
+  N171 -->|?| N192
   N173 --> N184
   N173 --> N61
   N173 --> N183
-  N173 --> N200
-  N173 --> N199
+  N173 --> N204
+  N173 --> N203
   N173 -->|?| N88
   N173 -->|?| N168
   N173 -->|?| N170
   N173 -->|?| N172
-  N173 -->|?| N186
-  N173 -->|?| N188
+  N173 -->|?| N187
+  N173 -->|?| N190
+  N173 -->|?| N192
   N174 --> N175
   N174 --> N102
-  N174 --> N201
+  N174 --> N205
   N175 --> N105
   N175 --> N106
   N176 -->|?| N88
   N176 -->|?| N168
   N176 -->|?| N170
   N176 -->|?| N172
-  N176 -->|?| N186
-  N176 -->|?| N188
+  N176 -->|?| N187
+  N176 -->|?| N190
+  N176 -->|?| N192
   N180 --> N6
+  N185 --> N184
+  N185 --> N183
   N185 -->|?| N88
   N185 -->|?| N168
   N185 -->|?| N170
   N185 -->|?| N172
-  N185 -->|?| N186
-  N185 -->|?| N188
-  N187 -->|?| N88
-  N187 -->|?| N168
-  N187 -->|?| N170
-  N187 -->|?| N172
-  N187 -->|?| N186
-  N187 -->|?| N188
-  N189 -->|?2x| N2
-  N189 -->|?2x| N69
-  N189 --> N32
-  N204 --> N35
-  N206 -->|?| N71
-  N207 -->|entry| N114
-  N207 -->|entry| N115
-  N207 -->|entry| N116
-  N207 -->|entry| N117
-  N207 -->|entry| N118
-  N207 -->|entry| N119
-  N207 -->|entry| N120
-  N207 -->|entry| N122
-  N207 -->|entry| N123
-  N207 -->|entry| N160
-  N207 -->|entry| N161
-  N207 -->|entry| N162
-  N207 -->|entry| N164
+  N185 -->|?| N187
+  N185 -->|?| N190
+  N185 -->|?| N192
+  N186 -->|?| N108
+  N186 -->|?| N188
+  N189 -->|?| N88
+  N189 -->|?| N168
+  N189 -->|?| N170
+  N189 -->|?| N172
+  N189 -->|?| N187
+  N189 -->|?| N190
+  N189 -->|?| N192
+  N191 -->|?| N88
+  N191 -->|?| N168
+  N191 -->|?| N170
+  N191 -->|?| N172
+  N191 -->|?| N187
+  N191 -->|?| N190
+  N191 -->|?| N192
+  N193 -->|?2x| N2
+  N193 -->|?2x| N69
+  N193 --> N32
+  N208 --> N35
+  N210 -->|?| N71
+  N211 -->|entry| N114
+  N211 -->|entry| N115
+  N211 -->|entry| N116
+  N211 -->|entry| N117
+  N211 -->|entry| N118
+  N211 -->|entry| N119
+  N211 -->|entry| N120
+  N211 -->|entry| N122
+  N211 -->|entry| N123
+  N211 -->|entry| N160
+  N211 -->|entry| N161
+  N211 -->|entry| N162
+  N211 -->|entry| N164

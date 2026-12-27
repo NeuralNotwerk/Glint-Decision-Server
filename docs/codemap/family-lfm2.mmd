@@ -79,14 +79,15 @@ flowchart LR
   N73["glint_decision_server::family::load::Loader&lt;'a&gt;::weight"]
   N74["glint_decision_server::family::Source&lt;'_&gt;::read"]
   N75["glint_decision_server::family::Source&lt;'_&gt;::arch"]
-  N76["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::new"]
-  N77["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
-  N78["glint_decision_server::model::Level::flag"]
-  N79["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
-  N80["glint_decision_server::readout::Calibration::load"]
-  N81["glint_decision_server::readout::Calibration::temperature"]
-  N82["glint_decision_server::readout::probabilities"]
-  N83["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N76["glint_decision_server::family::nemotron::prompt::Prompt&lt;T&gt;::new"]
+  N77["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::new"]
+  N78["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
+  N79["glint_decision_server::model::Level::flag"]
+  N80["glint_decision_server::readout::&lt;Calibration as Default&gt;::default"]
+  N81["glint_decision_server::readout::Calibration::load"]
+  N82["glint_decision_server::readout::Calibration::temperature"]
+  N83["glint_decision_server::readout::probabilities"]
+  N84["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N4 --> N3
   N4 --> N0
   N27 --> N27
@@ -116,7 +117,7 @@ flowchart LR
   N39 --> N23
   N39 --> N2
   N39 --> N3
-  N39 -->|2x| N78
+  N39 -->|2x| N79
   N39 -->|3x| N1
   N39 -->|2x| N0
   N39 --> N4
@@ -154,21 +155,22 @@ flowchart LR
   N50 --> N75
   N50 --> N25
   N50 --> N74
+  N50 --> N81
   N50 --> N80
-  N50 --> N79
   N50 -->|?| N26
   N50 -->|?| N30
   N50 -->|?| N31
   N50 -->|?| N32
   N50 -->|?| N76
   N50 -->|?| N77
+  N50 -->|?| N78
   N51 --> N22
   N51 --> N61
   N51 --> N27
-  N51 --> N81
+  N51 --> N82
   N56 --> N41
   N57 --> N42
-  N60 --> N82
+  N60 --> N83
   N58 -->|2x| N43
   N61 --> N28
   N61 --> N29
@@ -178,6 +180,7 @@ flowchart LR
   N62 -->|?| N32
   N62 -->|?| N76
   N62 -->|?| N77
-  N83 -->|entry| N65
-  N83 -->|entry| N66
-  N83 -->|entry| N67
+  N62 -->|?| N78
+  N84 -->|entry| N65
+  N84 -->|entry| N66
+  N84 -->|entry| N67

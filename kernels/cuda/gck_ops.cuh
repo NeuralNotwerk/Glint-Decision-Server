@@ -223,6 +223,28 @@ __global__ void attn_prepare_rope_kernel(__half * qkv, int64_t rows, int cols, i
     }
 }
 
+// glint_attention_prepare_table: no norms; one Q or K head vector of one row a warp, rotated in
+// pairs (i, i + D / 2) by p * inv[i] (float32), Q scaled by 1 + beta ln(1 + floor(p / span)) when
+// span > 0. p is positions[t], or pos0 + t when positions is null.
+__global__ void attn_prepare_table_kernel(__half * qkv, int64_t rows, int cols, int H, int Hk, int D, const float * __restrict__ inv, const int * __restrict__ positions,
+                                          uint64_t pos0, float span, float beta) {
+    const int     lane = threadIdx.x & 31;
+    const int64_t unit = (int64_t) blockIdx.x * (blockDim.x >> 5) + (threadIdx.x >> 5);
+    if (unit >= rows * (H + Hk)) return;
+    const int64_t t = unit / (H + Hk);
+    const int     h = (int) (unit - t * (H + Hk)), half = D / 2;
+    __half *      v = qkv + t * cols + (int64_t) h * D;
+    const float   pos = positions ? (float) positions[t] : (float) (pos0 + (uint64_t) t);
+    const float   f = h < H && span > 0.0f ? 1.0f + beta * logf(1.0f + floorf(pos / span)) : 1.0f;
+    for (int i = lane; i < half; i += 32) {
+        const float a = __half2float(v[i]), b = __half2float(v[i + half]);
+        float       sn, cs;
+        sincosf(pos * inv[i], &sn, &cs);
+        v[i]        = __float2half_rn((a * cs - b * sn) * f);
+        v[i + half] = __float2half_rn((b * cs + a * sn) * f);
+    }
+}
+
 // out = a + b; out may be a or b.
 __global__ void add_kernel(const __half * a, const __half * b, __half * out, int64_t n) {
     const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;

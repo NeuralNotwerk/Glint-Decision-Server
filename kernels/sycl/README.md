@@ -186,6 +186,13 @@ d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
 On an Arc Pro B70, 2026-12-26: `backend_conformance` 17 of 17 and `qwen35_graph` 6 of 6, at stages and blocks. This backend has no
 whole forward, so it lists neither `GLINT_FEATURE_GRAPH_POINTER_LAYERNORM` nor `GLINT_FEATURE_GRAPH_TAPS`; `strands` and `h2o` run at
 the block level.
+## Attention without Q/K norms (op bit 15, block kind 7)
+
+`glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
+(`docs/nemotron.md`): cos, sin and the query factor of every row are computed on the host and kept while
+the layers of a request ask for the same table (`attn_prepare_table_f` in `gsk_level2.hpp`).
+**Written and compiled, never run on a card.** First run: `cargo test --release --test
+plain_attention` and `--test nemotron_graph` with `GLINT_TEST_BACKEND` set to this library.
 
 ## Pictures and video (ABI feature level 3)
 

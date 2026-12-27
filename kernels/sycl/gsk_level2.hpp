@@ -90,6 +90,20 @@ inline sycl::event attn_prepare_rope_f(sycl::queue & q, sycl::half * qkv, size_t
     });
 }
 
+// Attention step 1 without norms: every Q and K head vector is rotated in pairs (i, i + D / 2) by the
+// precomputed cos / sin tables (float [T, D / 2]), and every Q vector of row t scaled by qs[t].
+inline sycl::event attn_prepare_table_f(sycl::queue & q, sycl::half * qkv, size_t T, size_t cols, size_t H, size_t Hk, size_t D, const float * cs, const float * sn,
+                                        const float * qs) {
+    return q.parallel_for(sycl::range<3>(T, H + Hk, D / 2), [=](sycl::id<3> idx) {
+        const size_t t = idx[0], h = idx[1], i = idx[2], half_d = D / 2;
+        sycl::half * v = qkv + t * cols + h * D;
+        const float  f = h < H ? qs[t] : 1.0f, a = (float) v[i], b = (float) v[i + half_d];
+        const float  c = cs[t * half_d + i], s = sn[t * half_d + i];
+        v[i]          = (sycl::half) ((a * c - b * s) * f);
+        v[i + half_d] = (sycl::half) ((b * c + a * s) * f);
+    });
+}
+
 // Pointer head. proj[r, o] = dot(x[r], (r is a decide row ? wq : wk)[o]) + bias[o], float32;
 // then out[r] = scale * dot(proj[r], proj[decide[r]]) (the value at a decide row itself is unused).
 // decide[r]: the decide row of r's question.

@@ -1,0 +1,21 @@
+// Attention prepare without Q/K norms, in place: every Q / K head vector is rotated in pairs
+// (i, i + D/2) by the angle of its row's position, and Q scaled by the row's factor.
+// cs holds, per table row, cos [D/2], sin [D/2] and the query factor [1], computed on the host in
+// float32 as the reference does; row[t] is the table row of token row t.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols, D, H; } p;
+layout(binding = 0) buffer X { FT qkv[]; };
+layout(binding = 1) readonly buffer CS { float cs[]; };
+layout(binding = 2) readonly buffer PS { int row[]; };
+void main() {
+    const uint half_ = p.D / 2;
+    const uint i = gl_GlobalInvocationID.x, h = gl_GlobalInvocationID.y, t = gl_GlobalInvocationID.z;
+    if (i >= half_) return;
+    const uint b = t * p.cols + h * p.D, at = uint(row[t]) * (p.D + 1);
+    const float x = float(qkv[b + i]), y = float(qkv[b + i + half_]);
+    const float c = cs[at + i], s = cs[at + half_ + i], f = h < p.H ? cs[at + p.D] : 1.0;
+    qkv[b + i] = FT((x * c - y * s) * f);
+    qkv[b + i + half_] = FT((y * c + x * s) * f);
+}

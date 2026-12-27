@@ -202,6 +202,14 @@ d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
 On a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 17 of 17 and `qwen35_graph` 6 of 6, at stages and blocks. This backend
 has no whole forward, so it lists neither `GLINT_FEATURE_GRAPH_POINTER_LAYERNORM` nor `GLINT_FEATURE_GRAPH_TAPS`; `strands` and `h2o`
 run at the block level.
+## Attention without Q/K norms (op bit 15, block kind 7)
+
+`glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
+(`docs/nemotron.md`): one block a row computes the row's angles once for all its heads
+(`attn_prepare_table_kernel` in `ghk_float.h`; head_dim at most 512). Stages and blocks, as for
+every family here.
+**Written and compiled, never run on a card.** First run: `cargo test --release --test
+plain_attention` and `--test nemotron_graph` with `GLINT_TEST_BACKEND` set to this library.
 
 ## Pictures and video (ABI feature level 3)
 

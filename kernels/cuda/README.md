@@ -193,6 +193,13 @@ d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
 
 `glint_graph_create_pointer_layernorm` (feature bit 6, `strands`) and `glint_graph_run_taps` (bit 7, `h2o`). On an RTX 4090,
 2026-12-26: `backend_conformance` 17 of 17, `qwen35_graph` 6 of 6 at all three levels.
+## Attention without Q/K norms (op bit 15, block kind 7)
+
+`glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
+(`docs/nemotron.md`): one warp a head vector (`attn_prepare_table_kernel` in `gck_ops.cuh`). Stages, blocks
+and the whole forward.
+**Written and compiled, never run on a card.** First run: `cargo test --release --test
+plain_attention` and `--test nemotron_graph` with `GLINT_TEST_BACKEND` set to this library.
 
 ## Pictures and video (ABI feature level 3)
 

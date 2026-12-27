@@ -53,9 +53,14 @@
 //!    ungated causal attention, d1's question text and vocabulary read, a
 //!    request as one branched sequence). `docs/lfm2.md` has the model, how it
 //!    differs from `d1` layer by layer, and what a backend implements.
+//!  - `nemotron` (nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16: a Ministral-3
+//!    trunk where every token sees every token, one sequence per question,
+//!    answers read from the vocabulary logits of the options' codes). It
+//!    needs `glint_attention_prepare_table` or the plain attention block;
+//!    `docs/nemotron.md`.
 //!
 //! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
-//! above but `d1` and `lfm2` runs on, and what those families share (`docs/qwen35.md`).
+//! above but `d1`, `lfm2` and `nemotron` runs on, and what those families share (`docs/qwen35.md`).
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
@@ -68,6 +73,7 @@ pub mod h2o;
 pub mod intern;
 pub mod lfm2;
 pub mod load;
+pub mod nemotron;
 pub mod pplx;
 pub mod qwen35;
 pub mod sensenova;
@@ -224,7 +230,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 9] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &pplx::Pplx, &lfm2::Lfm2];
+static FAMILIES: [&dyn Family; 10] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &pplx::Pplx, &lfm2::Lfm2, &nemotron::Nemotron];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -289,5 +295,6 @@ mod tests {
         // the two LiquidAI trunks are not interchangeable
         assert!(e(&manifest(r#", "family": "lfm2", "arch": {"model_type": "lfm3_vl"}"#), None).contains("no graph for architecture"));
         assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "lfm2_vl"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "nemotron", "arch": {"model_type": "ministral3"}"#), None).unwrap().name(), "nemotron");
     }
 }
