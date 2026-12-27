@@ -943,7 +943,7 @@ macro_rules! sym {
 }
 
 /// Where a backend name resolves to: a path as given, else
-/// `libglint_<name>.so` in `dir`, in `$GLINT_BACKEND_DIR`, or beside the
+/// `libglint_<name>.so` (`.dylib` on macOS) in `dir`, in `$GLINT_BACKEND_DIR`, or beside the
 /// executable (and its `backends/` folder).
 pub fn resolve(backend: &str, dir: Option<&Path>) -> Result<PathBuf> {
     if backend.contains('/') || backend.ends_with(".so") || backend.ends_with(".dylib") {

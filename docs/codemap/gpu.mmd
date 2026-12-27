@@ -18,7 +18,7 @@ flowchart LR
   N12["(anonymous)::prof::prof @ glint_sycl.cpp"]
   N13["(anonymous)::prof::~prof @ glint_sycl.cpp"]
   N14["(anonymous)::prof_report @ glint_sycl.cpp"]
-  N15["fail"]
+  N15["fail @ glint_sycl.cpp"]
   N16["GUARD @ glint_sycl.cpp"]
   N17["NOT_YET"]
   N18["wide"]
@@ -250,7 +250,7 @@ flowchart LR
   N244["dbuf::down @ test_kernels.cpp"]
   N245["gemm_i32"]
   N246["gemm_f16o"]
-  N247["quant"]
+  N247["quant @ test_kernels.cpp"]
   N248["tiles_for"]
   N249["unpack_act"]
   N250["tally::add"]
@@ -267,7 +267,7 @@ flowchart LR
   N261["rvec @ test_level2.cpp"]
   N262["OK @ test_level2.cpp"]
   N263["compare @ test_level2.cpp"]
-  N264["buf"]
+  N264["buf @ test_level2.cpp"]
   N265["tens"]
   N266["report"]
   N267["now @ test_level2.cpp"]
@@ -758,18 +758,18 @@ flowchart LR
   N752["glint_gather @ glint_vulkan.cpp"]
   N753["prof_print"]
   N754["glint_head @ glint_vulkan.cpp"]
-  N755["(anonymous)::Scratch::~Scratch"]
-  N756["(anonymous)::Scratch::buf"]
+  N755["(anonymous)::Scratch::~Scratch @ glint_vulkan.cpp"]
+  N756["(anonymous)::Scratch::buf @ glint_vulkan.cpp"]
   N757["(anonymous)::Scratch::residual"]
   N758["(anonymous)::Scratch::rows"]
-  N759["(anonymous)::Scratch::quantize"]
+  N759["(anonymous)::Scratch::quantize @ glint_vulkan.cpp"]
   N760["(anonymous)::Scratch::gemm"]
   N761["(anonymous)::Scratch::norm"]
   N762["(anonymous)::op_pointer_head @ glint_vulkan.cpp"]
   N763["(anonymous)::one_chain @ glint_vulkan.cpp"]
   N764["(anonymous)::block_run @ glint_vulkan.cpp"]
   N765["glint_block_create @ glint_vulkan.cpp"]
-  N766["if"]
+  N766["if @ glint_vulkan.cpp"]
   N767["glint_block_free @ glint_vulkan.cpp"]
   N768["glint_block_run @ glint_vulkan.cpp"]
   N769["glint_graph_create @ glint_vulkan.cpp"]
@@ -867,111 +867,227 @@ flowchart LR
   N861["main @ softmax32.comp"]
   N862["main @ swiglu.comp"]
   N863["main @ vt.comp"]
-  N864["sym"]
+  N864["sym @ gdn_time.cpp"]
   N865["now @ gdn_time.cpp"]
   N866["silu"]
   N867["main @ gdn_time.cpp"]
   N868["FN"]
-  N869["&lt;framework-entry&gt;::lifecycle::sycl::handler_at_540 ⟨framework entry callback⟩"]
-  N870["&lt;framework-entry&gt;::lifecycle::sycl::handler_at_569 ⟨framework entry callback⟩"]
-  N871["&lt;framework-entry&gt;::lifecycle::sycl::handler_at_638 ⟨framework entry callback⟩"]
-  N872["&lt;framework-entry&gt;::lifecycle::sycl::handler_at_672 ⟨framework entry callback⟩"]
-  N873["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_15 ⟨framework entry callback⟩"]
-  N874["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_35 ⟨framework entry callback⟩"]
-  N875["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_203 ⟨framework entry callback⟩"]
-  N876["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_207 ⟨framework entry callback⟩"]
-  N877["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_265 ⟨framework entry callback⟩"]
-  N878["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_269 ⟨framework entry callback⟩"]
-  N879["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_13 ⟨framework entry callback⟩"]
-  N880["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_22 ⟨framework entry callback⟩"]
-  N881["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_28 ⟨framework entry callback⟩"]
-  N882["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_39 ⟨framework entry callback⟩"]
-  N883["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_47 ⟨framework entry callback⟩"]
-  N884["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_57 ⟨framework entry callback⟩"]
-  N885["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_76 ⟨framework entry callback⟩"]
-  N886["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_105 ⟨framework entry callback⟩"]
-  N887["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_120 ⟨framework entry callback⟩"]
-  N888["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_128 ⟨framework entry callback⟩"]
-  N889["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_189 ⟨framework entry callback⟩"]
-  N890["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_238 ⟨framework entry callback⟩"]
-  N891["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_279 ⟨framework entry callback⟩"]
-  N892["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_336 ⟨framework entry callback⟩"]
-  N893["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_351 ⟨framework entry callback⟩"]
-  N894["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_69 ⟨framework entry callback⟩"]
-  N895["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_129 ⟨framework entry callback⟩"]
-  N896["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_182 ⟨framework entry callback⟩"]
-  N897["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_14 ⟨framework entry callback⟩"]
-  N898["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_25 ⟨framework entry callback⟩"]
-  N899["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_42 ⟨framework entry callback⟩"]
-  N900["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_60 ⟨framework entry callback⟩"]
-  N901["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_93 ⟨framework entry callback⟩"]
-  N902["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_124 ⟨framework entry callback⟩"]
-  N903["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_225 ⟨framework entry callback⟩"]
-  N904["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_17 ⟨framework entry callback⟩"]
-  N905["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_40 ⟨framework entry callback⟩"]
-  N906["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_53 ⟨framework entry callback⟩"]
-  N907["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_61 ⟨framework entry callback⟩"]
-  N908["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_73 ⟨framework entry callback⟩"]
-  N909["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_101 ⟨framework entry callback⟩"]
-  N910["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_125 ⟨framework entry callback⟩"]
-  N911["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_140 ⟨framework entry callback⟩"]
-  N912["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_145 ⟨framework entry callback⟩"]
-  N913["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_156 ⟨framework entry callback⟩"]
-  N914["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_172 ⟨framework entry callback⟩"]
-  N915["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_218 ⟨framework entry callback⟩"]
-  N916["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_239 ⟨framework entry callback⟩"]
-  N917["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_332 ⟨framework entry callback⟩"]
-  N918["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_350 ⟨framework entry callback⟩"]
-  N919["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_358 ⟨framework entry callback⟩"]
-  N920["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_375 ⟨framework entry callback⟩"]
-  N921["&lt;framework-entry&gt;::lifecycle::hip::ghk::quantize_kernel ⟨framework entry callback⟩"]
-  N922["&lt;framework-entry&gt;::lifecycle::hip::ghk::quantize_e4m3_kernel ⟨framework entry callback⟩"]
-  N923["&lt;framework-entry&gt;::lifecycle::hip::ghk::rmsnorm_kernel ⟨framework entry callback⟩"]
-  N924["&lt;framework-entry&gt;::lifecycle::hip::ghk::swiglu_kernel ⟨framework entry callback⟩"]
-  N925["&lt;framework-entry&gt;::lifecycle::hip::ghk::conv_gate_kernel ⟨framework entry callback⟩"]
-  N926["&lt;framework-entry&gt;::lifecycle::hip::ghk::conv_gate_branch_kernel ⟨framework entry callback⟩"]
-  N927["&lt;framework-entry&gt;::lifecycle::hip::ghk::rows_kernel ⟨framework entry callback⟩"]
-  N928["&lt;framework-entry&gt;::lifecycle::hip::ghk::linear_kernel ⟨framework entry callback⟩"]
-  N929["&lt;framework-entry&gt;::lifecycle::hip::ghk::head_kernel ⟨framework entry callback⟩"]
-  N930["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_kernel ⟨framework entry callback⟩"]
-  N931["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_row_kernel ⟨framework entry callback⟩"]
-  N932["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_table_kernel ⟨framework entry callback⟩"]
-  N933["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_pack_kernel ⟨framework entry callback⟩"]
-  N934["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_kernel ⟨framework entry callback⟩"]
-  N935["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_scalar_kernel ⟨framework entry callback⟩"]
-  N936["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_pre_kernel ⟨framework entry callback⟩"]
-  N937["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_seq128_kernel ⟨framework entry callback⟩"]
-  N938["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_seq_kernel ⟨framework entry callback⟩"]
-  N939["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_post_kernel ⟨framework entry callback⟩"]
-  N940["&lt;framework-entry&gt;::lifecycle::hip::ghk::add_kernel ⟨framework entry callback⟩"]
-  N941["&lt;framework-entry&gt;::lifecycle::hip::ghk::gate_kernel ⟨framework entry callback⟩"]
-  N942["&lt;framework-entry&gt;::lifecycle::hip::ghk::pointer_proj_kernel ⟨framework entry callback⟩"]
-  N943["&lt;framework-entry&gt;::lifecycle::hip::ghk::pointer_score_kernel ⟨framework entry callback⟩"]
-  N944["&lt;framework-entry&gt;::lifecycle::hip::ghk::gemm_kernel ⟨framework entry callback⟩"]
-  N945["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_kernel ⟨framework entry callback⟩"]
-  N946["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_conv_kernel ⟨framework entry callback⟩"]
-  N947["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_unit_kernel ⟨framework entry callback⟩"]
-  N948["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_recur_kernel ⟨framework entry callback⟩"]
-  N949["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_norm_kernel ⟨framework entry callback⟩"]
-  N950["&lt;framework-entry&gt;::lifecycle::cuda::gck::gemm_kernel ⟨framework entry callback⟩"]
-  N951["&lt;framework-entry&gt;::lifecycle::cuda::gck::gather_kernel ⟨framework entry callback⟩"]
-  N952["&lt;framework-entry&gt;::lifecycle::cuda::gck::rmsnorm_kernel ⟨framework entry callback⟩"]
-  N953["&lt;framework-entry&gt;::lifecycle::cuda::gck::quantize_kernel ⟨framework entry callback⟩"]
-  N954["&lt;framework-entry&gt;::lifecycle::cuda::gck::quantize_e4m3_kernel ⟨framework entry callback⟩"]
-  N955["&lt;framework-entry&gt;::lifecycle::cuda::gck::swiglu_kernel ⟨framework entry callback⟩"]
-  N956["&lt;framework-entry&gt;::lifecycle::cuda::gck::conv_gate_kernel ⟨framework entry callback⟩"]
-  N957["&lt;framework-entry&gt;::lifecycle::cuda::gck::conv_gate_branch_kernel ⟨framework entry callback⟩"]
-  N958["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_prepare_kernel ⟨framework entry callback⟩"]
-  N959["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_prepare_rope_kernel ⟨framework entry callback⟩"]
-  N960["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_prepare_table_kernel ⟨framework entry callback⟩"]
-  N961["&lt;framework-entry&gt;::lifecycle::cuda::gck::add_kernel ⟨framework entry callback⟩"]
-  N962["&lt;framework-entry&gt;::lifecycle::cuda::gck::gate_kernel ⟨framework entry callback⟩"]
-  N963["&lt;framework-entry&gt;::lifecycle::cuda::gck::bias_kernel ⟨framework entry callback⟩"]
-  N964["&lt;framework-entry&gt;::lifecycle::cuda::gck::pointer_proj_kernel ⟨framework entry callback⟩"]
-  N965["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_pack_kernel ⟨framework entry callback⟩"]
-  N966["&lt;framework-entry&gt;::lifecycle::cuda::gck::softmax_kernel ⟨framework entry callback⟩"]
-  N967["&lt;framework-entry&gt;::lifecycle::cuda::gck::head_kernel ⟨framework entry callback⟩"]
-  N968["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨framework entry callback⟩"]
+  N869["refuse"]
+  N870["fail @ glint_metal.mm"]
+  N871["GUARD_END"]
+  N872["flush"]
+  N873["wait"]
+  N874["take"]
+  N875["give"]
+  N876["pipeline"]
+  N877["adopt"]
+  N878["widen"]
+  N879["as_f32"]
+  N880["need"]
+  N881["gemm_is_exact"]
+  N882["linear"]
+  N883["prepare"]
+  N884["glint_abi_version @ glint_metal.mm"]
+  N885["glint_backend_name @ glint_metal.mm"]
+  N886["glint_open @ glint_metal.mm"]
+  N887["glint_get_features @ glint_metal.mm"]
+  N888["glint_tensor_free @ glint_metal.mm"]
+  N889["glint_weight_upload @ glint_metal.mm"]
+  N890["glint_weight_free @ glint_metal.mm"]
+  N891["glint_quant_upload @ glint_metal.mm"]
+  N892["glint_quant_free @ glint_metal.mm"]
+  N893["alloc_buffer"]
+  N894["glint_buffer_alloc @ glint_metal.mm"]
+  N895["glint_buffer_alloc_f32 @ glint_metal.mm"]
+  N896["glint_buffer_free @ glint_metal.mm"]
+  N897["glint_codes_alloc @ glint_metal.mm"]
+  N898["glint_codes_free @ glint_metal.mm"]
+  N899["glint_buffer_read @ glint_metal.mm"]
+  N900["glint_buffer_write @ glint_metal.mm"]
+  N901["glint_codes_read @ glint_metal.mm"]
+  N902["glint_codes_write @ glint_metal.mm"]
+  N903["glint_quantize @ glint_metal.mm"]
+  N904["glint_gemm @ glint_metal.mm"]
+  N905["glint_gemm_i32 @ glint_metal.mm"]
+  N906["glint_linear @ glint_metal.mm"]
+  N907["glint_linear_bias @ glint_metal.mm"]
+  N908["glint_conv_gate @ glint_metal.mm"]
+  N909["glint_conv_gate_branch @ glint_metal.mm"]
+  N910["glint_attention_prepare @ glint_metal.mm"]
+  N911["glint_attention_prepare_rope @ glint_metal.mm"]
+  N912["glint_attention_prepare_table @ glint_metal.mm"]
+  N913["glint_attention_prepare_axial @ glint_metal.mm"]
+  N914["glint_attention_prepare_axes @ glint_metal.mm"]
+  N915["glint_attention @ glint_metal.mm"]
+  N916["same_shape"]
+  N917["glint_add @ glint_metal.mm"]
+  N918["glint_gate @ glint_metal.mm"]
+  N919["glint_silu @ glint_metal.mm"]
+  N920["glint_gelu @ glint_metal.mm"]
+  N921["glint_gelu_tanh @ glint_metal.mm"]
+  N922["glint_merge_rows @ glint_metal.mm"]
+  N923["odd_side"]
+  N924["glint_activate @ glint_metal.mm"]
+  N925["buf @ glint_metal.mm"]
+  N926["one_chain @ glint_metal.mm"]
+  N927["must"]
+  N928["glint_block_create @ glint_metal.mm"]
+  N929["if @ glint_metal.mm:1418"]
+  N930["glint_block_free @ glint_metal.mm"]
+  N931["if @ glint_metal.mm:1479"]
+  N932["if @ glint_metal.mm:1535"]
+  N933["if @ glint_metal.mm:1559"]
+  N934["glint_graph_create @ glint_metal.mm"]
+  N935["glint_graph_create_pointer @ glint_metal.mm"]
+  N936["glint_graph_create_pointer_layernorm @ glint_metal.mm"]
+  N937["glint_graph_load @ glint_metal.mm"]
+  N938["glint_graph_free @ glint_metal.mm"]
+  N939["glint_graph_run @ glint_metal.mm"]
+  N940["(anonymous)::Bind::Bind @ glint_metal.mm:187"]
+  N941["(anonymous)::Bind::Bind @ glint_metal.mm:188"]
+  N942["(anonymous)::Temps::Temps @ glint_metal.mm:379"]
+  N943["(anonymous)::Temps::Temps @ glint_metal.mm:380"]
+  N944["(anonymous)::Temps::operator="]
+  N945["(anonymous)::Temps::~Temps"]
+  N946["(anonymous)::Temps::get"]
+  N947["(anonymous)::Scratch::~Scratch @ glint_metal.mm"]
+  N948["(anonymous)::Scratch::buf @ glint_metal.mm"]
+  N949["(anonymous)::Scratch::quantize @ glint_metal.mm"]
+  N950["glint_close @ glint_metal.mm"]
+  N951["glint_last_error @ glint_metal.mm"]
+  N952["glint_get_caps @ glint_metal.mm"]
+  N953["glint_sync @ glint_metal.mm"]
+  N954["glint_tensor_upload @ glint_metal.mm"]
+  N955["glint_embed @ glint_metal.mm"]
+  N956["glint_rmsnorm @ glint_metal.mm"]
+  N957["glint_swiglu @ glint_metal.mm"]
+  N958["conv_gate"]
+  N959["glint_gather @ glint_metal.mm"]
+  N960["glint_head @ glint_metal.mm"]
+  N961["each"]
+  N962["glint_gdn @ glint_metal.mm"]
+  N963["glint_pointer_head @ glint_metal.mm"]
+  N964["glint_scatter @ glint_metal.mm"]
+  N965["glint_layernorm @ glint_metal.mm"]
+  N966["glint_conv2d_gate @ glint_metal.mm"]
+  N967["glint_conv2d_depthwise @ glint_metal.mm"]
+  N968["glint_block_run @ glint_metal.mm"]
+  N969["glint_graph_run_taps @ glint_metal.mm"]
+  N970["glint_graph_run_pointer @ glint_metal.mm"]
+  N971["glint_graph_run_features @ glint_metal.mm"]
+  N972["glint_graph_create_scorer @ glint_metal.mm"]
+  N973["glint_graph_run_scorer @ glint_metal.mm"]
+  N974["sym @ bench_stack.cpp"]
+  N975["CALL"]
+  N976["ok"]
+  N977["next"]
+  N978["uniform"]
+  N979["now @ bench_stack.cpp"]
+  N980["tensor"]
+  N981["weight"]
+  N982["quant @ bench_stack.cpp"]
+  N983["block"]
+  N984["main @ bench_stack.cpp"]
+  N985["&lt;framework-entry&gt;::lifecycle::sycl::handler_at_540 ⟨framework entry callback⟩"]
+  N986["&lt;framework-entry&gt;::lifecycle::sycl::handler_at_569 ⟨framework entry callback⟩"]
+  N987["&lt;framework-entry&gt;::lifecycle::sycl::handler_at_638 ⟨framework entry callback⟩"]
+  N988["&lt;framework-entry&gt;::lifecycle::sycl::handler_at_672 ⟨framework entry callback⟩"]
+  N989["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_15 ⟨framework entry callback⟩"]
+  N990["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_35 ⟨framework entry callback⟩"]
+  N991["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_203 ⟨framework entry callback⟩"]
+  N992["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_207 ⟨framework entry callback⟩"]
+  N993["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_265 ⟨framework entry callback⟩"]
+  N994["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_269 ⟨framework entry callback⟩"]
+  N995["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_13 ⟨framework entry callback⟩"]
+  N996["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_22 ⟨framework entry callback⟩"]
+  N997["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_28 ⟨framework entry callback⟩"]
+  N998["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_39 ⟨framework entry callback⟩"]
+  N999["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_47 ⟨framework entry callback⟩"]
+  N1000["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_57 ⟨framework entry callback⟩"]
+  N1001["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_76 ⟨framework entry callback⟩"]
+  N1002["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_105 ⟨framework entry callback⟩"]
+  N1003["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_120 ⟨framework entry callback⟩"]
+  N1004["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_128 ⟨framework entry callback⟩"]
+  N1005["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_189 ⟨framework entry callback⟩"]
+  N1006["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_238 ⟨framework entry callback⟩"]
+  N1007["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_279 ⟨framework entry callback⟩"]
+  N1008["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_336 ⟨framework entry callback⟩"]
+  N1009["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_351 ⟨framework entry callback⟩"]
+  N1010["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_69 ⟨framework entry callback⟩"]
+  N1011["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_129 ⟨framework entry callback⟩"]
+  N1012["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_182 ⟨framework entry callback⟩"]
+  N1013["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_14 ⟨framework entry callback⟩"]
+  N1014["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_25 ⟨framework entry callback⟩"]
+  N1015["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_42 ⟨framework entry callback⟩"]
+  N1016["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_60 ⟨framework entry callback⟩"]
+  N1017["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_93 ⟨framework entry callback⟩"]
+  N1018["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_124 ⟨framework entry callback⟩"]
+  N1019["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_225 ⟨framework entry callback⟩"]
+  N1020["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_17 ⟨framework entry callback⟩"]
+  N1021["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_40 ⟨framework entry callback⟩"]
+  N1022["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_53 ⟨framework entry callback⟩"]
+  N1023["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_61 ⟨framework entry callback⟩"]
+  N1024["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_73 ⟨framework entry callback⟩"]
+  N1025["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_101 ⟨framework entry callback⟩"]
+  N1026["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_125 ⟨framework entry callback⟩"]
+  N1027["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_140 ⟨framework entry callback⟩"]
+  N1028["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_145 ⟨framework entry callback⟩"]
+  N1029["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_156 ⟨framework entry callback⟩"]
+  N1030["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_172 ⟨framework entry callback⟩"]
+  N1031["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_218 ⟨framework entry callback⟩"]
+  N1032["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_239 ⟨framework entry callback⟩"]
+  N1033["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_332 ⟨framework entry callback⟩"]
+  N1034["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_350 ⟨framework entry callback⟩"]
+  N1035["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_358 ⟨framework entry callback⟩"]
+  N1036["&lt;framework-entry&gt;::lifecycle::sycl::gsk::handler_at_375 ⟨framework entry callback⟩"]
+  N1037["&lt;framework-entry&gt;::lifecycle::hip::ghk::quantize_kernel ⟨framework entry callback⟩"]
+  N1038["&lt;framework-entry&gt;::lifecycle::hip::ghk::quantize_e4m3_kernel ⟨framework entry callback⟩"]
+  N1039["&lt;framework-entry&gt;::lifecycle::hip::ghk::rmsnorm_kernel ⟨framework entry callback⟩"]
+  N1040["&lt;framework-entry&gt;::lifecycle::hip::ghk::swiglu_kernel ⟨framework entry callback⟩"]
+  N1041["&lt;framework-entry&gt;::lifecycle::hip::ghk::conv_gate_kernel ⟨framework entry callback⟩"]
+  N1042["&lt;framework-entry&gt;::lifecycle::hip::ghk::conv_gate_branch_kernel ⟨framework entry callback⟩"]
+  N1043["&lt;framework-entry&gt;::lifecycle::hip::ghk::rows_kernel ⟨framework entry callback⟩"]
+  N1044["&lt;framework-entry&gt;::lifecycle::hip::ghk::linear_kernel ⟨framework entry callback⟩"]
+  N1045["&lt;framework-entry&gt;::lifecycle::hip::ghk::head_kernel ⟨framework entry callback⟩"]
+  N1046["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_kernel ⟨framework entry callback⟩"]
+  N1047["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_row_kernel ⟨framework entry callback⟩"]
+  N1048["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_prepare_table_kernel ⟨framework entry callback⟩"]
+  N1049["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_pack_kernel ⟨framework entry callback⟩"]
+  N1050["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_kernel ⟨framework entry callback⟩"]
+  N1051["&lt;framework-entry&gt;::lifecycle::hip::ghk::attn_scalar_kernel ⟨framework entry callback⟩"]
+  N1052["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_pre_kernel ⟨framework entry callback⟩"]
+  N1053["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_seq128_kernel ⟨framework entry callback⟩"]
+  N1054["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_seq_kernel ⟨framework entry callback⟩"]
+  N1055["&lt;framework-entry&gt;::lifecycle::hip::ghk::gdn_post_kernel ⟨framework entry callback⟩"]
+  N1056["&lt;framework-entry&gt;::lifecycle::hip::ghk::add_kernel ⟨framework entry callback⟩"]
+  N1057["&lt;framework-entry&gt;::lifecycle::hip::ghk::gate_kernel ⟨framework entry callback⟩"]
+  N1058["&lt;framework-entry&gt;::lifecycle::hip::ghk::pointer_proj_kernel ⟨framework entry callback⟩"]
+  N1059["&lt;framework-entry&gt;::lifecycle::hip::ghk::pointer_score_kernel ⟨framework entry callback⟩"]
+  N1060["&lt;framework-entry&gt;::lifecycle::hip::ghk::gemm_kernel ⟨framework entry callback⟩"]
+  N1061["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_kernel ⟨framework entry callback⟩"]
+  N1062["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_conv_kernel ⟨framework entry callback⟩"]
+  N1063["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_unit_kernel ⟨framework entry callback⟩"]
+  N1064["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_recur_kernel ⟨framework entry callback⟩"]
+  N1065["&lt;framework-entry&gt;::lifecycle::cuda::gck::gdn_norm_kernel ⟨framework entry callback⟩"]
+  N1066["&lt;framework-entry&gt;::lifecycle::cuda::gck::gemm_kernel ⟨framework entry callback⟩"]
+  N1067["&lt;framework-entry&gt;::lifecycle::cuda::gck::gather_kernel ⟨framework entry callback⟩"]
+  N1068["&lt;framework-entry&gt;::lifecycle::cuda::gck::rmsnorm_kernel ⟨framework entry callback⟩"]
+  N1069["&lt;framework-entry&gt;::lifecycle::cuda::gck::quantize_kernel ⟨framework entry callback⟩"]
+  N1070["&lt;framework-entry&gt;::lifecycle::cuda::gck::quantize_e4m3_kernel ⟨framework entry callback⟩"]
+  N1071["&lt;framework-entry&gt;::lifecycle::cuda::gck::swiglu_kernel ⟨framework entry callback⟩"]
+  N1072["&lt;framework-entry&gt;::lifecycle::cuda::gck::conv_gate_kernel ⟨framework entry callback⟩"]
+  N1073["&lt;framework-entry&gt;::lifecycle::cuda::gck::conv_gate_branch_kernel ⟨framework entry callback⟩"]
+  N1074["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_prepare_kernel ⟨framework entry callback⟩"]
+  N1075["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_prepare_rope_kernel ⟨framework entry callback⟩"]
+  N1076["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_prepare_table_kernel ⟨framework entry callback⟩"]
+  N1077["&lt;framework-entry&gt;::lifecycle::cuda::gck::add_kernel ⟨framework entry callback⟩"]
+  N1078["&lt;framework-entry&gt;::lifecycle::cuda::gck::gate_kernel ⟨framework entry callback⟩"]
+  N1079["&lt;framework-entry&gt;::lifecycle::cuda::gck::bias_kernel ⟨framework entry callback⟩"]
+  N1080["&lt;framework-entry&gt;::lifecycle::cuda::gck::pointer_proj_kernel ⟨framework entry callback⟩"]
+  N1081["&lt;framework-entry&gt;::lifecycle::cuda::gck::attn_pack_kernel ⟨framework entry callback⟩"]
+  N1082["&lt;framework-entry&gt;::lifecycle::cuda::gck::softmax_kernel ⟨framework entry callback⟩"]
+  N1083["&lt;framework-entry&gt;::lifecycle::cuda::gck::head_kernel ⟨framework entry callback⟩"]
+  N1084["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨framework entry callback⟩"]
   N4 --> N1
   N4 --> N3
   N5 --> N3
@@ -2522,6 +2638,208 @@ flowchart LR
   N867 -->|10x| N868
   N867 -->|3x| N865
   N867 -->|2x| N866
+  N873 --> N872
+  N873 -->|2x| N869
+  N876 -->|2x| N869
+  N879 --> N878
+  N946 --> N946
+  N946 --> N874
+  N881 --> N873
+  N882 --> N879
+  N883 -->|2x| N879
+  N886 --> N870
+  N886 -->|6x| N869
+  N951 --> N951
+  N952 --> N952
+  N952 -->|2x| N870
+  N887 -->|2x| N870
+  N953 --> N953
+  N953 --> N870
+  N953 --> N873
+  N953 --> N871
+  N954 --> N954
+  N954 --> N870
+  N954 -->|2x| N880
+  N954 --> N877
+  N889 -->|2x| N870
+  N889 -->|2x| N877
+  N891 -->|4x| N870
+  N893 --> N870
+  N893 --> N874
+  N894 --> N893
+  N895 --> N893
+  N896 --> N875
+  N897 -->|2x| N870
+  N897 -->|2x| N874
+  N898 -->|2x| N875
+  N899 -->|2x| N870
+  N900 --> N870
+  N901 --> N870
+  N902 -->|2x| N870
+  N955 --> N870
+  N955 -->|2x| N880
+  N956 --> N870
+  N956 -->|3x| N880
+  N956 --> N879
+  N903 --> N870
+  N903 -->|4x| N880
+  N904 --> N870
+  N904 -->|2x| N880
+  N905 --> N870
+  N905 --> N880
+  N905 --> N873
+  N906 --> N870
+  N903 --> N882
+  N907 --> N870
+  N957 --> N870
+  N957 --> N880
+  N958 -->|3x| N869
+  N958 --> N879
+  N908 --> N870
+  N909 --> N870
+  N910 --> N870
+  N910 -->|3x| N880
+  N910 --> N883
+  N911 --> N870
+  N911 -->|4x| N880
+  N911 --> N883
+  N912 --> N870
+  N912 -->|3x| N880
+  N912 --> N883
+  N913 --> N870
+  N913 -->|3x| N880
+  N913 --> N883
+  N914 --> N870
+  N914 -->|4x| N880
+  N914 --> N883
+  N915 --> N870
+  N915 -->|7x| N880
+  N915 --> N869
+  N959 --> N870
+  N959 -->|2x| N880
+  N960 --> N870
+  N960 -->|2x| N880
+  N960 --> N873
+  N917 --> N870
+  N918 --> N870
+  N919 --> N870
+  N920 --> N870
+  N921 --> N870
+  N922 --> N870
+  N962 --> N870
+  N962 -->|8x| N880
+  N962 -->|4x| N879
+  N963 -->|2x| N870
+  N963 -->|3x| N880
+  N963 --> N879
+  N963 --> N873
+  N964 --> N870
+  N964 -->|2x| N880
+  N965 --> N870
+  N965 -->|2x| N880
+  N965 --> N916
+  N965 -->|2x| N879
+  N966 --> N870
+  N966 --> N923
+  N966 -->|4x| N880
+  N966 --> N879
+  N967 --> N870
+  N967 --> N923
+  N967 -->|4x| N880
+  N967 -->|2x| N879
+  N924 --> N870
+  N924 -->|3x| N880
+  N924 --> N879
+  N948 --> N894
+  N949 --> N897
+  N949 --> N903
+  N928 -->|3x| N870
+  N968 --> N870
+  N931 --> N872
+  N968 -->|15x| N927
+  N968 -->|3x| N956
+  N968 --> N917
+  N968 -->|6x| N904
+  N968 --> N906
+  N968 --> N962
+  N968 --> N880
+  N968 --> N911
+  N968 --> N915
+  N968 --> N918
+  N932 --> N926
+  N932 --> N870
+  N932 -->|10x| N927
+  N932 -->|2x| N956
+  N932 -->|4x| N904
+  N932 --> N912
+  N932 --> N915
+  N932 --> N908
+  N932 --> N909
+  N933 -->|10x| N927
+  N933 -->|2x| N956
+  N933 -->|4x| N904
+  N933 --> N906
+  N933 --> N910
+  N933 --> N915
+  N933 --> N957
+  N968 --> N872
+  N934 --> N870
+  N935 --> N870
+  N935 --> N934
+  N936 -->|2x| N870
+  N936 --> N935
+  N937 --> N870
+  N969 -->|6x| N870
+  N969 -->|7x| N927
+  N969 --> N955
+  N969 -->|2x| N959
+  N969 --> N968
+  N969 --> N956
+  N969 --> N960
+  N969 --> N899
+  N939 --> N969
+  N970 -->|3x| N870
+  N970 -->|4x| N927
+  N970 --> N955
+  N970 --> N959
+  N970 --> N956
+  N970 --> N965
+  N970 --> N963
+  N971 -->|2x| N870
+  N971 -->|5x| N927
+  N971 --> N955
+  N971 --> N964
+  N971 --> N959
+  N971 --> N956
+  N971 --> N960
+  N971 --> N871
+  N972 --> N972
+  N972 --> N870
+  N972 --> N871
+  N973 --> N973
+  N973 -->|2x| N870
+  N973 --> N871
+  N976 --> N975
+  N978 --> N977
+  N980 --> N978
+  N980 --> N976
+  N980 --> N975
+  N981 --> N977
+  N981 --> N976
+  N981 --> N975
+  N982 --> N977
+  N982 --> N976
+  N982 --> N975
+  N983 --> N976
+  N983 --> N975
+  N984 -->|4x| N976
+  N984 -->|5x| N975
+  N984 -->|9x| N980
+  N984 -->|10x| N982
+  N984 -->|12x| N981
+  N984 -->|5x| N983
+  N984 --> N977
+  N984 -->|10x| N979
   N24 --> N8
   N45 --> N12
   N48 --> N12
@@ -2845,143 +3163,143 @@ flowchart LR
   N785 -->|?2x| N758
   N785 --> N815
   N785 -->|?| N756
-  N869 -->|entry| N46
-  N870 -->|entry| N49
-  N871 -->|entry| N54
-  N872 -->|entry| N57
-  N873 -->|entry| N105
-  N874 -->|entry| N107
-  N875 -->|entry| N111
-  N876 -->|entry| N112
-  N877 -->|entry| N114
-  N878 -->|entry| N115
-  N879 -->|entry| N121
-  N880 -->|entry| N122
-  N881 -->|entry| N124
-  N882 -->|entry| N125
-  N883 -->|entry| N127
-  N884 -->|entry| N129
-  N885 -->|entry| N131
-  N886 -->|entry| N133
-  N887 -->|entry| N135
-  N888 -->|entry| N136
-  N889 -->|entry| N138
-  N875 -->|entry| N140
-  N890 -->|entry| N142
-  N891 -->|entry| N144
-  N892 -->|entry| N146
-  N893 -->|entry| N148
-  N894 -->|entry| N152
-  N895 -->|entry| N154
-  N896 -->|entry| N156
-  N897 -->|entry| N158
-  N898 -->|entry| N160
-  N899 -->|entry| N162
-  N900 -->|entry| N164
-  N901 -->|entry| N166
-  N902 -->|entry| N168
-  N903 -->|entry| N170
-  N904 -->|entry| N172
-  N880 -->|entry| N174
-  N905 -->|entry| N176
-  N906 -->|entry| N178
-  N907 -->|entry| N180
-  N908 -->|entry| N182
-  N909 -->|entry| N184
-  N910 -->|entry| N186
-  N911 -->|entry| N188
-  N912 -->|entry| N190
-  N913 -->|entry| N192
-  N914 -->|entry| N194
-  N915 -->|entry| N196
-  N916 -->|entry| N198
-  N917 -->|entry| N200
-  N918 -->|entry| N202
-  N919 -->|entry| N204
-  N920 -->|entry| N206
-  N921 -->|entry| N288
-  N922 -->|entry| N289
-  N923 -->|entry| N290
-  N924 -->|entry| N291
-  N925 -->|entry| N292
-  N926 -->|entry| N293
-  N927 -->|entry| N294
-  N928 -->|entry| N296
-  N929 -->|entry| N297
-  N930 -->|entry| N298
-  N931 -->|entry| N299
-  N932 -->|entry| N300
-  N933 -->|entry| N301
-  N934 -->|entry| N303
-  N935 -->|entry| N304
-  N936 -->|entry| N305
-  N937 -->|entry| N306
-  N938 -->|entry| N307
-  N939 -->|entry| N308
-  N940 -->|entry| N309
-  N941 -->|entry| N310
-  N942 -->|entry| N311
-  N943 -->|entry| N312
-  N944 -->|entry| N321
-  N945 -->|entry| N455
-  N946 -->|entry| N460
-  N947 -->|entry| N461
-  N948 -->|entry| N462
-  N949 -->|entry| N463
-  N950 -->|entry| N476
-  N951 -->|entry| N482
-  N952 -->|entry| N483
-  N953 -->|entry| N485
-  N954 -->|entry| N486
-  N955 -->|entry| N487
-  N956 -->|entry| N488
-  N957 -->|entry| N489
-  N958 -->|entry| N490
-  N959 -->|entry| N491
-  N960 -->|entry| N492
-  N961 -->|entry| N493
-  N962 -->|entry| N494
-  N963 -->|entry| N495
-  N964 -->|entry| N496
-  N965 -->|entry| N497
-  N966 -->|entry| N499
-  N967 -->|entry| N500
-  N968 -->|entry| N825
-  N968 -->|entry| N826
-  N968 -->|entry| N827
-  N968 -->|entry| N828
-  N968 -->|entry| N829
-  N968 -->|entry| N830
-  N968 -->|entry| N831
-  N968 -->|entry| N832
-  N968 -->|entry| N833
-  N968 -->|entry| N834
-  N968 -->|entry| N835
-  N968 -->|entry| N836
-  N968 -->|entry| N837
-  N968 -->|entry| N838
-  N968 -->|entry| N840
-  N968 -->|entry| N841
-  N968 -->|entry| N842
-  N968 -->|entry| N843
-  N968 -->|entry| N846
-  N968 -->|entry| N847
-  N968 -->|entry| N848
-  N968 -->|entry| N849
-  N968 -->|entry| N850
-  N968 -->|entry| N851
-  N968 -->|entry| N852
-  N968 -->|entry| N853
-  N968 -->|entry| N854
-  N968 -->|entry| N855
-  N968 -->|entry| N856
-  N968 -->|entry| N857
-  N968 -->|entry| N858
-  N968 -->|entry| N859
-  N968 -->|entry| N860
-  N968 -->|entry| N861
-  N968 -->|entry| N862
-  N968 -->|entry| N863
+  N985 -->|entry| N46
+  N986 -->|entry| N49
+  N987 -->|entry| N54
+  N988 -->|entry| N57
+  N989 -->|entry| N105
+  N990 -->|entry| N107
+  N991 -->|entry| N111
+  N992 -->|entry| N112
+  N993 -->|entry| N114
+  N994 -->|entry| N115
+  N995 -->|entry| N121
+  N996 -->|entry| N122
+  N997 -->|entry| N124
+  N998 -->|entry| N125
+  N999 -->|entry| N127
+  N1000 -->|entry| N129
+  N1001 -->|entry| N131
+  N1002 -->|entry| N133
+  N1003 -->|entry| N135
+  N1004 -->|entry| N136
+  N1005 -->|entry| N138
+  N991 -->|entry| N140
+  N1006 -->|entry| N142
+  N1007 -->|entry| N144
+  N1008 -->|entry| N146
+  N1009 -->|entry| N148
+  N1010 -->|entry| N152
+  N1011 -->|entry| N154
+  N1012 -->|entry| N156
+  N1013 -->|entry| N158
+  N1014 -->|entry| N160
+  N1015 -->|entry| N162
+  N1016 -->|entry| N164
+  N1017 -->|entry| N166
+  N1018 -->|entry| N168
+  N1019 -->|entry| N170
+  N1020 -->|entry| N172
+  N996 -->|entry| N174
+  N1021 -->|entry| N176
+  N1022 -->|entry| N178
+  N1023 -->|entry| N180
+  N1024 -->|entry| N182
+  N1025 -->|entry| N184
+  N1026 -->|entry| N186
+  N1027 -->|entry| N188
+  N1028 -->|entry| N190
+  N1029 -->|entry| N192
+  N1030 -->|entry| N194
+  N1031 -->|entry| N196
+  N1032 -->|entry| N198
+  N1033 -->|entry| N200
+  N1034 -->|entry| N202
+  N1035 -->|entry| N204
+  N1036 -->|entry| N206
+  N1037 -->|entry| N288
+  N1038 -->|entry| N289
+  N1039 -->|entry| N290
+  N1040 -->|entry| N291
+  N1041 -->|entry| N292
+  N1042 -->|entry| N293
+  N1043 -->|entry| N294
+  N1044 -->|entry| N296
+  N1045 -->|entry| N297
+  N1046 -->|entry| N298
+  N1047 -->|entry| N299
+  N1048 -->|entry| N300
+  N1049 -->|entry| N301
+  N1050 -->|entry| N303
+  N1051 -->|entry| N304
+  N1052 -->|entry| N305
+  N1053 -->|entry| N306
+  N1054 -->|entry| N307
+  N1055 -->|entry| N308
+  N1056 -->|entry| N309
+  N1057 -->|entry| N310
+  N1058 -->|entry| N311
+  N1059 -->|entry| N312
+  N1060 -->|entry| N321
+  N1061 -->|entry| N455
+  N1062 -->|entry| N460
+  N1063 -->|entry| N461
+  N1064 -->|entry| N462
+  N1065 -->|entry| N463
+  N1066 -->|entry| N476
+  N1067 -->|entry| N482
+  N1068 -->|entry| N483
+  N1069 -->|entry| N485
+  N1070 -->|entry| N486
+  N1071 -->|entry| N487
+  N1072 -->|entry| N488
+  N1073 -->|entry| N489
+  N1074 -->|entry| N490
+  N1075 -->|entry| N491
+  N1076 -->|entry| N492
+  N1077 -->|entry| N493
+  N1078 -->|entry| N494
+  N1079 -->|entry| N495
+  N1080 -->|entry| N496
+  N1081 -->|entry| N497
+  N1082 -->|entry| N499
+  N1083 -->|entry| N500
+  N1084 -->|entry| N825
+  N1084 -->|entry| N826
+  N1084 -->|entry| N827
+  N1084 -->|entry| N828
+  N1084 -->|entry| N829
+  N1084 -->|entry| N830
+  N1084 -->|entry| N831
+  N1084 -->|entry| N832
+  N1084 -->|entry| N833
+  N1084 -->|entry| N834
+  N1084 -->|entry| N835
+  N1084 -->|entry| N836
+  N1084 -->|entry| N837
+  N1084 -->|entry| N838
+  N1084 -->|entry| N840
+  N1084 -->|entry| N841
+  N1084 -->|entry| N842
+  N1084 -->|entry| N843
+  N1084 -->|entry| N846
+  N1084 -->|entry| N847
+  N1084 -->|entry| N848
+  N1084 -->|entry| N849
+  N1084 -->|entry| N850
+  N1084 -->|entry| N851
+  N1084 -->|entry| N852
+  N1084 -->|entry| N853
+  N1084 -->|entry| N854
+  N1084 -->|entry| N855
+  N1084 -->|entry| N856
+  N1084 -->|entry| N857
+  N1084 -->|entry| N858
+  N1084 -->|entry| N859
+  N1084 -->|entry| N860
+  N1084 -->|entry| N861
+  N1084 -->|entry| N862
+  N1084 -->|entry| N863
   N369 -->|?dispatch| N299
   N369 -->|?dispatch| N298
   N370 -->|?dispatch| N294

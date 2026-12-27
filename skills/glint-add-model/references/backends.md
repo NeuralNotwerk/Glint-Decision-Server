@@ -1,7 +1,7 @@
 # Developing on each architecture
 
 One C ABI, `kernels/glint_backend.h`, sits between the host and every backend. A backend is a
-shared library `libglint_<name>.so`. It reports what it has through `glint_get_features` (feature
+shared library `libglint_<name>.so` (`.dylib` on macOS). It reports what it has through `glint_get_features` (feature
 level, operation bits, block kinds, flags) and which (weight bits, activation bits) pairs it runs.
 `gds backend --backend <name> --backend-dir <dir>` prints that report.
 
@@ -118,9 +118,16 @@ One interface (`glint_weight_upload_float`, `GLINT_CODES_E4M3`), one widening st
 backend: E4M3 x E4M3 on AMD RDNA4 and NVIDIA from Ada on, float16 on Intel, float32 on the CPU. `docs/builds-matrix.md` says which
 format loads where. A new backend picks the narrowest type its matrix instruction takes and refuses what does not fit it.
 
+### Metal (Apple silicon, `kernels/metal`)
+
+- Shaders are text inside the library, compiled when a device opens: a mistake in one shows at run time, not in the build.
+  Run the conformance test with `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1` too.
+- `gemm=simd` is what systems before macOS 26 get: run every check with it as well.
+- Laptops lower the GPU's clock under Low Power Mode and heat: read `pmset -g` before quoting a speed.
+
 ### Not started
 
-Metal (Apple silicon) and Rockchip NPUs. Begin each with a probe, as above. A new backend
+Rockchip NPUs. Begin each with a probe, as above. A new backend
 implements the level 1 stages first and passes `backend_conformance` before anything else.
 
 ## Checklist for one operation on one backend

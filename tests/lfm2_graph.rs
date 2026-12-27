@@ -29,7 +29,7 @@ fn library() -> PathBuf {
     let out = root.join("target/backends-test");
     let status = std::process::Command::new("make").arg("-C").arg(root.join("kernels/cpu")).arg(format!("OUT={}", out.display())).status().expect("running make");
     assert!(status.success(), "building the CPU backend failed");
-    out.join("libglint_cpu.so")
+    out.join(format!("libglint_cpu{}", std::env::consts::DLL_SUFFIX))
 }
 
 fn options(extra: &str) -> String {

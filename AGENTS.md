@@ -11,7 +11,7 @@ describe that commit. Read the smallest map that covers what you are about to ch
 
 | Map | What it covers |
 |---|---|
-| `docs/codemap/interface.md` | The backend interface, one row per function of `kernels/glint_backend.h`: its feature level, the host function that calls it, and the file and line where each of the five backends defines it (empty where one does not). Read this before adding an operation or a backend. |
+| `docs/codemap/interface.md` | The backend interface, one row per function of `kernels/glint_backend.h`: its feature level, the host function that calls it, and the file and line where each of the six backends defines it (empty where one does not). Read this before adding an operation or a backend. |
 | `docs/codemap/project.mmd` | The whole project (`src`, `kernels`, `calib`, `tests`) at function level; cgg coarsens it to modules or files if it ever passes about 100k tokens. Start here for orientation. |
 | `docs/codemap/server.mmd` | The host, every function: HTTP server, request contract, engine, read-out, model files, families, media. |
 | `docs/codemap/server-core.mmd` | The host without the families and the media code: what every family shares. |
@@ -28,12 +28,13 @@ describe that commit. Read the smallest map that covers what you are about to ch
 | `docs/codemap/family-lfm2.mmd` | The lfm2 family (d1-3B, LFM2.5 trunk) and its direct neighbours. |
 | `docs/codemap/family-laya.mmd` | The Laya family and its direct neighbours. |
 | `docs/codemap/media.mmd` | Picture and video input (`src/media`) and its direct neighbours. |
-| `docs/codemap/gpu.mmd` | The four device backends together (SYCL, HIP, CUDA, Vulkan). |
+| `docs/codemap/gpu.mmd` | The five device backends together (SYCL, HIP, CUDA, Vulkan, Metal). |
 | `docs/codemap/backend-cpu.mmd` | The CPU backend (`kernels/cpu`). |
 | `docs/codemap/backend-sycl.mmd` | The Intel SYCL backend (`kernels/sycl`). |
 | `docs/codemap/backend-hip.mmd` | The AMD HIP backend (`kernels/hip`). |
 | `docs/codemap/backend-cuda.mmd` | The NVIDIA CUDA backend (`kernels/cuda`). |
 | `docs/codemap/backend-vulkan.mmd` | The Vulkan backend (`kernels/vulkan`). |
+| `docs/codemap/backend-metal.mmd` | The Apple Metal backend (`kernels/metal`): the Objective-C++ side, incomplete (cgg loses some functions to its macros) and without the shaders. Tested on one M4 with tiny random models only; no real model has run on it. |
 | `docs/codemap/calib.mmd` | The Python conversion, calibration and reference scripts (`calib`). |
 | `docs/codemap/tests.mmd` | The Rust tests (`tests`). |
 

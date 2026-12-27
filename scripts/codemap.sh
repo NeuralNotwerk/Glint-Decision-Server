@@ -31,12 +31,13 @@ map family-pplx      src --filter 'family::pplx' -n 1
 map family-lfm2      src --filter 'family::lfm2' -n 1
 map family-laya src --filter 'family::laya' -n 1
 map media            src --filter 'media::' -n 1
-map gpu              kernels/sycl kernels/hip kernels/cuda kernels/vulkan --rollup 100k
+map gpu              kernels/sycl kernels/hip kernels/cuda kernels/vulkan kernels/metal --rollup 100k
 map backend-cpu      kernels/cpu
 map backend-sycl     kernels/sycl
 map backend-hip      kernels/hip
 map backend-cuda     kernels/cuda
 map backend-vulkan   kernels/vulkan
+map backend-metal    kernels/metal                           # the host side: cgg does not read the shaders
 map calib            calib
 map tests            tests
 # The one boundary a call graph cannot show: the host looks backend functions up by name at run time.

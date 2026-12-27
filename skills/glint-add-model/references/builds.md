@@ -73,6 +73,9 @@ measure). Equalisation does nothing for a weight problem.
 
 ## Small floats: `fp8`, `mxfp8`, `mxfp4`, `nvfp4`, and mixes
 
+NVFP4 is native on NVIDIA Blackwell only. On every card here it is decoded or not offered: never list it as native. Try laya first:
+its `fp8` changed 25 of 545 decisions and its `mxfp4` 55, where `w8a8` changed 11 (`docs/laya.md`).
+
 Every family's `build.py` takes a format's name in place of the weight bits, and `e4m3` for the activations. The statistics
 are the ones kept from `calibrate.py`, so nothing is calibrated twice:
 
