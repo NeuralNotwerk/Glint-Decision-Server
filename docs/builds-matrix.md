@@ -87,7 +87,7 @@ None that we could find defined. NVIDIA's documents have two 8-bit block-scaled 
   only be powers of two, and the recipe is "emulated with MXFP8" (Transformer Engine, "FP8 Blockwise Scaling").
 
 So Glint's `mxfp8` is the 8-bit format to give a Blackwell card, beside plain `fp8`. Glint's CUDA kernel folds the MXFP8 and MXFP4
-scales into E4M3 bytes and multiplies those; the block-scaled 8-bit instruction (`mxf8f6f4`) is not used.
+scales into E4M3 bytes, or applies them in registers where they are too far apart, and multiplies those; the block-scaled 8-bit instruction (`mxf8f6f4`) is not used.
 
 ### Does the R9700 have MXFP4 hardware?
 
