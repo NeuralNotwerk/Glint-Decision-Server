@@ -97,13 +97,17 @@ test pictures, two and three pictures, and one text request.
 | `sensenova` | 0.0043 | 0.026 | 0.033 | 1 | 0.0101 |
 | `d3`, **a smoke build** | 0.0041 | 0.023 | 0.028 | 0 | not measured |
 | `lfm2` | 0.0042 | 0.023 | 0.031 | 0 | 0.0062 |
+| `intern` | 0.0088 | 0.035 | 0.077 | **3** | 8 of 264 decisions changed |
 | `d1` | section 9 | | | | |
 
-So text-only calibration holds on these pictures for the calibrated files: none
-is clearly further from its float model than it is on text. Three limits. The pictures are few and easy, and
-a sure answer moves little. decider's 48 `noul` answers all read 0 or 1 at the
+So text-only calibration holds on these pictures for `decider`, `strands`,
+`sensenova` and `lfm2`: none is clearly further from its float model than it is
+on text. **`intern` fails its limit on changed decisions (2.6% against 1.5%), as
+it does on text (3.0%)**; its three changes are near ties of the float model
+(margins under 0.03). Three limits of this check. The pictures are few and easy,
+and a sure answer moves little. decider's 48 `noul` answers all read 0 or 1 at the
 temperature it ships with (0.05), so they show only that no decision changed;
-its `choice` figure is the one to compare. And `pplx`, `intern`, `h2o` and `d3`
+its `choice` figure is the one to compare. And `pplx`, `h2o` and `d3`
 had no calibrated file of the real model when this was measured: for them it is
 not known. d3's row is a file solved from 7 short requests (`docs/d3.md`); it
 shows that pictures go through the real model rightly, not what a calibrated
