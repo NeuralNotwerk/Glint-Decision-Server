@@ -47,6 +47,7 @@ def write(dq, dec, model, cfg, name, stem, manifest, check, head={}, raw={}, wid
     man.update({"model": f"{stem}-{name}", "build": name, "config": cfg, **formats.describe(man), "float": FLOAT,
                 "q_proj": "self_attn.q_proj holds every head's query rows, self_attn.q_gate every head's gate rows (the release's q_proj interleaves them per head)",
                 "float_params": nf, "equalised": bool(dq.EQ), **manifest})
+    man.get("arch", {}).pop("_name_or_path", None)  # where the release lay on the machine that made the file
     out = os.path.join(dq.WORK, "builds", f"{stem}-{name}.d1q.safetensors"); save_file(T, out, metadata={"manifest": json.dumps(man)})
     back = load_file(out); assert set(back) == set(T)
     for k, v in T.items(): assert back[k].dtype == v.dtype and torch.equal(back[k], v), k

@@ -28,6 +28,7 @@ for k, v in m.state_dict().items():
     T["float." + k.replace(".lin.", ".")] = v.to(torch.bfloat16); nf += v.numel()
 assert len(quantized) == len(q) and all(k in m.state_dict() for k in quantized)
 arch = m.config.to_dict()  # the release's config.json: the family builds its graph and prompt settings from it
+arch.pop("_name_or_path", None)  # where the release lay on the machine that made the file
 man.update({"family": "d1", "arch": arch, "model": f"{d1q.NAME}-{name}", "build": name,
             **formats.describe(man), "source": f"{d1q.REPO}@{d1q.REV}" if d1q.REV else d1q.NAME, "config": cfg,
             "float_params": nf, "calibration": f"{meta['requests_done']:,} requests, {meta['tokens']:,} tokens; GPTQ, no rounded tensor", "vision_tower": "not included"})

@@ -368,9 +368,29 @@ fn activation_codes(rng: &mut Rng, kind: u32, t: usize, d: usize) -> (Vec<i8>, V
     (codes, values)
 }
 
-/// Every float format against the same sum in float64. The error allowed is what float32 partial sums can make of the
-/// terms, plus the rounding of the output buffer: far below one step of any format, so a wrong block scale, a shifted
-/// row or a misread code shows.
+/// The part of a sum's terms a device's E4M3 matrix instruction may lose. An RTX 40 adds 16 products aligned to the
+/// largest of them and drops what lies below about 2^-14 of it, in CUDA and in Vulkan alike; the other cards here keep
+/// float32's precision. Asked of the device itself: two large products that cancel, beside a small one.
+fn float_adder_loss(dev: &Device, f: &FloatFormat) -> f64 {
+    let small = |down: i32| {
+        let (ea, ew) = ((17 - down).div_euclid(2), 17 - down - (17 - down).div_euclid(2));
+        let (mut a, mut w) = (vec![0i8; 128], vec![0i8; 128]);
+        (a[0], w[0], a[1], w[1]) = (0x7e, 0x7e, 0x7e, 0xfeu8 as i8); // 448 * 448 = 1.5 * 2^17, and minus that
+        (a[2], w[2]) = (((ea + 7) << 3) as i8, ((ew + 7) << 3) as i8); // 2^(17 - down)
+        let weight = dev.weight_float(f, as_bytes(&w), &[], 1, 128, &[1.0]).unwrap();
+        let (c, o) = (dev.codes(1, 128, CODES_E4M3).unwrap(), dev.buffer(1, 1).unwrap());
+        c.write(&a, &[2f32.powi(down - 17)]).unwrap();
+        dev.gemm(&c, &weight, &o).unwrap();
+        o.read(0, 1).unwrap()[0]
+    };
+    assert_eq!(small(10), 1.0, "a term 2^-10 of the largest is kept");
+    // 16 terms, each cut by up to 2^-14 of the largest
+    if small(18) == 1.0 { 2e-6 } else { 2f64.powi(-10) }
+}
+
+/// Every float format against the same sum in float64. The error allowed is what float32 partial sums (or the device's
+/// own adder, `float_adder_loss`) can make of the terms, plus the rounding of the output buffer: a wrong block scale, a
+/// shifted row or a misread code shows.
 #[test]
 fn float_sums_match_exact_arithmetic_in_every_format() {
     let dev = device();
@@ -378,6 +398,8 @@ fn float_sums_match_exact_arithmetic_in_every_format() {
     if caps.flags & CAP_STAGES == 0 {
         return;
     }
+    // formats held as E4M3 share fp8's instruction; the wider routes and NVFP4's do not
+    let loss = caps.floats.iter().find(|s| s.format.name() == "fp8" && s.activation == CODES_E4M3).map_or(2e-6, |s| float_adder_loss(&dev, &s.format));
     // widths that end inside a block, inside a byte of 4-bit codes, and inside a vector register
     for (t, o, d) in [(9, 37, 256), (70, 131, 384), (3, 5, 331)] {
         let mut rng = Rng(17 + d as u64);
@@ -387,7 +409,11 @@ fn float_sums_match_exact_arithmetic_in_every_format() {
             let scale: Vec<f32> = (0..o).map(|i| (0.001 + i as f32 * 1e-4) * if i % 2 == 0 { 1.0 } else { -0.5 }).collect();
             let step: Vec<f32> = (0..t).map(|i| 1e-4 + i as f32 * 1e-6).collect();
             let (ac, av) = activation_codes(&mut rng, s.activation, t, d);
-            let w = dev.weight_float(f, &codes, &blocks, o, d, &scale).unwrap();
+            // every quantized width is a multiple of 128 (glint_backend.h): a backend may refuse another, not get it wrong
+            let w = match dev.weight_float(f, &codes, &blocks, o, d, &scale) {
+                Err(_) if d % 128 != 0 => continue,
+                w => w.unwrap(),
+            };
             let a = dev.codes(t, d, s.activation).unwrap();
             a.write(&ac, &step).unwrap();
             let (back, back_step) = a.read().unwrap();
@@ -404,12 +430,12 @@ fn float_sums_match_exact_arithmetic_in_every_format() {
                     let terms = (0..d).map(|i| av[r * d + i] * v[c * d + i]);
                     let (sum, size) = terms.fold((0f64, 0f64), |(s, z), x| (s + x, z + x.abs()));
                     let off = (got[r * o + c] as f64 - sum * k).abs();
-                    let allowed = 2e-6 * size * k.abs() + round * (sum * k).abs() + 1e-7;
+                    let allowed = if s.native == 1 && s.activation == CODES_E4M3 { loss } else { 2e-6 } * size * k.abs() + round * (sum * k).abs() + 1e-7;
                     worst = worst.max(off / allowed);
                     assert!(off <= allowed, "{} [{t}, {o}, {d}] row {r} col {c}: got {}, want {}, allowed {allowed}", s.name(), got[r * o + c], sum * k);
                 }
             }
-            println!("{:<13} [{t}, {o}, {d}]: worst error {worst:.3} of the allowed", s.name());
+            println!("{:<13} [{t}, {o}, {d}]: worst error {worst:.3} of the allowed ({loss:.1e} of the terms)", s.name());
         }
     }
 }
@@ -2139,19 +2165,24 @@ fn level3_stages(dev: &Device, wide: bool) {
         let bad = AttnShape { head_dim: 18, ..shape };
         assert!(dev.attention_prepare_axial(&mk(n, 8 * 18).unwrap(), &bad, None, None, eps, theta, &ys, &xs).is_err(), "head_dim must divide by 4");
     }
-    // all-to-all attention over a frame is the set mask with every row in the state
+    // all-to-all attention over a frame is the set mask with every row in the state; SigLIP2's heads are 72 wide,
+    // which a backend's kernels may take in float32 buffers only (a tower runs there)
     if f.ops & OP_ATTENTION_AXIAL != 0 {
-        let s = Shape { heads: 4, kv: 2, dim: 16 };
-        let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 16, reserved: 0 };
-        let n = 9;
-        let cols = (s.heads + 2 * s.kv) * s.dim;
-        let qkv = rng.floats(n * cols, 1.0);
-        let b = mk(n, cols).unwrap();
-        b.write(&qkv).unwrap();
-        let out = mk(n, s.heads * s.dim).unwrap();
-        let group = vec![0i32; n];
-        dev.attention(&b, None, &shape, &Mask::Set { state_len: n, group: &group }, 0, n, &out).unwrap();
-        assert_close(&out.read(0, n).unwrap(), &ref_attention(&qkv, None, &s, &|_, _| true), tl, "all-to-all attention");
+        for (dim, n) in [(16usize, 9usize), (72, 21)] {
+            if dim == 72 && !wide {
+                continue;
+            }
+            let s = Shape { heads: 4, kv: 2, dim };
+            let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: dim as u32, reserved: 0 };
+            let cols = (s.heads + 2 * s.kv) * s.dim;
+            let qkv = rng.floats(n * cols, 1.0);
+            let b = mk(n, cols).unwrap();
+            b.write(&qkv).unwrap();
+            let out = mk(n, s.heads * s.dim).unwrap();
+            let group = vec![0i32; n];
+            dev.attention(&b, None, &shape, &Mask::Set { state_len: n, group: &group }, 0, n, &out).unwrap();
+            assert_close(&out.read(0, n).unwrap(), &ref_attention(&qkv, None, &s, &|_, _| true), tl, &format!("all-to-all attention, heads of {dim}"));
+        }
     }
 }
 

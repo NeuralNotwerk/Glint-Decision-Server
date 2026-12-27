@@ -226,13 +226,15 @@ Run on a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 21 of 21, `plain
 `nemotron_graph` at stages and blocks, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
-## Float codes (fp8, mxfp8, mxfp4): never run on a card
+## Float codes (fp8, mxfp8, mxfp4)
 
 `GLINT_FEATURE_FLOAT_CODES`. E4M3 bytes on both sides through `v_wmma_f32_16x16x16_fp8_fp8`, float32 accumulators, in the int8
 kernel's tiling (`Op::e4m3`, `ghk_gemm.h`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly (`../glint_float8.h`);
 gfx1201 has no 4-bit float instruction and no block-scale one (the assembler refuses both). mxfp8 loads as far as a row's
 blocks fit E4M3 together. nvfp4 is refused: an E2M1 value times an E4M3 scale has more digits than an E4M3 code. The
 vLLM plugin for this card (vllm_r9700_mod, Apache-2.0) was read for the approach; no code was copied.
+Run on an R9700, 2026-12-27: every format's products agree with an exact sum, to float32's precision (`backend_conformance`). No float build
+of a model has run, and the rate is not measured.
 
 ## Pictures and video (ABI feature level 3)
 
@@ -268,8 +270,13 @@ What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`), in `../glint_vision_g
 buffers. One thread a value, or a head vector; the attention streams its softmax over the window's keys in registers (heads of at
 most 256 values), which is meant for a window of 32 and not for a long one.
 
-**Not run on a card**: compiled only. The kernels' arithmetic was run as plain C++ on the host against double precision (within 2e-6);
-their dispatch was not.
+Run on an R9700 with the real encoder: `docs/d1-omni.md`.
+
+## Towers of the other families (operation bits 21 and 22)
+
+`glint_gelu_tanh` and `glint_attention_prepare_axes` (`../glint_vision_gpu.h`), for the vision towers and picture positions of the
+Qwen3.5, Qwen3-VL and SigLIP2 models. Run on an R9700, 2026-12-27: `backend_conformance` 29 of 29, eight families' towers within 2e-4 of the
+float model, and the picture answers in `docs/multimodal.md`.
 
 ## Encoder section (feature level 4)
 

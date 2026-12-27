@@ -205,13 +205,15 @@ Run on an Arc Pro B70, 2026-12-26: `backend_conformance` 21 of 21, `plain_attent
 `nemotron_graph` at stages and blocks, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
-## Float codes (fp8, mxfp8, mxfp4, nvfp4): never run on a card
+## Float codes (fp8, mxfp8, mxfp4, nvfp4)
 
 `GLINT_FEATURE_FLOAT_CODES`. Xe2's `dpas` takes no 8-bit or 4-bit float, so both operands are held as float16, where every value
 of every format is exact: the weight is widened once at upload (`../glint_float8.h`), the activations by the E4M3 quantizer
 (`quantize_e4m3`, `gsk_quant.hpp`). The product is the integer kernel's tiling with `PT::fp16` and float32 sums. It loads all six
 formats, at 16 bits a weight on the card. Expect the float16 rate, 1/1.7 to 1/1.9 of int8 on this hardware. Compiled just in
 time as shipped, and ahead of time for bmg-g21 as a check: the float product compiles without spilling registers.
+Run on an Arc Pro B70, 2026-12-27: every format's products agree with an exact sum (`backend_conformance`). No float build of a
+model has run, and the rate is not measured. The width must be a multiple of 128, as the header says of every quantized one.
 
 ## Pictures and video (ABI feature level 3)
 
@@ -245,7 +247,14 @@ the whole-graph level is not implemented, and
 What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`), in `gsk_vision.hpp`: `glint_conv2d_depthwise`, `glint_silu`, and
 `glint_conv_gate`, `glint_attention_prepare` and window-mask `glint_attention` on float32 buffers. One work item a value, or a query and
 head; the attention streams its softmax over the window's keys (heads of at most 256 values), meant for a window of 32.
-**Never run**: compiled only.
+Run on an Arc Pro B70 with the real encoder: `docs/d1-omni.md`.
+
+## Towers of the other families (operation bits 21 and 22)
+
+`glint_gelu_tanh` and `glint_attention_prepare_axes`, for the vision towers and picture positions of the Qwen3.5, Qwen3-VL and SigLIP2
+models (`docs/multimodal.md`). Float32 attention takes heads of 16, 32, 64, 72 or 128 values; 72 is SigLIP2's (d1-3B), whose last
+half vector is loaded apart. Run on an Arc Pro B70, 2026-12-27: `backend_conformance` 30 of 30, eight families' towers within 1e-4 of the
+float model, and the picture answers in `docs/multimodal.md`.
 
 ## Encoder section (feature level 4)
 
