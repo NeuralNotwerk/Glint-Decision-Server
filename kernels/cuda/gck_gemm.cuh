@@ -107,9 +107,14 @@ template <int BITS> __device__ __forceinline__ void mma_int(int (&c)[4], const u
 }
 template <int BITS> __device__ __forceinline__ void mma_int(float (&c)[4], const unsigned (&a)[4], const unsigned (&b)[2]) {
 #if !defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 890
-    asm volatile("mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
-                 : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
-                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
+    // The running sum is added in registers, not by the instruction: an RTX 40 aligns the 16 products it adds to the largest
+    // number there, the accumulator included, and drops what lies below about 2^-14 of it. A long sum would lose more and more.
+    float d[4];
+    asm volatile("mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%10,%10,%10,%10};"
+                 : "=f"(d[0]), "=f"(d[1]), "=f"(d[2]), "=f"(d[3])
+                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]), "f"(0.0f));
+#pragma unroll
+    for (int j = 0; j < 4; ++j) c[j] = __fadd_rn(c[j], d[j]);
 #endif
 }
 __device__ __forceinline__ unsigned lo16(unsigned x) { return (x << 4) & 0xF0F0F0F0u; }  // 16 x the low nibbles' codes

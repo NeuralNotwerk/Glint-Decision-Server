@@ -32,6 +32,11 @@ layout(constant_id = 0) const uint LS = 16;
 layout(constant_id = 1) const uint TM = 8;
 layout(constant_id = 2) const uint TN = 16;
 layout(constant_id = 3) const uint TK = 32;
+#ifdef E4M3
+// NVIDIA's instruction drops what lies below about 2^-14 of the largest number it adds, the running sum included (measured on
+// an RTX 4090): there the products of one step start from zero and the sums are added as float32 beside it.
+layout(constant_id = 4) const bool APART = false;
+#endif
 #ifdef W4
 #define SUM(x) ((x) >> 4)
 #else
@@ -87,7 +92,15 @@ void main() {
         [[unroll]] for (uint i = 0; i < BM; i++) coopMatLoad(ma[i], a, (t0 + i * TM) * p.KW + k, p.KW, gl_CooperativeMatrixLayoutRowMajor);
         [[unroll]] for (uint j = 0; j < BN; j++) coopMatLoad(mb[j], w, (o0 + j * TN) * p.KW + k, p.KW, gl_CooperativeMatrixLayoutColumnMajor);
         [[unroll]] for (uint i = 0; i < BM; i++)
-            [[unroll]] for (uint j = 0; j < BN; j++) acc[i * BN + j] = coopMatMulAdd(ma[i], mb[j], acc[i * BN + j]);
+            [[unroll]] for (uint j = 0; j < BN; j++) {
+#ifdef E4M3
+                if (APART) {
+                    acc[i * BN + j] += coopMatMulAdd(ma[i], mb[j], coopmat<ST, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator>(0));
+                    continue;
+                }
+#endif
+                acc[i * BN + j] = coopMatMulAdd(ma[i], mb[j], acc[i * BN + j]);
+            }
     }
 #endif
 #ifdef I32

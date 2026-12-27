@@ -1,7 +1,8 @@
 // What one `mma.sync m16n8k32 f32.e4m3.e4m3` rounds: every lane gets the same operands, so each of the 16 x 8
 // outputs is the same sum of 32 products plus the accumulator, whatever the fragment map is. The exact sum is
 // formed in float64 beside it. Prints the largest error against the largest term, for terms of one size and for
-// terms spread over E4M3's range, and for a chain of 64 instructions with a carried accumulator.
+// terms spread over E4M3's range, and for a chain of 64 instructions with a carried accumulator: summed by the instruction
+// itself, and in registers beside it, which is what the backend does.
 #include <cuda_runtime.h>
 
 #include <cmath>
@@ -13,14 +14,20 @@
 #include "../gck_gemm.cuh"
 using namespace gck;
 
-__global__ void probe(const unsigned * a, const unsigned * b, const float * c0, float * out, int n, int chain) {
+__device__ __forceinline__ void mma_chained(float (&c)[4], const unsigned (&a)[4], const unsigned (&b)[2]) {
+    asm volatile("mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
+                 : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
+                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
+}
+
+__global__ void probe(const unsigned * a, const unsigned * b, const float * c0, float * out, int n, int chain, bool separate) {
     const int i = blockIdx.x;
     float     c[4] = { c0[i], c0[i], c0[i], c0[i] };
     for (int j = 0; j < chain; ++j) {
         // eight equal pairs a row: a lane's two registers of a row are the same two words on every lane
         const unsigned * pa = a + (size_t) (i * chain + j) * 2, * pb = b + (size_t) (i * chain + j) * 2;
         const unsigned ra[4] = { pa[0], pa[0], pa[1], pa[1] }, rb[2] = { pb[0], pb[1] };
-        mma_int<E4M3>(c, ra, rb);
+        if (separate) mma_int<E4M3>(c, ra, rb); else mma_chained(c, ra, rb);
     }
     if (threadIdx.x == 0) out[i] = c[0];
 }
@@ -30,6 +37,7 @@ int main() {
     const int N = 200000;
     unsigned long long s = 7;
     auto next = [&] { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return (unsigned) (s >> 20); };
+    for (bool separate : { false, true })
     for (int chain : { 1, 64 })
         for (int spread : { 0, 1, 2 })
             for (int carry : { 0, 1 }) {
@@ -47,7 +55,7 @@ int main() {
                 CK(cudaMalloc(&da, a.size() * 4)); CK(cudaMalloc(&db, b.size() * 4)); CK(cudaMalloc(&dc, n * 4)); CK(cudaMalloc(&dd, n * 4));
                 CK(cudaMemcpy(da, a.data(), a.size() * 4, cudaMemcpyHostToDevice)); CK(cudaMemcpy(db, b.data(), b.size() * 4, cudaMemcpyHostToDevice));
                 CK(cudaMemcpy(dc, c0.data(), n * 4, cudaMemcpyHostToDevice));
-                probe<<<n, 32>>>(da, db, dc, dd, n, chain);
+                probe<<<n, 32>>>(da, db, dc, dd, n, chain, separate);
                 CK(cudaDeviceSynchronize());
                 CK(cudaMemcpy(out.data(), dd, n * 4, cudaMemcpyDeviceToHost));
                 double worst = 0, rms = 0, sums = 0; int off = 0;
@@ -64,8 +72,8 @@ int main() {
                     worst = std::max(worst, d / big); rms += d / big * d / big; off += d > 1e-6 * big;
                     sums = std::max(sums, std::fabs(e) / big);
                 }
-                printf("%2d instructions, spread %d, accumulator %s: error up to %.3g of the largest term (rms %.3g); %d of %d differ from float64\n",
-                       chain, spread, carry ? "carried" : "zero   ", worst, std::sqrt(rms / n), off, n);
+                printf("%s, %2d instructions, spread %d, accumulator %s: error up to %.3g of the largest term (rms %.3g); %d of %d differ from float64\n",
+                       separate ? "sum in registers  " : "sum in the instruction", chain, spread, carry ? "carried" : "zero   ", worst, std::sqrt(rms / n), off, n);
                 cudaFree(da); cudaFree(db); cudaFree(dc); cudaFree(dd);
             }
     return 0;

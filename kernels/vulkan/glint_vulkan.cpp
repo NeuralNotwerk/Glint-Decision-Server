@@ -1117,7 +1117,7 @@ int glint_open(const char* options, glint_device** out) {
             make(d->p_gemm_half, d->fm_bn == 4 ? PICK(gemm_cm44_half) : PICK(gemm_cm_half), 5, spec, d->cm_sg);
         } else make(d->p_gemm_half, PICK(gemm_half), 5);
         if (d->flt == Dev::F_NATIVE) {
-            const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->gm_m}, {2, d->gm_n}, {3, d->gm_k}};
+            const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->gm_m}, {2, d->gm_n}, {3, d->gm_k}, {4, vk.props.vendorID == 0x10DE}};
             make(d->p_gemm_flt, d->gm_bn == 4 ? PICK(gemm_cm44_e4m3) : PICK(gemm_cm_e4m3), 5, spec, d->cm_sg);
         }
         if (d->attn_coop) {
