@@ -4,6 +4,7 @@
 //!
 //! - prompt: `prompt.rs`, the Qwen chat template around a state, one question
 //!   and its options, each under a one-token code (`A`, `B`, ..., `JT`).
+//!   Control tokens spelled out in a caller's text are read as characters.
 //! - graph: the shared trunk (`family::qwen35`), whatever its size and the
 //!   order of its layers. The attention layers see the whole prompt, the
 //!   gated delta nets run forward: one pass per question.
@@ -20,6 +21,7 @@ pub mod prompt;
 use super::qwen35::graph::{Ask, Model, ReadOut, Spec, Use};
 use super::qwen35::softmax;
 use super::qwen35::tokenizer::{Encode, Tokenizer};
+use prompt::Controls;
 use super::{Family, Loaded, Prepared, Source, Text};
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
@@ -104,6 +106,16 @@ pub fn uses(full_attention: bool) -> Use {
     Use { who: "the d3 family (Qwen3.5 trunk read by a code matrix)", full_attention, branch: false, read: ReadOut::Classes(prompt::MAX_OPTIONS), taps: Vec::new() }
 }
 
+/// `d3.caller_control_tokens` of the `arch`: `text` (the default, the publisher's server) or `release` (the package).
+fn controls(arch: &Value) -> Result<Controls> {
+    match &arch["d3"]["caller_control_tokens"] {
+        Value::Null => Ok(Controls::Text),
+        Value::String(s) if s == "text" => Ok(Controls::Text),
+        Value::String(s) if s == "release" => Ok(Controls::Release),
+        other => bail!("d3.caller_control_tokens is \"text\" or \"release\", not {other}"),
+    }
+}
+
 impl Family for D3 {
     fn name(&self) -> &'static str {
         "d3"
@@ -128,6 +140,7 @@ impl Family for D3 {
 
 pub struct D3Text {
     tok: Tokenizer,
+    controls: Controls,
     decision: Decision,
     max_tokens: usize,
 }
@@ -139,6 +152,9 @@ impl D3Text {
         let decision = Decision::from_config(&arch)?;
         // the release pins transformers 5.17.0, whose tokenizer is not `tokenizer.json` as it stands
         let tok = Tokenizer::load(src.release, &["tokenizer.json"])?.split_as_qwen2()?.with_added_tokens(&src.read("tokenizer_config.json")?)?;
+        for t in prompt::TEMPLATE_TOKENS {
+            tok.token_id(t).ok_or_else(|| anyhow!("the tokenizer has no {t:?}, which the prompt needs"))?;
+        }
         // the release's `answer_codes` check: every code is one token, the one its head row was trained for
         for (code, id) in decision.codes.iter().zip(&decision.token_ids) {
             if tok.encode(code)? != [*id] {
@@ -148,7 +164,7 @@ impl D3Text {
         // the trunk's positions end here; the release has no limit of its own unless it says so
         let longest = arch["text_config"]["max_position_embeddings"].as_u64().map_or(usize::MAX, |n| n as usize);
         let max_tokens = max_tokens.min(longest).min(decision.max_length.unwrap_or(usize::MAX));
-        Ok(D3Text { tok, decision, max_tokens })
+        Ok(D3Text { tok, controls: controls(&arch)?, decision, max_tokens })
     }
 }
 
@@ -184,7 +200,7 @@ fn answer(q: &Question, p: &[f64]) -> Value {
 impl Text for D3Text {
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
         let (state, asked) = prompt::parse(body)?;
-        let sequences = prompt::pack(&self.tok, &state, &asked, &self.decision.codes, self.max_tokens)?;
+        let sequences = prompt::pack(&self.tok, self.controls, &state, &asked, &self.decision.codes, self.max_tokens)?;
         Ok(Prepared {
             input_tokens: sequences.iter().map(|s| s.ids.len()).sum(),
             sequences,
@@ -264,6 +280,15 @@ mod tests {
         for (k, v) in [("format_id", json!("other")), ("format_version", json!(2)), ("pooling", json!("mean")), ("temperature", json!(0)), ("codes", json!(["A"]))] {
             assert!(with(k, v).unwrap_err().to_string().contains(k), "{k}");
         }
+    }
+
+    #[test]
+    fn caller_control_tokens_are_text_unless_the_arch_says_release() {
+        let of = |v: Value| controls(&json!({"d3": {"caller_control_tokens": v}}));
+        assert_eq!(controls(&config()).unwrap(), Controls::Text);
+        assert_eq!(of(json!("text")).unwrap(), Controls::Text);
+        assert_eq!(of(json!("release")).unwrap(), Controls::Release);
+        assert!(of(json!("escape")).is_err() && of(json!(true)).is_err());
     }
 
     #[test]

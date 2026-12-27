@@ -32,6 +32,19 @@ against the stages level.
 Real requests plus the synthetic corner cases. Ids, state length, question groups, answer
 positions and refusals must all match.
 
+**Control tokens in caller text.** Include requests that spell out every added token of the release
+in every field a caller fills, JSON keys included (`calib/d3/control.py` writes such a set), and
+near misses. Then:
+
+- Count the ids, do not only compare: a token's id may appear as often as the template puts it
+  there and no more. Matching the release proves equality, not safety.
+- "Special" is not "added". `encode_special_tokens` of the tokenizers library, and
+  `all_special_tokens` in transformers, leave out tokens that are not marked special (`<think>`).
+  `Tokenizer::encode_as_text` (`src/family/qwen35/tokenizer.rs`) matches none of them.
+- Look for a newer server of the same publisher. If its prompt code can be imported without
+  weights, use it as a second reference (`calib/d3/tokens_server.py`); if not, derive the rule by
+  reading and say so. A change of rule must leave requests without such strings identical.
+
 ## 3 and 4. A device backend against plain arithmetic
 
 Inside the backend's container (CUDA has `conf.sh` for this):
