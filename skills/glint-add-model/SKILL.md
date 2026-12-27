@@ -331,7 +331,7 @@ Otherwise: `src/family/<family>/graph.rs`, implementing `Loaded`, and `mod.rs` i
 
 ## Step 5: convert the weights
 
-The 8-bit integer build comes first and must pass before any other type is attempted. Every other
+The 8-bit integer build comes first and must be judged before any other type is attempted. Every other
 format is then required, not optional (see "Acceptance"). Keep the calibration statistics: each
 format is solved from them.
 `references/builds.md` has every build type, its conversion commands and where it can run.

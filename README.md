@@ -94,7 +94,7 @@ The same rule for every model, old or new ([in full](skills/glint-add-model/SKIL
 
 - A model is accepted only when **every number format is supported on every backend**. A limit of the hardware is the only gap allowed; a kernel
   nobody has written is not one. The CPU backend runs every format, however slowly.
-- **Every format is calibrated**, on the same requests. No weight is rounded, not even at 8 bits.
+- **Every format is calibrated**, from the same calibration statistics. No weight is rounded, not even at 8 bits.
 - A calibrated build that answers poorly is **published all the same, with its figures**, so that you can decide.
 - One Hugging Face repository for a model, one safetensors file for each format.
 
