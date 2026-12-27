@@ -36,7 +36,7 @@ FLOATS = ("fp8", "mxfp8", "mxfp4", "mxfp4-fp8", "nvfp4")
 
 # The support matrix: (column title, backend column of the runs, builds that count, the hardware's math, Glint's kernel).
 # "native": a matrix instruction takes these elements (and, for a block-scaled format, its scales). Sources: docs/builds-matrix.md.
-INT8, INT4, NEVER = ("w8a8", "w8a8e"), ("w8a4-mix", "w4a4"), "written, never run on a card"
+INT8, INT4, NEVER = ("w8a8", "w8a8e"), ("w8a4-mix", "w4a4"), "right on test data, no model run yet"
 SUPPORT = {
     "amd-intel": [
         ("int8 RDNA4", "hip", INT8, "native", "proven"),
@@ -151,9 +151,9 @@ def cell(d, row, col):
     build = d["builds"].get(row)
     if build is None:
         if row == "nvfp4":
-            return {"cpu": "not built (decoded, not native)", "cuda": "not built (decoded, not native; kernel written, never run on a card)",
+            return {"cpu": "not built (decoded, not native)", "cuda": "not built (decoded, not native; kernel right on test data, no model run yet)",
                     "cuda-blackwell": "not built (native, untested by us)"}[col]
-        return "not built (kernel written, never run on a card)" if row in FLOATS and col != "cpu" else "not built"
+        return "not built (kernel right on test data, no model run yet)" if row in FLOATS and col != "cpu" else "not built"
     if col == "cuda-blackwell" and row == "nvfp4":
         return "native, untested by us" + ("; the build itself fails accuracy" if build.get("fails") else "")
     if build.get("fails"):

@@ -305,8 +305,9 @@ value exactly (`../glint_float8.h`); a weight that no type holds is refused. Thr
 | `half` | float16 cooperative matrices (Intel) | float16 on both sides, `gemm_cm.comp -DHALF` | all six, nvfp4 and E5M2 too |
 | `plain` | any device | float16 storage, float32 arithmetic, `gemm_dot.comp -DHALF` | all six |
 
-**State: never run on a card.** On Mesa's software device (llvmpipe) `backend_conformance` passes 28 of 28 on `half`, on
-`plain` and with `float=32`. The software device has no E4M3 matrices, so `native` has only been compiled.
+**State.** Run on the B70 (`half`), the R9700 and the RTX 4090 (`native`), 2026-12-27: every format's products agree with an exact sum, on the
+4090 as closely as its instruction allows (`docs/builds-matrix.md`). No float build of a model has run on a card. On Mesa's software
+device (llvmpipe) `backend_conformance` passes on `half`, on `plain` and with `float=32`.
 
 An earlier form multiplied E4M3 weights by *float16 activations*, decoding the bytes in the shader. Its rates, x10^12
 multiply-accumulates a second at 1,024 x 7,680 x 2,048: 2.0 on the B50, 15.4 on the R9700, 3.0 on the RTX 4090 (int8: 11 to
@@ -359,8 +360,13 @@ library (`libEGL_nvidia.so.0`; `libGLX_nvidia.so.0` does not load without an X s
 
 What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`): `conv2d_depthwise.comp`, `silu.comp`, `attn_window32.comp` (a softmax
 streamed over the window's keys, heads of at most 256 values), the float32 build of `conv.comp`, and `axial.comp -DROW0` for the text
-rotation in float32 buffers. **Not run on a card.** On Mesa's llvmpipe, a software device (option `cpu=1`): `backend_conformance` 24 of
+rotation in float32 buffers. Run on the three cards with the real encoder: `docs/d1-omni.md`. On Mesa's llvmpipe, a software device (option `cpu=1`): `backend_conformance` 24 of
 24, also with `float=32`; the real encoder on 41 requests within 6.2e-6 of the release.
+
+## Towers of the other families (operation bits 21 and 22)
+
+`glint_gelu_tanh` and `glint_attention_prepare_axes`. Run on a B70, an R9700 and an RTX 4090, 2026-12-27: `backend_conformance` passes, also
+with `float=32`; eight families' towers within 2e-4 of the float model, and the picture answers in `docs/multimodal.md`.
 
 ## Encoder section (feature level 4)
 

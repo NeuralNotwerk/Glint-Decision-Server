@@ -152,14 +152,65 @@ or the length at most, 0.003 on average; below that (19) 0.020 on average and
 Two operations were added for these towers and trunks, at the end of the ABI:
 `GLINT_OP_GELU_TANH` and `GLINT_OP_ATTENTION_AXES` (`glint_gelu_tanh`,
 `glint_attention_prepare_axes`: positions given per axis, for the trunk's
-picture tokens). Every backend has them. On SYCL, HIP, CUDA and Vulkan they are
-**compiled and not yet run**; on Metal they pass the conformance test
-(`kernels/metal/README.md`), no picture has been through a model there. The
-figures above are the CPU backend's.
-The trunk's attention layers are driven stage by stage in a request with
-pictures, the other layers as blocks.
+picture tokens). Every backend has them. On Metal they pass the conformance test
+(`kernels/metal/README.md`); no picture has been through a model there. The
+trunk's attention layers are driven stage by stage in a request with pictures,
+the other layers as blocks.
 
-To run on each card (`$B` the backend):
+Run on 2026-12-27 on an Arc Pro B70, a Radeon AI PRO R9700 and an RTX 4090.
+Conformance passes on all six pairs of backend and card, and the golden
+requests of nine calibrated files stay bit-exact at every level each backend
+has. Every tower is held to 1e-3 of the float model's features:
+
+| Tower, worst relative error | `decider` | `strands` | `sensenova` | `lfm2` | `d3` | `pplx` | `intern` | `h2o` |
+|---|---|---|---|---|---|---|---|---|
+| SYCL, Arc Pro B70 | 9.7e-5 | 6.6e-5 | 2.2e-5 | 4.2e-6 | 3.6e-5 | 3.6e-5 | 3.6e-5 | 4.2e-5 |
+| Vulkan, Arc Pro B70 | 1.2e-4 | 1.3e-4 | 5.5e-5 | 1.2e-5 | 3.3e-5 | 3.2e-5 | 3.2e-5 | 2.8e-5 |
+| HIP, Radeon R9700 | 1.5e-4 | 1.8e-4 | 5.1e-5 | 1.1e-5 | 3.8e-5 | 3.3e-5 | 3.3e-5 | 2.8e-5 |
+| Vulkan, Radeon R9700 | 8.9e-5 | 1.4e-4 | 5.1e-5 | 1.1e-5 | 3.9e-5 | 3.2e-5 | 3.2e-5 | 3.1e-5 |
+| CUDA, RTX 4090 | 1.1e-4 | 1.6e-4 | 4.6e-5 | 1.1e-5 | 3.1e-5 | 2.9e-5 | 2.9e-5 | 3.1e-5 |
+| Vulkan, RTX 4090 | 7.8e-5 | 1.2e-4 | 5.3e-5 | 1.2e-5 | 3.0e-5 | 3.0e-5 | 3.0e-5 | 3.0e-5 |
+
+The calibrated 8-bit files against each release in float32, the same requests as
+on the CPU above:
+
+| 117 answers: mean / 99th percentile / largest / changed | `decider` | `strands` | `sensenova` | `lfm2` | `d3`, the smoke build |
+|---|---|---|---|---|---|
+| SYCL, Arc Pro B70 | 0.0036 / 0.027 / 0.032 / 0 | 0.0039 / 0.017 / 0.017 / 0 | 0.0049 / 0.035 / 0.054 / 1 | 0.0046 / 0.023 / 0.055 / 1 | 0.0038 / 0.017 / 0.025 / 2 |
+| Vulkan, Arc Pro B70 | 0.0034 / 0.024 / 0.032 / 0 | 0.0040 / 0.013 / 0.014 / 0 | 0.0041 / 0.030 / 0.030 / 1 | 0.0044 / 0.021 / 0.024 / 0 | 0.0042 / 0.020 / 0.024 / 1 |
+| HIP, Radeon R9700 | 0.0040 / 0.028 / 0.036 / 0 | 0.0041 / 0.016 / 0.018 / 0 | 0.0055 / 0.037 / 0.039 / 1 | 0.0043 / 0.018 / 0.045 / 0 | 0.0042 / 0.028 / 0.039 / 0 |
+| Vulkan, Radeon R9700 | 0.0040 / 0.036 / 0.037 / 0 | 0.0042 / 0.016 / 0.025 / 0 | 0.0060 / 0.041 / 0.084 / 2 | 0.0040 / 0.022 / 0.023 / 0 | 0.0045 / 0.020 / 0.022 / 1 |
+| CUDA, RTX 4090 | 0.0040 / 0.037 / 0.039 / 0 | 0.0040 / 0.014 / 0.015 / 0 | 0.0055 / 0.033 / 0.047 / 1 | 0.0050 / 0.041 / 0.052 / 1 | 0.0041 / 0.023 / 0.026 / 0 |
+| Vulkan, RTX 4090 | 0.0036 / 0.030 / 0.037 / 0 | 0.0041 / 0.015 / 0.032 / 0 | 0.0052 / 0.036 / 0.038 / 1 | 0.0042 / 0.026 / 0.054 / 0 | 0.0043 / 0.024 / 0.037 / 1 |
+
+Every run is inside its family's limits. No card is clearly further from the
+float model than the CPU is, and Intel, AMD and NVIDIA do not differ. The
+decisions that change in this table are close calls of the float model: its two
+best options are within 0.11 of each other in each. SenseNova's video (9 answers) is at mean
+0.0010 to 0.0028, largest 0.011, d3's at 0.0024 to 0.0047, 0.019; no decision
+changed. SenseNova's boxes and time spans: with a confidence of 0.5 or more an
+edge moves 0.009 of the side or length at most; below that 0.034 on average on
+the worst card, and once 0.31, where the model's own confidence is 0.1.
+
+| mean / 99th percentile / largest / changed | d1-2B, 352 answers | d1-2B, 171 boxes and estimates | d1-Omni-2B, 352 | d1-Omni-2B, 171 |
+|---|---|---|---|---|
+| SYCL, Arc Pro B70 | 0.0045 / 0.022 / 0.027 / 2 | 0.0030 / 0.021 / 0.032 / 1 | 0.0053 / 0.026 / 0.039 / 2 | 0.0037 / 0.032 / 0.059 / 1 |
+| Vulkan, Arc Pro B70 | 0.0045 / 0.022 / 0.043 / 2 | 0.0032 / 0.029 / 0.031 / 2 | 0.0050 / 0.024 / 0.035 / 2 | 0.0039 / 0.034 / 0.042 / 1 |
+| HIP, Radeon R9700 | 0.0040 / 0.024 / 0.035 / 1 | 0.0029 / 0.024 / 0.027 / 2 | 0.0046 / 0.026 / 0.031 / 1 | 0.0038 / 0.032 / 0.043 / 2 |
+| Vulkan, Radeon R9700 | 0.0047 / 0.023 / 0.035 / 3 | 0.0031 / 0.027 / 0.035 / 1 | 0.0053 / 0.024 / 0.036 / 0 | 0.0037 / 0.034 / 0.034 / 2 |
+| CUDA, RTX 4090 | 0.0045 / 0.024 / 0.054 / 1 | 0.0028 / 0.017 / 0.020 / 2 | 0.0050 / 0.022 / 0.025 / 3 | 0.0034 / 0.023 / 0.044 / 3 |
+| Vulkan, RTX 4090 | 0.0046 / 0.021 / 0.045 / 1 | 0.0029 / 0.032 / 0.032 / 3 | 0.0046 / 0.022 / 0.028 / 0 | 0.0038 / 0.038 / 0.043 / 1 |
+
+`pplx`, `intern` and `h2o` ran with the small random models only: 114 answers
+over 38 pictures, `pplx` mean 0.0040 to 0.0054, largest 0.022; `intern` mean
+0.0034 to 0.0038, largest 0.011; `h2o` mean 0.0031 to 0.0062, largest 0.042; no
+decision changed. On a second set of 33 answers, some with several pictures,
+`pplx` changed one or two near ties on some cards.
+
+**SYCL refused d1-3B's tower at first**: SigLIP2's heads are 72 values wide and
+the kernel took 16, 32, 64 and 128. It takes 72 since commit `6272d67`.
+
+To run a card again (`$B` the backend):
 
     cargo test --release --test backend_conformance     (GLINT_TEST_BACKEND set to the backend's library)
     gds tower --family F --release R --vision V --backend $B --requests small.jsonl --expect F.small.feat.safetensors
@@ -981,8 +1032,6 @@ the bottleneck for a real workload, then option 1 or 2 by the user's call.
 - `glint_graph_run_features` on the device backends: requests with media
   are driven at the block level there.
 - `text`, `number` without a range, `date`: the pointer read-out.
-- Audio on a card: written and compiled for every backend, run on none
-  (`docs/d1-omni.md`, "Not yet done").
 - The colour conversion of video files against the release's own loader
   (section 3.6): no loader in the reference environment.
 - A memory limit on the FFmpeg process.

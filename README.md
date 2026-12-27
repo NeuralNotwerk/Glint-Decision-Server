@@ -27,7 +27,7 @@ AMD RDNA4 (R9700, HIP) and Intel Xe2 (Arc Pro B50 and B70, SYCL):
 | Model (parameters) | int8 RDNA4 | int4 RDNA4 | FP8 RDNA4 | MXFP4 RDNA4 | MXFP8 RDNA4 | int8 Xe2 | int4 Xe2 | FP8, MXFP8, MXFP4 Xe2 |
 |---|---|---|---|---|---|---|---|---|
 | *the hardware's math* | native | native | native | decoded, exactly, to native FP8 | FP8 native, block scales folded in | native | native | decoded to float16 |
-| *Glint's kernel* | proven | proven | written, never run on a card | written, never run on a card | written, never run on a card | proven | proven | written, never run on a card |
+| *Glint's kernel* | proven | proven | right on test data, no model run yet | right on test data, no model run yet | right on test data, no model run yet | proven | proven | right on test data, no model run yet |
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4 fails eval | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4 fails eval | not built |
 | d1-3B (3.12B) | proven | not built | not built | not built | not built | proven | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built |
@@ -65,7 +65,7 @@ NVIDIA (CUDA): Ada is the RTX 4090. We have no Blackwell card.
 | Model (parameters) | int8 Ada | int4 Ada | FP8 Ada | MXFP4 Ada | NVFP4 Ada | NVFP4 Blackwell | int8 Blackwell | FP8 Blackwell |
 |---|---|---|---|---|---|---|---|---|
 | *the hardware's math* | native | native | native | decoded, exactly, to native FP8 | decoded to float16 | **native** | native | native |
-| *Glint's kernel* | proven | proven | written, never run on a card | written, never run on a card | written, never run on a card | **native, untested by us** | untested by us | untested by us |
+| *Glint's kernel* | proven | proven | right on test data, no model run yet | right on test data, no model run yet | right on test data, no model run yet | **native, untested by us** | untested by us | untested by us |
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4 fails eval | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not built |
 | d1-3B (3.12B) | proven | not built | not built | not built | not built | not built | not run here | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built |
@@ -103,7 +103,7 @@ Apple M4 (Metal), Vulkan, and CPUs:
 | Model (parameters) | int8 Metal (M4) | int4 Metal (M4) | MXFP4, MXFP8, FP8 Metal | NVFP4 Metal | int8 Vulkan | FP8, MXFP8, MXFP4 Vulkan | int8 CPU | FP8, MXFP8, MXFP4, NVFP4 CPU |
 |---|---|---|---|---|---|---|---|---|
 | *the hardware's math* | native type, no matrix unit | native type for weights only, no faster than int8 | decoded; native types from macOS 27 | decoded, never native | native | FP8 native on RDNA4 and Ada; Xe2: float16 | native (AVX2, NEON; VNNI unrun) | decoded to float32 |
-| *Glint's kernel* | proven on tiny models | weights only, tiny models | none | none | proven on Xe2, RDNA4, Ada | written, never run on a card | proven, slow | proven, the reference |
+| *Glint's kernel* | proven on tiny models | weights only, tiny models | none | none | proven on Xe2, RDNA4, Ada | right on test data, no model run yet | proven, slow | proven, the reference |
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not offered | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not built |
 | d1-3B (3.12B) | not run here | not built | not offered | not offered | proven | not built | proven | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built |
@@ -418,9 +418,10 @@ range, `date`), audio.
 Every model here whose release has a vision tower reads pictures: `d1`, `lfm2`,
 `d3`, `pplx`, `intern`, `h2o`, `sensenova`, `decider` and `strands`; `d1`, `d3`
 and `sensenova` read video too. `docs/multimodal.md` has each one's limits and
-checks. `d1` does on every backend; the others' towers have run on the CPU
-backend only, and are written and compiled for the rest. The model needs its
-vision file:
+checks. Their towers run on every backend and card here. Pictures were compared
+with float32 there for `d1`, `lfm2`, `decider`, `strands` and `sensenova`;
+`intern`, `h2o` and `pplx` have no calibrated file that passes, or none at all.
+The model needs its vision file:
 
     python3 calib/vision_pack.py <release folder> d1-2b.vision.safetensors
     gds serve --model <file.d1q.safetensors> --vision d1-2b.vision.safetensors \
@@ -508,11 +509,11 @@ Evaluated on 639 held-out real requests, 3,333 answers. Differences of a cell ar
 | w8a8e (equalised) | not built | not built | not built | not built | not built | not built | not built | not built | not built |
 | **mixed int4 / int8**<br>mixB: layers 16-23 (convolution and feed-forward) at 4 x 4<br>simulation against float32: 0.0117 / 0.055 / 0.118, 26 changed, gates 6 of 449 | built, not run here | **runs cleanly** (Arc Pro B70); 0.0091 / 0.046 / 0.119, 28 changed; 18 / 117 / 1,093 ms at 109 / 2,346 / 9,288 tokens | **runs cleanly** (Radeon AI PRO R9700); 0.0091 / 0.049 / 0.117, 33 changed; 31.4 s for the 639 requests (w8a8: 33.5 s) | **runs cleanly** (RTX 4090); 0.0092 / 0.047 / 0.115, 27 changed; 7.7 / 74 / 407 ms at 109 / 2,346 / 9,288 tokens | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
 | **w4a4**<br>simulation against float32: 0.0771 / 0.579 / 0.928, 266 changed, gates 50 of 449 | not run: the build itself fails accuracy | **runs, fails accuracy** (Arc Pro B70); 0.0303 / 0.238 / 0.286, 4 changed; 50 requests, 232 answers | runs, accuracy not judged (Radeon AI PRO R9700); 26.1 s for the 639 requests; the build itself fails accuracy | not run: the build itself fails accuracy | not supported: NVIDIA removed the 4-bit integer product after Ada | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Vulkan backend has 8-bit integer products only | not supported: the Metal backend has no product for 4-bit activations |
-| fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
-| mxfp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
-| mxfp4 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
-| mxfp4 + fp8 | not built | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not built (kernel written, never run on a card) | not supported: the Metal backend has no small-float products |
-| nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built (decoded, not native) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not built (decoded, not native; kernel written, never run on a card) | not built (native, untested by us) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: decoded, not native, and the Metal backend has no small-float products |
+| fp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp4 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| mxfp4 + fp8 | not built | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not built (kernel right on test data, no model run yet) | not supported: the Metal backend has no small-float products |
+| nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built (decoded, not native) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not built (decoded, not native; kernel right on test data, no model run yet) | not built (native, untested by us) | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: not native here, and 4-bit float activations are not written | not offered: decoded, not native, and the Metal backend has no small-float products |
 <!-- /builds:d1-2b -->
 
 ## What is here
@@ -551,8 +552,9 @@ Evaluated on 639 held-out real requests, 3,333 answers. Differences of a cell ar
    the gated delta net's output norm; both are ABI additions).
 6. Metal with real models, ARM CPUs and Rockchip NPUs.
 7. Pictures and video: done for `d1` on the CPU backend and on the cards
-   (`docs/multimodal.md` section 9). Open: the reads from the state
-   (`text`, `number`, `date`); the other families' towers on the cards.
+   (`docs/multimodal.md` section 9), and for `lfm2`, `decider`, `strands` and
+   `sensenova`. Open: the reads from the state (`text`, `number`, `date`);
+   pictures with real `intern`, `h2o` and `pplx` models on the cards.
 8. `sensenova`: served runs on the cards, the whole-forward level on SYCL
    and HIP, and builds other than the calibrated 8-bit one.
 
