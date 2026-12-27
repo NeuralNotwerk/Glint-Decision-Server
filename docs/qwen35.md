@@ -64,6 +64,7 @@ and `Tokenizer::split_as_qwen2` gives the older ones:
 | Intern-Decision | yes | 5.14.1 | the older split |
 | h2o-lightning | yes | 5.19.0, from a folder naming no model class | the file |
 | SenseNova-Decision | yes | 5.13.1 | the older split |
+| d3 | yes | 5.17.0 | the older split, and the tokens only `tokenizer_config.json` lists (`with_added_tokens`) |
 
 Measured with transformers 5.7.0, 5.13.1, 5.14.1, 5.17.0, 5.19.0 and 5.27.1; two
 requests of `calib/edge_requests.py` hold each family to its release's own code.
