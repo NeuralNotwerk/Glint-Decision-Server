@@ -370,7 +370,7 @@ figures, what each card has in hardware, and what the names mean.
 | d1-Omni-2B | (w8a8) | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | not built, not tested |
 | decider | (w8a8) | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | not built, not tested |
 | Decider-4B | (w8a8e), (w8a8) | w8a8e | w8a8e, (w8a8) | w8a8e, (w8a8) | w8a8e, (w8a8) | w8a8e, (w8a8) | w8a8e, (w8a8) | not built, not tested |
-| laya | (w8a8) | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | not built, not tested |
+| laya | (w8a8), (fp8) | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | not built, not tested |
 | SenseNova-Decision-4B | (w8a8) | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | not built, not tested |
 | strands | (w8a8) | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | w8a8 | not built, not tested |
 | d3-mini | - | - | - | - | - | - | - | not built, not tested |
