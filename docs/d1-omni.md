@@ -148,7 +148,7 @@ same requests are within 0.0038. It was deleted.
   answers against the float model on the evaluation set are all to do, so
   nothing is known yet about the accuracy of an integer d1-Omni-2B.
 - No answers with media were compared on the real model: only the tower's
-  features were. The release's float answers for 73 such requests were made
+  features were. The release's float answers for 67 such requests were made
   for that comparison.
 - No device backend has run it. The graph is d1-2B's, so none should need
   new code; that is an expectation, not a measurement.
