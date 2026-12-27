@@ -134,7 +134,33 @@ whole chain. Its answers are chaotic: moving the embeddings by one part in
 so judge a fixture by its integer sums and by the first layers, not by
 answers.
 
-## Results so far
+## The calibrated 8-bit build
+
+Made 2026-12-27 from revision `05b80faf`: 249 real requests, 720 questions,
+320,597 tokens; 166 matrices solved by GPTQ, none rounded; 2.96 GB. On 16
+threads of a busy EPYC 7532 the pass took 81 minutes and the solve 23. "Changed"
+is a `noul` that crosses 0.5 or another option or level picked.
+
+| CPU backend | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| held-out real requests against float32 | 259 | 0.0062 | 0.040 | 0.073 | 2 (0.8%) |
+| of them `noul` | 202 | 0.0064 | 0.040 | 0.073 | 2 (1.0%) |
+| of them `choice` | 57 | 0.0053 | 0.022 | 0.022 | 0 |
+| `score`, 40 invented requests | 120 | 0.0069 | 0.042 | 0.048 | 2 (1.7%) |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0061 | 0.029 | 0.029 | 2 (3.3%) |
+| the exact simulation against float32, a sample | 131 | 0.0063 | 0.034 | 0.050 | 2 (1.5%) |
+| the CPU backend against the simulation, the same sample | 131 | 0.0072 | 0.048 | 0.061 | 1 (0.8%) |
+
+- Golden: 166 of 166 products bit-exact at the stages, blocks and graph levels.
+- The backend is as far from the simulation as either is from float32: the
+  distance is the model's own response to 8-bit activations. The build is
+  accepted.
+- Both changed held-out decisions, and both among many options, had a margin
+  under 0.1 in float32; one of the two changed `score` levels did not.
+- Speed on the CPU backend: 126 tokens a second (219,772 tokens in 1,748 s).
+- The family keeps d1's `answer_holds`: every figure on real requests is inside.
+
+## Earlier results
 
 - Tokens: identical to the release's runner on 1,143 real requests
   (1,401,462 tokens) and 29 synthetic corner cases.
@@ -197,10 +223,9 @@ float16 rounding (3e-4) at every norm:
 
 ## Not yet done
 
-- No usable file of the real model exists: no calibration on a real request
-  set, no accuracy figures, nothing published.
-- No speed measured on anything.
-- No equalised 8-bit build script for this family.
+- The calibrated build has run on no card, and no card's speed was measured.
+- No equalised 8-bit build script for this family; the plain build did not need one.
+- No 4-bit or mixed build of the real model.
 - Pictures are refused; the release accepts them.
 - As for d1, `gds` refuses a question whose `instructions` are not text and a
   description of an option that is neither text nor null; the release writes
