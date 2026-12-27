@@ -84,9 +84,10 @@ as complete.
   10% of the evaluation set's answers against float32 is published, whatever its other figures.
   One at 10% or more is not published as it stands: do the rescue work above to bring a mix of it
   under the line, and if nothing does, record the best figure in the card table as "not included:
-  ... % changed" and ask the owner. Count answers changed over the whole evaluation set, on the
-  CPU backend or its integer simulation, and state the count and the set size beside the
-  percentage.
+  ... % changed" and ask the owner. Count answers changed over the whole evaluation set, and state
+  the count and the set size beside the percentage. **A build that rides the line is published:**
+  if any run of it (CPU, the simulation, or any backend and card) is under 10%, it goes up, and its
+  card reports the worst figure seen on any run, not the best.
 - **Media is part of the model.** If the release takes pictures, video or audio, the towers are
   served and proven on every backend too.
 - **Publishing:** one Hugging Face repository per model, one `.safetensors` file per format, a
