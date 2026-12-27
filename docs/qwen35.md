@@ -100,7 +100,8 @@ state, an instruction, an option and a description (53 requests; transformers 5.
 5.17.0 and 5.19.0 for h2o and SenseNova): d3 needs `with_added_tokens`;
 `sensenova` adds them itself, as the release's processor does; h2o's own shim
 quotes all 33 texts before it tokenizes and reads the tokenizer file alone. All
-families on this trunk give their release's ids, 53 of 53. The gap is in Qwen's
+families on this trunk give their release's ids, 53 of 53 (d3 under its setting
+`release`; by default it reads such texts as characters, `docs/d3.md`). The gap is in Qwen's
 own Qwen3.5 file, so other fine-tunes have it: gavel-1-nano, which loads as d3
 and gets the tokens that way, and torchcast-decision-4b, which has no port and
 would need `with_added_tokens` too.
