@@ -111,9 +111,16 @@ it when you change the backend.
   as an independent implementation to compare against.
 - Holds the 8-bit float test kernel (`build/fp8_test`); see `builds.md`.
 
+### Metal (Apple silicon, `kernels/metal`)
+
+- Shaders are text inside the library, compiled when a device opens: a mistake in one shows at run time, not in the build.
+  Run the conformance test with `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1` too.
+- `gemm=simd` is what systems before macOS 26 get: run every check with it as well.
+- Laptops lower the GPU's clock under Low Power Mode and heat: read `pmset -g` before quoting a speed.
+
 ### Not started
 
-Metal (Apple silicon) and Rockchip NPUs. Begin each with a probe, as above. A new backend
+Rockchip NPUs. Begin each with a probe, as above. A new backend
 implements the level 1 stages first and passes `backend_conformance` before anything else.
 
 ## Checklist for one operation on one backend
