@@ -64,6 +64,8 @@ pub const FEATURE_BUFFER_F32: u64 = 1 << 4;
 pub const FEATURE_FULL_ATTENTION: u64 = 1 << 5;
 /// Level 3, optional: a pointer graph with a layer norm in front of its head (`glint_graph_create_pointer_layernorm`).
 pub const FEATURE_GRAPH_POINTER_LAYERNORM: u64 = 1 << 6;
+/// Level 3, optional: a whole forward that also returns hidden states from between the blocks (`glint_graph_run_taps`).
+pub const FEATURE_GRAPH_TAPS: u64 = 1 << 7;
 
 /// `glint_grid`: one frame's patch grid, rows in merge-block order.
 #[repr(C)]
@@ -143,7 +145,8 @@ impl Features {
             (BLOCK_GDN, "the gated-delta-net block (GLINT_BLOCK_GDN)"),
             (BLOCK_GATED_ATTENTION, "the gated attention block (GLINT_BLOCK_GATED_ATTENTION)"),
         ];
-        const FLAGS: [(u64, &str); 7] = [
+        const FLAGS: [(u64, &str); 8] = [
+            (FEATURE_GRAPH_TAPS, "the whole forward with hidden states read between blocks (GLINT_FEATURE_GRAPH_TAPS)"),
             (FEATURE_GRAPH_POINTER_LAYERNORM, "a layer norm in front of a graph's pointer head (GLINT_FEATURE_GRAPH_POINTER_LAYERNORM)"),
             (FEATURE_BUFFER_F32, "float32 buffers (GLINT_FEATURE_BUFFER_F32)"),
             (FEATURE_GRAPH_FEATURES, "the whole forward with vision features (GLINT_FEATURE_GRAPH_FEATURES)"),
@@ -399,6 +402,15 @@ struct RawContext {
 }
 
 #[repr(C)]
+struct RawTaps {
+    after: *const u32,
+    n_after: u64,
+    rows: *const i32,
+    n_rows: u64,
+    out: *mut f32,
+}
+
+#[repr(C)]
 struct RawRequest {
     ids: *const i32,
     n_tokens: u64,
@@ -557,9 +569,12 @@ struct Fns3 {
     buffer_alloc_f32: Option<unsafe extern "C" fn(Dev, u64, u64, *mut H) -> i32>,
     /// Optional, looked up on its own: a pointer graph whose head has a layer norm in front.
     graph_create_pointer_layernorm: Option<GraphCreatePointerLayernorm>,
+    /// Optional, looked up on its own: a whole forward that also returns hidden states.
+    graph_run_taps: Option<GraphRunTaps>,
 }
 
 type GraphCreatePointerLayernorm = unsafe extern "C" fn(Dev, *const H, u64, H, H, f32, H, H, f32, *const RawPointer, *mut H) -> i32;
+type GraphRunTaps = unsafe extern "C" fn(Dev, H, *const RawRequest, *const RawTaps, *mut f32) -> i32;
 
 struct Inner {
     fns: Fns,
@@ -705,6 +720,7 @@ impl Device {
                     graph_run_features: sym!(lib, "glint_graph_run_features"),
                     buffer_alloc_f32: lib.get::<unsafe extern "C" fn(Dev, u64, u64, *mut H) -> i32>(b"glint_buffer_alloc_f32\0").ok().map(|f| *f),
                     graph_create_pointer_layernorm: lib.get::<GraphCreatePointerLayernorm>(b"glint_graph_create_pointer_layernorm\0").ok().map(|f| *f),
+                    graph_run_taps: lib.get::<GraphRunTaps>(b"glint_graph_run_taps\0").ok().map(|f| *f),
                 })
             } else {
                 None
@@ -773,6 +789,9 @@ impl Device {
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.graph_create_pointer_layernorm.is_some()) {
             raw.flags &= !FEATURE_GRAPH_POINTER_LAYERNORM;
+        }
+        if !self.0.fns3.as_ref().is_some_and(|f| f.graph_run_taps.is_some()) {
+            raw.flags &= !FEATURE_GRAPH_TAPS;
         }
         Ok(Features { level: raw.feature_level, ops: raw.ops, block_kinds: raw.block_kinds, flags: raw.flags })
     }
@@ -1172,12 +1191,12 @@ impl Device {
             self.check("graph_create_pointer_layernorm", unsafe {
                 create(self.0.dev, raw.as_ptr(), raw.len() as u64, embed.h, final_norm.h, eps, n.weight.h, n.bias.h, n.eps, &head, &mut h)
             })?;
-            return Ok(Graph { dev: self.clone(), h });
+            return Ok(Graph { dev: self.clone(), h, width: embed.cols });
         }
         self.check("graph_create_pointer", unsafe {
             (f.graph_create_pointer)(self.0.dev, raw.as_ptr(), raw.len() as u64, embed.h, final_norm.h, eps, &head, &mut h)
         })?;
-        Ok(Graph { dev: self.clone(), h })
+        Ok(Graph { dev: self.clone(), h, width: embed.cols })
     }
 
     /// One request through a pointer graph: per question, logits of its
@@ -1210,7 +1229,7 @@ impl Device {
         self.check("graph_create", unsafe {
             (self.0.fns.graph_create)(self.0.dev, raw.as_ptr(), raw.len() as u64, embed.h, final_norm.h, eps, &mut h)
         })?;
-        Ok(Graph { dev: self.clone(), h })
+        Ok(Graph { dev: self.clone(), h, width: embed.cols })
     }
 
     // ------------------------------------------- feature level 3: vision
@@ -1305,6 +1324,31 @@ impl Device {
         Ok(out)
     }
 
+    /// One chain through the whole graph, and hidden states from between its
+    /// blocks: (logits [slots.len() * tokens.len()], the rows `rows` of h once
+    /// the first `after[i]` blocks have run, [after.len(), rows.len(), d]).
+    pub fn graph_run_taps(&self, graph: &Graph, ids: &[i32], slots: &[i32], tokens: &[i32], after: &[u32], rows: &[i32]) -> Result<(Vec<f32>, Vec<f32>)> {
+        let Some(run) = self.fns3()?.graph_run_taps else {
+            bail!("backend `{}` has no glint_graph_run_taps", self.0.name);
+        };
+        let group = vec![1i32; ids.len()];
+        let req = RawRequest {
+            ids: ids.as_ptr(),
+            n_tokens: ids.len() as u64,
+            state_len: ids.len() as u64,
+            group: group.as_ptr(),
+            slot_rows: slots.as_ptr(),
+            n_slots: slots.len() as u64,
+            token_ids: tokens.as_ptr(),
+            n_head_tokens: tokens.len() as u64,
+        };
+        let mut out = vec![0f32; slots.len() * tokens.len()];
+        let mut tapped = vec![0f32; after.len() * rows.len() * graph.width];
+        let taps = RawTaps { after: after.as_ptr(), n_after: after.len() as u64, rows: rows.as_ptr(), n_rows: rows.len() as u64, out: tapped.as_mut_ptr() };
+        self.check("graph_run_taps", unsafe { run(self.0.dev, graph.h, &req, &taps, out.as_mut_ptr()) })?;
+        Ok((out, tapped))
+    }
+
     /// One request through the whole graph: logits [slots.len() * tokens.len()].
     pub fn graph_run(&self, graph: &Graph, ids: &[i32], state_len: usize, group: &[i32], slots: &[i32], tokens: &[i32]) -> Result<Vec<f32>> {
         if group.len() != ids.len() {
@@ -1372,7 +1416,7 @@ handle!(
 );
 handle!(
     /// The whole model (level 3).
-    Graph, graph_free, {}
+    Graph, graph_free, { width: usize }
 );
 
 impl Buffer {

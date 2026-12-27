@@ -48,6 +48,7 @@ fn feature_flags_are_distinct_and_the_hosts_match_the_header() {
         ("BUFFER_F32", FEATURE_BUFFER_F32),
         ("FULL_ATTENTION", FEATURE_FULL_ATTENTION),
         ("GRAPH_POINTER_LAYERNORM", FEATURE_GRAPH_POINTER_LAYERNORM),
+        ("GRAPH_TAPS", FEATURE_GRAPH_TAPS),
     ]);
 }
 

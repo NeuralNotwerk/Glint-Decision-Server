@@ -119,7 +119,7 @@ fn spec(arch: &Value) -> Result<Spec> {
 
 /// The trunk as this family uses it: causal, branched when it may be, read from the vocabulary.
 pub fn uses(branch: bool) -> Use {
-    Use { who: "the decider family (Qwen3.5 trunk read from the vocabulary)", full_attention: false, branch, read: ReadOut::Vocabulary }
+    Use { who: "the decider family (Qwen3.5 trunk read from the vocabulary)", full_attention: false, branch, read: ReadOut::Vocabulary, taps: Vec::new() }
 }
 
 impl Family for Decider {

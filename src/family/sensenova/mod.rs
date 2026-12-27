@@ -40,6 +40,7 @@ pub fn uses(config: &Value) -> Use {
         full_attention: true,
         branch: false,
         read: ReadOut::Classes(classes),
+        taps: Vec::new(),
     }
 }
 

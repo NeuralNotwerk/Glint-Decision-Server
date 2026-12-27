@@ -22,7 +22,7 @@
 
 use crate::backend::{
     AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, HeadNorm, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
-    BLOCK_GDN, DTYPE_BF16, DTYPE_F16, DTYPE_F32, FEATURE_BRANCH, FEATURE_FULL_ATTENTION, FEATURE_GRAPH_POINTER, FEATURE_GRAPH_POINTER_LAYERNORM, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE,
+    BLOCK_GDN, DTYPE_BF16, DTYPE_F16, DTYPE_F32, FEATURE_BRANCH, FEATURE_FULL_ATTENTION, FEATURE_GRAPH_POINTER, FEATURE_GRAPH_POINTER_LAYERNORM, FEATURE_GRAPH_TAPS, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE,
     OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_LAYERNORM, OP_MASK_BRANCH, OP_POINTER_HEAD,
 };
 use crate::d1q::{Manifest, SafeTensors};
@@ -201,6 +201,9 @@ pub struct Use {
     /// Run a request as one branched sequence when the backend can.
     pub branch: bool,
     pub read: ReadOut,
+    /// The hidden state is read as well after each of these numbers of layers, ascending from 1
+    /// (`Model::forward_tapped`). Usually none.
+    pub taps: Vec<usize>,
 }
 
 /// What one pass reads.
@@ -260,8 +263,18 @@ fn needs(level: Level, uses: &Use) -> Features {
     match level {
         Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | head, block_kinds: 0, flags: 0 },
         Level::Blocks => Features { level: 2, ops: head, block_kinds: kinds, flags: blocks },
-        Level::Graph => Features { level: 2, ops: 0, block_kinds: kinds, flags: blocks | when(pointer, FEATURE_GRAPH_POINTER) | when(norm, FEATURE_GRAPH_POINTER_LAYERNORM) },
+        Level::Graph => Features { level: 2, ops: 0, block_kinds: kinds, flags: blocks | when(pointer, FEATURE_GRAPH_POINTER) | when(norm, FEATURE_GRAPH_POINTER_LAYERNORM) | when(!uses.taps.is_empty(), FEATURE_GRAPH_TAPS) },
     }
+}
+
+/// The rows `Model::pass` kept, appended to `out`.
+fn read_all(kept: &[Buffer], out: Option<&mut Vec<f32>>) -> Result<()> {
+    if let Some(out) = out {
+        for b in kept {
+            out.extend(b.read(0, b.rows)?);
+        }
+    }
+    Ok(())
 }
 
 /// The embedding and a separate head as one table: head row `i` is at `vocab + i`.
@@ -291,6 +304,12 @@ impl Model {
     pub fn load(dev: &Device, st: &SafeTensors, spec: Spec, level: Option<Level>, uses: Use) -> Result<Model> {
         if uses.full_attention && uses.branch {
             bail!("full attention reads one chain at a time, not a branched sequence");
+        }
+        if !uses.taps.windows(2).all(|w| w[0] < w[1]) || uses.taps.first() == Some(&0) || uses.taps.last().is_some_and(|l| *l > spec.layer_types.len()) {
+            bail!("the hidden state after layers {:?} of {}", uses.taps, spec.layer_types.len());
+        }
+        if !uses.taps.is_empty() && matches!(uses.read, ReadOut::Pointer { .. }) {
+            bail!("the hidden state between layers is read beside vocabulary logits, not beside a pointer head");
         }
         let manifest = Manifest::from_file(st)?;
         let caps = dev.caps()?;
@@ -532,6 +551,28 @@ impl Model {
         read: &[i32],
         ask: Ask,
         cancel: Option<&AtomicBool>,
+        trace: Option<Trace>,
+    ) -> Result<Vec<f32>> {
+        self.pass(ids, branches, read, ask, None, cancel, trace)
+    }
+
+    /// One chain, read at its last row: the logits of the head's rows `head`, and that row's hidden state as it is
+    /// after each of `Use::taps` layers (before any norm), one depth after another.
+    pub fn forward_tapped(&self, ids: &[i32], head: &[i32], cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<(Vec<f32>, Vec<f32>)> {
+        let mut tapped = Vec::with_capacity(self.uses.taps.len() * self.spec.hidden);
+        let logits = self.pass(ids, None, &[ids.len() as i32 - 1], Ask::Head(head), Some(&mut tapped), cancel, trace)?;
+        Ok((logits, tapped))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pass(
+        &self,
+        ids: &[i32],
+        branches: Option<(usize, &[i32])>,
+        read: &[i32],
+        ask: Ask,
+        tapped: Option<&mut Vec<f32>>,
+        cancel: Option<&AtomicBool>,
         mut trace: Option<Trace>,
     ) -> Result<Vec<f32>> {
         let (dev, s, t) = (&self.dev, &self.spec, ids.len());
@@ -572,6 +613,12 @@ impl Model {
         if let Some(graph) = &self.graph {
             return match ask {
                 Ask::Options(counts) => dev.graph_run_pointer(graph, ids, rows, read, counts),
+                Ask::Head(_) if tapped.is_some() => {
+                    let after: Vec<u32> = self.uses.taps.iter().map(|l| 2 * *l as u32).collect(); // two blocks a layer
+                    let (logits, hidden) = dev.graph_run_taps(graph, ids, read, &head_rows, &after, read)?;
+                    tapped.into_iter().for_each(|t| t.extend(&hidden));
+                    Ok(logits)
+                }
                 Ask::Head(_) => {
                     let (state_len, group) = branches.unwrap_or((t, &whole));
                     dev.graph_run(graph, ids, state_len, group, read, &head_rows)
@@ -587,6 +634,17 @@ impl Model {
         let (d, eps) = (s.hidden, s.norm_eps);
         let h = dev.buffer(t, d)?;
         dev.embed(&self.embed, ids, &h)?;
+        // the rows read, kept on the device until the pass is over
+        let mut kept: Vec<Buffer> = Vec::new();
+        let taps: &[usize] = if tapped.is_some() { &self.uses.taps } else { &[] };
+        let mut tap = |layers_run: usize, h: &Buffer| -> Result<()> {
+            if taps.contains(&layers_run) {
+                let rows = dev.buffer(read.len(), d)?;
+                dev.gather(h, read, &rows)?;
+                kept.push(rows);
+            }
+            Ok(())
+        };
         let finish = |h: &Buffer| -> Result<Vec<f32>> {
             let picked = dev.buffer(read.len(), d)?;
             dev.gather(h, read, &picked)?;
@@ -602,11 +660,16 @@ impl Model {
             }
         };
         if self.level == Level::Blocks {
-            for block in &self.blocks {
+            for (i, block) in self.blocks.iter().enumerate() {
                 check()?;
                 dev.block_run_rows(block, rows, &h)?;
+                if i % 2 == 1 {
+                    tap(i / 2 + 1, &h)?;
+                }
             }
-            return finish(&h);
+            let logits = finish(&h)?;
+            read_all(&kept, tapped)?;
+            return Ok(logits);
         }
 
         // only attention tells a full chain from a causal one
@@ -636,7 +699,7 @@ impl Model {
             Rows::Branched { state_len, group } => Mask::Branch { state_len, group },
         };
         let mut pool = CodesPool::new(dev, t);
-        for layer in &self.layers {
+        for (i, layer) in self.layers.iter().enumerate() {
             check()?;
             dev.rmsnorm(&h, &layer.mixer_norm, eps, None, &n)?;
             match &layer.mixer {
@@ -684,8 +747,11 @@ impl Model {
             let c = pool.quantize(&ffn_mid, &self.quants[layer.q_ffn_mid], &mut trace)?;
             dev.gemm(c, &self.weights[layer.w_down], &y)?;
             dev.add(&h, &y, &h)?;
+            tap(i + 1, &h)?;
         }
         check()?;
-        finish(&h)
+        let logits = finish(&h)?;
+        read_all(&kept, tapped)?;
+        Ok(logits)
     }
 }

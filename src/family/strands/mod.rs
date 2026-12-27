@@ -95,7 +95,7 @@ impl Settings {
 
 /// The trunk as this family uses it: causal, branched when it may be, read by a pointer head behind a layer norm.
 pub fn uses(branch: bool) -> Use {
-    Use { who: "the strands family (Qwen3.5 trunk with a layer norm and a pointer head)", full_attention: false, branch, read: ReadOut::Pointer { norm: true } }
+    Use { who: "the strands family (Qwen3.5 trunk with a layer norm and a pointer head)", full_attention: false, branch, read: ReadOut::Pointer { norm: true }, taps: Vec::new() }
 }
 
 impl Family for Strands {

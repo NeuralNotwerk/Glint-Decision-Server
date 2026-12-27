@@ -1256,6 +1256,34 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
         two[t - 1] = 2;
         assert!(dev.block_run_rows(&full, Rows::Branched { state_len: t, group: &two }, &hb).is_err(), "two groups");
     }
+
+    // The whole forward with hidden states read between the blocks: the same rows as the blocks leave, and the
+    // same logits as without.
+    if caps.flags & CAP_WHOLE_FORWARD != 0 && f.flags & FEATURE_GRAPH_TAPS != 0 {
+        let bl = blocks(false);
+        let hb = dev.buffer(t, d).unwrap();
+        dev.embed(&table, &ids, &hb).unwrap();
+        let mut after = vec![hb.read(0, t).unwrap()];
+        for b in &bl {
+            dev.block_run_rows(b, Rows::Chain, &hb).unwrap();
+            after.push(hb.read(0, t).unwrap());
+        }
+        let graph = dev.graph(&bl, &table, &norms[3], eps).unwrap();
+        let (slots, tokens, tapped) = ([t as i32 - 1, 7], [3i32, 0, 11], [t as i32 - 1, 0, 40]);
+        let (logits, taps) = dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[0, 2, 3], &tapped).unwrap();
+        let want: Vec<f32> = [0, 2, 3].iter().flat_map(|k| tapped.iter().flat_map(|r| after[*k][*r as usize * d..][..d].to_vec()).collect::<Vec<_>>()).collect();
+        assert_close(&taps, &want, fused_tol, "hidden states read between the blocks");
+        let picked = dev.buffer(2, d).unwrap();
+        dev.gather(&hb, &slots, &picked).unwrap();
+        dev.rmsnorm(&picked, &norms[3], eps, None, &picked).unwrap();
+        assert_close(&logits, &dev.head(&picked, &table, &tokens).unwrap(), fused_tol, "logits beside the taps");
+        let (plain, none) = dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[], &[]).unwrap();
+        assert!(none.is_empty());
+        assert_close(&plain, &logits, fused_tol, "logits without taps");
+        assert!(dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[4], &tapped).is_err(), "a tap past the last block");
+        assert!(dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[2, 1], &tapped).is_err(), "taps out of order");
+        assert!(dev.graph_run_taps(&graph, &ids, &slots, &tokens, &[1], &[t as i32]).is_err(), "a tapped row past the last");
+    }
 }
 
 // ------------------------------------------------- feature level 3 (vision)

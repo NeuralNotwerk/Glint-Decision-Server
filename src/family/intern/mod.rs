@@ -86,7 +86,7 @@ fn settings(src: &Source) -> Result<Settings> {
 
 /// The trunk as this family uses it: causal, one chain whatever the number of questions, read from the vocabulary.
 pub fn uses() -> Use {
-    Use { who: "the intern family (Qwen3.5 trunk read by vocabulary logits)", full_attention: false, branch: false, read: ReadOut::Vocabulary }
+    Use { who: "the intern family (Qwen3.5 trunk read by vocabulary logits)", full_attention: false, branch: false, read: ReadOut::Vocabulary, taps: Vec::new() }
 }
 
 impl Family for Intern {

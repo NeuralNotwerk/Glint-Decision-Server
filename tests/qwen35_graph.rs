@@ -15,7 +15,7 @@
 use glint::backend::{Caps, Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
 use glint::family::qwen35::graph::{Ask, LayerKind, Model, ReadOut, Spec, Use};
-use glint::family::{decider, decider4b, intern, sensenova, strands, Sequence};
+use glint::family::{decider, decider4b, h2o, intern, sensenova, strands, Sequence};
 use glint::model::Level;
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;
@@ -354,5 +354,31 @@ fn strands_pointer_head_behind_a_layer_norm() {
         let st = write_model("strands-refused", &arch, strands::uses(true).read);
         let why = format!("{:#}", Model::load(&device("report=level2"), &st, Spec::from_config(&arch).unwrap(), Some(Level::Graph), strands::uses(true)).err().expect("no such graph"));
         assert!(why.contains("GLINT_FEATURE_GRAPH_POINTER_LAYERNORM"), "{why}");
+    }
+}
+
+#[test]
+fn h2o_full_attention_with_the_hidden_state_between_layers() {
+    let ids = chain(94);
+    let missing = ["glint_add", "GLINT_BLOCK_GDN", "GLINT_BLOCK_GDN"];
+    // the logits and the hidden states, each on a scale of its own
+    for part in [0, 1] {
+        every_level("h2o", Shape::Four, h2o::uses(vec![1, 3, 4]), missing, &|m, _| {
+            let (logits, hidden) = m.forward_tapped(&ids, &[5, 9, 2], None, None).unwrap();
+            assert_eq!((logits.len(), hidden.len()), (3, 3 * 256));
+            assert_eq!(logits, m.forward(&ids, None, &[93], Ask::Head(&[5, 9, 2]), None, None).unwrap(), "the same pass without the hidden states");
+            assert!(m.forward_tapped(&[], &[5], None, None).is_err(), "no row to read");
+            if part == 0 { logits } else { hidden }
+        });
+    }
+    let (dev, arch) = (device(""), arch(Shape::Four));
+    let st = write_model("h2o-refused", &arch, ReadOut::Vocabulary);
+    let load = |dev: &Device, level: Option<Level>, taps: &[usize]| Model::load(dev, &st, Spec::from_config(&arch).unwrap(), level, h2o::uses(taps.to_vec()));
+    for bad in [&[0usize, 1][..], &[2, 2], &[5]] {
+        assert!(load(&dev, None, bad).is_err(), "{bad:?}");
+    }
+    if !another_backend() {
+        let why = format!("{:#}", load(&device("report=level2"), Some(Level::Graph), &[1]).err().expect("no such graph"));
+        assert!(why.contains("GLINT_FEATURE_GRAPH_TAPS"), "{why}");
     }
 }

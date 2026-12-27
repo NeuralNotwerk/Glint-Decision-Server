@@ -1102,7 +1102,7 @@ int glint_get_features(glint_device * dev, glint_features * f) {
                GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) | (1ull << GLINT_BLOCK_GATED_ATTENTION);
     // no whole forward with features: requests with media are driven at the block level
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION | GLINT_FEATURE_GRAPH_POINTER_LAYERNORM;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION | GLINT_FEATURE_GRAPH_POINTER_LAYERNORM | GLINT_FEATURE_GRAPH_TAPS;
     memcpy(f, &mine, mine.struct_size);
     return 0;
 }
@@ -1489,6 +1489,10 @@ int glint_graph_load(glint_device * dev, const char *, glint_graph ** out) {
 void glint_graph_free(glint_device *, glint_graph * g) { delete g; }
 
 int glint_graph_run(glint_device * dev, const glint_graph * g, const glint_forward_request * r, float * out) {
+    return glint_graph_run_taps(dev, g, r, nullptr, out);
+}
+
+int glint_graph_run_taps(glint_device * dev, const glint_graph * g, const glint_forward_request * r, const glint_taps * taps, float * out) {
     if (!dev || !g || !r || !out || !r->ids || !r->slot_rows || !r->token_ids) return fail(dev, "glint_graph_run: NULL argument");
     if (g->pointer) return fail(dev, "glint_graph_run: this graph is read by a pointer head (glint_graph_run_pointer)");
     const uint64_t T = r->n_tokens, d = g->embed->cols;
@@ -1498,20 +1502,45 @@ int glint_graph_run(glint_device * dev, const glint_graph * g, const glint_forwa
         if (r->slot_rows[i] < 0 || (uint64_t) r->slot_rows[i] >= T) return fail(dev, "glint_graph_run: slot row out of range");
     for (uint64_t j = 0; j < r->n_head_tokens; ++j)
         if (r->token_ids[j] < 0 || (uint64_t) r->token_ids[j] >= g->embed->rows) return fail(dev, "glint_graph_run: head token id out of range");
+    const uint64_t n_after = taps ? taps->n_after : 0, n_tap = n_after ? taps->n_rows : 0;
+    if (n_after) {
+        if (!taps->after || !taps->rows || !taps->out) return fail(dev, "glint_graph_run_taps: NULL argument in the taps");
+        if (r->state_len < T) return fail(dev, "glint_graph_run_taps: taps are read from a single chain");
+        for (uint64_t i = 0; i < n_after; ++i)
+            if (taps->after[i] > g->blocks.size() || (i && taps->after[i] <= taps->after[i - 1])) return fail(dev, "glint_graph_run_taps: taps must ascend and lie within the graph");
+        for (uint64_t i = 0; i < n_tap; ++i)
+            if (taps->rows[i] < 0 || (uint64_t) taps->rows[i] >= T) return fail(dev, "glint_graph_run_taps: tapped row out of range");
+    }
     GUARD(dev, {
         if (!T || !r->n_slots || !r->n_head_tokens) return 0;
         scratch  s{ dev, {} };
+        // the tapped rows stay on the device until the answer is read, so a tap does not stall the queue
+        __half * kept = n_tap ? s.get<__half>(n_after * n_tap * d) : nullptr;
+        uint64_t next = 0, ran = 0;
         __half * h = s.get<__half>(T * d), * x = s.get<__half>(r->n_slots * d);
         op_embed(dev, g->embed, r->ids, T, h);
         const glint_run_context ctx{ 0, r->state_len, r->group };
+        auto tap = [&] {  // the rows asked for once `ran` blocks have run
+            if (next == n_after || taps->after[next] != ran) return;
+            if (n_tap) op_gather(dev, h, taps->rows, n_tap, d, kept + next * n_tap * d);
+            ++next;
+        };
         for (const glint_block * b : g->blocks) {
             if (b->width != d) return fail(dev, "glint_graph_run: a block's width does not match the embedding");
+            tap();
             block_run(dev, b, &ctx, h, T, d);
+            ++ran;
         }
+        tap();
         op_gather(dev, h, r->slot_rows, r->n_slots, d, x);
         op_rmsnorm(dev, x, g->final_norm->f, g->eps, nullptr, x, r->n_slots, d);
         prof_report(dev, r->n_slots);
         op_head(dev, x, r->n_slots, d, g->embed, r->token_ids, r->n_head_tokens, out);
+        if (n_tap) {
+            std::vector<uint16_t> v(n_after * n_tap * d);
+            ck(cudaMemcpy(v.data(), kept, v.size() * 2, cudaMemcpyDeviceToHost), "read of the tapped rows");
+            for (size_t i = 0; i < v.size(); ++i) taps->out[i] = h2f(v[i]);
+        }
         return 0;
     })
 }
