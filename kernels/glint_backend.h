@@ -1421,12 +1421,27 @@ int glint_attention_prepare_axes(glint_device* dev, glint_buffer* qkv, const gli
  * and a weight takes float ones, as long as both are float: an integer
  * weight with float codes, or the reverse, is an error.
  *
+ * NVFP4 activations (GLINT_CODES_NVFP4) are the second code type: E2M1 codes
+ * with an E4M3 scale for every 16 neighbouring inputs and a step per row,
+ *   step = max(max_k |x[k]|, 1e-12) / 2688                       (448 * 6)
+ *   S[b] = the E4M3 value nearest to max |x[k in b]| / step / 6, at least 2^-9
+ *   code[k] = the E2M1 value nearest to x[k] / (step * S[b]), ties to the even
+ *             code, magnitudes limited to 6; zero is always the nibble 0
+ * and   glint_gemm: out[t][o] = step[t] * sum_k S[t][k / 16] v(a[t][k]) * W[o][k]
+ * A row of them in glint_codes_read / glint_codes_write is
+ * cols + ceil(cols / 16) bytes: one code a byte (low nibble), then the block
+ * scales. With an nvfp4 weight this is NVIDIA's NVFP4 product, the one a
+ * Blackwell tensor core has in hardware. Which weight formats a backend
+ * multiplies with which activation is what glint_get_float_formats lists: an
+ * entry is a pair, and a pair that is not listed is an error in glint_gemm.
+ *
  * Reported by GLINT_FEATURE_FLOAT_CODES; the two symbols below are looked up
  * together, and a library without them is used as before. */
 
 #define GLINT_FEATURE_FLOAT_CODES (1ull << 11) /* glint_features.flags */
 
-#define GLINT_CODES_E4M3 0x108u /* in place of `bits` for activation codes */
+#define GLINT_CODES_E4M3  0x108u /* in place of `bits` for activation codes */
+#define GLINT_CODES_NVFP4 0x204u /* the same: E2M1 with an E4M3 scale per 16 */
 
 /* Element grids. E4M3 and E5M2 are one byte per code (OCP 8-bit floats;
  * NaN and infinity codes are refused). E2M1 is a nibble (sign, 2 exponent
@@ -1459,9 +1474,9 @@ int glint_weight_upload_float(glint_device* dev, const glint_float_format* forma
 
 typedef struct glint_float_support {
     glint_float_format format;
-    uint32_t activation;   /* the code type it multiplies with: GLINT_CODES_E4M3 */
+    uint32_t activation;   /* the code type it multiplies with: GLINT_CODES_* */
     uint32_t weight_bits;  /* device memory per weight, as held */
-    uint32_t native;       /* 1: the matrix instruction takes E4M3 x E4M3; 0: a wider float */
+    uint32_t native;       /* 1: a matrix instruction takes these codes (or, E4M3 x E4M3, their exact E4M3 form); 0: a wider float */
     float relative_rate;   /* as glint_precision.relative_rate, on the same scale; 0 if not measured */
 } glint_float_support;
 

@@ -26,6 +26,6 @@ for name in only:
                 # that dropped the float weight (RAM): a later float config in the same process is refused below
             else:
                 assert ql.lin is not None, "float weights were dropped: run float configs in their own process"
-                ql.qweight = None; formats.setup(g, "fp8" if a == "e4m3" else 8, a, None if a == "e4m3" else d1q.best_alpha(torch.load(f"{d1q.WORK}/stats/{gname}.pt")["samples"], a)[0])
+                ql.qweight = None; formats.setup(g, "fp8" if formats.is_float(a) else 8, a, None if formats.is_float(a) else d1q.best_alpha(torch.load(f"{d1q.WORK}/stats/{gname}.pt")["samples"], a)[0])
     d1q.answer_all(m, rows, out, log=name)
     print("done", name, flush=True)

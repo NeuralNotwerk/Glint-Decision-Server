@@ -1,8 +1,46 @@
 {
  "model": "Intern-Decision-4B",
  "family": "intern",
+ "releases": [
+  {
+   "name": "Intern-Decision-4B",
+   "repo": "internlm/Intern-Decision-4B",
+   "parameters": 4539265536
+  },
+  {
+   "name": "Intern-Decision-2B",
+   "repo": "internlm/Intern-Decision-2B",
+   "parameters": 2213241664
+  },
+  {
+   "name": "Intern-Decision-0.8B",
+   "repo": "internlm/Intern-Decision-0.8B",
+   "parameters": 852985920
+  }
+ ],
  "doc": "docs/intern.md",
- "why": "its real model is not calibrated yet",
- "builds": {},
- "runs": []
+ "builds": {
+  "w8a8": {
+   "label": "first calibrated file",
+   "fails": true,
+   "source": "docs/multimodal.md"
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0088,
+   "p99": 0.035,
+   "max": 0.077,
+   "changed": 3,
+   "note": "2.6% of decisions changed against a limit of 1.5%; over it on text too",
+   "source": "docs/multimodal.md"
+  }
+ ],
+ "evaluation": "23 requests with pictures, 117 answers",
+ "reference": "the release in float32"
 }

@@ -11,9 +11,11 @@ outside 8.x: the integer 4-bit tensor-core form is documented as removed from 9.
 | `gck_gemm.cuh` | s8 x s8 (`mma.sync m16n8k32`) and s4 x s4 (`m16n8k64`) products: one kernel over bytes, whole-K int32 sums, scale and fp16 conversion at the store |
 | `gck_attn.cuh` | attention fused on tensor cores: fp16 operands, fp32 scores, online softmax, values product; set, window and branch masks; heads 32 to 256 wide |
 | `gck_gdn.cuh` | gated delta net: state in registers (four lanes a column), convolution, unit vectors, gated norm |
+| `gck_nvfp4.cuh` | NVFP4 x NVFP4: the block-scaled `mma.sync` of sm_120 and sm_121 (never run), or decoded to fp16; its quantizer |
 | `gck_ops.cuh` | quantizer (sign flip, Hadamard-128 inside a warp, rms, round half even, clamp), RMSNorm, SwiGLU, gated conv, RoPE, softmax for the cuBLAS path, heads |
 | `glint_cuda.cu` | the C ABI: uploads, request memory, stages, blocks, graphs |
 | `tests/test_gemm.cu` | the product kernel alone: random shapes, a d1q file's golden vectors, any file's weights on random codes, rates beside cuBLAS fp16 |
+| `tests/test_nvfp4.cu` | both NVFP4 paths against float64, the quantizer against the host's, rates; needs no model |
 | `tests/bench_ops.cu` | through the ABI: attention and gated-delta-net times; 256-wide attention against the cuBLAS path; gated delta net against double arithmetic |
 
 ## Design (for this hardware only)
@@ -55,7 +57,7 @@ Everything builds and runs in a CUDA toolkit container (`nvidia/cuda:13.2.0-deve
 
 Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `tables=host`, `w4a4=0` (do not list
 the 4 x 4 pair), `tile=auto|big|mid|small`, `group=<n>`, `attn=fused|blas`, `attn_mb=<n>`,
-`ffn_rows=<n>`, `gdn_rows=<n>`, `pool_mb=<n>`, `profile=1` (time by stage on stderr per request).
+`nvfp4=auto|decode` (`decode`: not the native NVFP4 instruction even where there is one), `ffn_rows=<n>`, `gdn_rows=<n>`, `pool_mb=<n>`, `profile=1` (time by stage on stderr per request).
 
 ## Measured (RTX 4090 at a 150 W power cap, 2026-12-26)
 
@@ -216,8 +218,23 @@ products. No file of the real model exists yet, so its accuracy and speed here a
 
 `GLINT_FEATURE_FLOAT_CODES`, on compute capability 8.9 and later only (`has_e4m3`). `mma.sync.aligned.m16n8k32` with
 `f32.e4m3.e4m3.f32` in the int8 kernel's tiling (`gck_gemm.cuh`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly
-(`../glint_float8.h`); mxfp8 as far as a row's blocks fit E4M3 together. nvfp4 is refused: an E2M1 value times an E4M3 scale has more
-digits than an E4M3 code. ptxas refuses E2M1 operands below Blackwell, and E4M3 against float16.
+(`../glint_float8.h`); mxfp8 as far as a row's blocks fit E4M3 together. NVFP4 weights against E4M3 codes are not offered: an E2M1 value times an E4M3
+scale has more digits than an E4M3 code, and no NVIDIA card multiplies that pair as it is. ptxas refuses E2M1 operands below Blackwell, and E4M3 against float16.
+
+## NVFP4 on both sides: never run on a card
+
+`GLINT_CODES_NVFP4` with an nvfp4 weight, `gck_nvfp4.cuh`. Rows stay packed: two codes a byte, then a scale byte per 16 codes.
+The tiling is the 4-bit integer kernel's, with one more 16-byte copy a row for the scales.
+
+- **Native**, on sm_120a and sm_121a only: `mma.sync.aligned.kind::mxf4nvf4.block_scale.scale_vec::4X.m16n8k64`.
+  **Written from the documentation, compiles with toolkit 13.2, NEVER RUN: needs a Blackwell tester**
+  (`docs/testing-nvfp4-blackwell.md`). What was checked without a card: the instruction is in the sm_120a and sm_121a code of the library, and
+  a model of the documented register layout gives every operand its intended place.
+- **Decoded**, everywhere else from sm_80: a code times its scale is a fp16 number exactly, multiplied with `m16n8k16`. Compiled; runs
+  on the RTX 4090 in the next card session. Expect well below the int8 rate: it is the fp16 instruction plus the decoding.
+
+`GDS_ARCH=blackwell kernels/cuda/build.sh lib` builds for sm_100, sm_120a and sm_121a; `GDS_ARCH="sm_89 blackwell"` for those and the
+RTX 40. The default stays sm_89. Data-centre Blackwell (sm_100) has the product in `tcgen05.mma` only, which is not written: it decodes.
 
 ## Pictures and video (ABI feature level 3)
 
