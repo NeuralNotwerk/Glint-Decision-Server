@@ -16,9 +16,9 @@
 //   neon          vmull_s8 into int16, vpadalq_s16 into int32
 //   neon-dotprod  sdot (ARMv8.2 dot product)
 //
-// Status. Run by the authors: scalar, avx2 (Zen 2). Compiled but never run
-// on hardware that has them: avx512bw, avx-vnni, avx512-vnni; compiled for
-// AArch64 but never run: neon, neon-dotprod. A kernel is therefore checked
+// Status. Run by the authors: scalar, avx2 (Zen 2), neon, neon-dotprod
+// (Apple M4). Compiled but never run on hardware that has them: avx512bw,
+// avx-vnni, avx512-vnni. A kernel is therefore checked
 // against the scalar one when the device is opened (`self_check`), on the
 // machine that will use it, and is not used if it disagrees.
 
@@ -49,7 +49,7 @@ inline int32_t dot_scalar(const int8_t* a, const int8_t* b, uint64_t n) {
     return s;
 }
 
-#if defined(__GNUC__)
+#if defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("no-tree-vectorize")))
 #endif
 inline void dot4_scalar(const int8_t* a, uint64_t stride, const int8_t* w, uint64_t n, int32_t out[4]) {
@@ -209,8 +209,8 @@ inline std::vector<Kernel> kernels() {
 #elif defined(__APPLE__)
     dotprod = true; // every Apple arm64 core has it
 #endif
-    k.push_back({"neon-dotprod", dot4_neon_dotprod, dotprod, false});
-    k.push_back({"neon", dot4_neon, true, false});
+    k.push_back({"neon-dotprod", dot4_neon_dotprod, dotprod, true});
+    k.push_back({"neon", dot4_neon, true, true});
 #endif
     k.push_back({"scalar", dot4_scalar, true, true});
     return k;

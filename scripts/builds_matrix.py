@@ -33,8 +33,10 @@ FLOATS = ("fp8", "mxfp8", "mxfp4", "mxfp4-fp8", "nvfp4")
 
 def hardware(row, col):
     """What stands in the way of a build that exists nowhere or was not run here: (short state, never runs)."""
-    if col == "metal":
-        return "not built, not tested", True
+    if col == "metal" and row in FLOATS:
+        return "not supported: the Metal backend has no small-float products", True
+    if col == "metal" and row in ("w8a4-mix", "w4a4"):
+        return "not supported: the Metal backend has no product for 4-bit activations", True
     if row == "nvfp4" and col in ("hip", "cuda", "vulkan-amd", "vulkan-nvidia"):
         native = "its native form needs a Blackwell card, none here" if col in ("cuda", "vulkan-nvidia") else "no AMD card here has a native form"
         return f"not supported: its block scales do not fit the 8-bit float path ({native})", True
@@ -66,7 +68,7 @@ def cell(d, row, col):
         return "not built (kernel written, never run on a card)" if row in FLOATS and col != "cpu" else "not built"
     if build.get("fails"):
         return "not run: the build itself fails accuracy"
-    return "built, not run here"
+    return "built; no real model has run on Metal yet" if col == "metal" else "built, not run here"
 
 
 def build_cell(d, row):
@@ -105,7 +107,7 @@ def summary(models):
             text = ", ".join(dict.fromkeys(clean))
             if other:
                 text += (", " if text else "") + ", ".join(f"({b})" for b in dict.fromkeys(other))
-            cells.append(text or ("not built, not tested" if c == "metal" else "-"))
+            cells.append(text or ("no real model run yet" if c == "metal" else "-"))
         out.append(f"| {d['model']} | " + " | ".join(cells) + " |")
     return "\n".join(out) + "\n"
 

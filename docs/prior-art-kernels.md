@@ -270,7 +270,7 @@ lines).
 |---|---|---|
 | Metal tensor operations (Metal Performance Primitives `matmul2d`) "natively support quantized data types"; "support for 4- and 8-bit integer types in an update to macOS and iOS 26"; macOS/iOS 27 add 4- and 8-bit float and 2-bit integer types and block-wise scale planes. | Apple, WWDC26 session 330 "Optimize custom machine learning operations with Metal tensors", https://developer.apple.com/videos/play/wwdc2026/330/ | Confirmed as stated by Apple |
 | Hardware acceleration: "takes full advantage of the neural accelerator in the M5 chip family", a block "located directly in each shader core". | Same session | Vendor claim |
-| Whether an integer `matmul2d` accumulates exactly in int32, whether its result can be read as integers, and its rate against fp16. | Not stated; the session's only destination type is `float` | **Unconfirmed** |
+| Whether an integer `matmul2d` accumulates exactly in int32, whether its result can be read as integers, and its rate against fp16. | Not stated in the session. Measured since on an M4 (`kernels/probe/metal`): int8 x int8 and int8 x int4 into int32, every sum exact, at 1.5 to 1.6 x10^12 products a second against 1.8 for float16 | Confirmed on an M4 |
 | On M4 Max, fp8 `matmul2d` is emulated (0.94x fp16) and runs on the shader cores with no matrix datapath. Says nothing about integer types. | Third-party, https://arxiv.org/abs/2606.12765 | Third-party measurement |
 | No engine surveyed uses an integer path on Metal (llama.cpp and ds4 both dequantize to half). | Sections 2, 6 | Confirmed |
 
