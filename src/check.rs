@@ -28,6 +28,15 @@ use std::time::Instant;
 pub const QUANT_MAX_CODE_DIFF: i32 = 1;
 pub const QUANT_MAX_MISMATCH: f64 = 0.02;
 pub const QUANT_STEP_REL: f64 = 2e-3;
+/// A float build's GEMM output against the golden one: |difference| at most this times (|y| + rms of the row's outputs).
+/// The golden is a float64 sum; a backend sums in float32 and may write float16. Measured on the CPU reference: under 3e-7.
+pub fn float_gemm_tolerance(float_bits: u32) -> f64 {
+    if float_bits >= 32 {
+        1e-5
+    } else {
+        2e-3
+    }
+}
 /// How far a backend's answers may sit from a reference run of the same
 /// model file over a sample of requests.
 ///
@@ -84,6 +93,8 @@ impl Tolerance {
 pub struct GoldenReport {
     pub gemms: usize,
     pub gemm_mismatches: usize,
+    /// A float build: the largest output difference, relative as `float_gemm_tolerance` has it.
+    pub float_worst: Option<f64>,
     pub quant_max_diff: i32,
     pub quant_worst_fraction: f64,
     pub quant_step_rel: f64,
@@ -226,43 +237,92 @@ pub fn sample(rows: &[(String, String, &Value)], n: usize) -> Vec<usize> {
     picked
 }
 
+/// A golden GEMM input's codes as bytes (integers are stored I8, E4M3 codes U8) and where each sits on its grid, so that
+/// a difference counts steps.
+fn golden_codes<'a>(g: &'a SafeTensors, name: &str, float: bool) -> Result<&'a [i8]> {
+    let name = format!("{name}.codes");
+    if !float {
+        return g.i8(&name);
+    }
+    let (b, _) = g.bytes(&name, "U8")?;
+    // SAFETY: u8 and i8 have the same size and alignment, and every bit pattern is valid in both.
+    Ok(unsafe { std::slice::from_raw_parts(b.as_ptr().cast(), b.len()) })
+}
+
+fn ordinal(code: i8, float: bool) -> i32 {
+    match float {
+        false => code as i32,
+        true if code < 0 => -(code as i32 & 0x7f),
+        true => code as i32,
+    }
+}
+
 pub fn golden(engine: &Engine, path: &Path) -> Result<GoldenReport> {
     let g = SafeTensors::open(path)?;
     let model = engine.model.lock().unwrap_or_else(|p| p.into_inner());
     let dev = model.device().clone();
-    let stages = dev.caps()?.flags & crate::backend::CAP_STAGES != 0;
+    let caps = dev.caps()?;
+    let stages = caps.flags & crate::backend::CAP_STAGES != 0;
     let names = model.linear_names();
-    let mut report = GoldenReport { gemms: 0, gemm_mismatches: 0, quant_max_diff: 0, quant_worst_fraction: 0.0, quant_step_rel: 0.0, answer_diff: None, passed: true };
+    let mut report = GoldenReport { gemms: 0, gemm_mismatches: 0, float_worst: None, quant_max_diff: 0, quant_worst_fraction: 0.0, quant_step_rel: 0.0, answer_diff: None, passed: true };
 
     // (a) integer sums from the golden codes; (b) codes from the golden input
     let mut done: HashSet<usize> = HashSet::new();
     for name in &names {
         let (weight, lin, quant) = model.linear(name).expect("listed linear");
-        if !g.has(&format!("{name}.acc")) {
+        let float = quant.bits == crate::backend::CODES_E4M3;
+        if !g.has(&format!("{name}.{}", if float { "y" } else { "acc" })) {
             bail!("golden file has no vectors for {name}");
         }
-        let codes = g.i8(&format!("{name}.codes"))?;
+        let codes = golden_codes(&g, name, float)?;
         let step = g.f32(&format!("{name}.step"))?;
         let rows = step.len();
         let cols = codes.len() / rows;
         let buf = dev.codes(rows, cols, quant.bits)?;
         buf.write(codes, &step)?;
         // the linears stacked into one weight share their input: one GEMM answers all of them
-        let acc = dev.gemm_i32(&buf, weight)?;
-        let want = g.i32(&format!("{name}.acc"))?;
-        if want.len() != rows * lin.rows {
-            bail!("{name}.acc: {} sums for {rows} x {}", want.len(), lin.rows);
-        }
-        let mut bad = 0usize;
-        for r in 0..rows {
-            let got = &acc[r * weight.rows + lin.row0..r * weight.rows + lin.row0 + lin.rows];
-            bad += got.iter().zip(&want[r * lin.rows..(r + 1) * lin.rows]).filter(|(a, b)| a != b).count();
-        }
         report.gemms += 1;
-        if bad > 0 {
-            report.gemm_mismatches += 1;
-            report.passed = false;
-            eprintln!("  FAIL {name}: {bad} of {} integer sums differ", want.len());
+        if float {
+            if !stages {
+                bail!("a float build's golden check reads GEMM outputs: it needs a backend with stages");
+            }
+            let out = dev.buffer(rows, weight.rows)?;
+            dev.gemm(&buf, weight, &out)?;
+            let (got, want) = (out.read(0, rows)?, g.f32(&format!("{name}.y"))?);
+            if want.len() != rows * lin.rows {
+                bail!("{name}.y: {} outputs for {rows} x {}", want.len(), lin.rows);
+            }
+            let (tolerance, mut worst) = (float_gemm_tolerance(caps.float_bits), 0.0f64);
+            for r in 0..rows {
+                let (got, want) = (&got[r * weight.rows + lin.row0..][..lin.rows], &want[r * lin.rows..(r + 1) * lin.rows]);
+                let rms = (want.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / lin.rows as f64).sqrt().max(1e-30);
+                for (a, b) in got.iter().zip(want) {
+                    let d = (*a as f64 - *b as f64).abs() / (rms + b.abs() as f64);
+                    worst = if d.is_nan() { f64::INFINITY } else { worst.max(d) };
+                }
+            }
+            report.float_worst = Some(report.float_worst.unwrap_or(0.0).max(worst));
+            if worst > tolerance {
+                report.gemm_mismatches += 1;
+                report.passed = false;
+                eprintln!("  FAIL {name}: outputs differ by up to {worst:.2e} of their size (held to {tolerance:.0e})");
+            }
+        } else {
+            let acc = dev.gemm_i32(&buf, weight)?;
+            let want = g.i32(&format!("{name}.acc"))?;
+            if want.len() != rows * lin.rows {
+                bail!("{name}.acc: {} sums for {rows} x {}", want.len(), lin.rows);
+            }
+            let mut bad = 0usize;
+            for r in 0..rows {
+                let got = &acc[r * weight.rows + lin.row0..r * weight.rows + lin.row0 + lin.rows];
+                bad += got.iter().zip(&want[r * lin.rows..(r + 1) * lin.rows]).filter(|(a, b)| a != b).count();
+            }
+            if bad > 0 {
+                report.gemm_mismatches += 1;
+                report.passed = false;
+                eprintln!("  FAIL {name}: {bad} of {} integer sums differ", want.len());
+            }
         }
         if done.insert(lin.quant) && stages {
             let x = g.f16_as_f32(&format!("{name}.x"))?;
@@ -274,7 +334,7 @@ pub fn golden(engine: &Engine, path: &Path) -> Result<GoldenReport> {
             let mut diff = 0usize;
             let mut worst = 0i32;
             for (a, b) in got.iter().zip(codes) {
-                let d = (*a as i32 - *b as i32).abs();
+                let d = (ordinal(*a, float) - ordinal(*b, float)).abs();
                 if d != 0 {
                     diff += 1;
                     worst = worst.max(d);
@@ -292,11 +352,15 @@ pub fn golden(engine: &Engine, path: &Path) -> Result<GoldenReport> {
         }
     }
     drop(model);
-    println!(
-        "golden (a) integer sums: {} of {} GEMMs bit-exact",
-        report.gemms - report.gemm_mismatches,
-        report.gemms
-    );
+    match report.float_worst {
+        None => println!("golden (a) integer sums: {} of {} GEMMs bit-exact", report.gemms - report.gemm_mismatches, report.gemms),
+        Some(w) => println!(
+            "golden (a) {} of {} GEMMs right: integer sums bit-exact, float outputs within {w:.1e} of their size (held to {:.0e})",
+            report.gemms - report.gemm_mismatches,
+            report.gemms,
+            float_gemm_tolerance(caps.float_bits)
+        ),
+    }
     println!(
         "golden (b) quantizer from the half-precision input: at most {:.3}% of a GEMM input's codes differ, largest difference {} step, steps within {:.1e} (held to {}%, {} step, {:.0e})",
         report.quant_worst_fraction * 100.0,
@@ -329,7 +393,7 @@ pub fn golden(engine: &Engine, path: &Path) -> Result<GoldenReport> {
     let traced = engine.model.lock().unwrap_or_else(|p| p.into_inner()).level() == Level::Stages;
     let mut trace = |group: &str, codes: &crate::backend::Codes| -> Result<()> {
         if let Some(lin) = by_group.get(group) {
-            let want = g.i8(&format!("{lin}.codes"))?;
+            let want = golden_codes(&g, lin, engine.manifest.groups.get(group).is_some_and(|g| g.act_kind.is_some()))?;
             let (got, _) = codes.read()?;
             if got.len() == want.len() {
                 let diff = got.iter().zip(want).filter(|(a, b)| a != b).count();

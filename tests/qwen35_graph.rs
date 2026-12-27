@@ -14,6 +14,8 @@
 //! By default the CPU reference backend is built and used. For another:
 //!   GLINT_TEST_BACKEND=/path/to/libglint_x.so [GLINT_TEST_BACKEND_OPT="k=v"] cargo test --release --test qwen35_graph
 
+mod common;
+
 use glint::backend::{Caps, Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
 use glint::family::qwen35::graph::{Ask, LayerKind, Model, Placed, ReadOut, Run, Spec, Use};
@@ -149,11 +151,15 @@ fn write_model(name: &str, arch: &Value, read: ReadOut) -> SafeTensors {
     let mut out = (header.len() as u64).to_le_bytes().to_vec();
     out.extend(header);
     out.extend(c.data);
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("tiny-{name}.d1q.safetensors"));
+    let path = model_path(name);
     std::fs::write(&path, out).unwrap();
     SafeTensors::open(&path).unwrap()
+}
+
+fn model_path(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.join(format!("tiny-{name}.d1q.safetensors"))
 }
 
 /// The trunks of the releases, in miniature.
@@ -207,9 +213,16 @@ fn same(caps: &Caps, got: &[f32], want: &[f32], what: &str) {
 /// `run` on the model at every level of the backend, each against the first; then on a backend without branches, and the
 /// refusal of a backend of feature level 1, which has to say every one of `missing` for the level.
 fn every_level(name: &str, shape: Shape, uses: Use, missing: [&str; 3], run: &dyn Fn(&Model, &Caps) -> Vec<f32>) {
+    let file = format!("{name}-{shape:?}");
+    write_model(&file, &arch(shape), uses.read);
+    for (build, st) in common::builds(&device(""), &model_path(&file)) {
+        every_level_of(&format!("{name} ({build})"), &st, shape, uses.clone(), missing, run);
+    }
+}
+
+fn every_level_of(name: &str, st: &SafeTensors, shape: Shape, uses: Use, missing: [&str; 3], run: &dyn Fn(&Model, &Caps) -> Vec<f32>) {
     let arch = arch(shape);
-    let st = write_model(&format!("{name}-{shape:?}"), &arch, uses.read);
-    let load = |dev: &Device, level: Option<Level>| Model::load(dev, &st, Spec::from_config(&arch).unwrap(), level, uses.clone());
+    let load = |dev: &Device, level: Option<Level>| Model::load(dev, st, Spec::from_config(&arch).unwrap(), level, uses.clone());
     let dev = device("");
     let caps = dev.caps().unwrap();
     let mut first: Option<Vec<f32>> = None;
@@ -429,20 +442,20 @@ fn h2o_full_attention_with_the_hidden_state_between_layers() {
     }
 }
 
-/// Two pictures in the state, of 2 x 3 and 3 x 1 tokens. `run` answers with what it is given placed.
+/// Two pictures in the state, of 2 x 15 and 3 x 1 tokens. `run` answers with what it is given placed.
 fn pictures_are_read(m: &Model, run: &dyn Fn(Option<&Placed>) -> Vec<f32>) -> Vec<f32> {
     let features = |shift: usize| {
-        let b = m.dev.buffer(9, m.spec.hidden).unwrap();
-        b.write(&(0..9 * m.spec.hidden).map(|i| (((i + shift) * 37 % 101) as f32 - 50.0) / 60.0).collect::<Vec<_>>()).unwrap();
+        let b = m.dev.buffer(33, m.spec.hidden).unwrap();
+        b.write(&(0..33 * m.spec.hidden).map(|i| (((i + shift) * 37 % 101) as f32 - 50.0) / 60.0).collect::<Vec<_>>()).unwrap();
         b
     };
     let (one, other) = (features(0), features(5));
     let at = |height, width| vec![Run { at: 4, height, width }, Run { at: 40, height: 3, width: 1 }];
-    let got = run(Some(&Placed { features: &one, runs: at(2, 3) }));
+    let got = run(Some(&Placed { features: &one, runs: at(2, 15) }));
     let moved = |v: Vec<f32>, what: &str| assert!(v.iter().zip(&got).any(|(a, b)| (a - b).abs() > 1e-3), "{what}");
     moved(run(None), "a picture is read");
-    moved(run(Some(&Placed { features: &other, runs: at(2, 3) })), "another picture reads otherwise");
-    moved(run(Some(&Placed { features: &one, runs: at(3, 2) })), "a token's row and column are read");
+    moved(run(Some(&Placed { features: &other, runs: at(2, 15) })), "another picture reads otherwise");
+    moved(run(Some(&Placed { features: &one, runs: at(15, 2) })), "a token's row and column are read");
     got
 }
 

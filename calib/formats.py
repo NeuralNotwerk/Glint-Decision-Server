@@ -1,0 +1,222 @@
+"""Number formats of a build, and the steps every family's build / evalq / pack / golden scripts share for them.
+
+A configuration names, per GEMM input, [weights, activations]. Integers: [8, 8], [4, 8], [4, 4]. Floats: a format of
+KINDS with E4M3 activations, ["fp8", "e4m3"], ["mxfp4", "e4m3"]. A format is an element grid and a scale layout:
+
+    W[o, k] = scale[o] * S[o, k // block] * v(code[o, k])         S: E8M0 (a power of two) or E4M3; absent = 1
+
+in the model's own basis (integers live in the rotated one). An input row is E4M3 too, with one step per row:
+
+    step = max(max|x|, 1e-12) / 448;  a = nearest E4M3 of x / step, ties to the even byte;  y = step * sum_k v(a[k]) W[o, k]
+
+The row's largest value is sent to the grid's largest: a float grid has the same relative error in every octave, so a step
+has nothing else to choose. The weights are GPTQ-solved, codes and scales: the row scale and every block's scale by the
+Hessian-weighted error, a block's when the loop reaches it, from the weights as error feedback has left them.
+Nothing is rounded: a "nearest value" step happens only inside that loop."""
+import os, collections, torch, d1q
+
+Kind = collections.namedtuple("Kind", "element bits block block_scale span")
+# span: how far apart, in octaves, the block scales of one row may sit. Within 14 a row of E2M1 blocks widens exactly to
+# E4M3 bytes with one scale, which is what an FP8 matrix unit runs; 22 is as much for E4M3 blocks widened to fp16.
+KINDS = {"fp8": Kind("e4m3", 8, 0, None, 0), "fp8e5m2": Kind("e5m2", 8, 0, None, 0), "fp4": Kind("e2m1", 4, 0, None, 0),
+         "mxfp8": Kind("e4m3", 8, 32, "e8m0", 22), "mxfp4": Kind("e2m1", 4, 32, "e8m0", 14), "nvfp4": Kind("e2m1", 4, 16, "e4m3", 0)}
+ACT = "e4m3"
+
+
+def _grid(ebits, mbits, top):
+    """The non-negative values of a float grid in code order; `top`: how many codes are numbers."""
+    bias = 2 ** (ebits - 1) - 1
+    return torch.tensor([(m / 2 ** mbits * 2.0 ** (1 - bias)) if e == 0 else (1 + m / 2 ** mbits) * 2.0 ** (e - bias)
+                         for e in range(2 ** ebits) for m in range(2 ** mbits)][:top], dtype=torch.float64)
+GRID = {"e4m3": _grid(4, 3, 127), "e5m2": _grid(5, 2, 124), "e2m1": _grid(2, 1, 8)}      # up to 448, 57344, 6
+SIGN = {"e4m3": 128, "e5m2": 128, "e2m1": 8}
+MID = {k: (g[1:] + g[:-1]) / 2 for k, g in GRID.items()}
+_VALUE = {}
+for _k, _g in GRID.items():
+    _t = torch.full((2 * SIGN[_k],), float("nan"), dtype=torch.float64); _t[:len(_g)] = _g; _t[SIGN[_k]:SIGN[_k] + len(_g)] = -_g; _VALUE[_k] = _t
+
+
+def nearest(x, element):
+    """(value, code) of the grid value nearest to x, ties to the even code, clamped to the grid; zero is code 0."""
+    g, m, a = GRID[element].to(x.dtype), MID[element].to(x.dtype), x.abs().contiguous()
+    lo = torch.bucketize(a, m); hi = torch.bucketize(a, m, right=True); i = torch.where(lo % 2 == 0, lo, hi)     # they differ on a tie only
+    neg = (x < 0) & (i > 0); return torch.where(neg, -g[i], g[i]), (i + neg * SIGN[element]).to(torch.uint8)
+
+def decode(codes, element): return _VALUE[element][codes.long()]
+
+def arg(s):
+    """A build script's WBITS / ABITS argument: a number of bits, or a name (fp8, mxfp4 ...; e4m3)."""
+    if s.isdigit(): return int(s)
+    assert s in KINDS or s == ACT, f"{s}: a number of bits, one of {', '.join(KINDS)}, or {ACT} (activations)"
+    return s
+
+def is_float(w): return isinstance(w, str)
+
+
+# --- statistics and solve -------------------------------------------------------------------------------------------
+def unrotate(H, s):
+    """Statistics are kept for x' = H128 (s * x); the Hessian of x itself is R H' R^T with R = diag(s) H128."""
+    d, n = H.shape[0], d1q.BLOCK; B = d1q.H128.double()
+    M = (H.reshape(d, d // n, n) @ B).reshape(d, d); M = (M.T.reshape(d, d // n, n) @ B).reshape(d, d).T
+    return M * s.double()[:, None] * s.double()[None, :]
+
+def prepare(st, s, a, best_alpha):
+    """(Hessian + the input's own quantization noise, alpha or None, the noise relative to the signal) of a GEMM input
+    from its kept statistics. Integer codes have one step a row, so their noise is the same on every channel; a float
+    code's is in proportion to the channel's own power."""
+    H = st["H"].double()
+    if a == ACT:
+        x = d1q.rotate(st["samples"].float(), torch.ones(len(s))) * s
+        codes, step = quant_rows(x); rel = ((decode(codes, ACT) * step - x) ** 2).sum().item() / (x.double() ** 2).sum().item()
+        H = unrotate(H, s); H.diagonal().mul_(1 + rel); return H, None, rel
+    alpha, rel = best_alpha(st["samples"], a)
+    H.diagonal().add_(rel * torch.diag(H).mean()); return H, alpha, rel           # in place: a copy is 1.6 GB at width 14,336
+
+def solve(W, s, Hn, w, gptq):
+    """The calibrated matrix as build.py caches it. W: the release's weight, in its own basis; gptq: the family's
+    integer solver."""
+    if is_float(w):
+        codes, scale, S, e0, e1 = gptq_float(W, Hn, w); return {"codes": codes, "scale": scale, "kind": w, "err_start": e0, "err_gptq": e1, **({} if S is None else {"block_scale": S})}
+    codes, scale, e0, e1 = gptq(d1q.rotate_weight(W, s), Hn, w, 0.01); return {"codes": codes, "scale": scale, "err_start": e0, "err_gptq": e1}
+
+def _blocks(W, h, row, k, lo, hi):
+    """The best scale of one block per row. W [rows, block], h [block]: the loss weight of a column; row [rows]: the row
+    scale; lo, hi [rows]: the exponents allowed (E8M0). Returns (S values, error)."""
+    top = W.abs().amax(1) / (row * GRID[k.element][-1]); best = S = None
+    if k.block_scale == "e8m0":
+        e = torch.ceil(torch.log2(top.clamp_min(1e-300)) - 1e-9); cands = [torch.exp2(torch.minimum(torch.maximum(e - i, lo), hi)) for i in range(3 if k.bits == 4 else 2)]
+    else:
+        cands = [nearest(top * f, k.block_scale)[0].clamp_min(2.0 ** -9) for f in (1.08, 1.0, 0.92, 0.85, 0.78, 0.71, 0.64, 0.57, 0.5)]
+    for c in cands:
+        q = (c * row)[:, None]; e = ((nearest(W / q, k.element)[0] * q - W) ** 2 * h).sum(1)
+        if best is None: best, S = e, c
+        else: S = torch.where(e < best, c, S); best = torch.minimum(e, best)
+    return S, best
+
+def gptq_float(W, H, kind, damp=0.01, step=128, sample=256):
+    """GPTQ of W [out, in] against the Hessian H [in, in] of its input onto a format of KINDS. Returns (codes uint8
+    [out, in], scale float32 [out], block scale bytes [out, blocks] or None, relative output error of the nearest values
+    under the starting scales (a figure only, never kept), the same after the solve)."""
+    k = KINDS[kind]; W = W.double().clone(); H = H.double().clone(); m, n = W.shape; mxv = GRID[k.element][-1].item()
+    dead = torch.diag(H) == 0; H[dead, dead] = 1; W[:, dead] = 0
+    H += torch.eye(n, dtype=torch.float64) * damp * torch.diag(H).mean()
+    U = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(H)), upper=True); U32 = U.float()
+    loss = 1 / torch.diag(U) ** 2                       # what an error in a column costs once the later columns have made up for it
+    mx = W.abs().amax(1).clamp_min(1e-12); B = k.block; nb = -(-n // B) if B else 0; none = torch.zeros(m, dtype=torch.float64)
+    P = torch.nn.functional.pad(W, (0, nb * B - n)) if B else W; Lp = torch.nn.functional.pad(loss, (0, P.shape[1] - n)); best = scale = K = None
+    if not B:                                           # a wide grid: where the row's top sits in its octave. A narrow one: how much to clip
+        tries = [mx / mxv * f for f in ([1.0 - 0.05 * i for i in range(13)] if k.bits == 4 else [2.0 ** (i / 16) for i in range(16)])]
+    elif k.block_scale == "e8m0": tries = [mx / mxv * 2.0 ** (-i / 8) for i in range(8)]
+    else: tries = [mx / mxv / 208 * 2.0 ** (-i / 32) for i in range(4)]                                              # room above for error feedback
+    for sc in tries:
+        sc = sc.float().double()
+        if not B: e = ((nearest(W / sc[:, None], k.element)[0] * sc[:, None] - W) ** 2 * loss).sum(1); top = none
+        else:
+            e = none.clone(); top = none - 1e9
+            for b in range(nb):
+                S, eb = _blocks(P[:, b * B:(b + 1) * B], Lp[b * B:(b + 1) * B], sc, k, none - 60, none + 60); e += eb; top = torch.maximum(top, torch.log2(S))
+        if best is None: best, scale, K = e, sc, top
+        else: hit = e < best; best = torch.minimum(e, best); scale = torch.where(hit, sc, scale); K = torch.where(hit, top, K)
+    if k.block_scale == "e8m0": scale = scale * torch.exp2(K); assert torch.equal(scale.float().double(), scale)       # the row's largest block scale is 1
+    rows = torch.randperm(m, generator=torch.Generator().manual_seed(0))[:sample]; W0 = W[rows]; base = max(((W0 @ H) * W0).sum().item(), 1e-300)
+    def rel(A): D = A - W0; return ((D @ H) * D).sum().item() / base
+    lo, hi = none + 1 - k.span, none + 1; S = torch.ones(m, max(nb, 1), dtype=torch.float64); codes = torch.zeros(m, n, dtype=torch.uint8)
+    if B: S0 = torch.stack([_blocks(P[rows, b * B:(b + 1) * B], Lp[b * B:(b + 1) * B], scale[rows], k, lo[rows], hi[rows])[0] for b in range(nb)], 1).repeat_interleave(B, 1)[:, :n]
+    else: S0 = 1.0
+    q0 = S0 * scale[rows][:, None]; start = rel(nearest(W0 / q0, k.element)[0] * q0); Wc = W.float()
+    for i1 in range(0, n, step):
+        i2 = min(i1 + step, n); Wb = Wc[:, i1:i2].double(); Eb = torch.zeros_like(Wb); Ub = U[i1:i2, i1:i2]
+        for j in range(i2 - i1):
+            if B and j % B == 0: S[:, (i1 + j) // B] = _blocks(Wb[:, j:j + B], loss[i1 + j:min(i1 + j + B, i2)], scale, k, lo, hi)[0]
+            q = scale * S[:, (i1 + j) // B] if B else scale; v, codes[:, i1 + j] = nearest(Wb[:, j] / q, k.element)
+            err = (Wb[:, j] - v * q) / Ub[j, j]; Wb[:, j:] -= err[:, None] * Ub[j, j:][None, :]; Eb[:, j] = err
+        if i2 < n: Wc[:, i2:] -= Eb.float() @ U32[i1:i2, i2:]
+    SB = None if not B else (torch.log2(S) + 127).to(torch.uint8) if k.block_scale == "e8m0" else nearest(S, k.block_scale)[1]
+    c = {"codes": codes[rows], "scale": scale[rows].float(), "kind": kind, **({} if SB is None else {"block_scale": SB[rows]})}
+    return codes, scale.float(), SB, start, rel(weight(c, torch.float64))
+
+
+# --- simulation -----------------------------------------------------------------------------------------------------
+def weight(c, dtype=torch.float32):
+    """The matrix a solved entry stands for: integers in the rotated basis, floats in the model's own."""
+    if "kind" not in c: return c["codes"].to(dtype) * c["scale"].to(dtype)[:, None]
+    k = KINDS[c["kind"]]; W = decode(c["codes"], k.element) * c["scale"].double()[:, None]
+    if k.block:
+        S = c["block_scale"]; S = torch.exp2(S.double() - 127) if k.block_scale == "e8m0" else decode(S, k.block_scale)
+        W = W * S.repeat_interleave(k.block, 1)[:, :W.shape[1]]
+    assert torch.isfinite(W).all(); return W.to(dtype)
+
+def quant_rows(x):
+    """E4M3 codes and the step of every input row."""
+    step = x.abs().amax(-1, keepdim=True).clamp_min(1e-12) / 448.0; return nearest(x / step, ACT)[1], step
+
+NOISE = float(os.environ.get("GLINT_NOISE", 0))     # the noise-floor control (skills/glint-add-model/references/testing.md)
+def encode(g, x):
+    """(codes, step, codes as numbers) of a GEMM input in group g. GLINT_NOISE=1e-6 first moves every value by that
+    relative amount at random: how far the answers move is what rounding alone does to them."""
+    if NOISE: x = x * (1 + NOISE * torch.randn_like(x))
+    if g.bits == ACT: codes, step = quant_rows(x); return codes, step, decode(codes, ACT).to(x.dtype)
+    codes, step = d1q.quant_rows(d1q.rotate(x, g.s), g.alpha, g.bits); return codes, step, codes
+
+def setup(g, w, a, alpha):
+    """A group about to run weights of format w on activations a (0 or None: float activations)."""
+    assert a in ((ACT, 0, None) if is_float(w) else (8, 4, 0, None)), f"{g.name}: weights {w} with activations {a}"
+    g.mode, g.bits, g.alpha, g.plain, g._last = "quant", a or None, alpha, is_float(w), None
+
+def install(ql, w, a, c, keep=False):
+    """Put a solved matrix into its wrapped linear, whose float weight is dropped; keep=True holds the codes for golden()."""
+    setup(ql.group, w, a, c["alpha"]); ql.qweight = weight(c); ql.lin = None
+    if keep: ql.solved = c
+
+def golden(g, x, c):
+    """One GEMM of a golden pass, exactly: (its output [1, rows, out], what the file keeps of it). Integers keep the int32
+    sums `acc`, which a kernel repeats bit for bit; floats keep the output `y`, which it meets within a tolerance."""
+    codes, step, a = encode(g, x); T = {"x": x[0].half(), "codes": codes[0].to(torch.uint8 if g.bits == ACT else torch.int8), "step": step[0, :, 0].float()}
+    if g.bits == ACT: y = (a.double() @ weight(c, torch.float64).T * step.double()).float(); return y, {**T, "y": y[0]}
+    acc = a.double() @ c["codes"].double().T; assert acc.abs().max() < 2 ** 31
+    return (acc * step.double() * c["scale"].double()).float(), {**T, "acc": acc[0].to(torch.int32)}
+
+
+# --- container ------------------------------------------------------------------------------------------------------
+def rows_of(c, rows):
+    """A solved entry cut to some of its output rows (None: all)."""
+    return c if rows is None else {**c, **{k: c[k][rows] for k in ("codes", "scale", "block_scale") if k in c}}
+
+def pack4(codes):
+    """Two codes a byte, element 2i in the low nibble (integers in two's complement); an odd row ends in a zero code."""
+    c = (codes.to(torch.int16) & 0xF).to(torch.uint8)
+    if c.shape[1] % 2: c = torch.cat([c, torch.zeros(c.shape[0], 1, dtype=torch.uint8)], 1)
+    return c[:, 0::2] | (c[:, 1::2] << 4)
+
+def unpack4(p, n, signed=True):
+    c = torch.stack([p & 0xF, p >> 4], 2).reshape(p.shape[0], -1)[:, :n]
+    return torch.where(c > 7, c.to(torch.int8) - 16, c.to(torch.int8)) if signed else c
+
+def store(T, man, cname, g, w, a, c):
+    """One matrix `cname` of the container and its GEMM input g into the tensors T and the manifest; c: a solved entry."""
+    f = is_float(w); assert f == (a == ACT) and c.get("kind") == (w if f else None); bits = KINDS[w].bits if f else w
+    T[f"{cname}.codes"] = pack4(c["codes"]) if bits == 4 else c["codes"].contiguous(); T[f"{cname}.scale"] = c["scale"].contiguous()
+    lin = {"weight_bits": bits, "shape": list(c["codes"].shape), "input": g.name, "rel_output_err": c["err_gptq"], "hessian_rows": c["hessian_rows"]}
+    if f:
+        k = KINDS[w]; lin["weight_kind"] = {"element": k.element, **({"block": k.block, "block_scale": k.block_scale} if k.block else {})}
+        if k.block: T[f"{cname}.block_scale"] = c["block_scale"].contiguous()
+        entry = {"act_bits": 8, "act_kind": ACT, "act_rel_mse": c["act_relerr"], "width": g.d}
+    else:
+        T.setdefault(f"{g.name}.signs", g.s.to(torch.int8)); entry = {"act_bits": a, "alpha": c["alpha"], "act_rel_mse": c["act_relerr"], "width": g.d}
+    assert man["groups"].setdefault(g.name, entry) == entry, f"{g.name}: its matrices were solved for different steps"
+    man["linears"][cname] = lin
+
+def verify(tensor, cname, w, c):
+    """The written file's codes (`tensor`: name -> tensor) are the calibrated ones."""
+    bits = KINDS[w].bits if is_float(w) else w; got = tensor(f"{cname}.codes")
+    assert torch.equal(unpack4(got, c["codes"].shape[1], not is_float(w)) if bits == 4 else got, c["codes"]), cname
+    if "block_scale" in c: assert torch.equal(tensor(f"{cname}.block_scale"), c["block_scale"]), cname
+
+def describe(man):
+    """The manifest entries that say how to read the codes."""
+    f = {"weight_kind" in l for l in man["linears"].values()}
+    ints = {"rotation": "x' = H128 (signs * x) per block of 128, H orthonormal Sylvester-Hadamard",
+            "activation": "codes = clamp(round_half_even(x' / (alpha * rms(x))), -2^(b-1), 2^(b-1)-1), per token row", "weights": "signed codes, one scale per output row, no zero point"}
+    floats = {"float_activation": "E4M3 of x / step, nearest, ties to even; step = max(max|x|, 1e-12) / 448 per token row; no rotation",
+              "float_weights": "W[o][k] = scale[o] * block_scale[o][k / block] * value(code); one scale per output row, block scales where weight_kind has them"}
+    return {"format": "d1q-2" if True in f else "d1q-1", **(ints if False in f else {}), **(floats if True in f else {})}

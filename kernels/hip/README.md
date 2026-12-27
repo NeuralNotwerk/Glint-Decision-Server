@@ -226,6 +226,14 @@ Run on a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 21 of 21, `plain
 `nemotron_graph` at stages and blocks, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
+## Float codes (fp8, mxfp8, mxfp4): never run on a card
+
+`GLINT_FEATURE_FLOAT_CODES`. E4M3 bytes on both sides through `v_wmma_f32_16x16x16_fp8_fp8`, float32 accumulators, in the int8
+kernel's tiling (`Op::e4m3`, `ghk_gemm.h`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly (`../glint_float8.h`);
+gfx1201 has no 4-bit float instruction and no block-scale one (the assembler refuses both). mxfp8 loads as far as a row's
+blocks fit E4M3 together. nvfp4 is refused: an E2M1 value times an E4M3 scale has more digits than an E4M3 code. The
+vLLM plugin for this card (vllm_r9700_mod, Apache-2.0) was read for the approach; no code was copied.
+
 ## Pictures and video (ABI feature level 3)
 
 `../glint_vision_gpu.h` (shared with the CUDA backend): the six vision operations and float32

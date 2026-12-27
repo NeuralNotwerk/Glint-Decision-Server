@@ -14,7 +14,7 @@ ARCH     ?= native
 OUT      ?= ../../target/backends
 CXXFLAGS ?= -O3 -march=$(ARCH) -fopenmp -ffp-contract=off -fno-math-errno -fPIC -Wall -Wextra -std=c++17
 
-$(OUT)/libglint_cpu.so: glint_cpu.cpp int8_kernels.hpp ../glint_backend.h ../glint_encoder.h
+$(OUT)/libglint_cpu.so: glint_cpu.cpp int8_kernels.hpp ../glint_backend.h ../glint_encoder.h ../glint_float8.h
 	@mkdir -p $(OUT)
 	$(CXX) $(CXXFLAGS) -shared -o $@ glint_cpu.cpp
 

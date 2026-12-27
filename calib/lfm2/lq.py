@@ -13,7 +13,7 @@ import torch, torch.nn as nn
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE)); sys.path.insert(0, os.path.join(os.path.dirname(HERE), "decider4b"))
-import d1q  # noqa: E402  the format: rotation, quantizer
+import d1q, formats  # noqa: E402  the format: rotation, quantizer
 from dq import best_alpha, gptq  # noqa: E402,F401  the same solver with its one costly step in float32
 
 WORK = os.environ.get("LQ_WORK", "/work")
@@ -171,10 +171,8 @@ def choose(cfg, gname):
 def install(q, groups, cfg, keep_codes=False):
     """Put a configuration's calibrated integer weights into the wrapped model; the float weights are dropped."""
     for gname, g in groups.items():
-        w, a = choose(cfg, gname); g.mode, g.bits, g._last = "quant", a, None
-        for ql in [x for x in q.values() if x.group is g]:
-            c = torch.load(cache_path(ql.name, w, a)); ql.qweight = c["codes"].float() * c["scale"][:, None]; ql.lin = None; g.alpha = c["alpha"]
-            if keep_codes: ql.codes, ql.scale = c["codes"], c["scale"]
+        w, a = choose(cfg, gname)
+        for ql in [x for x in q.values() if x.group is g]: formats.install(ql, w, a, torch.load(cache_path(ql.name, w, a)), keep_codes)
 
 
 def versions():

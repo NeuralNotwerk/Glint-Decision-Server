@@ -15,7 +15,7 @@ import torch, torch.nn as nn
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-import d1q  # noqa: E402  the format: rotation, quantizer
+import d1q, formats  # noqa: E402  the format: rotation, quantizer
 _s = importlib.util.spec_from_file_location("decider4b_dq", os.path.join(os.path.dirname(HERE), "decider4b", "dq.py"))
 _d = importlib.util.module_from_spec(_s); _s.loader.exec_module(_d)
 gptq, best_alpha, gds_answer_of = _d.gptq, _d.best_alpha, _d.gds_answer     # the solver and step search for matrices this wide
@@ -228,10 +228,8 @@ def integer(cfg, keep=None):
     def wrap(i, layer):
         q, groups = wrap_layer(i, layer)
         for gname, g in groups.items():
-            w, a = choose(cfg, gname); g.mode, g.bits = "quant", a
-            for ql in [x for x in q.values() if x.group is g]:
-                c = torch.load(cache_path(ql.name, w, a)); ql.qweight = c["codes"].float() * c["scale"][:, None]; ql.lin = None; g.alpha = c["alpha"]
-                if keep: ql.codes, ql.scale = c["codes"], c["scale"]
+            w, a = choose(cfg, gname)
+            for ql in [x for x in q.values() if x.group is g]: formats.install(ql, w, a, torch.load(cache_path(ql.name, w, a)), bool(keep))
         if keep: keep(i, q, groups)
         return (lambda k: fresh(groups)), None
     return wrap
