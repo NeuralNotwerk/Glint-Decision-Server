@@ -2010,3 +2010,133 @@ fn encoder_stages_match_plain_arithmetic() {
         assert_close(&b.read(0, b.rows).unwrap()[20 * 256..70 * 256], &a.read(0, a.rows).unwrap(), tol(&dev), "a sequence beside others");
     }
 }
+
+// ----------------------------------------------------------- audio encoders
+
+#[test]
+fn audio_reports_are_coherent() {
+    let f = device().features().unwrap();
+    if f.flags & FEATURE_CAUSAL_F32 != 0 {
+        assert!(f.flags & FEATURE_BUFFER_F32 != 0, "float32 causal stages need float32 buffers");
+    }
+    let none = Features { level: 4, ops: (1 << 19) - 1, block_kinds: !0, flags: (1 << 10) - 1 };
+    for (ops, flags, what) in [(OP_CONV2D_DEPTHWISE, 0, "glint_conv2d_depthwise"), (OP_SILU, 0, "glint_silu"), (0, FEATURE_CAUSAL_F32, "GLINT_FEATURE_CAUSAL_F32")] {
+        let why = none.missing(&Features { level: 4, ops, block_kinds: 0, flags }).unwrap();
+        assert!(why.contains(what), "{why}");
+    }
+}
+
+fn ref_conv2d_depthwise(x: &[f32], kernel: &[f32], bias: &[f32], (h, w): (usize, usize), k: usize, stride: usize) -> Vec<f32> {
+    let c = bias.len();
+    let half = (k / 2) as i64;
+    let mut out = Vec::new();
+    for y in (0..h).step_by(stride) {
+        for xx in (0..w).step_by(stride) {
+            for ch in 0..c {
+                let mut sum = bias[ch] as f64;
+                for i in 0..k {
+                    for j in 0..k {
+                        let (yy, xj) = (y as i64 + i as i64 - half, xx as i64 + j as i64 - half);
+                        if yy >= 0 && xj >= 0 && (yy as usize) < h && (xj as usize) < w {
+                            sum += kernel[ch * k * k + i * k + j] as f64 * x[(yy as usize * w + xj as usize) * c + ch] as f64;
+                        }
+                    }
+                }
+                out.push(sum as f32);
+            }
+        }
+    }
+    out
+}
+
+fn audio_stages(dev: &Device, wide: bool) {
+    let f = dev.features().unwrap();
+    let tl = if wide { 2e-5 } else { tol(dev) };
+    let mk = |rows: usize, cols: usize| if wide { dev.buffer_f32(rows, cols) } else { dev.buffer(rows, cols) };
+    let mut rng = Rng(83);
+    if f.ops & OP_CONV2D_DEPTHWISE != 0 {
+        // odd and even sides, one row, one column, one cell, strides 1 to 3, a 1 x 1 and a 5 x 5 kernel
+        for ((h, w), c, k, stride) in
+            [((8usize, 16usize), 24usize, 3usize, 2usize), ((7, 5), 40, 3, 2), ((1, 9), 8, 3, 2), ((9, 1), 8, 3, 2), ((1, 1), 256, 3, 2), ((6, 6), 16, 3, 1), ((7, 8), 16, 5, 3), ((4, 3), 8, 1, 1)]
+        {
+            let (x, kernel, bias) = (rng.floats(h * w * c, 1.0), rng.floats(c * k * k, 1.0), rng.floats(c, 1.0));
+            let (oh, ow) = (h.div_ceil(stride), w.div_ceil(stride));
+            let (xb, ob) = (mk(h * w, c).unwrap(), mk(oh * ow, c).unwrap());
+            xb.write(&x).unwrap();
+            let (kt, bt) = (dev.tensor_f32(&kernel, c, k * k).unwrap(), dev.tensor_f32(&bias, 1, c).unwrap());
+            dev.conv2d_depthwise(&xb, &kt, &bt, h, w, stride, &ob).unwrap();
+            let want = ref_conv2d_depthwise(&x, &kernel, &bias, (h, w), k, stride);
+            assert_close(&ob.read(0, oh * ow).unwrap(), &want, tl, &format!("conv2d_depthwise {h} x {w} x {c}, kernel {k}, stride {stride}"));
+            assert!(dev.conv2d_depthwise(&xb, &kt, &bt, h + 1, w, stride, &ob).is_err(), "a grid that is not x's rows");
+            assert!(dev.conv2d_depthwise(&xb, &kt, &bt, h, w, 0, &ob).is_err(), "stride 0");
+        }
+    }
+    if f.ops & OP_SILU != 0 {
+        let (t, d) = (9usize, 40usize);
+        let mut x = rng.floats(t * d, 6.0);
+        x[..4].copy_from_slice(&[0.0, 60.0, -60.0, -1.278]);
+        let want: Vec<f32> = x.iter().map(|v| (*v as f64 / (1.0 + (-(*v as f64)).exp())) as f32).collect();
+        let (xb, ob) = (mk(t, d).unwrap(), mk(t, d).unwrap());
+        xb.write(&x).unwrap();
+        dev.silu(&xb, &ob).unwrap();
+        assert_close(&ob.read(0, t).unwrap(), &want, tl, "silu");
+        dev.silu(&xb, &xb).unwrap();
+        assert_close(&xb.read(0, t).unwrap(), &want, tl, "silu in place");
+        assert!(dev.silu(&xb, &mk(t, d + 1).unwrap()).is_err(), "another shape");
+    }
+}
+
+#[test]
+fn audio_stages_match_plain_arithmetic() {
+    let dev = device();
+    audio_stages(&dev, false);
+    if dev.features().unwrap().flags & FEATURE_BUFFER_F32 != 0 {
+        audio_stages(&dev, true);
+    }
+}
+
+/// `GLINT_FEATURE_CAUSAL_F32`: the causal convolution, Q and K preparation and
+/// windowed attention in float32 buffers, held to float32.
+#[test]
+fn causal_stages_compute_in_float32() {
+    let dev = device();
+    if dev.features().unwrap().flags & FEATURE_CAUSAL_F32 == 0 {
+        return;
+    }
+    let tl = 2e-5f32;
+    let mut rng = Rng(89);
+    for (t, d) in [(1usize, 24usize), (2, 24), (3, 40), (50, 96)] {
+        let (bcx, kernel) = (rng.floats(t * 3 * d, 1.0), rng.floats(d * 3, 1.0));
+        let (xb, ob) = (dev.buffer_f32(t, 3 * d).unwrap(), dev.buffer_f32(t, d).unwrap());
+        xb.write(&bcx).unwrap();
+        dev.conv_gate(&xb, &dev.tensor_f32(&kernel, d, 3).unwrap(), &ob).unwrap();
+        let at = |r: i64, c: usize| if r < 0 { 0.0 } else { bcx[r as usize * 3 * d + c] as f64 * bcx[r as usize * 3 * d + 2 * d + c] as f64 };
+        let want: Vec<f32> = (0..t * d)
+            .map(|i| {
+                let (r, c) = ((i / d) as i64, i % d);
+                let sum: f64 = (0..3).map(|j| kernel[c * 3 + j as usize] as f64 * at(r - 2 + j, c)).sum();
+                (bcx[r as usize * 3 * d + d + c] as f64 * sum) as f32
+            })
+            .collect();
+        assert_close(&ob.read(0, t).unwrap(), &want, tl, &format!("float32 conv_gate [{t}, {d}]"));
+    }
+    let s = Shape { heads: 8, kv: 4, dim: 24 };
+    let shape = AttnShape { heads: 8, kv_heads: 4, head_dim: 24, reserved: 0 };
+    let cols = (s.heads + 2 * s.kv) * s.dim;
+    let n = 75usize;
+    let mut qkv = rng.floats(n * cols, 1.0);
+    let (qn, kn) = (rng.floats(s.dim, 1.5), rng.floats(s.dim, 1.5));
+    let b = dev.buffer_f32(n, cols).unwrap();
+    b.write(&qkv).unwrap();
+    dev.attention_prepare(&b, &shape, &dev.tensor_f32(&qn, 1, s.dim).unwrap(), &dev.tensor_f32(&kn, 1, s.dim).unwrap(), 1e-5, 1e6, 12, 0).unwrap();
+    ref_prepare(&mut qkv, &s, &qn, &kn, 1e-5, 1e6, 12);
+    assert_close(&b.read(0, n).unwrap(), &qkv, tl, "float32 attention_prepare");
+    let out = dev.buffer_f32(n, s.heads * s.dim).unwrap();
+    for window in [1usize, 7, 32, 200] {
+        for (q0, nq) in [(0usize, 40usize), (40, 1), (41, 34)] {
+            dev.attention(&b, None, &shape, &Mask::Window(window as u32), q0, nq, &out).unwrap();
+        }
+        let want = ref_attention(&qkv, None, &s, &|i, j| j <= i && j + window > i);
+        assert_close(&out.read(0, n).unwrap(), &want, tl, &format!("float32 attention within a window of {window}"));
+    }
+}
