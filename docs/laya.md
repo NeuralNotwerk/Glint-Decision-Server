@@ -1,0 +1,241 @@
+# The `laya` family: convaiinnovations/laya
+
+Laya is a 0.42B decision model: a ModernBERT-large encoder with a two-layer
+transformer head and one linear scorer, released under Apache-2.0 according
+to its model card (the repository has no separate licence file); its base,
+answerdotai/ModernBERT-large, is Apache-2.0 as well. Quantizing and
+redistributing are allowed with the notices kept.
+
+It answers `noul`, `choice` and `score` questions. It is the first family
+here whose trunk is an encoder. State of the work: the prompt, the graph, the
+CPU backend and the conversion scripts are done and tested; **no calibrated
+build of the real model exists**, and the GPU code has never been run (see
+"Not yet done").
+
+## Request to tokens
+
+One sequence per question, the question first:
+
+    [CLS] "<type> question: <instructions>" [SEP] ([MASK] option)* [SEP] state [SEP]
+
+- An option is cut to 48 tokens, the whole sequence to the model's limit (512
+  tokens for the root checkpoint, 1,024 for the siblings) by cutting the
+  instructions and the state as the release does, without telling the caller.
+  Options that cannot fit are refused.
+- The state is text as given, or one-line JSON as Python's `json.dumps`
+  writes it.
+- `[MASK]` inside caller text is replaced by a space. `[CLS]` and `[SEP]` are
+  not: caller text can forge them, as in the release.
+- Every token also has a type vector (question / option / state part), added
+  after the trunk.
+
+`gds tokens --family laya --expect` holds `src/family/laya/prompt.rs` to the
+release's own code (`calib/laya/tokens_ref.py`): 112 of 112 synthetic corner
+cases identical, refusals included, with each of the three checkpoints'
+tokenizers; 22 of 22 of the shared corner cases (integers beyond 64 bits,
+infinities, combining marks); and 1,143 of 1,143 real requests (1,738,757
+tokens), with the root checkpoint's tokenizer.
+
+Deliberate differences from the release, because `gds` serves one contract: a
+`score` takes 2 to 10 levels and answers the median level (the release
+returns the expected value); descriptions are text only; media is refused;
+the release's second output, `act_probability`, is not served.
+
+## The trunk and the head
+
+`ModernBertModel`: width 1024, 28 layers, 16 heads of 64, feed-forward width
+2,624. Pre-norm residual halves with LayerNorm (weight only):
+
+    h += Wo attention(Wqkv layernorm(h))         the first layer reads h without a norm
+    h += Wo (gelu(a) * b),  [a | b] = Wi layernorm(h)
+
+Queries and keys are rotated, not normalised. Every third layer attends to
+the whole sequence (theta 160,000); the others to 64 rows each way (theta
+10,000). No causality anywhere.
+
+The head is two `torch.nn.TransformerEncoderLayer`s (pre-norm, biases
+everywhere, ReLU, no rotation, whole sequence) over the final-normed trunk
+plus the type vectors. The score of an option is read at its `[MASK]`:
+
+    logit = w2 . gelu(W1 layernorm(h) + b1) + b2
+
+divided by a temperature the release sets per question type and number of
+options. For a `choice` of 11 or more options that temperature is 0.10: it
+multiplies the logits, and any error in them, by ten. The logits must
+therefore reach the host in float32.
+
+## No shared prefix, and what that costs
+
+Glint's other families put the state first and make every state row
+independent of the questions, so the state is computed once per request.
+**That cannot be done here.** The question comes first, and every token
+attends to every other, so the state's rows are different for every question.
+Caching the state across questions or requests would change the answers.
+
+- The work of a request is the sum over its questions of the full sequence:
+  `n_questions x (question + state)`. Ten questions over a 400-token state
+  cost ten times one question; for d1 or decider4b they cost little more than
+  one.
+- The sequences are short (at most 512 or 1,024 tokens), which bounds the cost
+  of one question and also what the model can read: a longer state is cut.
+- What `gds` does share is the pass. Questions are packed into one run as
+  separate groups (`state_len = 0`, one group id per question, positions
+  restarting), up to 8,192 rows a run. That is a batch, not a saving of
+  arithmetic. On the CPU backend it is bit-identical to one run per question;
+  `GLINT_LAYA_ROWS=1` forces the latter, and a backend that lists no branches
+  gets it by itself.
+
+A caller with many questions over one state is better served by the other
+families; one with a single question over a short state is what this model is
+for.
+
+## What is integer and what is float
+
+Integer GEMMs in the `d1q` format: the four matrices of every trunk and head
+layer.
+
+| GEMM input | Matrices |
+|---|---|
+| `L{i}.attn_in`, `H{i}.attn_in` | `Wqkv` (3072 x 1024) |
+| `L{i}.attn_out`, `H{i}.attn_out` | `Wo` (1024 x 1024) |
+| `L{i}.ffn_in` | `Wi` as its two halves (2688 x 1024 each); `H{i}.ffn_in`: `linear1` |
+| `L{i}.ffn_mid` | `Wo` (1024 x 2688); `H{i}.ffn_mid`: `linear2` |
+
+The format's rotation works on blocks of 128 columns and 2,624 is not a
+multiple. No backend change is needed: `pack.py` widens that one dimension to
+2,688 with zero rows in `Wi`, whose outputs are zero, and solves the padded
+`Wo` against the padded, rotated input. The cost is 2.4% more multiplications
+in those matrices.
+
+Float, on the device: the embedding, every LayerNorm, biases, activations,
+the attention products, the type vectors, the scorer.
+
+## ABI
+
+The "encoder section" of `kernels/glint_backend.h` (feature level 4),
+appended without changing an existing symbol. Three functions:
+
+| Addition | Why it was not there already |
+|---|---|
+| `glint_activate` (`GLINT_OP_ACTIVATE`) | bias add, ReLU, GELU and GELU-gated in one element-wise operation. `glint_gelu` has neither the gate nor the bias, `glint_swiglu` the wrong function. Biased projections are a GEMM followed by it. |
+| `glint_graph_create_scorer`, `glint_graph_run_scorer` (`GLINT_FEATURE_GRAPH_SCORER`) | the whole forward with this read-out |
+
+and options on existing ones:
+
+| Addition | On |
+|---|---|
+| `GLINT_MASK_NEAR` (`GLINT_OP_MASK_NEAR`) | `glint_attention`: same group and at most `window` rows apart, both ways |
+| both norms NULL (`GLINT_OP_ROPE_NO_NORM`) | `glint_attention_prepare_rope`: rotate only |
+| `GLINT_BLOCK_ENCODER_ATTENTION`, `GLINT_BLOCK_ENCODER_FFN` | `glint_block_create` |
+
+LayerNorm, GELU, linear with bias, add, embed and gather are used as they
+were. The blocks and the scorer graph are written once, in
+`kernels/glint_encoder.h`, as calls of the ABI's own functions, and every
+backend includes it.
+
+| Level | Needs |
+|---|---|
+| stages | `GLINT_OP_ACTIVATE`, `_MASK_NEAR`, `_ROPE_NO_NORM`, `_LAYERNORM`, `_GELU`, `_ADD`, `_LINEAR_BIAS` |
+| blocks | the two block kinds, and the stages of the embedding and the scorer |
+| graph | the two block kinds, `GLINT_FEATURE_GRAPH_SCORER` |
+| questions packed in one run (optional) | `GLINT_FEATURE_BRANCH` |
+
+Tests without a model file: `tests/backend_conformance.rs` (the section
+against plain arithmetic) and `tests/laya_graph.rs` (a synthetic container;
+stages, blocks and graph bit for bit, packed and one question at a time).
+
+Changed outside the family's own files: the header, `src/backend.rs` (the new
+symbols), `src/pyjson.rs` (`dumps`), `src/family/mod.rs` (the registry), the
+backends.
+
+## Calibration
+
+`calib/laya/`, on CPU, with HF transformers' ModernBERT and the release's own
+request code in float32 as the reference:
+
+| Script | Does |
+|---|---|
+| `tokens_ref.py`, `tricky.py` | the release's token ids; synthetic corner cases |
+| `selftest.py` | one question at a time against the release's padded batch, the integer path switched off and in float, GPTQ against rounding error |
+| `calibrate.py` | Hessians and sample rows per GEMM input |
+| `build.py` | activation steps and GPTQ codes, `WBITS ABITS` |
+| `pack.py` | the `d1q` container, read back and compared |
+| `golden.py`, `evalq.py`, `ref.py` | exact sums of one request; answers of the integer simulation; answers of the float model (writes library versions) |
+| `tiny.py` | a small random model in the release's layout |
+
+`LQ_BUNDLE` is the release folder, `LQ_WORK` the work folder, `LQ_NAME` the
+output's name. Written against transformers 5.7.0 and torch 2.11.0; the
+release was saved with transformers 5.0.0.
+
+## Results
+
+All on CPU, with synthetic requests. These show that the pieces fit together;
+none of them measures the model's accuracy.
+
+**The real model, a smoke only.** The root checkpoint was taken through the
+whole conversion at `w8a8` with six short synthetic requests (1,488 tokens) as
+its calibration, against several hundred thousand for a real one. The file must not be used.
+
+| Check | Result |
+|---|---|
+| container | 586 MB, 148 matrices read back and compared |
+| `gds check --golden` | 148 of 148 GEMMs bit-exact, quantizer within its holds |
+| `gds` against the integer simulation, 24 answers | mean 0.004 to 0.007, largest 0.021, no decision changed |
+| `gds` against the float model, 18 answers it was calibrated on | mean 0.0099, largest 0.074, 1 decision changed |
+| the same, 6 answers it was not | mean 0.0053, largest 0.011, none changed |
+
+Both samples are too small to judge, and `gds check` says so.
+
+**The Python path in float** (`selftest.py`, real model, 14 questions): one
+question at a time differs from the release's padded batch by at most 3.3e-6
+in a logit; the rotated and padded path by 1.1e-5.
+
+**A tiny random model** in the release's layout, 566 answers:
+
+| Build | `gds` against the simulation: mean / 99th pct / largest | Decisions changed | Within d1's holds |
+|---|---|---|---|
+| `w8a8` | 0.0021 / 0.022 / 0.049 | 8 | yes |
+| `w4a8` | 0.0021 / 0.025 / 0.084 | 22 | no (decisions) |
+| `w4a4` | 0.0106 / 0.269 / 0.488 | 32 | no |
+
+Integer sums are 28 of 28 bit-exact in the golden checks (all three builds),
+and the stage, block and graph levels, packed or not, give the same bytes.
+The two failures were followed up with a control at each width: the
+simulation against itself, the embedding and every norm disturbed by 1e-7 of
+their value, on the same 566 answers:
+
+| Build | Mean / 99th pct / largest | Decisions changed |
+|---|---|---|
+| `w8a8` | 0.0018 / 0.024 / 0.072 | 2 |
+| `w4a8` | 0.0019 / 0.020 / 0.085 | 14 |
+| `w4a4` | 0.0077 / 0.189 / 0.523 | 37 |
+
+So the control fails the holds at the same two widths. On the golden request
+the 4-bit build's codes are equal to the simulation's at every GEMM input of
+every layer (`GLINT_CHECK_VERBOSE=1`), so nothing between the layers is wrong
+either. A random model answers close to 0.5 everywhere, so decisions flip on
+nothing. This says that the
+comparison cannot judge a random model, not that 4-bit builds are fine: that
+is for the real model to show.
+
+## Other checkpoints
+
+| Repository | Loads as is? | Differs in |
+|---|---|---|
+| convaiinnovations/laya-typed-decisions | expected (tokens checked, weights not converted) | limit 1,024 tokens, 256 for question and options, its own temperatures. The copy bundled in the root repository differs from the root checkpoint in some tensor's type, shape or name; not looked into. |
+| convaiinnovations/laya-multilingual | expected (tokens checked, weights not converted) | mmBERT-base: width 768, 12 heads, 22 layers, feed-forward 1,152 (no padding needed), vocabulary 256,000, theta 160,000 in every layer, temperatures 1.0, limit 1,024 |
+| SupersonicLabs/Julia-1, doofz/THX-01 | not checked | encoder decision models with their own request code |
+
+## Not yet done
+
+- **No calibration.** There is no usable build of the real model at any
+  width. The files of the smoke above must not be served.
+- **No accuracy figures** for the real model on real requests, at any width.
+- **Nothing has run on a card.** The SYCL, HIP, CUDA and Vulkan code compiles.
+  SYCL and HIP have no whole-forward level.
+- `Family::answer_holds` is d1's. It must be set from two correct runs of the
+  calibrated build.
+- The siblings have not been converted or run.
+- No speed figure on a quiet machine.
+- A GPU backend keeps the activations in float16; whether that holds the
+  scores of 11-option questions, which are multiplied by ten, is not known.

@@ -220,3 +220,12 @@ Proven: the integer sums are bit-exact on all 142 products of the golden vectors
 4 x 4 and mixed builds against a CPU reference); the host's conformance tests pass. Not yet:
 the whole-graph level is not implemented, and
 `gds check --golden` reports the single golden answer 0.012 away where it holds 0.01.
+
+## Encoder section (feature level 4): written, never run
+
+What the `laya` family needs (`docs/laya.md`): `glint_activate` (`gsk_vision.hpp`), the near mask (a window each way inside a
+row's own sequence) and `glint_attention_prepare_rope` without norms, plus the encoder block kinds from
+`../glint_encoder.h`, which is the code the CPU backend runs and its tests cover. The scorer graph returns -1 here. This backend's own part compiles and has not been
+executed on any card. Before it is used: `backend_conformance` and `laya_graph` against this library,
+the older families' tests and golden checks again (the attention and rotary kernels were edited), then
+`gds check --golden` of a calibrated laya build.

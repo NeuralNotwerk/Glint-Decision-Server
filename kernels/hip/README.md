@@ -237,3 +237,12 @@ loaded.
 
 Not yet: the whole forward (with or without features); the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
 fp16 step on 0.006% of values (never more).
+
+## Encoder section (feature level 4): written, never run
+
+What the `laya` family needs (`docs/laya.md`): `glint_activate` (`../glint_vision_gpu.h`), the near mask (a window each way inside a
+row's own sequence) and `glint_attention_prepare_rope` without norms, plus the encoder block kinds from
+`../glint_encoder.h`, which is the code the CPU backend runs and its tests cover. The scorer graph returns -1 here. This backend's own part compiles and has not been
+executed on any card. Before it is used: `backend_conformance` and `laya_graph` against this library,
+the older families' tests and golden checks again (the attention and rotary kernels were edited), then
+`gds check --golden` of a calibrated laya build.

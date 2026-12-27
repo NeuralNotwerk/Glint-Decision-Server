@@ -1141,6 +1141,168 @@ typedef struct glint_plain_attention_block {
 
 #define GLINT_BLOCK_PLAIN_ATTENTION 7u
 
+/* ======================================================================== */
+/* The encoder section (append-only; GLINT_ABI_VERSION stays 1)              */
+/* ======================================================================== */
+/* Everything above this line is unchanged. This section adds what a
+ * bidirectional text encoder needs (the laya family: a ModernBERT trunk of
+ * pre-norm layers, two of every three seeing only the rows near them, and two
+ * standard transformer layers with biases and ReLU as the decision head).
+ *
+ * How a backend says it has it: it exports `glint_activate`. A library that
+ * does not is used exactly as before and never sees a function, enum value or
+ * NULL norm of this section. A library that does must export every symbol of
+ * it (one it does not implement fails with -1) and lists what works in
+ * glint_features. An operation of this section takes buffers of the working
+ * precision, and float32 ones only where it says so.
+ *
+ * Summary of the additions:
+ *   stages    glint_activate; NULL norms in glint_attention_prepare_rope
+ *   mask      GLINT_MASK_NEAR (glint_attention)
+ *   blocks    GLINT_BLOCK_ENCODER_ATTENTION, GLINT_BLOCK_ENCODER_FFN
+ *   graph     glint_graph_create_scorer, glint_graph_run_scorer (SYNC)
+ * What such a model reuses unchanged: glint_layernorm (a zero bias where the
+ * model has none), glint_linear_bias, glint_add, glint_embed (also for a
+ * table of question-type vectors), glint_head (the scorer's last row, as a
+ * table of one entry).
+ *
+ * A feed-forward width that is not a multiple of 128 needs nothing here: the
+ * file's writer adds output rows of zero codes to the matrix in front until
+ * it is one (0 passes through every activation below as 0).
+ *
+ * Several sequences in one call. An encoder has no shared prefix: every row
+ * of a sequence sees rows after it, so a state's hidden values depend on the
+ * question beside it and cannot be computed once for several questions. Each
+ * question is a sequence of its own. Independent sequences may still share
+ * one call: rows with one group[] value, always a contiguous run, are one
+ * sequence, which sees nothing outside itself and whose positions start at 0.
+ * This is the branched sequence of level 2 with an empty state (state_len ==
+ * 0). One sequence alone is state_len == T, group not read. The operations of
+ * this section take these two forms only and fail with -1 on another
+ * state_len.
+ */
+
+#define GLINT_ABI_FEATURE_LEVEL_ENCODER 4u
+
+/* glint_features.ops */
+#define GLINT_OP_ACTIVATE     (1ull << 16) /* glint_activate */
+#define GLINT_OP_MASK_NEAR    (1ull << 17) /* GLINT_MASK_NEAR in glint_attention */
+#define GLINT_OP_ROPE_NO_NORM (1ull << 18) /* glint_attention_prepare_rope with q_norm and k_norm both NULL */
+
+/* glint_features.flags */
+#define GLINT_FEATURE_GRAPH_SCORER (1ull << 9) /* level 3: glint_graph_create_scorer / glint_graph_run_scorer */
+
+/* With GLINT_OP_ROPE_NO_NORM, q_norm and k_norm of
+ * glint_attention_prepare_rope may both be NULL: Q and K are rotated without
+ * being normalised, and eps is not read. */
+
+/* glint_mask.kind: query i sees key j iff group[i] == group[j] and
+ * |i - j| <= window (inclusive both ways; window >= T: the whole sequence).
+ * group NULL: all rows are one sequence. state_len is not read. What a row
+ * sees is one contiguous range of rows, so a backend need not touch, or
+ * compute a score for, any key outside it. */
+#define GLINT_MASK_NEAR 4u
+
+/* Activations of glint_activate and the encoder feed-forward block, with the
+ * exact gelu(v) = v * 0.5 * (1 + erf(v / sqrt(2))). */
+#define GLINT_ACT_NONE  0u /* out[r][c] = v[r][c]                                              */
+#define GLINT_ACT_RELU  1u /* out[r][c] = max(v[r][c], 0)                                      */
+#define GLINT_ACT_GELU  2u /* out[r][c] = gelu(v[r][c])                                        */
+#define GLINT_ACT_GEGLU 3u /* v [T, 2n], out [T, n]: out[r][c] = gelu(v[r][c]) * v[r][n + c]   */
+
+/* v = x + bias (every row; bias [1, x.cols], or NULL for none), then the
+ * activation. out may alias x except for GEGLU. (The bias of an integer GEMM
+ * is added here: glint_gemm has none.) */
+int glint_activate(glint_device* dev, const glint_buffer* x, uint32_t activation, const glint_tensor* bias, glint_buffer* out);
+
+/* Pre-norm encoder attention:
+ *   h <- h + activate(gemm(quantize(A, q_out), w_o), NONE, b_o), where
+ *   n   = layernorm(h, norm, norm_bias, eps)       (norm NULL: n = h)
+ *   qkv = activate(gemm(quantize(n, q_in), w_qkv), NONE, b_qkv), then, unless
+ *         rope_dim == 0, glint_attention_prepare_rope without norms at each
+ *         row's position in its sequence
+ *   A   = glint_attention(qkv, NULL, NEAR(window)) over every query row.
+ * Any bias may be NULL (zero). The run context is one of the two forms above. */
+typedef struct glint_encoder_attention_block {
+    const glint_tensor* norm;      /* [1, d] or NULL */
+    const glint_tensor* norm_bias; /* [1, d] or NULL */
+    const glint_quant*  q_in;
+    const glint_weight* w_qkv;     /* [(heads + 2 kv_heads) * head_dim, d]: Q, K, V stacked */
+    const glint_tensor* b_qkv;     /* [1, w_qkv.rows] or NULL */
+    const glint_quant*  q_out;
+    const glint_weight* w_o;       /* [d, heads * head_dim] */
+    const glint_tensor* b_o;       /* [1, d] or NULL */
+    glint_attn_shape shape;
+    double rope_theta;
+    uint32_t rope_dim;             /* 0: no rotary embedding */
+    uint32_t window;               /* GLINT_MASK_NEAR's; 0xffffffff: the whole sequence */
+    float eps;
+    uint32_t reserved;
+} glint_encoder_attention_block;
+
+/* Pre-norm encoder feed-forward:
+ *   h <- h + activate(gemm(quantize(m, q_mid), w_out), NONE, b_out), where
+ *   m = activate(gemm(quantize(n, q_in), w_in), activation, b_in)
+ * and n as above. w_in has 2 * w_out.cols rows for GEGLU, else w_out.cols. */
+typedef struct glint_encoder_ffn_block {
+    const glint_tensor* norm;      /* [1, d] or NULL */
+    const glint_tensor* norm_bias; /* [1, d] or NULL */
+    const glint_quant*  q_in;
+    const glint_weight* w_in;
+    const glint_tensor* b_in;      /* [1, w_in.rows] or NULL */
+    const glint_quant*  q_mid;
+    const glint_weight* w_out;
+    const glint_tensor* b_out;     /* [1, d] or NULL */
+    float eps;
+    uint32_t activation;           /* GLINT_ACT_* */
+} glint_encoder_ffn_block;
+
+#define GLINT_BLOCK_ENCODER_ATTENTION 8u
+#define GLINT_BLOCK_ENCODER_FFN       9u
+
+/* What a scorer graph has around its blocks. Every LayerNorm uses `eps`; a
+ * NULL bias of one is zero. The tensors must outlive the graph. */
+typedef struct glint_scorer {
+    const glint_tensor* embed;        /* [vocab, d] */
+    const glint_tensor* embed_norm;   /* [1, d] */
+    const glint_tensor* embed_bias;
+    uint64_t trunk_blocks;            /* the final norm and the type vectors follow this many blocks */
+    const glint_tensor* final_norm;   /* [1, d] */
+    const glint_tensor* final_bias;
+    const glint_tensor* types;        /* [n types, d] */
+    const glint_tensor* score_norm;   /* [1, d] */
+    const glint_tensor* score_bias;
+    const glint_tensor* w1;           /* [p, d] */
+    const glint_tensor* b1;           /* [1, p] */
+    const glint_tensor* w2;           /* [1, p] */
+    float b2;
+    float eps;
+} glint_scorer;
+
+/* `head` is copied. */
+int glint_graph_create_scorer(glint_device* dev, const glint_block* const* blocks, uint64_t n_blocks, const glint_scorer* head,
+                              glint_graph** out);
+
+typedef struct glint_scorer_request {
+    const int32_t* ids;       /* [n_tokens] */
+    const int32_t* types;     /* [n_tokens]: each row's entry of the type table (its question's) */
+    uint64_t n_tokens;
+    uint64_t state_len;       /* 0 with groups, or n_tokens for one sequence */
+    const int32_t* group;     /* [n_tokens]; may be NULL when state_len == n_tokens */
+    const int32_t* rows;      /* [n_rows]: the options' rows, in order */
+    uint64_t n_rows;
+} glint_scorer_request;
+
+/* SYNC. One call:
+ *   h = layernorm(embed(ids), embed_norm); the trunk blocks;
+ *   h = layernorm(h, final_norm) + types[type of each row]; the other blocks;
+ *   x = layernorm(h[rows], score_norm);
+ *   out[r] = dot(gelu(x[r] @ w1^T + b1), w2) + b2
+ * out is host float32 [n_rows]: one logit per option. The last line is
+ * computed in float32 or handed over in it: a temperature well below 1
+ * multiplies its rounding. */
+int glint_graph_run_scorer(glint_device* dev, const glint_graph* graph, const glint_scorer_request* req, float* out);
+
 #ifdef __cplusplus
 }
 #endif

@@ -78,34 +78,38 @@ flowchart LR
   N72["glint_decision_server::family::intern::prompt::&lt;Limits as Default&gt;::default"]
   N73["glint_decision_server::family::intern::prompt::Prompt&lt;T&gt;::new"]
   N74["glint_decision_server::family::intern::prompt::Prompt&lt;T&gt;::pack"]
-  N75["glint_decision_server::family::lfm2::Lfm2Text::load"]
-  N76["glint_decision_server::family::lfm2::prompt::tests::prompt"]
-  N77["glint_decision_server::family::Source&lt;'_&gt;::read"]
-  N78["glint_decision_server::family::Source&lt;'_&gt;::arch"]
-  N79["glint_decision_server::family::nemotron::NemotronText::load"]
-  N80["glint_decision_server::family::nemotron::prompt::Prompt&lt;T&gt;::new"]
-  N81["glint_decision_server::family::pplx::&lt;Pplx as Family&gt;::text"]
-  N82["glint_decision_server::family::pplx::&lt;PplxText as Text&gt;::prepare"]
-  N83["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::new"]
-  N84["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::pack"]
-  N85["glint_decision_server::family::qwen35::graph::Spec::from_config"]
-  N86["glint_decision_server::family::qwen35::graph::Model::load"]
-  N87["glint_decision_server::family::qwen35::graph::Model::linear"]
-  N88["glint_decision_server::family::qwen35::graph::Model::linear_names"]
-  N89["glint_decision_server::family::qwen35::graph::Model::branches"]
-  N90["glint_decision_server::family::qwen35::softmax"]
-  N91["glint_decision_server::family::qwen35::tokenizer::Encode::encode"]
-  N92["glint_decision_server::family::qwen35::tokenizer::Tokenizer::load"]
-  N93["glint_decision_server::family::qwen35::tokenizer::Tokenizer::split_as_qwen2"]
-  N94["glint_decision_server::family::sensenova::SenseNovaText::load"]
-  N95["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::prepare"]
-  N96["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
-  N97["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::pack"]
-  N98["glint_decision_server::family::sensenova::prompt::tests::structured_prompt_matches_release_layout"]
-  N99["glint_decision_server::media::&lt;Limits as Default&gt;::default"]
-  N100["glint_decision_server::pyjson::dumps"]
-  N101["glint_decision_server::pyrepr::py_str"]
-  N102["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N75["glint_decision_server::family::laya::LayaText::load"]
+  N76["glint_decision_server::family::laya::&lt;LayaText as Text&gt;::prepare"]
+  N77["glint_decision_server::family::laya::prompt::Prompt&lt;T&gt;::new"]
+  N78["glint_decision_server::family::laya::prompt::Prompt&lt;T&gt;::pack"]
+  N79["glint_decision_server::family::lfm2::Lfm2Text::load"]
+  N80["glint_decision_server::family::lfm2::prompt::tests::prompt"]
+  N81["glint_decision_server::family::Source&lt;'_&gt;::read"]
+  N82["glint_decision_server::family::Source&lt;'_&gt;::arch"]
+  N83["glint_decision_server::family::nemotron::NemotronText::load"]
+  N84["glint_decision_server::family::nemotron::prompt::Prompt&lt;T&gt;::new"]
+  N85["glint_decision_server::family::pplx::&lt;Pplx as Family&gt;::text"]
+  N86["glint_decision_server::family::pplx::&lt;PplxText as Text&gt;::prepare"]
+  N87["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::new"]
+  N88["glint_decision_server::family::pplx::prompt::Prompt&lt;T&gt;::pack"]
+  N89["glint_decision_server::family::qwen35::graph::Spec::from_config"]
+  N90["glint_decision_server::family::qwen35::graph::Model::load"]
+  N91["glint_decision_server::family::qwen35::graph::Model::linear"]
+  N92["glint_decision_server::family::qwen35::graph::Model::linear_names"]
+  N93["glint_decision_server::family::qwen35::graph::Model::branches"]
+  N94["glint_decision_server::family::qwen35::softmax"]
+  N95["glint_decision_server::family::qwen35::tokenizer::Encode::encode"]
+  N96["glint_decision_server::family::qwen35::tokenizer::Tokenizer::load"]
+  N97["glint_decision_server::family::qwen35::tokenizer::Tokenizer::split_as_qwen2"]
+  N98["glint_decision_server::family::sensenova::SenseNovaText::load"]
+  N99["glint_decision_server::family::sensenova::&lt;SenseNovaText as Text&gt;::prepare"]
+  N100["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::new"]
+  N101["glint_decision_server::family::sensenova::prompt::Prompt&lt;T&gt;::pack"]
+  N102["glint_decision_server::family::sensenova::prompt::tests::structured_prompt_matches_release_layout"]
+  N103["glint_decision_server::media::&lt;Limits as Default&gt;::default"]
+  N104["glint_decision_server::pyjson::dumps"]
+  N105["glint_decision_server::pyrepr::py_str"]
+  N106["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N5 --> N4
   N3 -->|4x| N6
   N3 --> N4
@@ -160,159 +164,189 @@ flowchart LR
   N62 --> N49
   N61 -->|5x| N62
   N70 --> N69
-  N78 --> N77
-  N98 --> N96
-  N0 -->|2x| N78
-  N0 -->|2x| N77
+  N82 --> N81
+  N102 --> N100
+  N0 -->|2x| N82
+  N0 -->|2x| N81
   N0 -->|?| N1
   N0 -->|?| N47
   N0 -->|?| N67
   N0 -->|?| N73
-  N0 -->|?| N80
-  N0 -->|?| N83
-  N0 -->|?| N96
+  N0 -->|?| N77
+  N0 -->|?| N84
+  N0 -->|?| N87
+  N0 -->|?| N100
   N3 -->|?| N28
   N3 -->|?| N66
   N3 -->|?| N72
-  N3 -->|?| N99
-  N7 --> N77
-  N8 --> N85
-  N12 --> N78
-  N12 --> N93
-  N12 --> N92
+  N3 -->|?| N103
+  N7 --> N81
+  N8 --> N89
+  N12 --> N82
+  N12 --> N97
+  N12 --> N96
   N12 -->|?| N1
   N12 -->|?| N47
   N12 -->|?| N67
   N12 -->|?| N73
-  N12 -->|?| N80
-  N12 -->|?| N83
-  N12 -->|?| N96
+  N12 -->|?| N77
+  N12 -->|?| N84
+  N12 -->|?| N87
+  N12 -->|?| N100
   N13 --> N63
-  N14 --> N78
-  N14 --> N86
+  N14 --> N82
+  N14 --> N90
   N15 --> N46
   N15 -->|?| N49
   N15 -->|?| N68
   N15 -->|?| N74
-  N15 -->|?| N84
-  N15 -->|?| N97
+  N15 -->|?| N78
+  N15 -->|?| N88
+  N15 -->|?| N101
   N15 -->|?| N41
   N15 --> N50
-  N18 -->|2x| N90
-  N21 --> N87
-  N22 --> N88
-  N23 --> N89
-  N36 --> N100
-  N40 --> N100
-  N43 --> N101
-  N47 -->|2x| N91
-  N48 -->|4x| N91
-  N49 --> N91
+  N18 -->|2x| N94
+  N21 --> N91
+  N22 --> N92
+  N23 --> N93
+  N36 --> N104
+  N40 --> N104
+  N43 --> N105
+  N47 -->|2x| N95
+  N48 -->|4x| N95
+  N49 --> N95
   N56 -->|?| N41
-  N64 --> N85
-  N64 --> N92
+  N64 --> N89
+  N64 --> N96
   N64 -->|?| N1
   N64 -->|?| N47
   N64 -->|?| N67
   N64 -->|?| N73
-  N64 -->|?| N80
-  N64 -->|?| N83
-  N64 -->|?| N96
+  N64 -->|?| N77
+  N64 -->|?| N84
+  N64 -->|?| N87
+  N64 -->|?| N100
   N65 -->|?| N49
   N65 -->|?| N68
   N65 -->|?| N74
-  N65 -->|?| N84
-  N65 -->|?| N97
+  N65 -->|?| N78
+  N65 -->|?| N88
+  N65 -->|?| N101
   N69 -->|?| N28
   N69 -->|?| N66
   N69 -->|?| N72
-  N69 -->|?| N99
-  N69 --> N77
-  N70 --> N85
-  N70 --> N93
-  N70 --> N92
+  N69 -->|?| N103
+  N69 --> N81
+  N70 --> N89
+  N70 --> N97
+  N70 --> N96
   N70 -->|?| N1
   N70 -->|?| N47
   N70 -->|?| N67
   N70 -->|?| N73
-  N70 -->|?| N80
-  N70 -->|?| N83
-  N70 -->|?| N96
+  N70 -->|?| N77
+  N70 -->|?| N84
+  N70 -->|?| N87
+  N70 -->|?| N100
   N71 -->|?| N49
   N71 -->|?| N68
   N71 -->|?| N74
-  N71 -->|?| N84
-  N71 -->|?| N97
-  N73 --> N91
-  N74 --> N91
-  N75 --> N78
-  N75 --> N77
+  N71 -->|?| N78
+  N71 -->|?| N88
+  N71 -->|?| N101
+  N73 --> N95
+  N74 --> N95
+  N75 --> N81
   N75 -->|?| N1
   N75 -->|?| N47
   N75 -->|?| N67
   N75 -->|?| N73
-  N75 -->|?| N80
-  N75 -->|?| N83
-  N75 -->|?| N96
-  N76 -->|?| N1
-  N76 -->|?| N47
-  N76 -->|?| N67
-  N76 -->|?| N73
-  N76 -->|?| N80
-  N76 -->|?| N83
-  N76 -->|?| N96
-  N79 --> N78
-  N79 --> N77
+  N75 -->|?| N77
+  N75 -->|?| N84
+  N75 -->|?| N87
+  N75 -->|?| N100
+  N76 -->|?| N49
+  N76 -->|?| N68
+  N76 -->|?| N74
+  N76 -->|?| N78
+  N76 -->|?| N88
+  N76 -->|?| N101
+  N79 --> N82
+  N79 --> N81
   N79 -->|?| N1
   N79 -->|?| N47
   N79 -->|?| N67
   N79 -->|?| N73
-  N79 -->|?| N80
-  N79 -->|?| N83
-  N79 -->|?| N96
-  N81 --> N85
-  N81 --> N93
-  N81 --> N92
-  N81 -->|?| N1
-  N81 -->|?| N47
-  N81 -->|?| N67
-  N81 -->|?| N73
-  N81 -->|?| N80
-  N81 -->|?| N83
-  N81 -->|?| N96
-  N82 -->|?| N49
-  N82 -->|?| N68
-  N82 -->|?| N74
-  N82 -->|?| N84
-  N82 -->|?| N97
-  N83 --> N91
-  N84 -->|2x| N91
-  N94 --> N93
-  N94 --> N92
-  N94 -->|?| N1
-  N94 -->|?| N47
-  N94 -->|?| N67
-  N94 -->|?| N73
-  N94 -->|?| N80
-  N94 -->|?| N83
-  N94 -->|?| N96
-  N95 -->|?| N49
-  N95 -->|?| N68
-  N95 -->|?| N74
-  N95 -->|?| N84
-  N95 -->|?| N97
-  N97 --> N91
-  N98 -->|?| N49
-  N98 -->|?| N68
-  N98 -->|?| N74
+  N79 -->|?| N77
+  N79 -->|?| N84
+  N79 -->|?| N87
+  N79 -->|?| N100
+  N80 -->|?| N1
+  N80 -->|?| N47
+  N80 -->|?| N67
+  N80 -->|?| N73
+  N80 -->|?| N77
+  N80 -->|?| N84
+  N80 -->|?| N87
+  N80 -->|?| N100
+  N83 --> N82
+  N83 --> N81
+  N83 -->|?| N1
+  N83 -->|?| N47
+  N83 -->|?| N67
+  N83 -->|?| N73
+  N83 -->|?| N77
+  N83 -->|?| N84
+  N83 -->|?| N87
+  N83 -->|?| N100
+  N85 --> N89
+  N85 --> N97
+  N85 --> N96
+  N85 -->|?| N1
+  N85 -->|?| N47
+  N85 -->|?| N67
+  N85 -->|?| N73
+  N85 -->|?| N77
+  N85 -->|?| N84
+  N85 -->|?| N87
+  N85 -->|?| N100
+  N86 -->|?| N49
+  N86 -->|?| N68
+  N86 -->|?| N74
+  N86 -->|?| N78
+  N86 -->|?| N88
+  N86 -->|?| N101
+  N87 --> N95
+  N88 -->|2x| N95
+  N98 --> N97
+  N98 --> N96
+  N98 -->|?| N1
+  N98 -->|?| N47
+  N98 -->|?| N67
+  N98 -->|?| N73
+  N98 -->|?| N77
   N98 -->|?| N84
-  N98 -->|?| N97
-  N102 -->|entry| N25
-  N102 -->|entry| N26
-  N102 -->|entry| N54
-  N102 -->|entry| N55
-  N102 -->|entry| N56
-  N102 -->|entry| N57
-  N102 -->|entry| N59
-  N102 -->|entry| N61
-  N102 -->|entry| N98
+  N98 -->|?| N87
+  N98 -->|?| N100
+  N99 -->|?| N49
+  N99 -->|?| N68
+  N99 -->|?| N74
+  N99 -->|?| N78
+  N99 -->|?| N88
+  N99 -->|?| N101
+  N101 --> N95
+  N102 -->|?| N49
+  N102 -->|?| N68
+  N102 -->|?| N74
+  N102 -->|?| N78
+  N102 -->|?| N88
+  N102 -->|?| N101
+  N106 -->|entry| N25
+  N106 -->|entry| N26
+  N106 -->|entry| N54
+  N106 -->|entry| N55
+  N106 -->|entry| N56
+  N106 -->|entry| N57
+  N106 -->|entry| N59
+  N106 -->|entry| N61
+  N106 -->|entry| N102

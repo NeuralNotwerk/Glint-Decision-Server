@@ -47,6 +47,7 @@ both scatter scatter.comp
 one scatter_sw scatter.comp -DF16 -DSW
 both layernorm layernorm.comp
 both gelu gelu.comp
+both activate activate.comp
 both conv2d conv2d.comp
 both axial axial.comp
 one gemm32_w gemm32.comp -DF16 -DWH

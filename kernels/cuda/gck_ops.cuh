@@ -195,7 +195,8 @@ __global__ void attn_prepare_kernel(__half * qkv, int64_t rows, int cols, int H,
 
 // glint_attention_prepare_rope: as above, with the rotation on the first rope_dim elements in
 // pairs (i, i + rope_dim / 2) and a position per row (pos [rows], or null for pos0 + t).
-// inv [rope_dim / 2] are the frequencies as the reference computes them.
+// inv [rope_dim / 2] are the frequencies as the reference computes them. qn and kn null: Q and K are
+// rotated without being normalised.
 __global__ void attn_prepare_rope_kernel(__half * qkv, int64_t rows, int cols, int H, int Hk, int D, const float * __restrict__ qn, const float * __restrict__ kn, float eps,
                                          const float * __restrict__ inv, int rope_dim, const int * __restrict__ positions, uint64_t pos0) {
     const int     lane = threadIdx.x & 31;
@@ -205,6 +206,17 @@ __global__ void attn_prepare_rope_kernel(__half * qkv, int64_t rows, int cols, i
     const int     h = (int) (unit - t * (H + Hk)), half = rope_dim / 2;
     __half *      v = qkv + t * cols + (int64_t) h * D;
     const float * w = h < H ? qn : kn;
+    if (!w) {  // no norms: the rotation alone
+        const float at = positions ? (float) positions[t] : (float) (pos0 + (uint64_t) t);
+        for (int i = lane; i < half; i += 32) {
+            const float a = __half2float(v[i]), b = __half2float(v[i + half]);
+            float       sn, cs;
+            sincosf(at * inv[i], &sn, &cs);
+            v[i]        = __float2half_rn(a * cs - b * sn);
+            v[i + half] = __float2half_rn(b * cs + a * sn);
+        }
+        return;
+    }
     float         ss = 0.0f;
     for (int k = lane; k < D; k += 32) {
         const float e = __half2float(v[k]);
@@ -291,17 +303,18 @@ struct softmax_args {
     float *        s;         // [H][nq][nk]: raw scores Q . K (fp32); overwritten
     __half *       p;         // [H][nq][nk]: gated probabilities out
     const __half * gate;      // [T][H] logits, or null
-    const int *    group;     // [T] (set and branch masks)
+    const int *    group;     // [T] (set, branch and near masks)
     float          scale;     // 1 / sqrt(head_dim)
     int            H, nq, nk; // heads; query rows q0 .. q0 + nq; key rows k0 .. k0 + nk
     int            q0, k0;
-    int            mode;      // the mask: 0 window, 1 set, 2 branch
+    int            mode;      // the mask: 0 window, 1 set, 2 branch, 3 near
     unsigned       window;
     int64_t        state_len;
 };
 __device__ __forceinline__ bool sees(const softmax_args & p, int64_t i, int64_t j, int gi) {
     if (p.mode == 1) return i < p.state_len || j < p.state_len || gi == p.group[j];
     if (p.mode == 2) return j <= i && (j < p.state_len || gi == p.group[j]);
+    if (p.mode == 3) return gi == p.group[j] && j + (int64_t) p.window >= i && j <= i + (int64_t) p.window;
     return j <= i && j + (int64_t) p.window > i;
 }
 // One (head, query) row a block: masked softmax of the scaled scores, times sigmoid(gate).

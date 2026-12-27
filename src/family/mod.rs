@@ -58,9 +58,14 @@
 //!    answers read from the vocabulary logits of the options' codes). It
 //!    needs `glint_attention_prepare_table` or the plain attention block;
 //!    `docs/nemotron.md`.
+//!  - `laya` (convaiinnovations/laya: a bidirectional ModernBERT encoder and
+//!    two transformer layers with biases as its decision head, answers read
+//!    by a small scorer at one marker token per option). Nothing is shared
+//!    between questions: each is a sequence of its own. It needs the
+//!    ABI's encoder section; `docs/laya.md`.
 //!
 //! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
-//! above but `d1`, `lfm2` and `nemotron` runs on, and what those families share (`docs/qwen35.md`).
+//! above but `d1`, `lfm2`, `nemotron` and `laya` runs on, and what those families share (`docs/qwen35.md`).
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
@@ -71,6 +76,7 @@ pub mod decider;
 pub mod decider4b;
 pub mod h2o;
 pub mod intern;
+pub mod laya;
 pub mod lfm2;
 pub mod load;
 pub mod nemotron;
@@ -230,7 +236,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 10] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &pplx::Pplx, &lfm2::Lfm2, &nemotron::Nemotron];
+static FAMILIES: [&dyn Family; 11] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &decider::Decider, &intern::Intern, &strands::Strands, &h2o::H2o, &pplx::Pplx, &lfm2::Lfm2, &nemotron::Nemotron, &laya::Laya];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -296,5 +302,6 @@ mod tests {
         assert!(e(&manifest(r#", "family": "lfm2", "arch": {"model_type": "lfm3_vl"}"#), None).contains("no graph for architecture"));
         assert!(e(&manifest(r#", "family": "d1", "arch": {"model_type": "lfm2_vl"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "nemotron", "arch": {"model_type": "ministral3"}"#), None).unwrap().name(), "nemotron");
+        assert_eq!(of(&manifest(r#", "family": "laya", "arch": {"model_type": "modernbert"}"#), None).unwrap().name(), "laya");
     }
 }

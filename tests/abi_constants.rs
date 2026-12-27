@@ -50,6 +50,7 @@ fn feature_flags_are_distinct_and_the_hosts_match_the_header() {
         ("GRAPH_POINTER_LAYERNORM", FEATURE_GRAPH_POINTER_LAYERNORM),
         ("GRAPH_TAPS", FEATURE_GRAPH_TAPS),
         ("UNGATED", FEATURE_UNGATED),
+        ("GRAPH_SCORER", FEATURE_GRAPH_SCORER),
     ]);
 }
 
@@ -72,6 +73,9 @@ fn operation_flags_are_distinct_and_the_hosts_match_the_header() {
         ("ATTENTION_AXIAL", OP_ATTENTION_AXIAL),
         ("CONV_BRANCH", OP_CONV_BRANCH),
         ("ATTENTION_TABLE", OP_ATTENTION_TABLE),
+        ("ACTIVATE", OP_ACTIVATE),
+        ("MASK_NEAR", OP_MASK_NEAR),
+        ("ROPE_NO_NORM", OP_ROPE_NO_NORM),
     ]);
 }
 
@@ -103,5 +107,12 @@ fn block_kinds_are_distinct_and_the_hosts_match_the_header() {
         ("GATED_ATTENTION", BLOCK_GATED_ATTENTION),
         ("CONV_BRANCH", BLOCK_CONV_BRANCH),
         ("PLAIN_ATTENTION", BLOCK_PLAIN_ATTENTION),
+        ("ENCODER_ATTENTION", BLOCK_ENCODER_ATTENTION),
+        ("ENCODER_FFN", BLOCK_ENCODER_FFN),
     ]);
+}
+
+#[test]
+fn mask_kinds_are_distinct_and_the_hosts_match_the_header() {
+    check_numbers("MASK", &[("SET", MASK_SET), ("WINDOW", MASK_WINDOW), ("BRANCH", MASK_BRANCH), ("NEAR", MASK_NEAR)]);
 }
