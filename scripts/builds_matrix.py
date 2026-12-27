@@ -44,20 +44,22 @@ FORMATS = {
 # these elements (and, for a block-scaled format, its scales). Sources: docs/builds-matrix.md. A kernel is "proven" when it ran
 # on the card and its products were held to the CPU reference or to exact sums; the evidence is in kernels/<name>/README.md.
 PROVEN, WAITS, UNTESTED, NONE = "proven", "written, never run on a card", "untested by us", "not written"
+# The FP8 instruction of the RTX 4090 gave products up to 3% of their size away from the reference: under investigation.
+COARSE = "runs; products outside our tolerance, open"
 SUPPORT = {
     "cpu": ("CPU (x86-64, arm64)", "cpu", [("native", PROVEN), ("widened to int8", PROVEN), ("widened to int8", PROVEN)] + [("to float32", PROVEN)] * 4),
     "hip": ("AMD RDNA4 (R9700), HIP", "hip", [("native", PROVEN), ("widened to int8", WAITS), ("native", PROVEN), ("native", PROVEN), ("native FP8, scales folded in", PROVEN),
             ("to native FP8", PROVEN), ("to float16", WAITS)]),
     "sycl": ("Intel Xe2 (Arc Pro B50, B70), SYCL", "sycl", [("native", PROVEN), ("native", WAITS), ("native", PROVEN), ("to float16", PROVEN), ("to float16", PROVEN),
              ("to float16", PROVEN), ("to float16", WAITS)]),
-    "cuda": ("NVIDIA Ada (RTX 4090), CUDA", "cuda", [("native", PROVEN), ("widened to int8", WAITS), ("native", PROVEN), ("native", PROVEN), ("native FP8, scales folded in", PROVEN),
-             ("to native FP8", PROVEN), ("to float16", PROVEN)]),
+    "cuda": ("NVIDIA Ada (RTX 4090), CUDA", "cuda", [("native", PROVEN), ("widened to int8", WAITS), ("native", PROVEN), ("native", COARSE), ("native FP8, scales folded in", COARSE),
+             ("to native FP8", COARSE), ("to float16", PROVEN)]),
     "cuda-blackwell": ("NVIDIA Blackwell (RTX 50), CUDA", "cuda-blackwell", [("native", UNTESTED), ("widened to int8", UNTESTED), ("no instruction: two int8 products", UNTESTED),
                        ("native", UNTESTED), ("native", UNTESTED), ("native", UNTESTED), ("**native**", "**native, untested by us**")]),
     "vulkan": ("Vulkan (Xe2, RDNA4, Ada)", "vulkan", [("native", PROVEN), ("widened to int8", WAITS), ("no driver has it: as int8", WAITS), ("native on RDNA4 and Ada; Xe2: to float16", WAITS),
                ("native FP8, or to float16", WAITS), ("native FP8, or to float16", WAITS), ("to float16", WAITS)]),
-    "metal": ("Apple M4, Metal", "metal", [("shader arithmetic", "proven on tiny models"), ("shader arithmetic", "tiny models"), ("no 4-bit activations", NONE)]
-              + [("to float16; FP8 and MX types from macOS 27", NONE)] * 3 + [("to float16", NONE)]),
+    "metal": ("Apple M4, Metal", "metal", [("shader arithmetic", "proven on tiny models"), ("shader arithmetic", "proven on tiny models"), ("widened to int8", "written, never run on a Mac")]
+              + [("to float16; FP8 and MX types from macOS 27", "written, never run on a Mac")] * 3 + [("to float16", "written, never run on a Mac")]),
 }
 assert all(len(v[2]) == len(FORMATS) for v in SUPPORT.values())
 
@@ -96,7 +98,7 @@ def state(d, col, rows, kernel):
         else:
             word = "not run here"
         where = f"[published](https://huggingface.co/{build['published']}), " if build.get("published") else "not published (licence), " if build.get("licence") else ""
-        words[b] = where + word
+        words[b] = where + word + ("; products outside our tolerance" if kernel == COARSE and here else "")
     if not words:
         return "not built"
     good = [b for b in built if "outside" not in words[b]] or built
@@ -142,7 +144,7 @@ def cell(d, row, col):
     if runs:
         parts = []
         for r in runs:
-            head = {"clean": "**runs cleanly**", "fails": "**right products, outside limits**", "runs": "runs, accuracy not judged",
+            head = {"clean": "**runs cleanly**", "fails": "**outside limits**", "runs": "runs, accuracy not judged",
                     "slow": "**correct, slow**"}[r["verdict"]]
             parts.append("; ".join(x for x in (f"{head} ({r['card']})", figures(r), r.get("speed"), r.get("note")) if x))
         return "<br>".join(parts)
@@ -194,7 +196,7 @@ def files(d):
             math, kernel = kernel_of(row, c)
             run = next((r for r in d["runs"] if r["build"] == row and r["column"] == c), None)
             how = "to float16" if c == "vulkan-intel" and row in FLOATS else "native" if math.strip("*").startswith("native") else math.strip("*")
-            cells.append(f"{ {'clean': 'runs cleanly', 'slow': 'runs, slow', 'fails': 'runs, products right', 'runs': 'runs, not judged'}[run['verdict']]}, {how}"
+            cells.append(f"{ {'clean': 'runs cleanly', 'slow': 'runs, slow', 'fails': 'runs', 'runs': 'runs, not judged'}[run['verdict']]}, {how}"
                          + (f", {run['speed']}" if run.get("speed") else "") if run else "not offered yet" if kernel == NONE else f"untested, {how}")
         out.append(f"| `{b['file']}` | {b['what']} | {b['bytes'] / 1e9:.2f} GB | {accuracy} | " + " | ".join(cells) + " |")
     return "\n".join(out) + "\n"
