@@ -146,7 +146,7 @@ later). `dq.py` reuses `calib/decider4b/dq.py` whole.
 
 ## Results
 
-All on the CPU backend, float32.
+On the CPU backend; `docs/qwen35.md` has the cards.
 
 | What | Result |
 |---|---|
@@ -164,6 +164,11 @@ judge accuracy by.
 
 A tiny random model's answers cannot be compared across implementations:
 moving its GEMM inputs by 1e-7 of their value moves its answers by up to 0.2.
+On the cards, which work in float16, its 4-bit builds moved by 0.055 and 0.165 on
+average (largest 0.99) with every integer sum exact. The control is the Python
+simulation with its GEMM inputs and outputs rounded to float16: 0.031 and 0.114
+on average, largest 0.997. So this is the random model's sensitivity, and the
+integer sums and the graph test are what judge a backend here.
 
 ## Not yet done
 
@@ -172,9 +177,7 @@ moving its GEMM inputs by 1e-7 of their value moves its answers by up to 0.2.
 - An accuracy judgement (at least 100 answers) against `ref.py`, and against
   the release's published evaluation.
 - `answer_holds` in `src/family/strands/mod.rs` is decider4b's, provisional.
-- Any run on a card. `glint_graph_create_pointer_layernorm` compiles for CUDA;
-  the HIP file passes the compiler's checks; the Vulkan host code was checked
-  without its shaders; the SYCL stub has not been compiled.
+- The real model on any card.
 - The sibling releases: read, not converted or run.
 - The number of questions in a request has no limit of its own, only the
   server's limit on the body.

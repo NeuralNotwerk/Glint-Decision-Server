@@ -5,8 +5,8 @@ Intern-Decision-4B is a decision model on the Qwen3.5-4B trunk. The 2B and
 `/v1/systemone` question types `noul`, `choice` and `score`.
 
 **State: code stage.** The prompt, graph, read-out and conversion scripts
-exist and pass on the CPU backend with a small random model. No build of the
-real model has been calibrated and no device has run the family. "Not yet
+exist and pass with a small random model on the CPU backend and on every card
+(`docs/qwen35.md`). No build of the real model has been calibrated. "Not yet
 done" at the end lists what is open.
 
 **Licence.** Apache-2.0 (`LICENSE`), derived from Qwen/Qwen3.5-4B, Apache-2.0
@@ -179,7 +179,7 @@ the siblings' shape without any file.
 - `Family::answer_holds`: the trait's default applies, which is d1's. Expect
   this trunk to need wider ones (`decider4b`'s are about four times wider),
   from its own measurements.
-- Any run on SYCL, HIP, CUDA or Vulkan.
+- The real model on any card.
 - The 2B and 0.8B: configs read, a small model of their shape tested, the
   releases themselves not loaded.
 - Images. The Qwen3.5 vision tower is not implemented.

@@ -14,8 +14,6 @@ import d1q  # noqa: E402
 WORK = os.environ.get("DQ_WORK", "/work")
 BUNDLE = os.environ.get("DQ_BUNDLE", "")
 REPO = "sensenova/SenseNova-Decision-4B"
-# what `pack.py` writes into the manifest; another family on this trunk sets its own (`calib/d3/dq.py`)
-FAMILY, ARCH, LICENSE = "sensenova", "sensenova_decision", "Apache-2.0 (the release's; base model Qwen3.5-4B, Apache-2.0)"
 REV = os.path.basename(os.path.normpath(BUNDLE))
 EQ = os.environ.get("DQ_EQ", "")
 MAX_CTX = 262144

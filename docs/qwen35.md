@@ -46,6 +46,30 @@ A number too large for a 64-bit float (`1e400`) is refused by some releases and
 written into the prompt as `inf` or `Infinity` by others. Each family does what
 its own release does; the two last requests of `calib/edge_requests.py` check it.
 
+## Converting
+
+`calib/qwen35_pack.py` writes the container of every family here; a family's
+own `pack.py` says only its manifest settings, its head's tensors and how it
+knows that a solve belongs to the statistics on disk. A float tensor is stored
+in bfloat16 only where that changes no value.
+
+## What the cards have run
+
+2026-12-26, from one build of each backend: SYCL and Vulkan on an Arc Pro B70, HIP and Vulkan on a Radeon AI PRO R9700, CUDA and Vulkan on an RTX 4090.
+
+| Check | SYCL, HIP (stages, blocks) | CUDA, Vulkan on three cards (stages, blocks, whole forward) |
+|---|---|---|
+| `backend_conformance` | 17 of 17 | 17 of 17 |
+| `qwen35_graph` (every `Use` above) | 6 of 6 | 6 of 6 |
+| Golden sums of the real 8-bit files: d1, Decider-4B (plain, equalised), SenseNova | 142, 208, 208, 208: all exact | the same |
+| Golden sums of the small calibrated models: kev, decider, intern, h2o, strands | 26 of 26 each | 26 of 26 each |
+
+4-bit weights with 8-bit activations (the small `strands` mixed build) are
+refused by name on every device backend: none has a native kernel for the pair.
+Vulkan refuses its full 4-bit build too; SYCL, HIP and CUDA run it, 26 of 26.
+No real file of kev, `decider`, `intern`, `strands` or `h2o` exists yet, so
+nothing is known about their accuracy or speed on a card.
+
 ## Which tokenizer
 
 The Qwen3.5 `tokenizer.json` keeps combining marks inside a word
