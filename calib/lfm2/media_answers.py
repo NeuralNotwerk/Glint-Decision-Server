@@ -5,8 +5,8 @@
 The whole model is loaded, about 14 GB. A request the release refuses is left out, as `gds check` leaves it out."""
 import json, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from media_ref import picture  # before lq, which puts calib/ and its own media_ref first
 import lq, torch
-from media_ref import picture
 
 src, folder, out = sys.argv[1:4]
 dec = lq.Decider(int(os.environ.get("OMP_NUM_THREADS", 8)))
