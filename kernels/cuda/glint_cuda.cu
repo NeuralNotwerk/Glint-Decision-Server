@@ -879,8 +879,9 @@ int glint_get_float_formats(glint_device * dev, glint_float_support * list, uint
     // scales do not fold into E4M3, and no NVIDIA card multiplies the pair as it is.
     const uint32_t a = GLINT_CODES_E4M3;
     const uint32_t as = 8, own = dev->fp8_half ? 0 : 1;
-    std::vector<glint_float_support> mine = { { glf::FP8, a, as, own, 0 }, { glf::MXFP8, a, as, own, 0 }, { glf::MXFP4, a, as, own, 0 }, { glf::FP4, a, as, own, 0 } };
-    mine.push_back({ glf::NVFP4, GLINT_CODES_NVFP4, 4, dev->nvfp4_native ? 1u : 0u, 0 });
+    const float    rate = dev->fp8_half ? 0.45f : 0.7f; // RTX 4090, 7,680 x 2,048, 1,024 tokens, against w8a8
+    std::vector<glint_float_support> mine = { { glf::FP8, a, as, own, rate }, { glf::MXFP8, a, as, own, rate }, { glf::MXFP4, a, as, own, rate }, { glf::FP4, a, as, own, rate } };
+    mine.push_back({ glf::NVFP4, GLINT_CODES_NVFP4, 4, dev->nvfp4_native ? 1u : 0u, dev->nvfp4_native ? 0.0f : 0.23f });
     glf::list_formats(mine, list, cap, n);
     return 0;
 }

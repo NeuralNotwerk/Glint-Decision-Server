@@ -370,7 +370,8 @@ int glint_get_float_formats(glint_device* dev, glint_float_support* list, uint32
     if (!dev || !n || (cap && !list)) return fail(dev, "glint_get_float_formats: NULL argument");
     // mxfp8 as far as a row's blocks fit E4M3 together; nvfp4 block scales do not fit it and go through fp16
     const uint32_t a = GLINT_CODES_E4M3;
-    glf::list_formats({ { glf::FP8, a, 8, 1, 0 }, { glf::MXFP8, a, 8, 1, 0 }, { glf::MXFP4, a, 8, 1, 0 }, { glf::FP4, a, 8, 1, 0 }, { glf::NVFP4, GLINT_CODES_NVFP4, 16, 0, 0 } }, list, cap, n);
+    // rates against w8a8, R9700: 0.98 to 1.02 at 1,024 tokens
+    glf::list_formats({ { glf::FP8, a, 8, 1, 1.0f }, { glf::MXFP8, a, 8, 1, 1.0f }, { glf::MXFP4, a, 8, 1, 1.0f }, { glf::FP4, a, 8, 1, 1.0f }, { glf::NVFP4, GLINT_CODES_NVFP4, 16, 0, 0 } }, list, cap, n);
     return 0;
 }
 void glint_weight_free(glint_device* dev, glint_weight* w) {
