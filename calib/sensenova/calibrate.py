@@ -60,6 +60,7 @@ def save(done):
         if old.startswith("checkpoint-") and old != generation:
             shutil.rmtree(os.path.join(S, old))
 last_save = t0
+size = [r.get("tokens") or len(str(r["request"])) // 4 for r in rows]        # for the time left only
 with torch.inference_mode():
     for i, r in enumerate(rows):
         if i < start: continue
@@ -70,7 +71,8 @@ with torch.inference_mode():
             _, usage = dec.probabilities(r["request"]); toks += usage["input_tokens"]; used += 1
         except (ValueError, TypeError):
             refused += 1
-        print(f"calib {i + 1}/{len(rows)} {time.time() - t0:.0f}s tokens {toks} refused {refused} peak_rss_gb {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f}", flush=True)
+        el = time.time() - t0
+        print(f"calib {i + 1}/{len(rows)} {el:.0f}s, {el * sum(size[i + 1:]) / sum(size[start:i + 1]):.0f}s left, tokens {toks}/{sum(size)} refused {refused} peak_rss_gb {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f}", flush=True)
         if time.time() - last_save >= 600:
             save(i + 1); last_save = time.time(); print("checkpoint", i + 1, flush=True)
     save(len(rows))
