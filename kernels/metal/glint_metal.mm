@@ -90,6 +90,7 @@ struct glint_device {
     id<MTLCommandQueue> queue;
     id<MTLLibrary> stages, tensor; // tensor: nil without Metal 4 tensor operations
     std::map<std::string, id<MTLComputePipelineState>> pipelines;
+    id<MTLBuffer> none;      // bound where a launch has no such argument (its kernel does not read it)
     std::string note; // how the integer product was chosen
     bool wide = false, a4 = false, copy = false, profile = false;
     uint64_t attn_bytes = 256ull << 20, pool_bytes = 2048ull << 20;
@@ -233,8 +234,7 @@ void launch(glint_device* d, const Kernel& k, std::initializer_list<Bind> binds,
     [d->enc setComputePipelineState:ps];
     NSUInteger i = 0;
     for (const Bind& b : binds) {
-        if (b.b) [d->enc setBuffer:b.b offset:b.at atIndex:i];
-        i++;
+        [d->enc setBuffer:b.b ? b.b : d->none offset:b.at atIndex:i++];
     }
     [d->enc setBytes:&p length:sizeof p atIndex:i];
     i = 0;
@@ -539,6 +539,7 @@ int glint_open(const char* options, glint_device** out) {
     if (![dev->mtl supportsFamily:MTLGPUFamilyApple7] || !dev->mtl.hasUnifiedMemory) refuse("metal backend: needs an Apple silicon GPU (M1 or later)");
     dev->queue = [dev->mtl newCommandQueue];
     if (!dev->queue) refuse("metal backend: no command queue");
+    dev->none = new_buffer(dev.get(), 256);
     compile(dev.get(), gemm);
     dev->times.clear();
     *out = dev.release();
