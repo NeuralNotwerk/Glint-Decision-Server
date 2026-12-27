@@ -367,7 +367,11 @@ fn float_sums_match_exact_arithmetic_in_every_format() {
             let step: Vec<f32> = (0..t).map(|i| 1e-4 + i as f32 * 1e-6).collect();
             let mut ac: Vec<i8> = rng.codes(t * d, 8).iter().map(|c| if c & 0x7f == 0x7f { c - 1 } else { *c }).collect();
             ac[..d].fill(0x7e); // a row of the largest value
-            let w = dev.weight_float(f, &codes, &blocks, o, d, &scale).unwrap();
+            // every quantized width is a multiple of 128 (glint_backend.h): a backend may refuse another, not get it wrong
+            let w = match dev.weight_float(f, &codes, &blocks, o, d, &scale) {
+                Err(_) if d % 128 != 0 => continue,
+                w => w.unwrap(),
+            };
             let a = dev.codes(t, d, CODES_E4M3).unwrap();
             a.write(&ac, &step).unwrap();
             let (back, back_step) = a.read().unwrap();
@@ -2078,19 +2082,24 @@ fn level3_stages(dev: &Device, wide: bool) {
         let bad = AttnShape { head_dim: 18, ..shape };
         assert!(dev.attention_prepare_axial(&mk(n, 8 * 18).unwrap(), &bad, None, None, eps, theta, &ys, &xs).is_err(), "head_dim must divide by 4");
     }
-    // all-to-all attention over a frame is the set mask with every row in the state
+    // all-to-all attention over a frame is the set mask with every row in the state; SigLIP2's heads are 72 wide,
+    // which a backend's kernels may take in float32 buffers only (a tower runs there)
     if f.ops & OP_ATTENTION_AXIAL != 0 {
-        let s = Shape { heads: 4, kv: 2, dim: 16 };
-        let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 16, reserved: 0 };
-        let n = 9;
-        let cols = (s.heads + 2 * s.kv) * s.dim;
-        let qkv = rng.floats(n * cols, 1.0);
-        let b = mk(n, cols).unwrap();
-        b.write(&qkv).unwrap();
-        let out = mk(n, s.heads * s.dim).unwrap();
-        let group = vec![0i32; n];
-        dev.attention(&b, None, &shape, &Mask::Set { state_len: n, group: &group }, 0, n, &out).unwrap();
-        assert_close(&out.read(0, n).unwrap(), &ref_attention(&qkv, None, &s, &|_, _| true), tl, "all-to-all attention");
+        for (dim, n) in [(16usize, 9usize), (72, 21)] {
+            if dim == 72 && !wide {
+                continue;
+            }
+            let s = Shape { heads: 4, kv: 2, dim };
+            let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: dim as u32, reserved: 0 };
+            let cols = (s.heads + 2 * s.kv) * s.dim;
+            let qkv = rng.floats(n * cols, 1.0);
+            let b = mk(n, cols).unwrap();
+            b.write(&qkv).unwrap();
+            let out = mk(n, s.heads * s.dim).unwrap();
+            let group = vec![0i32; n];
+            dev.attention(&b, None, &shape, &Mask::Set { state_len: n, group: &group }, 0, n, &out).unwrap();
+            assert_close(&out.read(0, n).unwrap(), &ref_attention(&qkv, None, &s, &|_, _| true), tl, &format!("all-to-all attention, heads of {dim}"));
+        }
     }
 }
 
