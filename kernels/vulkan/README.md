@@ -1,13 +1,13 @@
 # Glint Vulkan backend
 
-`libglint_vulkan.so`: the Glint backend ABI (`../glint_backend.h`, ABI 1, feature level 3) on
+`libglint_vulkan.so`: the Glint backend ABI (`../glint_backend.h`, ABI 1, feature level 4) on
 Vulkan compute shaders. One library runs on Intel, AMD and NVIDIA cards; which kernels it uses
 is decided from what the driver reports, never from the vendor's name.
 
 It runs the calibrated integer builds (d1q, int8 x int8 with exact int32 sums) at the stages,
 blocks and whole-forward levels, keeps every tensor of a request on the card, and reuses its
-buffers from one request to the next. It also runs the small-float builds (see "Float codes"),
-which no card has run yet.
+buffers from one request to the next. It also takes the small-float formats: their products
+are right on test data on three cards, and no model has run in them ("Float codes").
 
 Nothing here is specific to a model: shapes and layer kinds arrive through the ABI.
 
@@ -33,7 +33,7 @@ operands must be 8-bit floats; none of the three drivers lists an f8 x f16 produ
 
 Every integer route was checked against a CPU reference on random int8 data, all sums compared
 (the probe prints `exact (n of n sums)`), and timed. Rates in 10^12 multiply-accumulates per
-second (the Arc Pro B50 shared with a production server; shape 1,024 x 7,680 x 2,048 for the
+second (the Arc Pro B50 shared with another server; shape 1,024 x 7,680 x 2,048 for the
 best routes, 256 x 1,920 x 2,048 for the others):
 
 | route | B50 | R9700 | RTX 4090 |
@@ -158,7 +158,7 @@ The answer figures are over the holds set for d1, and that is the model, not the
 the R9700 the same run with `float=32` is at mean 0.0242 / max 0.134 from the CPU, the float16
 and float32 runs of this backend are 0.0253 / 0.131 from each other, and the B50 and R9700
 runs 0.0246 / 0.132 from each other. Any two correct runs of this model at 8 bits differ by
-about that much; its scale is not set yet.
+about that much, and the family's own holds, set since (0.045 / 0.18 / 0.30 / 7%), allow for it.
 
 The equalised build `decider-4b-w8a8e` on the RTX 4090 (2026-12-26; the other cards are in
 their own rows when run). The embedding server was running on the card beside the checks, so
@@ -185,7 +185,7 @@ idle):
 | time | load 5.9 s; 178,326 tokens in 63.6 s of device time (HIP on the same card, same hour: 24.5 s) |
 
 The equalised 8-bit build `decider-4b-w8a8e` on an Arc Pro B70 (2026-12-26; this model's first
-run on that card, block level, a live decision server on the card throughout, so the times are
+run on that card, block level, another server on the card throughout, so the times are
 not clean):
 
 | | Arc Pro B70 |
@@ -198,7 +198,7 @@ not clean):
 | card memory of the process | 5.0 GiB at peak |
 
 Made-up states with three questions (noul, choice, score), client wall time, minimum of 3
-rounds; the B50 with production serving beside it:
+rounds; the B50 with another server on it:
 
 | tokens | Vulkan, B50 | SYCL, B50 | Vulkan, R9700 | Vulkan, RTX 4090 | CUDA, RTX 4090 |
 |---|---|---|---|---|---|
@@ -235,11 +235,10 @@ model spreads any 1e-3 perturbation the same way, wherever it enters.
 ## Speed
 
 Client wall time per request, minimum of 3 rounds, the same 42 evaluation requests in token
-order. On the B50 the requests alternate between this backend's server and the production
-server (Glint SYCL, same card, same model file), which was also answering live traffic at about
-10 requests a second, so both columns carry that noise.
+order. On the B50 the requests alternate between this backend's server and a Glint SYCL server
+(same card, same model file) that had other work, so both columns carry that noise.
 
-| tokens | Vulkan, B50 | SYCL, B50 (production) | llama.cpp Q8_0, B50 (from the SYCL README) | Vulkan, R9700 | HIP, R9700 | Vulkan, RTX 4090 |
+| tokens | Vulkan, B50 | SYCL, B50 | llama.cpp Q8_0, B50 (from the SYCL README) | Vulkan, R9700 | HIP, R9700 | Vulkan, RTX 4090 |
 |---|---|---|---|---|---|---|
 | 109 | 33 ms | 31 | 53 | 16 | 10 | 29 (23 at 119) |
 | 367 | 65 | 46 | 80 | 29 | | 36 |

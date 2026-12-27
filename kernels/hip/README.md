@@ -85,7 +85,7 @@ kernel; the 8-bit integer product is 1.6 to 4x rocBLAS fp16.
 
 Whole requests, d1-2B w8a8, `gds serve`, client wall time, minimum of 3 rounds, the same eight
 evaluation requests sent alternately to this backend and to the live Glint SYCL server on an Arc Pro
-B50 (which was serving production traffic); llama.cpp Q8_0 on the B50 from `../sycl/README.md`:
+B50 (a shared card); llama.cpp Q8_0 on the B50 from `../sycl/README.md`:
 
 | input tokens | Glint HIP, R9700 | Glint SYCL, B50 | llama.cpp Q8_0, B50 |
 |---|---|---|---|
@@ -161,11 +161,12 @@ the stage and block levels:
   figures). Load 9 s.
 - `gds check --requests`, 204 real requests (178,326 tokens, 853 answers) against the float32 CPU
   backend's own answers: mean 0.0256, 99th percentile 0.112, largest 0.167, 27 decisions changed
-  (3.2%). No holds are set for this model yet; d1's (0.012 / 0.07 / 0.2 / 2%) would not pass.
+  (3.2%). Over d1's holds (0.012 / 0.07 / 0.2 / 2%), inside the
+  family's own (0.045 / 0.18 / 0.30 / 7%), set since.
   25.5 s of device time.
 - `gds serve` at the block level answered noul, choice and score questions. Made-up states with
   three questions, client wall time, minimum of 3 rounds (Glint SYCL on an Arc Pro B50 from
-  `../sycl/README.md`, measured there with production traffic on that card):
+  `../sycl/README.md`, measured there on a shared card):
 
   | input tokens | Glint HIP, R9700 | Glint SYCL, B50 |
   |---|---|---|
@@ -213,9 +214,12 @@ the stage and block levels. The 106 held-out requests (399 answers, 219,395 toke
 against the release's float32 model the answers are at mean 0.0105, 99th percentile 0.071, largest 0.092, 10 decisions changed. The whole-forward level is not implemented on this backend. `docs/sensenova.md` has every backend's row and why two correct runs differ by as much.
 d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
 
+## The shared Qwen3.5 trunk
+
 On a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 17 of 17 and `qwen35_graph` 6 of 6, at stages and blocks. This backend
 has no whole forward, so it lists neither `GLINT_FEATURE_GRAPH_POINTER_LAYERNORM` nor `GLINT_FEATURE_GRAPH_TAPS`; `strands` and `h2o`
 run at the block level.
+
 ## Attention without Q/K norms (op bit 15, block kind 7)
 
 `glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
@@ -275,7 +279,7 @@ On the R9700, d1-2b w8a8, 44 requests with media (14,587 feature rows, 27,433 to
 Text is where it was: the golden check is bit-exact on 142 of 142 products with the vision weights
 loaded.
 
-Not yet: the whole forward (with or without features); the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
+Not written: the whole forward, with or without features. The scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
 fp16 step on 0.006% of values (never more).
 
 ## Audio encoder (operation bits 19 and 20, flag bit 10)

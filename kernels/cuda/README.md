@@ -124,7 +124,7 @@ layer at 9,288 rows, causal and branch mask, equal to the cuBLAS path within fp1
   quantizer codes differ on at most 0.400% of an input, by one step, steps within 3.8e-4. PASS.
 - 204 real requests (853 answers, 178,326 tokens) against the float32 CPU backend's answers, the
   same at all three levels: mean 0.0247, 99th percentile 0.097, largest 0.140, 24 decisions
-  changed (2.8%). That is over d1's holds; no scale has been set for this model yet. Device time
+  changed (2.8%). That is over d1's holds and inside the family's own (0.045 / 0.18 / 0.30 / 7%), set since. Device time
   24 s at the block level, 22 s as a graph, 34 s by stages.
 - `gds serve` answers noul, choice and score questions. Client wall time, made-up states with
   three questions, least of 3 rounds (rounds within 10% of each other):
@@ -158,7 +158,7 @@ Same card, the embedding server running beside the checks, so the times are not 
   `gds check` PASS under the family's holds (mean 0.045 / p99 0.18 / max 0.3 / 7% of
   decisions). The plain build's answers from this backend are 0.0216 / 0.090 / 0.157 / 25
   from the float32 model, so equalisation takes the mean drift from 0.022 to 0.013 here too.
-  The largest difference is one `title_check` answer; the Python simulation is 0.087 at its
+  The largest difference is one answer; the Python simulation is 0.087 at its
   largest from the float32 model, and this backend and the Vulkan backend on the same card
   are 0.0135 / 0.117 from each other.
 - The card held 5.6 GiB more at the peak of the request run.
@@ -298,7 +298,6 @@ with the vision weights loaded.
 ## Not done
 
 - `glint_graph_run_features`: requests with media are driven at the block level.
-- An answer scale for Decider-4B: its float16 answers are 0.025 from the float32 CPU backend's on average.
 - Tuning left on the table: the product kernel sits at half the instruction ceiling; the gated
   delta net is the largest stage of Decider-4B, ahead of the product (its surrounding kernels,
   a convolution over 8,192 channels in fp32, take most of that);

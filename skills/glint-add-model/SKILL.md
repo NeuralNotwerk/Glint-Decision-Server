@@ -30,7 +30,9 @@ The table lists the families that differ in shape; read the closest one before w
 | `d1` | LiquidAI d1 / LFM3 | non-causal convolution + set-attention trunk, answers from vocabulary logits | `src/family/d1/`, `calib/*.py` |
 | `decider4b` | roudone/Decider-4B | causal Qwen3.5 trunk (gated delta net + gated attention), pointer-head read-out | `src/family/decider4b/`, `calib/decider4b/`, `docs/decider4b.md` |
 | `sensenova`, `pplx` | sensenova/SenseNova-Decision-4B, perplexity-ai/pplx-decider-flash-v1.3 | the same trunk with two-way attention, read by a separate class head | `src/family/qwen35/`, `src/family/pplx/`, `docs/qwen35.md` |
-| `laya` (in progress) | convaiinnovations/laya | ModernBERT encoder, a biased transformer head, scorer at each option's mask; nothing shared between questions | `src/family/laya/`, `calib/laya/` |
+| `lfm2` | LiquidAI/d1-3B | causal LFM2.5 convolutions and attention, d1's question text, a request as one branched sequence | `src/family/lfm2/`, `calib/lfm2/`, `docs/lfm2.md` |
+| `nemotron` | nvidia/NVIDIA-Nemotron-3.5-Decision-8B | Ministral-3 trunk read two ways, one sequence a question | `src/family/nemotron/`, `calib/nemotron/`, `docs/nemotron.md` |
+| `laya` | convaiinnovations/laya | ModernBERT encoder, a biased transformer head, scorer at each option's mask; nothing shared between questions | `src/family/laya/`, `calib/laya/`, `docs/laya.md` |
 
 `docs/decider4b.md` is the record of the second family being added and is the template for the
 document this job ends with.
@@ -329,7 +331,7 @@ Otherwise: `src/family/<family>/graph.rs`, implementing `Loaded`, and `mod.rs` i
 
 ## Step 5: convert the weights
 
-The 8-bit integer build comes first and must pass before any other type is attempted. Every other
+The 8-bit integer build comes first and must be judged before any other type is attempted. Every other
 format is then required, not optional (see "Acceptance"). Keep the calibration statistics: each
 format is solved from them.
 `references/builds.md` has every build type, its conversion commands and where it can run.
@@ -371,9 +373,10 @@ change. Also measure how often the float32 model itself sits near the decision t
 that is undecided on many prompts will change decisions under any 8-bit build, and no arithmetic
 fixes that.
 
-The other types (equalised 8-bit, mixed 4-bit, full 4-bit, 8-bit float) come after the 8-bit
-build is accepted, each calibrated, each judged on the whole evaluation set. A build that fails
-accuracy is recorded as failed, not shipped.
+The other types (equalised 8-bit, mixed 4-bit, full 4-bit, 4-bit weights under 8-bit activations, the
+small floats) come after the 8-bit build has been judged, each calibrated, each judged on the whole
+evaluation set. A build outside the limits is published with its figures, as "Acceptance" says. Never
+published: an uncalibrated file, and one whose products a backend gets wrong.
 
 ## Step 6: prove it on the CPU backend
 
@@ -430,7 +433,9 @@ hot-remove a device. Take a production service down only with the owner's agreem
 
 - `docs/<family>.md`: the model, request to tokens, the trunk, the read-out, integer and float
   parts, ABI needs per level, calibration, results, and what is not served.
-- `README.md`: the family in "Model families", its rows in the state and results tables.
+- `README.md`: the family's row in "Model families", its file in "Converted models". The support matrix comes
+  from `docs/results/<model>.json` through `scripts/builds_matrix.py`; never edit it by hand.
+- `scripts/codemap.sh` and `AGENTS.md`: a map of the family.
 - Each backend's README: its results for this family on each card.
 - The module comment in `src/family/mod.rs`.
 - Commit by explicit path. Never add model files, calibration or evaluation data, or anything

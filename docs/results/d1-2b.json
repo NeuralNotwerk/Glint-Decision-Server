@@ -9,7 +9,7 @@
    "parameters": 1918181888
   }
  ],
- "doc": "README.md",
+ "doc": "docs/d1.md",
  "evaluation": "639 held-out real requests, 3,333 answers",
  "reference": "the Python integer simulation (its own distance from the float32 release is the build's)",
  "builds": {
@@ -59,7 +59,7 @@
    "p99": 0.029,
    "max": 0.069,
    "speed": "253 tokens/s",
-   "source": "README.md"
+   "source": "docs/d1.md"
   },
   {
    "build": "w8a8",
@@ -195,11 +195,27 @@
    "build": "w4a4",
    "column": "hip",
    "card": "Radeon AI PRO R9700",
-   "verdict": "runs",
+   "verdict": "fails",
    "against": "simulation",
+   "mean": 0.0323,
+   "p99": 0.178,
+   "max": 0.426,
+   "changed": 114,
    "speed": "26.1 s for the 639 requests",
-   "note": "the build itself fails accuracy",
    "source": "kernels/hip/README.md"
+  },
+  {
+   "build": "w4a4",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "simulation",
+   "mean": 0.0327,
+   "p99": 0.16,
+   "max": 0.438,
+   "changed": 3,
+   "note": "328 answers",
+   "source": "kernels/cuda/README.md"
   }
  ]
 }

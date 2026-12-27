@@ -6,9 +6,9 @@ the model is, as read from the release (revision `cb83b363`) and from HF
 transformers 5.23.0 (`modeling_ministral3.py`), how `gds` runs it, and what
 has not been done yet.
 
-**State: the code is in place and proven on the CPU backend with a small
-random model of the release's layout. No calibrated file of the real model
-exists yet, and nothing here has run on a card.**
+**State: code, no build.** The code passes on the CPU backend and on every card
+with a small random model of the release's layout. No calibrated file of the
+real model exists yet.
 
 ## Licence
 
@@ -73,7 +73,7 @@ width 14,336, 32 heads of 128 with 8 key/value heads, no biases. A layer is
     h += down(silu(gate(n)) * up(n)),      n = rmsnorm(h)
 
 with `rmsnorm(x) = w * x / sqrt(mean(x^2) + 1e-5)` (the weight itself, not an
-offset from one). What sets it apart from the other two families:
+offset from one). What sets it apart from the other trunks:
 
 - **every token sees every token** (`is_causal` is false in the release);
 - Q and K are not normalised, and the attention has no gate;
@@ -193,8 +193,8 @@ count in it) and 16.6 GB for the release's class.
 - No calibration of the real model, so no 8-bit or 4-bit file, no golden check
   of it, and no accuracy figure.
 - No self-test script (`calib/decider4b/selftest.py` has no counterpart here).
-- The real model has run on no card. No timing on any backend. The small mixed
-  build (4-bit weights, 8-bit activations) has no kernel on any device backend.
+- The real model has run on no card. No timing on any backend. Of the two builds
+  above only `w8a8` has run on cards.
 - `Family::answer_holds` has no value measured for this model; d1's apply.
 - No channel equalisation (`calib/decider4b/eq.py` has no counterpart here).
 - Attention costs the square of the length, and the state is run once per

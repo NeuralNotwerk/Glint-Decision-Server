@@ -395,7 +395,7 @@ calibration table gives. A range without `step` is read on 128 values.
 | Contract: `media` parsing, sources, limits | host core, `src/media/` | shared by every family |
 | Decoding PNG and JPEG to 8-bit RGB | host core, `src/media/decode.rs` | crates `png` and `zune-jpeg` |
 | Resampling | host core, `src/media/resample.rs` | the two resamplers the releases use, reproduced (section 4) |
-| The family's processor: size rule, patches, normalisation, placeholder tokens | host, `src/family/d1/vision.rs` | token for token and pixel for pixel the release's |
+| The family's processor: size rule, patches, normalisation, placeholder tokens | host, `src/family/vision.rs` | token for token and pixel for pixel the release's |
 | Vision tower and projector | device backend, float, driven by the host at the stage level | new ABI feature level 3 (section 3.3) |
 | Language model | device backend, integer, unchanged | picture features replace the embedding rows of the placeholder tokens |
 | Read-out: several slots a question, box answers | host, `src/family/d1/`, `src/readout.rs` | |
@@ -612,7 +612,7 @@ user (needs privileges gds does not have).
 
 ## 4. The processor in the host: what was reproduced and how it is proven
 
-`src/media/` (shared) and `src/family/d1/vision.rs` (d1's processor).
+`src/media/` (shared) and `src/family/vision.rs` (d1's processor).
 
 A picture goes through, in the release's order:
 
@@ -710,13 +710,13 @@ language model (`d1-2b-w8a8`) and the float tower on the CPU backend
 (`gds check --requests --expect`). Eight questions a request (five `noul`,
 two `choice`, one `score`) about the picture or clip.
 
-| | Media requests (this work) | Text-only build, 639 real requests (README) |
+| | Media requests (this work) | Text only, 639 real requests ([d1.md](d1.md)) |
 |---|---|---|
 | Answers | 352 (44 requests) | 3,333 |
 | Mean difference from the float model | 0.0041 | 0.0049 |
 | 99th percentile | 0.022 | 0.029 (against the simulation) |
 | Largest | 0.033 | 0.069 (against the simulation) |
-| Decisions changed | 1 of 352 (0.28%): no `noul` across 0.5 of 220, 1 `choice` / `score` pick of 132 | 2 of 449 production decisions (0.45%) |
+| Decisions changed | 1 of 352 (0.28%): no `noul` across 0.5 of 220, 1 `choice` / `score` pick of 132 | 2 of the 449 decisions a caller acts on (0.45%) |
 | Pictures only | 304 answers, mean 0.0042, largest 0.033 | |
 | Video frames only | 48 answers, mean 0.0034, largest 0.012 | |
 
@@ -863,9 +863,10 @@ family's port.
 
 Nothing in the vision path is integer, so nothing here touches a backend's
 integer kernels. A backend (SYCL, HIP, CUDA, Vulkan) serves pictures when
-it does the following; until then it loads and serves text exactly as it
-does now, and `gds` refuses media on it with HTTP 400 naming the first
-missing operation (`GET /v1/capabilities` says so too).
+it does the following, as all four do today (9.2), and Metal with small
+random models. One that does not still loads and serves text, and `gds`
+refuses media on it with HTTP 400 naming the first missing operation
+(`GET /v1/capabilities` says so too).
 
 1. **Export the seven level-3 functions** of `kernels/glint_backend.h`
    (`glint_scatter`, `glint_layernorm`, `glint_gelu`, `glint_merge_rows`,
@@ -976,7 +977,7 @@ the text sample (158 requests, 804 answers) passes its holds.
 | Backend | How it does it |
 |---|---|
 | SYCL (Intel Arc) | `gsk_vision.hpp`. Float32 `glint_linear` as an explicit-register kernel (4 rows by 4 outputs a thread, float16 weights widened in registers), 16 times the rate of one work item a value (option `vision=plain` keeps that form as a reference). All-to-all attention streams its softmax, 4 query rows a thread: nothing of T x T is stored, so `attention_query_rows` stays 0. No whole forward with features: media is driven at the block level |
-| HIP (Radeon) | `../glint_vision_gpu.h`, shared with CUDA. The float32 product is a tiled kernel (a block of 256 threads owns 64 rows by 64 outputs, K through shared memory 32 at a time, float16 weights widened as they are loaded). Attention is that product twice a head with a softmax kernel between: scores of a range of query rows against every key in request memory (at most 256 MiB, so it chunks itself and `attention_query_rows` stays 0), then the weighted sum of the values. A first version that kept a query row and its output in a thread's registers was 11 times slower on this card |
+| HIP (Radeon) | `kernels/glint_vision_gpu.h`, shared with CUDA. The float32 product is a tiled kernel (a block of 256 threads owns 64 rows by 64 outputs, K through shared memory 32 at a time, float16 weights widened as they are loaded). Attention is that product twice a head with a softmax kernel between: scores of a range of query rows against every key in request memory (at most 256 MiB, so it chunks itself and `attention_query_rows` stays 0), then the weighted sum of the values. A first version that kept a query row and its output in a thread's registers was 11 times slower on this card |
 | CUDA | The same kernels as HIP. The products could go through cuBLAS with the weights widened; the tiled kernel reads them as float16 and keeps the tower's weights at one copy |
 | Vulkan | Eight shaders: `gemm32.comp` (the tiled float32 product, for the linears with the device's float16 weights and for both products of attention), `softmax32.comp`, `scatter.comp`, `layernorm.comp`, `gelu.comp` (GLSL has no erf: a Chebyshev fit of erfc good to 1.2e-7 of the value), `conv2d.comp`, `axial.comp` (angles from a table the host computes, as for the text rotary embedding); a merge of rows is a buffer copy. On a float16 device the stages over float32 buffers are the float32 builds of the shaders, and tensors of up to 131,072 values (norm weights, biases, kernels) are kept in float32 as well. With `float=32` every buffer is float32 already |
 
@@ -985,19 +986,19 @@ the text sample (158 requests, 804 answers) passes its holds.
 Today it is float, exact to 7e-6 against the release, and it is 0.38 GB.
 Per picture token its GEMMs cost 0.65 x 10^9 multiply-adds, a little under
 half of what the language model spends on that token (1.5 x 10^9), in
-float where the language model is integer. Whether that is
-worth changing depends on a number nobody has yet: the float tower's time
-on each card. If a card's float GEMM is near its integer rate, there is
-nothing to win.
+float where the language model is integer. On the cards (9.2) the tower took
+9.9 of 10.9 seconds with SYCL on an Arc Pro B70, 10.2 of 12.0 with HIP on an
+R9700 and 5.2 of 7.0 with CUDA on an RTX 4090, for 44 requests that are mostly
+picture. So for such requests the tower is most of the time. How much of it
+integer products would save is not measured.
 
-If it does matter, the route is the one the language model took, and no
+For doing it, the route is the one the language model took, and no
 other: **calibrated** integer weights and activations, every quantized
 tensor fitted against real activations. Rounding the weights is not an
 option in this project, at any width, for any purpose.
 
 Calibration needs pictures that look like the ones the server will be
-asked about. There are none: nkb sends no pictures to the decider today, so
-there is no real traffic to calibrate on, and the request sets of this work
+asked about. There is no such set: the request sets of this work
 are 37 synthetic pictures, one photograph and its variants, which are right
 for proving arithmetic and wrong for fitting activation ranges. The options:
 
@@ -1024,8 +1025,8 @@ GEMM, quantizer and weight types exist. The evidence it would have to
 meet is section 5's: features within a stated distance of float and the
 answers within the holds, on pictures held out from the calibration set.
 
-Recommendation: option 3 until a card measurement shows the float tower is
-the bottleneck for a real workload, then option 1 or 2 by the user's call.
+Option 3 holds until somebody serves enough pictures to need more; then
+option 1 or 2. That choice is open.
 
 ## 11. Not done
 
