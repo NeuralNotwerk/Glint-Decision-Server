@@ -312,9 +312,9 @@ is for the real model to show.
 with CUDA, and all three with Vulkan; stages and blocks everywhere, the whole
 forward with CUDA and Vulkan). `backend_conformance` 21 of 21 and
 `laya_graph` 2 of 2. Golden sums 28 of 28 on the small `w8a8` model, 28 of 28
-on `w4a4` (not Vulkan, which has no 4-bit pair), 148 of 148 on the smoke
-build of the real model. `w4a8` is refused by name on these four; Metal runs
-it on the small model. A backend's levels give identical bytes.
+on `w4a4` (Vulkan's came a day later), 148 of 148 on the smoke
+build of the real model. `w4a8` came a day later and is exact
+on the small model on every one of them, and on Metal. A backend's levels give identical bytes.
 
 The device backends hold activations in float16, so their distance from the
 simulation is compared with the simulation disturbed by float16 rounding (3e-4)

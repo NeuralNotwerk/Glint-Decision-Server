@@ -238,10 +238,10 @@ Every tune needs its own calibration.
 2026-12-26: Arc Pro B70 with SYCL, R9700 with HIP, RTX 4090 with CUDA, and all
 three with Vulkan; the whole forward with CUDA and Vulkan only.
 `backend_conformance` 21 of 21 and `lfm2_graph` on each. Golden sums: 27 of 27
-on the small `w8a8` model, 27 of 27 on `w4a4` (not Vulkan, which has no 4-bit
-pair), and 166 of 166 on a smoke build of the real model (12 short calibration
-requests, not a file to serve). The mixed small build needs 4-bit weights with
-8-bit activations, which no device backend has: refused by name. Answers of
+on the small `w8a8` model, 27 of 27 on `w4a4` (Vulkan's came a
+day later), and 166 of 166 on a smoke build of the real model (12 short calibration
+requests, not a file to serve). 4-bit weights with 8-bit activations came
+a day later: 27 of 27 on the small model, on every card. Answers of
 the small models against the simulation, beside the simulation disturbed by
 float16 rounding (3e-4) at every norm:
 

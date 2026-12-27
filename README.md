@@ -62,10 +62,10 @@ One shared library each, behind one C interface. Speeds and proofs are in each R
 
 | Backend | Hardware | State |
 |---|---|---|
-| [SYCL](kernels/sycl/README.md) | Intel Arc (Xe2); run on Arc Pro B50 and B70 | Every published model proven. 8-bit, and 4-bit x 4-bit. |
-| [HIP](kernels/hip/README.md) | AMD RDNA 4; run on a Radeon AI PRO R9700. Other generations are refused. | The same. |
-| [CUDA](kernels/cuda/README.md) | NVIDIA, compute capability 8.0 to 8.9; run on an RTX 4090 only. Blackwell is compiled for and has never run | The same. Whole forward pass in one call. |
-| [Vulkan](kernels/vulkan/README.md) | Any card whose driver has Vulkan 1.3 and 8-bit integers; run on the three cards above | Every published model proven, 8-bit only. Mostly 1.4 to 3 times slower than the vendor's own backend. |
+| [SYCL](kernels/sycl/README.md) | Intel Arc (Xe2); run on Arc Pro B50 and B70 | Every published model proven. 4-bit and 8-bit integers natively in every pairing; small floats as float16. |
+| [HIP](kernels/hip/README.md) | AMD RDNA 4; run on a Radeon AI PRO R9700. Other generations are refused. | The same. 4-bit weights under 8-bit activations stay packed on the card; FP8 natively, MXFP8 and MXFP4 on the FP8 hardware, NVFP4 as float16. |
+| [CUDA](kernels/cuda/README.md) | NVIDIA, compute capability 8.0 to 8.9; run on an RTX 4090 only. Blackwell is compiled for and has never run | The same as HIP, and the whole forward pass in one call. |
+| [Vulkan](kernels/vulkan/README.md) | Any card whose driver has Vulkan 1.3 and 8-bit integers; run on the three cards above | Every published model proven in 8 bits; every other format on small models. Mostly 1.4 to 3 times slower than the vendor's own backend. |
 | [Metal](kernels/metal/README.md) | Apple silicon; run on one M4 | **Small random models only; no real model yet.** 8-bit, and 4-bit weights under 8-bit activations. Random stacks of a 2B model's size run at about 850 tokens a second. |
 | CPU (`kernels/cpu`) | x86-64 and ARM64, Linux and macOS | The reference. Runs every number format. AVX2 and NEON kernels are tested; AVX-512 and VNNI ones have never run on such hardware and are checked against plain code when the device opens. About 250 tokens a second on 16 threads of an EPYC 7532. |
 | Rockchip NPU | RK35xx | Planned, not started. |
@@ -78,11 +78,11 @@ in hardware, and every result.
 | Format | Where it runs | State |
 |---|---|---|
 | int8 (`w8a8`, equalised `w8a8e`) | natively on every backend | **Proven** with eight models; the build to use. |
-| int4 x int4 (`w4a4`, and mixed with int8) | natively on Xe2, RDNA 4 and Ada; widened on the CPU | **Proven**: a mixed d1-2B is published. All-4-bit d1-2B is far from its float model. No kernel in Vulkan; Blackwell has no such instruction. |
-| int4 weights x int8 (`w4a8`) | the CPU and Metal | Works on small models; d1-2B was judged in simulation. No kernel on the other backends yet. |
-| FP8, MXFP8 | FP8 natively on RDNA 4 and Ada; elsewhere widened | Products right on every card but Metal's, on test data. **No model has run on a card.** laya's FP8 build was judged on the CPU: outside our limits. |
+| int4 x int4 (`w4a4`, and mixed with int8) | natively on Xe2, RDNA 4 and Ada; as 8-bit products on Blackwell, in Vulkan and on the CPU | **Proven**: a mixed d1-2B is published. All-4-bit d1-2B is far from its float model. |
+| int4 weights x int8 (`w4a8`) | natively on Xe2; elsewhere widened in registers | Every sum exact on every card, on small models. The weights stay packed, at half the memory of int8. d1-2B was judged in simulation: outside our limits. |
+| FP8, MXFP8 | FP8 natively on RDNA 4 and Ada; elsewhere widened | laya's FP8 build has run on the CPU, SYCL, HIP and CUDA: right products, answers outside our limits. Not run on Metal. |
 | MXFP4 | nowhere natively here. RDNA 4 and Ada run it exactly on their FP8 hardware; elsewhere widened | The same; laya's MXFP4 build is further outside. |
-| NVFP4 | natively on NVIDIA Blackwell only | **The native kernel is written and compiled, and has never run: we have no Blackwell card** ([can you test it?](docs/testing-nvfp4-blackwell.md)). Decoded on the RTX 4090 and the CPU. No model built. |
+| NVFP4 | natively on NVIDIA Blackwell only | **The native kernel is written and compiled, and has never run: we have no Blackwell card** ([can you test it?](docs/testing-nvfp4-blackwell.md)). Decoded everywhere else but on a Mac, where it is written and has not run. laya's NVFP4 build is outside our limits. |
 
 One limit of the hardware to know about: the RTX 4090 adds FP8 products with less precision than float32, so its sums differ from other cards'
 in the last bits. What that does to answers has not been measured
@@ -432,10 +432,10 @@ All but `d1`, `lfm2`, `nemotron` and `laya` share one [Qwen3.5 trunk](docs/qwen3
 
 ## Open work
 
-1. Every number format for every model on every backend: the acceptance rule above. Kernels still missing: 4-bit x 4-bit in Vulkan, 4-bit
-   weights under 8-bit activations outside the CPU and Metal, small floats in Metal, NVFP4 outside CUDA and the CPU.
+1. Every number format for every model on every backend: the acceptance rule above. The kernels exist; what is missing is
+   the calibrated files, and runs: Metal's small floats and 4-bit x 4-bit have never run on a Mac, and nothing has run on Blackwell.
 2. Calibrated files for `kev`, `h2o`, `pplx`, `d3` and `nemotron`, and a better one for `intern`.
-3. Float builds of a real model on a card; the RTX 4090's FP8 sums and what they do to answers.
+3. Float builds closer to their float models: layers kept wider, other activation formats.
 4. Real models on Metal; the AVX-512 and VNNI kernels on such CPUs; a Blackwell tester.
 5. Scheduling short requests against long ones. The whole forward pass in one call on SYCL and HIP.
 6. The reads from the state (`text`, `date`, open `number`), and accuracy on real speech and real photographs.

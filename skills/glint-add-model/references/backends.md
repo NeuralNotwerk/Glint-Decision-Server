@@ -115,9 +115,15 @@ it when you change the backend.
 
 ### Float codes on each backend
 
-One interface (`glint_weight_upload_float`, `GLINT_CODES_E4M3`), one widening step (`kernels/glint_float8.h`), a product per
-backend: E4M3 x E4M3 on AMD RDNA4 and NVIDIA from Ada on, float16 on Intel, float32 on the CPU; Metal has none yet. `docs/builds-matrix.md` says which
-format loads where. A new backend picks the narrowest type its matrix instruction takes and refuses what does not fit it.
+One interface (`glint_weight_upload_float`, `GLINT_CODES_E4M3`, `_MXFP8`, `_MXFP4`, `_NVFP4`), one widening step (`kernels/glint_float8.h`),
+a product per backend: E4M3 x E4M3 on AMD RDNA4 and NVIDIA from Ada on, float16 on Intel, float32 on the CPU. NVFP4 is native on
+Blackwell only and decoded elsewhere. Metal's are written and have not run on a Mac. `docs/builds-matrix.md` says which format loads where.
+A new backend picks the narrowest type its matrix instruction takes and refuses what does not fit it.
+
+### 4-bit weights under 8-bit activations (`w4a8`)
+
+SYCL, HIP, CUDA and Vulkan keep the weights packed on the card and widen them in the kernel (`w4a8=packed`, the default); `w4a8=wide`
+widens them at upload, at twice the memory. Measure both on a new card before choosing its default.
 
 ### Metal (Apple silicon, `kernels/metal`)
 
