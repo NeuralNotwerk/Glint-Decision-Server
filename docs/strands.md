@@ -4,7 +4,9 @@ First model: StrandsAgents/strands-decider-2B-hobson-v21. The release is a
 rank-16 LoRA adapter and a pointer head on Qwen/Qwen3.5-2B-Base, all
 Apache-2.0 (the release's `LICENSE.md`, which also lists its training data;
 the base model's Hub licence; the code at strands-labs/strands-decider).
-Quantizing and redistributing are allowed with the notices kept.
+Quantizing and redistributing are allowed with the notices kept. The calibrated
+8-bit file is published at
+[NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q).
 
 It has no trunk of its own here. The trunk, the branches and the pointer head
 are shared with the other families on this trunk (`src/family/qwen35`,

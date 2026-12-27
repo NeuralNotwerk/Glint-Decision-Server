@@ -6,7 +6,9 @@ of the option letters. Weights and the release's code (`decider-ai` on PyPI,
 quantizing and redistributing are allowed with the notices kept. The model
 card names training sets whose own terms are non-commercial or unstated
 (IconQA, ScienceQA, TQA, RACE, RAVEN, VAST, ACOS, Hateful Memes); anybody
-publishing a converted file should repeat that.
+publishing a converted file should repeat that. The calibrated 8-bit file of
+the 2B, whose card does, is published at
+[NeuralNotwerk/decider-2b-Glint-d1q](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q).
 
 **The trunk is not this family's.** It is the shared one in
 `src/family/qwen35/` (`docs/qwen35.md`), which reads every size from the model's configuration. What is here is the prompt
