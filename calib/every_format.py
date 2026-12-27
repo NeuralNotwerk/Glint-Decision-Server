@@ -51,8 +51,8 @@ def compared(text):
     return m and {"answers": int(m[1]), "requests": int(m[2]), "mean": float(m[3]), "p99": float(m[4]), "max": float(m[5]), "changed": int(c[1])}
 
 rows = [json.loads(l) for l in open(cfg["requests"])]
-# the golden request: the shortest that asks more than one question (nemotron's requests ask one each)
-gold = min((r for r in rows if len(r["request"]["questions"]) > (family != "nemotron")), key=lambda r: (len(json.dumps(r["request"])), r["id"]))["id"]
+# the golden request: the shortest that asks more than one question (nemotron: that asks one)
+gold = min((r for r in rows if (len(r["request"]["questions"]) > 1) != (family == "nemotron")), key=lambda r: (len(json.dumps(r["request"])), r["id"]))["id"]
 configs = path("configs.json"); old = json.load(open(configs)) if os.path.exists(configs) else {}
 for p in (configs, path("configs_final.json")): json.dump({**old, **{b: builds[b] for b in names}}, open(p, "w"), indent=1)
 wrong = []
