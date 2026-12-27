@@ -214,14 +214,16 @@ Run on an RTX 4090, 2026-12-26: `backend_conformance` 21 of 21, `plain_attention
 `nemotron_graph` at stages, blocks and whole forward, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
-## Float codes (fp8, mxfp8, mxfp4): never run on a card
+## Float codes (fp8, mxfp8, mxfp4)
 
 `GLINT_FEATURE_FLOAT_CODES`, on compute capability 8.9 and later only (`has_e4m3`). `mma.sync.aligned.m16n8k32` with
 `f32.e4m3.e4m3.f32` in the int8 kernel's tiling (`gck_gemm.cuh`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly
 (`../glint_float8.h`); mxfp8 as far as a row's blocks fit E4M3 together. NVFP4 weights against E4M3 codes are not offered: an E2M1 value times an E4M3
 scale has more digits than an E4M3 code, and no NVIDIA card multiplies that pair as it is. ptxas refuses E2M1 operands below Blackwell, and E4M3 against float16.
+Run on an RTX 4090, 2026-12-27: every format's products agree with an exact sum as closely as the instruction allows. It drops a term about
+2^-15 of the largest in its group of 16 (`docs/builds-matrix.md`). No float build of a model has run, and the rate is not measured.
 
-## NVFP4 on both sides: never run on a card
+## NVFP4 on both sides: the native path never run
 
 `GLINT_CODES_NVFP4` with an nvfp4 weight, `gck_nvfp4.cuh`. Rows stay packed: two codes a byte, then a scale byte per 16 codes.
 The tiling is the 4-bit integer kernel's, with one more 16-byte copy a row for the scales.
@@ -230,8 +232,8 @@ The tiling is the 4-bit integer kernel's, with one more 16-byte copy a row for t
   **Written from the documentation, compiles with toolkit 13.2, NEVER RUN: needs a Blackwell tester**
   (`docs/testing-nvfp4-blackwell.md`). What was checked without a card: the instruction is in the sm_120a and sm_121a code of the library, and
   a model of the documented register layout gives every operand its intended place.
-- **Decoded**, everywhere else from sm_80: a code times its scale is a fp16 number exactly, multiplied with `m16n8k16`. Compiled; runs
-  on the RTX 4090 in the next card session. Expect well below the int8 rate: it is the fp16 instruction plus the decoding.
+- **Decoded**, everywhere else from sm_80: a code times its scale is a fp16 number exactly, multiplied with `m16n8k16`. Run on an RTX 4090,
+  2026-12-27: products and quantizer pass `backend_conformance`; no model and no rate yet (`tests/test_nvfp4.cu` has not run). Expect well below the int8 rate: it is the fp16 instruction plus the decoding.
 
 `GDS_ARCH=blackwell kernels/cuda/build.sh lib` builds for sm_100f, sm_120a and sm_121a; `GDS_ARCH="sm_89 blackwell"` for those and the
 RTX 40. The default stays sm_89. Data-centre Blackwell (sm_100, sm_103)
@@ -276,7 +278,12 @@ with the vision weights loaded.
 ## Audio encoder (operation bits 19 and 20, flag bit 10)
 
 What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`): the kernels of `../glint_vision_gpu.h`, shared with HIP and described in its
-README. **Not run on a card**: compiled only; the kernels' arithmetic was run as plain C++ on the host, their dispatch was not.
+README. Run on an RTX 4090 with the real encoder: `docs/d1-omni.md`.
+
+## Towers of the other families (operation bits 21 and 22)
+
+`glint_gelu_tanh` and `glint_attention_prepare_axes`, shared with HIP. Run on an RTX 4090, 2026-12-27: `backend_conformance` 30 of 30, eight
+families' towers within 2e-4 of the float model, and the picture answers in `docs/multimodal.md`.
 
 ## Encoder section (feature level 4)
 

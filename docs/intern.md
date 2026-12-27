@@ -187,7 +187,8 @@ the siblings' shape without any file.
 - The real model on any card.
 - The 2B and 0.8B: configs read, a small model of their shape tested, the
   releases themselves not loaded.
-- Pictures on a card. On the CPU the first calibrated file answers 23 picture
+- Pictures with a real model on a card (the tower and a small random model have
+  run on each). On the CPU the first calibrated file answers 23 picture
   requests at mean 0.0088 from float32 with 3 of 117 decisions changed: over
   the family's limit, as on text (`docs/multimodal.md`).
 - The release pins torch 2.9.1; the references here used 2.11.0.

@@ -569,9 +569,10 @@ range, `date`), audio.
 Every model here whose release has a vision tower reads pictures: `d1`, `lfm2`,
 `d3`, `pplx`, `intern`, `h2o`, `sensenova`, `decider` and `strands`; `d1`, `d3`
 and `sensenova` read video too. `docs/multimodal.md` has each one's limits and
-checks. `d1` does on every backend; the others' towers have run on the CPU
-backend only, and are written and compiled for the rest. The model needs its
-vision file:
+checks. Their towers run on every backend and card here. Pictures were compared
+with float32 there for `d1`, `lfm2`, `decider`, `strands` and `sensenova`;
+`intern`, `h2o` and `pplx` have no calibrated file that passes, or none at all.
+The model needs its vision file:
 
     python3 calib/vision_pack.py <release folder> d1-2b.vision.safetensors
     gds serve --model <file.d1q.safetensors> --vision d1-2b.vision.safetensors \
@@ -703,8 +704,9 @@ Evaluated on 639 held-out real requests, 3,333 answers. Differences of a cell ar
    the gated delta net's output norm; both are ABI additions).
 6. Metal with real models, ARM CPUs and Rockchip NPUs.
 7. Pictures and video: done for `d1` on the CPU backend and on the cards
-   (`docs/multimodal.md` section 9). Open: the reads from the state
-   (`text`, `number`, `date`); the other families' towers on the cards.
+   (`docs/multimodal.md` section 9), and for `lfm2`, `decider`, `strands` and
+   `sensenova`. Open: the reads from the state (`text`, `number`, `date`);
+   pictures with real `intern`, `h2o` and `pplx` models on the cards.
 8. `sensenova`: served runs on the cards, the whole-forward level on SYCL
    and HIP, and builds other than the calibrated 8-bit one.
 

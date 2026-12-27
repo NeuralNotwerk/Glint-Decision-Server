@@ -337,7 +337,7 @@ Neither says anything about the accuracy of a calibrated model.
 
 ## Not yet done
 
-- No equalised build, and none in 4-bit integers. The small-float builds have not run on a card.
+- No equalised build, and none in 4-bit integers. The small-float builds have not run on a card (the products alone have: `docs/builds-matrix.md`).
 - SYCL and HIP have no whole-forward level.
 - The siblings have not been converted or run.
 - `answer_holds` rests on the CPU and six card runs of one set of 545 answers.

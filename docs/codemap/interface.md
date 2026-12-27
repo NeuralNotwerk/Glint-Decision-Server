@@ -67,60 +67,60 @@ The host (`src/backend.rs`) loads one backend library at run time and looks up e
 | `glint_attention_prepare` | 327 | 1 | `attention_prepare:1384` | `glint_cpu.cpp:693` | `glint_sycl.cpp:742` | `glint_hip.hip:777` | `glint_cuda.cu:1209` | `glint_vulkan.cpp:1645` | `glint_metal.mm:1101` |
 | `glint_attention` | 357 | 1 | `attention:1401` | `glint_cpu.cpp:735` | `glint_sycl.cpp:782` | `glint_hip.hip:802` | `glint_cuda.cu:1229` | `glint_vulkan.cpp:1661` | `glint_metal.mm:1201` |
 | `glint_gather` | 362 | 1 | `gather:1438` | `glint_cpu.cpp:846` | `glint_sycl.cpp:568` | `glint_hip.hip:590` | `glint_cuda.cu:1072` | `glint_vulkan.cpp:1694` | `glint_metal.mm:1273` |
-| `glint_head` | 369 | 1 | `head:1443` | `glint_cpu.cpp:856` | `glint_sycl.cpp:919` | `glint_hip.hip:917` | `glint_cuda.cu:1292` | `glint_vulkan.cpp:1719` | `glint_metal.mm:1284` |
+| `glint_head` | 369 | 1 | `head:1443` | `glint_cpu.cpp:856` | `glint_sycl.cpp:920` | `glint_hip.hip:917` | `glint_cuda.cu:1292` | `glint_vulkan.cpp:1719` | `glint_metal.mm:1284` |
 
 ## Level 2: blocks
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_block_create` | 440 | 1 | `block:1662` | `glint_cpu.cpp:1302` | `glint_sycl.cpp:1373` | `glint_hip.hip:1363` | `glint_cuda.cu:1491` | `glint_vulkan.cpp:2019` | `glint_metal.mm:1609` |
-| `glint_block_free` | 441 | 1 |  | `glint_cpu.cpp:1358` | `glint_sycl.cpp:1417` | `glint_hip.hip:1415` | `glint_cuda.cu:1583` | `glint_vulkan.cpp:2070` | `glint_metal.mm:1665` |
-| `glint_block_run` | 451 | 1 | `block_run:1796`, `block_run_rows:1805` | `glint_cpu.cpp:1363` | `glint_sycl.cpp:1439` | `glint_hip.hip:1442` | `glint_cuda.cu:1740` | `glint_vulkan.cpp:2075` | `glint_metal.mm:1670` |
+| `glint_block_create` | 440 | 1 | `block:1662` | `glint_cpu.cpp:1302` | `glint_sycl.cpp:1374` | `glint_hip.hip:1363` | `glint_cuda.cu:1491` | `glint_vulkan.cpp:2019` | `glint_metal.mm:1609` |
+| `glint_block_free` | 441 | 1 |  | `glint_cpu.cpp:1358` | `glint_sycl.cpp:1418` | `glint_hip.hip:1415` | `glint_cuda.cu:1583` | `glint_vulkan.cpp:2070` | `glint_metal.mm:1665` |
+| `glint_block_run` | 451 | 1 | `block_run:1796`, `block_run_rows:1805` | `glint_cpu.cpp:1363` | `glint_sycl.cpp:1440` | `glint_hip.hip:1442` | `glint_cuda.cu:1740` | `glint_vulkan.cpp:2075` | `glint_metal.mm:1670` |
 
 ## Level 3: whole forward
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_graph_create` | 464 | 1 | `graph:1856` | `glint_cpu.cpp:1470` | `glint_sycl.cpp:1544` | `glint_hip.hip:1548` | `glint_cuda.cu:1753` | `glint_vulkan.cpp:2086` | `glint_metal.mm:1780` |
-| `glint_graph_load` | 472 |  |  | `glint_cpu.cpp:1503` | `glint_sycl.cpp:1548` | `glint_hip.hip:1552` | `glint_cuda.cu:1788` | `glint_vulkan.cpp:2099` | `glint_metal.mm:1813` |
-| `glint_graph_free` | 473 | 1 |  | `glint_cpu.cpp:1507` | `glint_sycl.cpp:1549` | `glint_hip.hip:1569` | `glint_cuda.cu:1792` | `glint_vulkan.cpp:2103` | `glint_metal.mm:1817` |
-| `glint_graph_run` | 487 | 1 | `graph_run:2002` | `glint_cpu.cpp:1546` | `glint_sycl.cpp:1550` | `glint_hip.hip:1570` | `glint_cuda.cu:1797` | `glint_vulkan.cpp:2108` | `glint_metal.mm:1858` |
+| `glint_graph_create` | 464 | 1 | `graph:1856` | `glint_cpu.cpp:1470` | `glint_sycl.cpp:1545` | `glint_hip.hip:1548` | `glint_cuda.cu:1753` | `glint_vulkan.cpp:2086` | `glint_metal.mm:1780` |
+| `glint_graph_load` | 472 |  |  | `glint_cpu.cpp:1503` | `glint_sycl.cpp:1549` | `glint_hip.hip:1552` | `glint_cuda.cu:1788` | `glint_vulkan.cpp:2099` | `glint_metal.mm:1813` |
+| `glint_graph_free` | 473 | 1 |  | `glint_cpu.cpp:1507` | `glint_sycl.cpp:1550` | `glint_hip.hip:1569` | `glint_cuda.cu:1792` | `glint_vulkan.cpp:2103` | `glint_metal.mm:1817` |
+| `glint_graph_run` | 487 | 1 | `graph_run:2002` | `glint_cpu.cpp:1546` | `glint_sycl.cpp:1551` | `glint_hip.hip:1570` | `glint_cuda.cu:1797` | `glint_vulkan.cpp:2108` | `glint_metal.mm:1858` |
 
 ## Feature level 2 (append-only; GLINT_ABI_VERSION stays 1)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_get_features` | 548 | 2 | `features:1176` | `glint_cpu.cpp:875` | `glint_sycl.cpp:942` | `glint_hip.hip:944` | `glint_cuda.cu:1306` | `glint_vulkan.cpp:2172` | `glint_metal.mm:726` |
+| `glint_get_features` | 548 | 2 | `features:1176` | `glint_cpu.cpp:875` | `glint_sycl.cpp:943` | `glint_hip.hip:944` | `glint_cuda.cu:1306` | `glint_vulkan.cpp:2172` | `glint_metal.mm:726` |
 
 ## Level 1: stage operations added at feature level 2
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_add` | 597 | 2 | `add:1454` | `glint_cpu.cpp:921` | `glint_sycl.cpp:964` | `glint_hip.hip:966` | `glint_cuda.cu:1328` | `glint_vulkan.cpp:2198` | `glint_metal.mm:1309` |
-| `glint_linear_bias` | 601 | 2 | `linear_bias:1459` | `glint_cpu.cpp:933` | `glint_sycl.cpp:989` | `glint_hip.hip:998` | `glint_cuda.cu:1344` | `glint_vulkan.cpp:2226` | `glint_metal.mm:1050` |
-| `glint_attention_prepare_rope` | 622 | 2 | `attention_prepare_rope:1466`, `attention_rope:1603` | `glint_cpu.cpp:945` | `glint_sycl.cpp:1004` | `glint_hip.hip:1177` | `glint_cuda.cu:1362` | `glint_vulkan.cpp:2242` | `glint_metal.mm:1120` |
-| `glint_gate` | 628 | 2 | `gate:1530` | `glint_cpu.cpp:1029` | `glint_sycl.cpp:978` | `glint_hip.hip:985` | `glint_cuda.cu:1408` | `glint_vulkan.cpp:2214` | `glint_metal.mm:1318` |
-| `glint_gdn` | 691 | 2 | `gdn:1537` | `glint_cpu.cpp:1108` | `glint_sycl.cpp:1099` | `glint_hip.hip:1264` | `glint_cuda.cu:1420` | `glint_vulkan.cpp:2276` | `glint_metal.mm:1368` |
-| `glint_pointer_head` | 717 | 2 | `pointer_head:1570` | `glint_cpu.cpp:1206` | `glint_sycl.cpp:1146` | `glint_hip.hip:1313` | `glint_cuda.cu:1448` | `glint_vulkan.cpp:2305` | `glint_metal.mm:1432` |
+| `glint_add` | 597 | 2 | `add:1454` | `glint_cpu.cpp:921` | `glint_sycl.cpp:965` | `glint_hip.hip:966` | `glint_cuda.cu:1328` | `glint_vulkan.cpp:2198` | `glint_metal.mm:1309` |
+| `glint_linear_bias` | 601 | 2 | `linear_bias:1459` | `glint_cpu.cpp:933` | `glint_sycl.cpp:990` | `glint_hip.hip:998` | `glint_cuda.cu:1344` | `glint_vulkan.cpp:2226` | `glint_metal.mm:1050` |
+| `glint_attention_prepare_rope` | 622 | 2 | `attention_prepare_rope:1466`, `attention_rope:1603` | `glint_cpu.cpp:945` | `glint_sycl.cpp:1005` | `glint_hip.hip:1177` | `glint_cuda.cu:1362` | `glint_vulkan.cpp:2242` | `glint_metal.mm:1120` |
+| `glint_gate` | 628 | 2 | `gate:1530` | `glint_cpu.cpp:1029` | `glint_sycl.cpp:979` | `glint_hip.hip:985` | `glint_cuda.cu:1408` | `glint_vulkan.cpp:2214` | `glint_metal.mm:1318` |
+| `glint_gdn` | 691 | 2 | `gdn:1537` | `glint_cpu.cpp:1108` | `glint_sycl.cpp:1100` | `glint_hip.hip:1264` | `glint_cuda.cu:1420` | `glint_vulkan.cpp:2276` | `glint_metal.mm:1368` |
+| `glint_pointer_head` | 717 | 2 | `pointer_head:1570` | `glint_cpu.cpp:1206` | `glint_sycl.cpp:1147` | `glint_hip.hip:1313` | `glint_cuda.cu:1448` | `glint_vulkan.cpp:2305` | `glint_metal.mm:1432` |
 
 ## Level 3: a whole forward read by a pointer head
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_graph_create_pointer` | 799 | 2 | `graph_pointer:1812` | `glint_cpu.cpp:1483` | `glint_sycl.cpp:1551` | `glint_hip.hip:1556` | `glint_cuda.cu:1768` | `glint_vulkan.cpp:2319` | `glint_metal.mm:1793` |
-| `glint_graph_run_pointer` | 818 | 2 | `graph_run_pointer:1834` | `glint_cpu.cpp:1550` | `glint_sycl.cpp:1561` | `glint_hip.hip:1566` | `glint_cuda.cu:1855` | `glint_vulkan.cpp:2349` | `glint_metal.mm:1862` |
+| `glint_graph_create_pointer` | 799 | 2 | `graph_pointer:1812` | `glint_cpu.cpp:1483` | `glint_sycl.cpp:1552` | `glint_hip.hip:1556` | `glint_cuda.cu:1768` | `glint_vulkan.cpp:2319` | `glint_metal.mm:1793` |
+| `glint_graph_run_pointer` | 818 | 2 | `graph_run_pointer:1834` | `glint_cpu.cpp:1550` | `glint_sycl.cpp:1562` | `glint_hip.hip:1566` | `glint_cuda.cu:1855` | `glint_vulkan.cpp:2349` | `glint_metal.mm:1862` |
 
 ## Feature level 3 (append-only; GLINT_ABI_VERSION stays 1)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_scatter` | 884 | 3 | `scatter:1887` | `glint_cpu.cpp:1575` | `glint_sycl.cpp:1180` | `glint_hip.hip:1015` | `glint_cuda.cu:1889` | `glint_vulkan.cpp:2389` | `glint_metal.mm:1471` |
-| `glint_layernorm` | 891 | 3 | `layernorm:1896` | `glint_cpu.cpp:1585` | `glint_sycl.cpp:1201` | `glint_hip.hip:1037` | `glint_cuda.cu:1913` | `glint_vulkan.cpp:2410` | `glint_metal.mm:1482` |
-| `glint_gelu` | 896 | 3 | `gelu:1902` | `glint_cpu.cpp:1607` | `glint_sycl.cpp:1216` | `glint_hip.hip:1054` | `glint_cuda.cu:1931` | `glint_vulkan.cpp:2431` | `glint_metal.mm:1336` |
-| `glint_merge_rows` | 901 | 3 | `merge_rows:1908` | `glint_cpu.cpp:1618` | `glint_sycl.cpp:1229` | `glint_hip.hip:1069` | `glint_cuda.cu:1947` | `glint_vulkan.cpp:2446` | `glint_metal.mm:1354` |
-| `glint_conv2d_gate` | 919 | 3 | `conv2d_gate:1914` | `glint_cpu.cpp:1634` | `glint_sycl.cpp:1244` | `glint_hip.hip:1086` | `glint_cuda.cu:1965` | `glint_vulkan.cpp:2459` | `glint_metal.mm:1499` |
-| `glint_attention_prepare_axial` | 938 | 3 | `attention_prepare_axial:1921` | `glint_cpu.cpp:1680` | `glint_sycl.cpp:1264` | `glint_hip.hip:1107` | `glint_cuda.cu:1988` | `glint_vulkan.cpp:2481` | `glint_metal.mm:1159` |
-| `glint_graph_run_features` | 951 | 3 | `graph_run_features:1944` | `glint_cpu.cpp:1725` | `glint_sycl.cpp:1308` | `glint_hip.hip:1148` | `glint_cuda.cu:2029` | `glint_vulkan.cpp:2518` | `glint_metal.mm:1883` |
+| `glint_scatter` | 884 | 3 | `scatter:1887` | `glint_cpu.cpp:1575` | `glint_sycl.cpp:1181` | `glint_hip.hip:1015` | `glint_cuda.cu:1889` | `glint_vulkan.cpp:2389` | `glint_metal.mm:1471` |
+| `glint_layernorm` | 891 | 3 | `layernorm:1896` | `glint_cpu.cpp:1585` | `glint_sycl.cpp:1202` | `glint_hip.hip:1037` | `glint_cuda.cu:1913` | `glint_vulkan.cpp:2410` | `glint_metal.mm:1482` |
+| `glint_gelu` | 896 | 3 | `gelu:1902` | `glint_cpu.cpp:1607` | `glint_sycl.cpp:1217` | `glint_hip.hip:1054` | `glint_cuda.cu:1931` | `glint_vulkan.cpp:2431` | `glint_metal.mm:1336` |
+| `glint_merge_rows` | 901 | 3 | `merge_rows:1908` | `glint_cpu.cpp:1618` | `glint_sycl.cpp:1230` | `glint_hip.hip:1069` | `glint_cuda.cu:1947` | `glint_vulkan.cpp:2446` | `glint_metal.mm:1354` |
+| `glint_conv2d_gate` | 919 | 3 | `conv2d_gate:1914` | `glint_cpu.cpp:1634` | `glint_sycl.cpp:1245` | `glint_hip.hip:1086` | `glint_cuda.cu:1965` | `glint_vulkan.cpp:2459` | `glint_metal.mm:1499` |
+| `glint_attention_prepare_axial` | 938 | 3 | `attention_prepare_axial:1921` | `glint_cpu.cpp:1680` | `glint_sycl.cpp:1265` | `glint_hip.hip:1107` | `glint_cuda.cu:1988` | `glint_vulkan.cpp:2481` | `glint_metal.mm:1159` |
+| `glint_graph_run_features` | 951 | 3 | `graph_run_features:1944` | `glint_cpu.cpp:1725` | `glint_sycl.cpp:1309` | `glint_hip.hip:1148` | `glint_cuda.cu:2029` | `glint_vulkan.cpp:2518` | `glint_metal.mm:1883` |
 
 ## Float32 buffers (level 3, optional: GLINT_FEATURE_BUFFER_F32)
 
@@ -132,7 +132,7 @@ The host (`src/backend.rs`) loads one backend library at run time and looks up e
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_graph_create_pointer_layernorm` | 1007 |  |  | `glint_cpu.cpp:1491` | `glint_sycl.cpp:1556` | `glint_hip.hip:1561` | `glint_cuda.cu:1777` | `glint_vulkan.cpp:2336` | `glint_metal.mm:1801` |
+| `glint_graph_create_pointer_layernorm` | 1007 |  |  | `glint_cpu.cpp:1491` | `glint_sycl.cpp:1557` | `glint_hip.hip:1561` | `glint_cuda.cu:1777` | `glint_vulkan.cpp:2336` | `glint_metal.mm:1801` |
 
 ## A whole forward that also returns hidden states from between the blocks
 
@@ -144,35 +144,35 @@ The host (`src/backend.rs`) loads one backend library at run time and looks up e
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_conv_gate_branch` | 1061 |  |  | `glint_cpu.cpp:1067` | `glint_sycl.cpp:1084` | `glint_hip.hip:1240` | `glint_cuda.cu:1195` | `glint_vulkan.cpp:1630` | `glint_metal.mm:1093` |
+| `glint_conv_gate_branch` | 1061 |  |  | `glint_cpu.cpp:1067` | `glint_sycl.cpp:1085` | `glint_hip.hip:1240` | `glint_cuda.cu:1195` | `glint_vulkan.cpp:1630` | `glint_metal.mm:1093` |
 
 ## Attention without Q/K norms, gate or a derived frequency (append-only,
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_attention_prepare_table` | 1115 |  |  | `glint_cpu.cpp:990` | `glint_sycl.cpp:1313` | `glint_hip.hip:1218` | `glint_cuda.cu:1385` | `glint_vulkan.cpp:2259` | `glint_metal.mm:1139` |
+| `glint_attention_prepare_table` | 1115 |  |  | `glint_cpu.cpp:990` | `glint_sycl.cpp:1314` | `glint_hip.hip:1218` | `glint_cuda.cu:1385` | `glint_vulkan.cpp:2259` | `glint_metal.mm:1139` |
 
 ## The encoder section (append-only; GLINT_ABI_VERSION stays 1)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_activate` | 1216 | 3 | `activate:1597` | `glint_cpu.cpp:1747` | `glint_sycl.cpp:1661` | `glint_hip.hip:1662` | `glint_cuda.cu:2125` | `glint_vulkan.cpp:2623` | `glint_metal.mm:1529` |
-| `glint_graph_create_scorer` | 1283 | 3 | `graph_scorer:1613` | `glint_cpu.cpp:1769` | `glint_sycl.cpp:1677` | `glint_hip.hip:1680` | `glint_cuda.cu:2143` | `glint_vulkan.cpp:2642` | `glint_metal.mm:1903` |
-| `glint_graph_run_scorer` | 1304 | 3 | `graph_run_scorer:1639` | `glint_cpu.cpp:1780` | `glint_sycl.cpp:1681` | `glint_hip.hip:1684` | `glint_cuda.cu:2155` | `glint_vulkan.cpp:2654` | `glint_metal.mm:1914` |
+| `glint_activate` | 1216 | 3 | `activate:1597` | `glint_cpu.cpp:1747` | `glint_sycl.cpp:1662` | `glint_hip.hip:1662` | `glint_cuda.cu:2125` | `glint_vulkan.cpp:2623` | `glint_metal.mm:1529` |
+| `glint_graph_create_scorer` | 1283 | 3 | `graph_scorer:1613` | `glint_cpu.cpp:1769` | `glint_sycl.cpp:1678` | `glint_hip.hip:1680` | `glint_cuda.cu:2143` | `glint_vulkan.cpp:2642` | `glint_metal.mm:1903` |
+| `glint_graph_run_scorer` | 1304 | 3 | `graph_run_scorer:1639` | `glint_cpu.cpp:1780` | `glint_sycl.cpp:1682` | `glint_hip.hip:1684` | `glint_cuda.cu:2155` | `glint_vulkan.cpp:2654` | `glint_metal.mm:1914` |
 
 ## Audio encoders (append-only, optional: no feature level)
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_conv2d_depthwise` | 1335 | 3 | `conv2d_depthwise:1873` | `glint_cpu.cpp:1791` | `glint_sycl.cpp:1564` | `glint_hip.hip:1575` | `glint_cuda.cu:2035` | `glint_vulkan.cpp:2524` | `glint_metal.mm:1513` |
-| `glint_silu` | 1340 |  |  | `glint_cpu.cpp:1883` | `glint_sycl.cpp:1647` | `glint_hip.hip:1598` | `glint_cuda.cu:2059` | `glint_vulkan.cpp:2547` | `glint_metal.mm:1327` |
+| `glint_conv2d_depthwise` | 1335 | 3 | `conv2d_depthwise:1873` | `glint_cpu.cpp:1791` | `glint_sycl.cpp:1565` | `glint_hip.hip:1575` | `glint_cuda.cu:2035` | `glint_vulkan.cpp:2524` | `glint_metal.mm:1513` |
+| `glint_silu` | 1340 |  |  | `glint_cpu.cpp:1883` | `glint_sycl.cpp:1648` | `glint_hip.hip:1598` | `glint_cuda.cu:2059` | `glint_vulkan.cpp:2547` | `glint_metal.mm:1327` |
 
 ## Vision-language trunks with multi-axis positions (append-only, optional:
 
 | Function | Header | Level | Host | cpu | sycl | hip | cuda | vulkan | metal |
 |---|---|---|---|---|---|---|---|---|---|
-| `glint_gelu_tanh` | 1377 | 3 | `gelu_tanh:1514` | `glint_cpu.cpp:1824` | `glint_sycl.cpp:1585` | `glint_hip.hip:1613` | `glint_cuda.cu:2075` | `glint_vulkan.cpp:2562` | `glint_metal.mm:1345` |
-| `glint_attention_prepare_axes` | 1387 |  |  | `glint_cpu.cpp:1838` | `glint_sycl.cpp:1601` | `glint_hip.hip:1629` | `glint_cuda.cu:2092` | `glint_vulkan.cpp:2578` | `glint_metal.mm:1181` |
+| `glint_gelu_tanh` | 1377 | 3 | `gelu_tanh:1514` | `glint_cpu.cpp:1824` | `glint_sycl.cpp:1586` | `glint_hip.hip:1613` | `glint_cuda.cu:2075` | `glint_vulkan.cpp:2562` | `glint_metal.mm:1345` |
+| `glint_attention_prepare_axes` | 1387 |  |  | `glint_cpu.cpp:1838` | `glint_sycl.cpp:1602` | `glint_hip.hip:1629` | `glint_cuda.cu:2092` | `glint_vulkan.cpp:2578` | `glint_metal.mm:1181` |
 
 ## Float codes (append-only, optional: no feature level)
 

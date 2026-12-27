@@ -173,10 +173,20 @@ expectation, not a measurement.
 - `mxfp4` has fewer steps than int8 and runs at the fp8 rate. Its gain is a smaller file. For speed at 4 bits these cards
   want integer codes.
 
+### The RTX 4090 adds FP8 products with less than float32's precision
+
+Asked of the card itself: beside two products of 448 x 448 that cancel, a third one vanishes when it is about 2^-15 of them or
+less and shares their group of 16 inputs. CUDA's `mma.sync` and Vulkan's cooperative matrices lose exactly the same, so it is the
+card's adder. The R9700 and the B70 (float16) keep such terms. Over random codes a sum is off by up to 4e-4 of the sum of its
+terms' magnitudes, where E4M3 itself rounds each value by up to 6e-2 of it. So the sums of an FP8, MXFP8 or MXFP4 build on an RTX 40
+are not those of the other cards to the last bits; what that does to answers has not been measured. The conformance test asks each
+device and allows it only where it is so (`float_adder_loss`). Integer builds and the decoded NVFP4 path are not affected.
+
 ## What a card session must run
 
-The float kernels of the four card backends have only been compiled (Vulkan's also on a software device). Before a float build
-counts as running on a card, in this order, per backend and card:
+Steps 1 and 2 were done on 2026-12-27, on SYCL (Arc Pro B70), HIP (R9700), CUDA (RTX 4090) and Vulkan (all three): the products of every
+reported format agree with an exact sum and the integer builds are bit-exact as before. (Vulkan ran each card's own choice of route.) No float build of a model has run on a card. Before one
+counts as running there, in this order, per backend and card:
 
 1. `GLINT_TEST_BACKEND=<lib> GLINT_TEST_BACKEND_OPT="<card>" cargo test --release --test backend_conformance -- --test-threads=1`.
    The tests with `float` in their names hold the quantizer to the nearest value, the products to an exact sum in every reported format, and

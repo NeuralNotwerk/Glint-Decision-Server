@@ -803,7 +803,7 @@ int glint_attention(glint_device * dev, const glint_buffer * qkv, const glint_bu
                 return 0;
             })
         }
-        if (D != 16 && D != 32 && D != 64 && D != 128) return fail(dev, "glint_attention: head_dim must be 16, 32, 64 or 128 in float32 buffers on this backend");
+        if (D != 16 && D != 32 && D != 64 && D != 72 && D != 128) return fail(dev, "glint_attention: head_dim must be 16, 32, 64, 72 or 128 in float32 buffers on this backend");
         GUARD(dev, {
             prof PF(dev, "attention_f32");
             const uint64_t nb = (T + 15) / 16;
@@ -815,11 +815,12 @@ int glint_attention(glint_device * dev, const glint_buffer * qkv, const glint_bu
             attn_pack_w(dev->q, qkv->f, qkv->cols, T, H, Hk, D, kp);
             dev->give(gd); dev->give(kp);  // in-order queue: still ours until the kernel below has run
             attn_w_args a{ qkv->f, qkv->cols, (uint32_t) T, (uint32_t) H, (uint32_t) Hk, (uint32_t) std::min<uint64_t>(mask->state_len, T), gd, out->f, (uint32_t) q0, (uint32_t) nq, kp };
-            switch (D / 16) {
-                case 1: attention_w<1>(dev->q, a); break;
-                case 2: attention_w<2>(dev->q, a); break;
-                case 4: attention_w<4>(dev->q, a); break;
-                default: attention_w<8>(dev->q, a); break;
+            switch (D) {
+                case 16: attention_w<16>(dev->q, a); break;
+                case 32: attention_w<32>(dev->q, a); break;
+                case 64: attention_w<64>(dev->q, a); break;
+                case 72: attention_w<72>(dev->q, a); break;
+                default: attention_w<128>(dev->q, a); break;
             }
             return 0;
         })

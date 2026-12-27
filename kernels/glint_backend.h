@@ -1,7 +1,7 @@
 /* glint_backend.h: the one C ABI between the Glint host (Rust, `gds`) and a
  * device backend.
  *
- * A backend is a shared library, `libglint_<name>.so` (cpu, sycl, hip, cuda,
+ * A backend is a shared library, `libglint_<name>.so` or .dylib (cpu, sycl, hip, cuda,
  * metal, rknn, ...), loaded at run time. The host holds no device or vendor
  * code: it reads the model file, builds the prompt, describes the model to the
  * backend and reads the answers. Everything a backend needs to know about its
