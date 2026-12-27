@@ -190,9 +190,9 @@ that path has not been checked yet. Decoded to float16 (`fp8=half`) laya's produ
 
 ## What a card session must run
 
-Steps 1 and 2 were done on 2026-12-27, on SYCL (Arc Pro B70), HIP (R9700), CUDA (RTX 4090) and Vulkan (all three): the products of every
-reported format agree with an exact sum and the integer builds are bit-exact as before. (Vulkan ran each card's own choice of route.) No float build of a model has run on a card. Before one
-counts as running there, in this order, per backend and card:
+State on 2026-12-27: steps 1 to 4 have been done with laya's float builds on SYCL (Arc Pro B70), HIP (R9700) and CUDA (RTX 4090), and with
+tiny random models of every trunk on Vulkan (all three cards). Which build ran where, and how close it is, is in the tables below. Before a
+format counts as running somewhere, in this order, per backend and card:
 
 1. `GLINT_TEST_BACKEND=<lib> GLINT_TEST_BACKEND_OPT="<card>" cargo test --release --test backend_conformance -- --test-threads=1`.
    The tests with `float` in their names hold the quantizer to the nearest value, the products to an exact sum in every reported format, and
