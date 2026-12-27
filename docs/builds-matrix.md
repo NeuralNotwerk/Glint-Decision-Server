@@ -182,6 +182,11 @@ terms' magnitudes, where E4M3 itself rounds each value by up to 6e-2 of it. So t
 are not those of the other cards to the last bits; what that does to answers has not been measured. The conformance test asks each
 device and allows it only where it is so (`float_adder_loss`). Integer builds and the decoded NVFP4 path are not affected.
 
+**The running sum counts as one of the numbers added.** Carried by the instruction it grows, and what is dropped beside it grows too: over 64
+instructions the probe (`kernels/cuda/tests/probe_fp8_mma.cu`) lost up to 0.71 of the largest term, and one matrix of laya's fp8 build was off by
+3% of its size. Added in registers, outside the instruction, the same chains lose no more than one instruction does. The CUDA and
+Vulkan kernels do that on NVIDIA cards since 2026-12-27.
+
 ## What a card session must run
 
 Steps 1 and 2 were done on 2026-12-27, on SYCL (Arc Pro B70), HIP (R9700), CUDA (RTX 4090) and Vulkan (all three): the products of every
