@@ -10,6 +10,7 @@
 
 use glint::backend::{Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
+use glint::family::decider4b::graph as trunk;
 use glint::family::sensenova::graph::{Model, Spec};
 use glint::model::Level;
 use serde_json::{json, Map, Value};
@@ -195,4 +196,55 @@ fn a_backend_without_branching_runs_every_level() {
     for level in [Level::Stages, Level::Blocks, Level::Graph] {
         close(&run("report=chains", level), &run("", level), 1e-6, &format!("{level:?} without branching"));
     }
+}
+
+/// Several questions in one sequence, as the pplx family's version 3 prompt
+/// has them: every level reads every question's row as stages does, a row
+/// read with others is the row read alone, and an early question's answer
+/// depends on what follows it (the attention is not causal).
+#[test]
+fn several_questions_read_from_one_sequence() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("tiny-sensenova-several.d1q.safetensors");
+    write_model(&path);
+    let st = SafeTensors::open(&path).unwrap();
+    let mut ids: Vec<i32> = (0..94).map(|i| (i * 7 + 3) % 64).collect();
+    let classes: Vec<i32> = (0..16).collect();
+    let rows = [20, 47, 93];
+    let dev = Device::open(&library(), &options("")).unwrap();
+    let caps = dev.caps().unwrap();
+    let fused = if caps.flags & CAP_REFERENCE != 0 { 2e-4 } else { 0.1 };
+    let mut reference: Option<Vec<f32>> = None;
+    for (level, flag) in [(Level::Stages, CAP_STAGES), (Level::Blocks, CAP_BLOCKS), (Level::Graph, CAP_WHOLE_FORWARD)] {
+        if caps.flags & flag == 0 {
+            continue;
+        }
+        let variant = trunk::Variant { read: trunk::ReadOut::Classes(16), full_attention: true, branch: false };
+        let m = match trunk::Model::load_as(&dev, &st, Spec::from_config(&arch()).unwrap().trunk, Some(level), variant, "test") {
+            Ok(m) => m,
+            Err(e) => {
+                assert!(format!("{e:#}").contains("does not implement"), "{e:#}");
+                continue;
+            }
+        };
+        let got = m.forward_classes(&ids, &rows, &classes, None, None).unwrap();
+        assert_eq!(got.len(), rows.len() * classes.len());
+        close(&got, reference.get_or_insert_with(|| got.clone()), fused, &format!("{level:?}, against the stages level"));
+        for (i, row) in rows.iter().enumerate() {
+            let alone = m.forward_classes(&ids, &[*row], &classes, None, None).unwrap();
+            close(&alone, &got[i * 16..(i + 1) * 16], 1e-5, &format!("{level:?}: row {row} alone"));
+        }
+        ids[93] = 11;
+        let after = m.forward_classes(&ids, &rows, &classes, None, None).unwrap();
+        ids[93] = (93 * 7 + 3) % 64;
+        let moved = after[..16].iter().zip(&got[..16]).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        assert!(moved > 1e-3, "{level:?}: the first question does not see the end of the sequence ({moved})");
+        // what this model is not read by, and what it cannot be asked
+        assert!(m.forward(&ids, None, &rows, &[3], None, None).is_err());
+        assert!(m.forward_classes(&ids, &rows, &[16], None, None).is_err());
+        assert!(m.forward_classes(&ids, &[94], &[0], None, None).is_err());
+    }
+    let shared = trunk::Variant { read: trunk::ReadOut::Classes(16), full_attention: true, branch: true };
+    assert!(trunk::Model::load_as(&dev, &st, Spec::from_config(&arch()).unwrap().trunk, None, shared, "test").is_err());
 }

@@ -27,6 +27,12 @@
 //!    full-attention feature (bit 5) and no branching; it serves the
 //!    release's text requests only. `docs/sensenova.md` has the model, the
 //!    results on every backend, and what is not served.
+//!  - `pplx` (perplexity-ai/pplx-decider-flash-v1.3 and its relatives: the
+//!    same trunk with full attention and a 255-row read-out, in either of the
+//!    releases' two prompt protocols; text only). `docs/pplx.md`.
+//!
+//! `decider4b::graph` is the one Qwen3.5 trunk: `sensenova` and `pplx` load
+//! it with their own [`decider4b::graph::Variant`].
 //!
 //! A family also says how far two correct runs of its files may differ
 //! ([`Family::answer_holds`]): that distance belongs to the model, not to
@@ -34,6 +40,7 @@
 
 pub mod d1;
 pub mod decider4b;
+pub mod pplx;
 pub mod sensenova;
 pub mod load;
 
@@ -188,7 +195,7 @@ pub trait Family: Sync {
     }
 }
 
-static FAMILIES: [&dyn Family; 3] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova];
+static FAMILIES: [&dyn Family; 4] = [&d1::D1, &decider4b::Decider4b, &sensenova::SenseNova, &pplx::Pplx];
 
 pub fn names() -> Vec<&'static str> {
     FAMILIES.iter().map(|f| f.name()).collect()
@@ -240,5 +247,7 @@ mod tests {
         assert!(e(&manifest(r#", "family": "decider4b", "arch": {"model_type": "lfm3"}"#), None).contains("no graph for architecture"));
         assert_eq!(of(&manifest(r#", "family": "sensenova", "arch": {"model_type": "sensenova_decision"}"#), None).unwrap().name(), "sensenova");
         assert!(e(&manifest(r#", "family": "sensenova", "arch": {"model_type": "qwen3_5_text"}"#), None).contains("no graph for architecture"));
+        assert_eq!(of(&manifest(r#", "family": "pplx", "arch": {"model_type": "pplx_decider"}"#), None).unwrap().name(), "pplx");
+        assert!(e(&manifest(r#", "family": "pplx", "arch": {"model_type": "qwen3_5"}"#), None).contains("no graph for architecture"));
     }
 }

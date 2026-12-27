@@ -14,6 +14,7 @@ import d1q  # noqa: E402
 WORK = os.environ.get("DQ_WORK", "/work")
 BUNDLE = os.environ.get("DQ_BUNDLE", "")
 REPO = "sensenova/SenseNova-Decision-4B"
+FAMILY = NAME = "sensenova"
 REV = os.path.basename(os.path.normpath(BUNDLE))
 EQ = os.environ.get("DQ_EQ", "")
 MAX_CTX = 262144
@@ -31,7 +32,8 @@ def tokenizer():
 
 
 def config():
-    return json.load(open(os.path.join(BUNDLE, "sensenova_decision", "config.json")))
+    """The release's configuration, which is also the manifest's `arch`."""
+    return {**json.load(open(os.path.join(BUNDLE, "sensenova_decision", "config.json"))), "model_type": "sensenova_decision"}
 
 
 def processor(tok=None):

@@ -112,7 +112,8 @@ flowchart LR
   N106["glint_decision_server::tests::sensenova_graph::spec"]
   N107["glint_decision_server::tests::sensenova_graph::a_backend_without_branching_runs_every_level"]
   N108["glint_decision_server::tests::sensenova_graph::run"]
-  N109["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N109["glint_decision_server::tests::sensenova_graph::several_questions_read_from_one_sequence"]
+  N110["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N2 --> N1
   N3 --> N1
@@ -288,6 +289,11 @@ flowchart LR
   N108 --> N98
   N107 --> N104
   N107 -->|2x| N108
+  N109 --> N99
+  N109 --> N91
+  N109 --> N92
+  N109 -->|2x| N98
+  N109 -->|2x| N104
   N21 -->|?2x| N31
   N21 -->|?2x| N51
   N22 -->|?| N31
@@ -313,25 +319,26 @@ flowchart LR
   N82 -->|?2x| N76
   N100 -->|?| N95
   N101 -->|?2x| N95
-  N109 -->|entry| N2
-  N109 -->|entry| N3
-  N109 -->|entry| N20
-  N109 -->|entry| N21
-  N109 -->|entry| N22
-  N109 -->|entry| N23
-  N109 -->|entry| N24
-  N109 -->|entry| N26
-  N109 -->|entry| N30
-  N109 -->|entry| N42
-  N109 -->|entry| N43
-  N109 -->|entry| N45
-  N109 -->|entry| N47
-  N109 -->|entry| N50
-  N109 -->|entry| N64
-  N109 -->|entry| N65
-  N109 -->|entry| N66
-  N109 -->|entry| N71
-  N109 -->|entry| N86
-  N109 -->|entry| N90
-  N109 -->|entry| N105
-  N109 -->|entry| N107
+  N110 -->|entry| N2
+  N110 -->|entry| N3
+  N110 -->|entry| N20
+  N110 -->|entry| N21
+  N110 -->|entry| N22
+  N110 -->|entry| N23
+  N110 -->|entry| N24
+  N110 -->|entry| N26
+  N110 -->|entry| N30
+  N110 -->|entry| N42
+  N110 -->|entry| N43
+  N110 -->|entry| N45
+  N110 -->|entry| N47
+  N110 -->|entry| N50
+  N110 -->|entry| N64
+  N110 -->|entry| N65
+  N110 -->|entry| N66
+  N110 -->|entry| N71
+  N110 -->|entry| N86
+  N110 -->|entry| N90
+  N110 -->|entry| N105
+  N110 -->|entry| N107
+  N110 -->|entry| N109

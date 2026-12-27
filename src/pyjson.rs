@@ -49,6 +49,42 @@ fn write_compact(out: &mut String, v: &Value) {
     }
 }
 
+/// `json.dumps(value, ensure_ascii=False)` as CPython writes it, on one line
+/// with its default separators `", "` and `": "` (the pplx family).
+pub fn dumps(v: &Value) -> String {
+    let mut out = String::new();
+    write_spaced(&mut out, v);
+    out
+}
+
+fn write_spaced(out: &mut String, v: &Value) {
+    match v {
+        Value::Array(a) => {
+            out.push('[');
+            for (i, item) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_spaced(out, item);
+            }
+            out.push(']');
+        }
+        Value::Object(o) => {
+            out.push('{');
+            for (i, (k, item)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_string(out, k);
+                out.push_str(": ");
+                write_spaced(out, item);
+            }
+            out.push('}');
+        }
+        scalar => write_compact(out, scalar),
+    }
+}
+
 /// A JSON number as Python reads and writes it back: `json.loads` makes an
 /// `int` of digits alone, of any size (`-0` is the int 0), and a `float` of
 /// anything with a fraction or an exponent (`1E2` is 100.0, `1e400` is inf).
@@ -281,6 +317,12 @@ mod tests {
         // inside a state, where the release's json.dumps writes them
         let v: Value = serde_json::from_str(r#"{"id":123456789012345678901234567890,"z":-0,"f":-0.0}"#).unwrap();
         assert_eq!(dumps_compact(&v), r#"{"id":123456789012345678901234567890,"z":0,"f":-0.0}"#);
+    }
+
+    #[test]
+    fn one_line_json_matches_python() {
+        let v: Value = serde_json::from_str(r#"{"a":[1,{"b":null},[]],"c":{},"d":1E2,"e":"\u00e9\n"}"#).unwrap();
+        assert_eq!(dumps(&v), r#"{"a": [1, {"b": null}, []], "c": {}, "d": 100.0, "e": "é\n"}"#);
     }
 
     #[test]

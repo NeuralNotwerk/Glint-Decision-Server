@@ -111,6 +111,29 @@ impl Family for Decider4b {
 
 pub struct HfTokenizer(tokenizers::Tokenizer);
 
+impl HfTokenizer {
+    pub fn from_file(path: &std::path::Path) -> Result<HfTokenizer> {
+        let mut tok = tokenizers::Tokenizer::from_file(path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
+        // transformers encodes with neither; a tokenizer.json may carry settings from elsewhere
+        tok.with_padding(None);
+        tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
+        Ok(HfTokenizer(tok))
+    }
+
+    /// The split transformers 5 gives every `Qwen2Tokenizer`, whatever the file
+    /// says: its pattern has no `\p{M}`, and some releases' files do, which
+    /// tokenizes combining marks (Hindi, Thai, ...) otherwise. For a family
+    /// whose release runs on transformers 5.
+    pub fn split_as_transformers_5(mut self) -> Result<HfTokenizer> {
+        const SPLIT: &str = r#"{"type": "Sequence", "pretokenizers": [
+            {"type": "Split", "pattern": {"Regex": "(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\\r\\n\\p{L}\\p{N}]?\\p{L}+|\\p{N}| ?[^\\s\\p{L}\\p{N}]+[\\r\\n]*|\\s*[\\r\\n]+|\\s+(?!\\S)|\\s+"}, "behavior": "Isolated", "invert": false},
+            {"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": false}]}"#;
+        let split: tokenizers::PreTokenizerWrapper = serde_json::from_str(SPLIT)?;
+        self.0.with_pre_tokenizer(Some(split));
+        Ok(self)
+    }
+}
+
 impl Encode for HfTokenizer {
     fn encode(&self, text: &str) -> Result<Vec<u32>> {
         let enc = self.0.encode(text, false).map_err(|e| anyhow!("tokenizer: {e}"))?;
@@ -136,11 +159,7 @@ impl DeciderText {
             .into_iter()
             .find(|p| p.is_file())
             .ok_or_else(|| anyhow!("no tokenizer/tokenizer.json or tokenizer.json in {}", src.release.display()))?;
-        let mut tok = tokenizers::Tokenizer::from_file(&path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
-        // transformers encodes with neither; a tokenizer.json may carry settings from elsewhere
-        tok.with_padding(None);
-        tok.with_truncation(None).map_err(|e| anyhow!("tokenizer: {e}"))?;
-        Ok(DeciderText { prompt: Prompt::new(HfTokenizer(tok), limits)?, temperature, max_tokens })
+        Ok(DeciderText { prompt: Prompt::new(HfTokenizer::from_file(&path)?, limits)?, temperature, max_tokens })
     }
 }
 

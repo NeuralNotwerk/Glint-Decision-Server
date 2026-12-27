@@ -164,8 +164,8 @@ impl Text for SenseNovaText {
 pub struct SenseNovaModel { pub model: Model }
 
 impl Loaded for SenseNovaModel {
-    fn level(&self) -> Level { self.model.level }
-    fn device(&self) -> &Device { &self.model.dev }
+    fn level(&self) -> Level { self.model.level() }
+    fn device(&self) -> &Device { self.model.device() }
     fn linear(&self, name: &str) -> Option<(&Weight, LinearRef, &Quant)> { self.model.linear(name) }
     fn linear_names(&self) -> Vec<String> { self.model.linear_names() }
 

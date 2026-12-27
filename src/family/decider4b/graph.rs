@@ -14,11 +14,16 @@
 //! linears); everything else is float on the device: the embedding, the
 //! norms (stored as 1 + w, which is what the trunk multiplies by), the gated
 //! delta net's convolution, gates, recurrence and output norm, the attention
-//! products, and the pointer head.
+//! products, and the read-out.
+//!
+//! This is the one Qwen3.5 trunk of the project: another family on it loads
+//! it with [`Model::load_as`] and a [`Variant`], which says how its answers
+//! are read and whether its attention layers see the whole sequence
+//! (`family::sensenova`, `family::pplx`) or only what came before.
 
 use crate::backend::{
     AttnShape, Block, BlockDesc, Buffer, Caps, Device, Features, GdnShape, Graph, Mask, Pointer, Quant, Rows, Tensor, Weight, BLOCK_FFN, BLOCK_GATED_ATTENTION,
-    BLOCK_GDN, FEATURE_BRANCH, FEATURE_GRAPH_POINTER, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE, OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_MASK_BRANCH,
+    BLOCK_GDN, DTYPE_BF16, DTYPE_F16, DTYPE_F32, FEATURE_BRANCH, FEATURE_FULL_ATTENTION, FEATURE_GRAPH_POINTER, FEATURE_PRENORM, OP_ADD, OP_ATTENTION_ROPE, OP_GATE, OP_GDN, OP_GDN_BRANCH, OP_MASK_BRANCH,
     OP_POINTER_HEAD,
 };
 use crate::d1q::{Manifest, SafeTensors};
@@ -165,14 +170,49 @@ impl Head {
     }
 }
 
+/// What reads a model's final hidden states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadOut {
+    /// A pointer head over the options' rows (`Model::forward`; the file's `pointer.*` tensors).
+    Pointer,
+    /// A separate linear head of this many classes, without bias
+    /// (`Model::forward_classes`; the file's `lm_head.weight`).
+    Classes(usize),
+}
+
+/// How a release uses the trunk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Variant {
+    pub read: ReadOut,
+    /// The attention layers see the whole sequence. The gated delta net runs
+    /// forward either way.
+    pub full_attention: bool,
+    /// Run a request as one branched sequence when the backend can. Not with
+    /// full attention: what the state reads then depends on the questions.
+    pub branch: bool,
+}
+
+/// What a forward pass gives back at the rows it reads.
+#[derive(Clone, Copy)]
+enum Ask<'a> {
+    /// Rows per question: its decide row, then its options.
+    Pointer(&'a [u32]),
+    /// Rows of the class head scored at every row read.
+    Classes(&'a [i32]),
+}
+
 pub struct Model {
     pub dev: Device,
     pub caps: Caps,
     pub spec: Spec,
     pub manifest: Manifest,
+    /// The token embedding; a class head's rows follow it in the same table
+    /// (class `i` at `vocab + i`), where the backend's vocabulary read finds them.
     embed: Tensor,
     final_norm: Tensor,
-    head: Head,
+    /// `None`: read by classes.
+    head: Option<Head>,
+    variant: Variant,
     layers: Vec<Layer>,
     weights: Vec<Weight>,
     quants: Vec<(String, Quant)>,
@@ -194,13 +234,42 @@ impl Drop for Model {
     }
 }
 
-/// What a level needs of a backend beyond feature level 1.
-fn needs(level: Level) -> Features {
+/// The embedding and the class head as one table, in the precision the file holds both.
+fn table_with_classes(dev: &Device, st: &SafeTensors, vocab: usize, classes: usize, d: usize) -> Result<Tensor> {
+    let dtype = st.entry("float.embed_tokens.weight")?.dtype.clone();
+    if st.entry("float.lm_head.weight")?.dtype != dtype {
+        bail!("embedding and head must have the same dtype");
+    }
+    let (embed, embed_shape) = st.bytes("float.embed_tokens.weight", &dtype)?;
+    let (head, head_shape) = st.bytes("float.lm_head.weight", &dtype)?;
+    if embed_shape != [vocab, d] || head_shape != [classes, d] {
+        bail!("embedding {embed_shape:?} or head {head_shape:?}: expected {vocab} and {classes} rows of {d}");
+    }
+    let code = match dtype.as_str() {
+        "BF16" => DTYPE_BF16,
+        "F16" => DTYPE_F16,
+        "F32" => DTYPE_F32,
+        other => bail!("unsupported table dtype {other}"),
+    };
+    let mut bytes = Vec::with_capacity(embed.len() + head.len());
+    bytes.extend_from_slice(embed);
+    bytes.extend_from_slice(head);
+    dev.tensor(code, &bytes, vocab + classes, d)
+}
+
+/// What a level needs of a backend beyond feature level 1. The read of a
+/// class head (`glint_head`, `glint_graph_run`) is feature level 1.
+fn needs(level: Level, v: &Variant) -> Features {
+    let (op_head, graph_head) = match v.read {
+        ReadOut::Pointer => (OP_POINTER_HEAD, FEATURE_GRAPH_POINTER),
+        ReadOut::Classes(_) => (0, 0),
+    };
+    let block_flags = FEATURE_PRENORM | if v.full_attention { FEATURE_FULL_ATTENTION } else { 0 };
     let blocks = (1 << BLOCK_GDN) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
     match level {
-        Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | OP_POINTER_HEAD, block_kinds: 0, flags: 0 },
-        Level::Blocks => Features { level: 2, ops: OP_POINTER_HEAD, block_kinds: blocks, flags: FEATURE_PRENORM },
-        Level::Graph => Features { level: 2, ops: 0, block_kinds: blocks, flags: FEATURE_PRENORM | FEATURE_GRAPH_POINTER },
+        Level::Stages => Features { level: 2, ops: OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | op_head, block_kinds: 0, flags: 0 },
+        Level::Blocks => Features { level: 2, ops: op_head, block_kinds: blocks, flags: block_flags },
+        Level::Graph => Features { level: 2, ops: 0, block_kinds: blocks, flags: block_flags | graph_head },
     }
 }
 
@@ -210,6 +279,15 @@ impl Model {
     /// device does not multiply natively. `branch` = run a request as one
     /// branched sequence when the backend can.
     pub fn load(dev: &Device, st: &SafeTensors, spec: Spec, level: Option<Level>, branch: bool) -> Result<Model> {
+        let variant = Variant { read: ReadOut::Pointer, full_attention: false, branch };
+        Model::load_as(dev, st, spec, level, variant, "the decider4b family (Qwen3.5 trunk with a pointer head)")
+    }
+
+    /// `load` for any family on this trunk; `who` names it when a backend cannot run it.
+    pub fn load_as(dev: &Device, st: &SafeTensors, spec: Spec, level: Option<Level>, variant: Variant, who: &str) -> Result<Model> {
+        if variant.full_attention && variant.branch {
+            bail!("full attention cannot run as branches of a shared state");
+        }
         let manifest = Manifest::from_file(st)?;
         let caps = dev.caps()?;
         let have = dev.features()?;
@@ -224,14 +302,14 @@ impl Model {
                 };
                 let offered: Vec<Level> = [preferred, Level::Graph, Level::Blocks, Level::Stages].into_iter().filter(|l| caps.flags & l.flag() != 0).collect();
                 // the most the backend can run this model at; if none, the refusal below names what the first lacks
-                match offered.iter().find(|l| have.missing(&needs(**l)).is_none()).or(offered.first()) {
+                match offered.iter().find(|l| have.missing(&needs(**l, &variant)).is_none()).or(offered.first()) {
                     Some(l) => *l,
                     None => bail!("backend `{}` reports no usable level", dev.name()),
                 }
             }
         };
-        dev.require(&needs(level), "the decider4b family (Qwen3.5 trunk with a pointer head)")?;
-        let branched = branch
+        dev.require(&needs(level, &variant), who)?;
+        let branched = variant.branch
             && match level {
                 Level::Stages => have.ops & (OP_MASK_BRANCH | OP_GDN_BRANCH) == (OP_MASK_BRANCH | OP_GDN_BRANCH),
                 _ => have.flags & FEATURE_BRANCH != 0,
@@ -242,18 +320,26 @@ impl Model {
         let mut ld = Loader::new(dev, st, &manifest, "float.".to_string());
         let d = spec.hidden;
         let g = spec.gdn;
-        let embed = ld.float("embed_tokens.weight", spec.vocab, d)?;
+        let embed = match variant.read {
+            ReadOut::Pointer => ld.float("embed_tokens.weight", spec.vocab, d)?,
+            ReadOut::Classes(n) => table_with_classes(dev, st, spec.vocab, n, d)?,
+        };
         let final_norm = ld.float("norm.weight", 1, d)?;
-        let dp = st.entry("float.pointer.q.weight")?.shape.first().copied().unwrap_or(0);
-        if dp == 0 {
-            bail!("float.pointer.q.weight: no rows");
-        }
-        let head = Head {
-            wq: ld.float("pointer.q.weight", dp, d)?,
-            bq: ld.float("pointer.q.bias", 1, dp)?,
-            wk: ld.float("pointer.k.weight", dp, d)?,
-            bk: ld.float("pointer.k.bias", 1, dp)?,
-            scale: 1.0 / (dp as f32).sqrt(),
+        let head = match variant.read {
+            ReadOut::Classes(_) => None,
+            ReadOut::Pointer => {
+                let dp = st.entry("float.pointer.q.weight")?.shape.first().copied().unwrap_or(0);
+                if dp == 0 {
+                    bail!("float.pointer.q.weight: no rows");
+                }
+                Some(Head {
+                    wq: ld.float("pointer.q.weight", dp, d)?,
+                    bq: ld.float("pointer.q.bias", 1, dp)?,
+                    wk: ld.float("pointer.k.weight", dp, d)?,
+                    bk: ld.float("pointer.k.bias", 1, dp)?,
+                    scale: 1.0 / (dp as f32).sqrt(),
+                })
+            }
         };
         let mut layers = Vec::new();
         for (i, kind) in spec.layer_types.iter().enumerate() {
@@ -350,7 +436,7 @@ impl Model {
                         rope_theta: spec.rope_theta,
                         rope_dim: spec.rope_dim,
                         branch: branched,
-                        full: false,
+                        full: variant.full_attention,
                     },
                 };
                 blocks.push(dev.block(&desc)?);
@@ -365,12 +451,15 @@ impl Model {
                 })?);
             }
             if level == Level::Graph {
-                graph = Some(dev.graph_pointer(&blocks, &embed, &final_norm, eps, &head.pointer())?);
+                graph = Some(match &head {
+                    Some(h) => dev.graph_pointer(&blocks, &embed, &final_norm, eps, &h.pointer())?,
+                    None => dev.graph(&blocks, &embed, &final_norm, eps)?,
+                });
             }
         }
         dev.sync().context("uploading the model")?;
         let attention_rows = if caps.attention_query_rows > 0 { caps.attention_query_rows as usize } else { usize::MAX };
-        Ok(Model { dev: dev.clone(), caps, spec, manifest, embed, final_norm, head, layers, weights, quants, linears, attention_rows, level, branched, blocks, graph })
+        Ok(Model { dev: dev.clone(), caps, spec, manifest, embed, final_norm, head, variant, layers, weights, quants, linears, attention_rows, level, branched, blocks, graph })
     }
 
     /// A linear of the file: its weight on the device, its rows within it, and its input's quantizer.
@@ -397,9 +486,31 @@ impl Model {
         read: &[i32],
         counts: &[u32],
         cancel: Option<&AtomicBool>,
+        trace: Option<Trace>,
+    ) -> Result<Vec<f32>> {
+        self.run(ids, branches, read, Ask::Pointer(counts), cancel, trace)
+    }
+
+    /// One pass over `ids`, one whole sequence, for a model read by classes:
+    /// [read.len() * classes.len()], the logit of every class asked for at
+    /// every `read` row.
+    pub fn forward_classes(&self, ids: &[i32], read: &[i32], classes: &[i32], cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<Vec<f32>> {
+        self.run(ids, None, read, Ask::Classes(classes), cancel, trace)
+    }
+
+    fn run(
+        &self,
+        ids: &[i32],
+        branches: Option<(usize, &[i32])>,
+        read: &[i32],
+        ask: Ask,
+        cancel: Option<&AtomicBool>,
         mut trace: Option<Trace>,
     ) -> Result<Vec<f32>> {
         let t = ids.len();
+        if self.variant.full_attention && branches.is_some() {
+            bail!("forward: full attention runs one whole sequence, not branches");
+        }
         let rows = match branches {
             Some((state_len, group)) => {
                 if group.len() != t || state_len > t {
@@ -413,11 +524,37 @@ impl Model {
             bail!("forward: {t} ids, rows read {read:?}");
         }
         let (dev, s) = (&self.dev, &self.spec);
+        if ids.iter().any(|id| *id < 0 || *id as usize >= s.vocab) {
+            bail!("forward: a token id outside the vocabulary of {}", s.vocab);
+        }
+        // where the class head's rows sit in the table
+        let class_rows: Vec<i32> = match (ask, self.variant.read) {
+            (Ask::Pointer(_), ReadOut::Pointer) => Vec::new(),
+            (Ask::Classes(c), ReadOut::Classes(n)) => {
+                if c.iter().any(|i| *i < 0 || *i as usize >= n) {
+                    bail!("forward: classes {c:?} of {n}");
+                }
+                c.iter().map(|i| *i + s.vocab as i32).collect()
+            }
+            _ => bail!("forward: this model is read by {:?}", self.variant.read),
+        };
+        // One group after an empty state: every row sees every row.
+        let whole = vec![1i32; if self.variant.full_attention { t } else { 0 }];
         if self.level != Level::Stages && trace.is_some() {
             bail!("intermediate values can only be traced at the stages level");
         }
         if let Some(graph) = &self.graph {
-            return dev.graph_run_pointer(graph, ids, rows, read, counts);
+            return match ask {
+                Ask::Pointer(counts) => dev.graph_run_pointer(graph, ids, rows, read, counts),
+                // `state_len == t` is the ABI's single chain, which the gated
+                // delta net runs; a full-attention block reads the same
+                // context as one group.
+                Ask::Classes(_) if self.variant.full_attention => dev.graph_run(graph, ids, t, &whole, read, &class_rows),
+                Ask::Classes(_) => match branches {
+                    Some((state_len, group)) => dev.graph_run(graph, ids, state_len, group, read, &class_rows),
+                    None => dev.graph_run(graph, ids, t, &vec![-1; t], read, &class_rows),
+                },
+            };
         }
         let check = || -> Result<()> {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -432,9 +569,13 @@ impl Model {
             let picked = dev.buffer(read.len(), d)?;
             dev.gather(h, read, &picked)?;
             dev.rmsnorm(&picked, &self.final_norm, eps, None, &picked)?;
-            dev.pointer_head(&picked, &self.head.pointer(), counts)
+            match (ask, &self.head) {
+                (Ask::Pointer(counts), Some(head)) => dev.pointer_head(&picked, &head.pointer(), counts),
+                _ => dev.head(&picked, &self.embed, &class_rows),
+            }
         };
         if self.level == Level::Blocks {
+            let rows = if self.variant.full_attention { Rows::Branched { state_len: t, group: &whole } } else { rows };
             for block in &self.blocks {
                 check()?;
                 dev.block_run_rows(block, rows, &h)?;
@@ -462,6 +603,7 @@ impl Model {
             }
         };
         let mask = match rows {
+            _ if self.variant.full_attention => Mask::Set { state_len: 0, group: &whole },
             Rows::Chain => Mask::Window(u32::MAX),
             Rows::Branched { state_len, group } => Mask::Branch { state_len, group },
         };
