@@ -132,6 +132,7 @@ each, every model. What the words mean is below.
 | decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
 | Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | runs, not judged | not built | not built | not built | not built | not built | not built |
 | gavel-1-nano (2.21B) | runs, not judged | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-4B (4.54B) | outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
@@ -142,7 +143,6 @@ each, every model. What the words mean is below.
 | Nemotron-3.5-Decision-8B (8.49B) | runs, not judged | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | runs, not judged | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -168,6 +168,7 @@ each, every model. What the words mean is below.
 | decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
 | Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | gavel-1-nano (2.21B) | proven | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
@@ -178,7 +179,6 @@ each, every model. What the words mean is below.
 | Nemotron-3.5-Decision-8B (8.49B) | proven | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | proven | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -204,6 +204,7 @@ each, every model. What the words mean is below.
 | decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
 | Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | gavel-1-nano (2.21B) | outside limits (mean 0.008, 2.2% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
@@ -214,7 +215,6 @@ each, every model. What the words mean is below.
 | Nemotron-3.5-Decision-8B (8.49B) | outside limits (mean 0.005, 0.0% changed) | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | proven | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -240,6 +240,7 @@ each, every model. What the words mean is below.
 | decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
 | Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | gavel-1-nano (2.21B) | proven | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
@@ -250,7 +251,6 @@ each, every model. What the words mean is below.
 | Nemotron-3.5-Decision-8B (8.49B) | outside limits (mean 0.005, 0.0% changed) | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | proven | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -276,6 +276,7 @@ each, every model. What the words mean is below.
 | decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
 | Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | gavel-1-nano (2.21B) | not run here | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
@@ -286,7 +287,6 @@ each, every model. What the words mean is below.
 | Nemotron-3.5-Decision-8B (8.49B) | not run here | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | not run here | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
@@ -312,6 +312,7 @@ each, every model. What the words mean is below.
 | decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
 | Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | gavel-1-nano (2.21B) | proven | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
@@ -322,7 +323,6 @@ each, every model. What the words mean is below.
 | Nemotron-3.5-Decision-8B (8.49B) | outside limits (mean 0.006, 0.0% changed) | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | proven | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -348,6 +348,7 @@ each, every model. What the words mean is below.
 | decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
 | Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | gavel-1-nano (2.21B) | not run here | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
@@ -358,7 +359,6 @@ each, every model. What the words mean is below.
 | Nemotron-3.5-Decision-8B (8.49B) | not run here | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | not run here | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
@@ -384,6 +384,7 @@ each, every model. What the words mean is below.
 | decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
 | Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | gavel-1-nano (2.21B) | not run here | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
@@ -394,7 +395,6 @@ each, every model. What the words mean is below.
 | Nemotron-3.5-Decision-8B (8.49B) | not run here | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | not run here | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
