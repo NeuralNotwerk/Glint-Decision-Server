@@ -121,9 +121,36 @@
    }
   },
   "mxfp4-ffn": {
-   "source": "docs/d3.md"
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-edge-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 1197328696,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.4474,
+     "inputs": {
+      "gdn_out": "L0-L1 L3-L4 L6-L7",
+      "gdn_in": "L0-L1 L3-L4 L6-L7",
+      "attn_in": "L2 L5 L8-L11",
+      "attn_out": "L2 L5 L8-L11"
+     },
+     "file": 0.0893
+    },
+    "mxfp4 x fp8": {
+     "work": 0.5526,
+     "inputs": {
+      "ffn_in": "L0-L11",
+      "ffn_mid": "L0-L11"
+     },
+     "file": 0.0586
+    }
+   }
   },
   "mxfp8": {
+   "source": "docs/d3.md"
+  },
+  "nvfp4": {
    "source": "docs/d3.md"
   }
  },
@@ -306,15 +333,6 @@
    "source": "docs/d3.md"
   },
   {
-   "build": "mxfp4-ffn",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "84 of 84 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/d3.md"
-  },
-  {
    "build": "nvfp4-ffn",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
@@ -337,6 +355,36 @@
   },
   {
    "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "84 of 84 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0334,
+   "p99": 0.178,
+   "max": 0.209,
+   "changed": 2,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "nvfp4",
    "column": "cpu",
    "card": "EPYC 7532",
    "verdict": "runs",
