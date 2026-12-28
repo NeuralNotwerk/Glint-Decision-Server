@@ -149,9 +149,40 @@
    }
   },
   "nvfp4": {
-   "source": "docs/decider4b.md"
+   "source": "docs/decider4b.md",
+   "file": "kev-0.8b-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 955045792,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.7342,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L10 L23",
+      "ffn_mid": "L0-L10 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.3821
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.2658,
+     "inputs": {
+      "ffn_in": "L11-L22",
+      "ffn_mid": "L11-L22"
+     },
+     "file": 0.0778
+    }
+   }
   },
   "mxfp4": {
+   "source": "docs/decider4b.md"
+  },
+  "nvfp4-ffn": {
+   "source": "docs/decider4b.md"
+  },
+  "mxfp4-ffn": {
    "source": "docs/decider4b.md"
   }
  },
@@ -318,7 +349,7 @@
    "source": "docs/decider4b.md"
   },
   {
-   "build": "nvfp4",
+   "build": "mxfp4",
    "column": "cpu",
    "card": "EPYC 7532",
    "verdict": "runs",
@@ -327,7 +358,37 @@
    "source": "docs/decider4b.md"
   },
   {
-   "build": "mxfp4",
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0171 mean, 0.083 largest, 4 changed (the Arc Pro B70 on the same answers: 0.0173 mean, 0.070 largest, 4 changed; CPU against card: 0.0209 mean, 0.082 largest, 4 changed)",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0185,
+   "p99": 0.067,
+   "max": 0.071,
+   "changed": 6,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "mxfp4-ffn",
    "column": "cpu",
    "card": "EPYC 7532",
    "verdict": "runs",
