@@ -86,6 +86,36 @@
      "file": 0.1362
     }
    }
+  },
+  "nvfp4": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-multilingual-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 899570028,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.7322,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L21",
+      "attn_out": "H0-H1 L0-L21",
+      "ffn_in": "L0-L12",
+      "ffn_mid": "L0-L12"
+     },
+     "file": 0.1013
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.2678,
+     "inputs": {
+      "ffn_in": "H0-H1 L13-L21",
+      "ffn_mid": "H0-H1 L13-L21"
+     },
+     "file": 0.0208
+    }
+   }
+  },
+  "mxfp4": {
+   "source": "docs/laya.md"
   }
  },
  "runs": [
@@ -263,6 +293,36 @@
    "p99": 0.184,
    "max": 0.27,
    "changed": 11,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 136 answers of the 35 shortest requests against float32: 0.0331 mean, 0.269 largest, 5 changed (the Arc Pro B70 on the same answers: 0.0355 mean, 0.228 largest, 4 changed; CPU against card: 0.0309 mean, 0.214 largest, 3 changed)",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0342,
+   "p99": 0.183,
+   "max": 0.27,
+   "changed": 11,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "118 of 118 products of a golden request right, stage by stage, in whole blocks and as a graph",
    "source": "docs/laya.md"
   }
  ],
