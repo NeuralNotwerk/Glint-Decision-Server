@@ -239,6 +239,35 @@
      "file": 0.1056
     }
    }
+  },
+  "int4": {
+   "source": "docs/decider.md",
+   "fails": true,
+   "file": "decider-0.8b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 971210312,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.8449,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L15 L23",
+      "ffn_mid": "L0-L15 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4324
+    },
+    "int4 x int4": {
+     "work": 0.1551,
+     "inputs": {
+      "ffn_in": "L16-L22",
+      "ffn_mid": "L16-L22"
+     },
+     "file": 0.0397
+    }
+   }
   }
  },
  "evaluation": "82 held-out real requests, 251 answers",
@@ -578,6 +607,27 @@
    "p99": 0.173,
    "max": 0.288,
    "changed": 13,
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0164,
+   "p99": 0.088,
+   "max": 0.112,
+   "changed": 1,
    "source": "docs/decider.md"
   }
  ]
