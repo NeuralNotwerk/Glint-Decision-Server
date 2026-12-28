@@ -256,6 +256,14 @@ Rates, x10^12 multiply-accumulates a second (int8 beside it: 48.8, 85.5, 69.5), 
 | 1,024 | 58.9 | 58.0 | 37.4 | 19.3 |
 | 4,096 | 50.4 | 55.9 | 34.1 | 19.8 |
 
+Again on 2026-12-28, every kind in one run, `fp8=half` (the default):
+
+| Tokens | w8a8 | w4a8 | w4a4 | fp8 | mxfp8 | mxfp4 | nvfp4 x nvfp4 |
+|---|---|---|---|---|---|---|---|
+| 128 | 47.2 | 56.5 | 88.6 | 24.6 | 24.5 | 25.6 | 17.9 |
+| 1,024 | 81.8 | 97.8 | 148.3 | 36.7 | 36.9 | 36.8 | 19.4 |
+| 4,096 | 68.5 | 79.6 | 118.7 | 34.7 | 35.4 | 39.0 | 19.7 |
+
 ## NVFP4 on both sides: the native path never run
 
 `GLINT_CODES_NVFP4` with an nvfp4 weight, `gck_nvfp4.cuh`. Rows stay packed: two codes a byte, then a scale byte per 16 codes.
