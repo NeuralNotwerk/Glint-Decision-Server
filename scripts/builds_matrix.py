@@ -27,7 +27,7 @@ RESULTS = ROOT / "docs/results"
 
 ROWS = {
     "w8a8": "w8a8", "w8a8e": "w8a8e (equalised)", "w4a8": "w4a8", "w8a4-mix": "mixed int4 / int8", "mixA": "mixed, more at int4", "w4a4": "w4a4", "fp8": "fp8", "mxfp8": "mxfp8",
-    "mxfp4": "mxfp4", "mxfp4-fp8": "mxfp4 + fp8", "nvfp4": "nvfp4, weights and activations (native on NVIDIA Blackwell only)", "nvfp4-fp8": "nvfp4 + fp8",
+    "mxfp4": "mxfp4", "mxfp4-ffn": "mxfp4 feed-forward + fp8", "mxfp4-fp8": "mxfp4 feed-forward output + fp8", "nvfp4": "nvfp4, weights and activations (native on NVIDIA Blackwell only)", "nvfp4-ffn": "nvfp4 feed-forward + fp8", "nvfp4-fp8": "nvfp4 feed-forward output + fp8",
 }
 COLUMNS = {
     "cpu": "CPU", "sycl": "SYCL (Intel)", "hip": "HIP (AMD)", "cuda": "CUDA (NVIDIA, to Ada)", "cuda-blackwell": "CUDA, Blackwell",
@@ -38,7 +38,7 @@ COLUMNS = {
 # The support matrix. A format of it and the builds that count, the one to use first.
 FORMATS = {
     "int8": ("w8a8e", "w8a8"), "int4 x int8": ("w4a8",), "int4 x int4": ("w8a4-mix", "mixA", "w4a4"), "FP8": ("fp8",), "MXFP8": ("mxfp8",),
-    "MXFP4": ("mxfp4-fp8", "mxfp4"), "NVFP4": ("nvfp4-fp8", "nvfp4"),
+    "MXFP4": ("mxfp4-fp8", "mxfp4-ffn", "mxfp4"), "NVFP4": ("nvfp4-fp8", "nvfp4-ffn", "nvfp4"),
 }
 # Per hardware, per format: (what the hardware does with it, how far Glint's kernel is). "native": a matrix instruction takes
 # these elements (and, for a block-scaled format, its scales). Sources: docs/builds-matrix.md. A kernel is "proven" when it ran
@@ -150,7 +150,7 @@ def kernel_of(row, col):
     return SUPPORT[group][2][next(i for i, rows in enumerate(FORMATS.values()) if row in rows)]
 
 
-FLOATS = ("fp8", "mxfp8", "mxfp4", "mxfp4-fp8", "nvfp4", "nvfp4-fp8")
+FLOATS = ("fp8", "mxfp8", "mxfp4", "mxfp4-ffn", "mxfp4-fp8", "nvfp4", "nvfp4-ffn", "nvfp4-fp8")
 
 
 def figures(r):

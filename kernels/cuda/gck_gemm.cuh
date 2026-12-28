@@ -57,6 +57,16 @@ enum : int { E4M3 = 0x108, NVFP4 = 0x204 };  // the BITS of float codes (GLINT_C
 // The same two with a power of two for every 32 inputs of a weight row (mxfp8 as it is stored). A block is one step of K:
 // its products start from zero and are scaled in registers before they join the sum.
 enum : int { E4M3B = 0x2108, E4M3HB = 0x3108 };
+// MXFP4 weights as they are stored, on compute capability 12 only: two E2M1 codes a byte in W4A8's order, the powers of two
+// in gemm_args::blocks. `mma.sync ... kind::mxf8f6f4.block_scale` takes the 4-bit codes (each in the middle of a byte) against
+// E4M3 and applies one E8M0 scale per 32 inputs and row itself. Its scales are E8M0 only, so NVFP4 weights cannot go this way.
+// WRITTEN FROM THE DOCUMENTATION (PTX ISA, "mma" and "Block Scaling for mma.sync"), COMPILED, NEVER RUN.
+enum : int { MXF4 = 0x4108 };
+#if defined(__CUDA_ARCH_FEAT_SM120_ALL) || defined(__CUDA_ARCH_FEAT_SM121_ALL)
+#define GCK_HAS_MXF4 1
+#else
+#define GCK_HAS_MXF4 0
+#endif
 __host__ __device__ constexpr bool half_form(int bits) { return bits == E4M3H || bits == E4M3HB; }
 __host__ __device__ constexpr bool block_form(int bits) { return bits == E4M3B || bits == E4M3HB; }
 enum : int { W4A8 = 0x48, S4D = 0x44 };      // and of the products that widen nibbles in registers
@@ -74,6 +84,7 @@ template <> struct acc_of<E4M3> { typedef float type; };
 template <> struct acc_of<E4M3H> { typedef float type; };
 template <> struct acc_of<E4M3B> { typedef float type; };
 template <> struct acc_of<E4M3HB> { typedef float type; };
+template <> struct acc_of<MXF4> { typedef float type; };
 
 struct gemm_args {
     const uint8_t * a;      // [T][kb]
@@ -84,7 +95,7 @@ struct gemm_args {
     int64_t         ld;     // elements between output rows
     int64_t         kb;     // bytes a row of the activations
     int64_t         kw;     // and of the weights
-    const uint8_t * blocks; // [ceil(O / 2)][stages * 4][2]: a block's power of two for the two rows, as a float's exponent bits (block_form)
+    const uint8_t * blocks; // [ceil(O / 2)][stages * 4][2]: a block's power of two for the two rows, as a float's exponent bits, which is E8M0 (block_form, MXF4)
     int             T, O;
     int             stages;     // kb / BK
     int             tok_tiles;  // ceil(T / BT)
@@ -127,6 +138,20 @@ template <int BITS> __device__ __forceinline__ void mma_int(float (&c)[4], const
 }
 __device__ __forceinline__ unsigned lo16(unsigned x) { return (x << 4) & 0xF0F0F0F0u; }  // 16 x the low nibbles' codes
 __device__ __forceinline__ unsigned hi16(unsigned x) { return x & 0xF0F0F0F0u; }
+__device__ __forceinline__ unsigned lo_mid(unsigned x) { return (x << 2) & 0x3C3C3C3Cu; }  // the low nibbles in the middle of their bytes
+__device__ __forceinline__ unsigned hi_mid(unsigned x) { return (x >> 2) & 0x3C3C3C3Cu; }
+// scale: the E8M0 byte of this quad's weight row (lane l holds row l / 4, and the first thread of a quad gives it). The activations' is 1.
+__device__ __forceinline__ void mma_mxf4(float (&c)[4], const unsigned (&a)[4], const unsigned (&b)[2], unsigned scale) {
+#if GCK_HAS_MXF4
+    float d[4];  // the sum is made in registers, as for E4M3 x E4M3
+    asm volatile("mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e2m1.f32.ue8m0 "
+                 "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%10,%10,%10,%10}, {%11}, {%13,%13}, {%12}, {%13,%13};"
+                 : "=f"(d[0]), "=f"(d[1]), "=f"(d[2]), "=f"(d[3])
+                 : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]), "f"(0.0f), "r"(0x7F7F7F7Fu), "r"(scale), "h"((unsigned short) 0));
+#pragma unroll
+    for (int j = 0; j < 4; ++j) c[j] = __fadd_rn(c[j], d[j]);
+#endif
+}
 // Two E4M3 bytes (the low or the high half of a register) as two fp16 numbers of 2^-8 their value: the 7 bits move into the
 // fp16's exponent and fraction, whose bias is 8 more, and subnormals stay subnormals.
 __device__ __forceinline__ unsigned half8(unsigned x) {
@@ -202,7 +227,7 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
                 if (tok0 + r < p.T) cp16(as + sw(r, c), p.a + (int64_t) (tok0 + r) * p.kb + k0 + c);
             } else if (row0 + r - C::BT < p.O) {
                 // packed under 8-bit activations a stage is 64 bytes of the weight's row
-                if (BITS != W4A8) cp16(ws + sw(r - C::BT, c), p.w + (int64_t) (row0 + r - C::BT) * p.kw + k0 + c);
+                if (BITS != W4A8 && BITS != MXF4) cp16(ws + sw(r - C::BT, c), p.w + (int64_t) (row0 + r - C::BT) * p.kw + k0 + c);
                 else if (c < BK / 2) cp16(ws + sw(r - C::BT, c), p.w + (int64_t) (row0 + r - C::BT) * p.kw + k0 / 2 + c);
             }
         }
@@ -224,9 +249,10 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
         if (s < p.stages) issue(s, s);
         cp_commit();
     }
-    // block_form: the scales of the stage at hand (sb) and of the next, a row pair of this thread each
+    // block_form, MXF4: the scales of the stage at hand (sb) and of the next, a row pair of this thread each: the pair it stores,
+    // or for MXF4 the one with the row its quad multiplies
     unsigned  sb[C::MR][2] = {}, sn[C::MR][2] = {};
-    const int pair0 = (row0 + wrw * C::WROW) / 2 + (lane & 3);
+    const int pair0 = (row0 + wrw * C::WROW) / 2 + (BITS == MXF4 ? lane >> 3 : lane & 3);
     auto      scales = [&](int kt) {
 #pragma unroll
         for (int mr = 0; mr < C::MR; ++mr) {
@@ -234,9 +260,9 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
             sn[mr][0] = v.x; sn[mr][1] = v.y;
         }
     };
-    if constexpr (block_form(BITS)) scales(0);
+    if constexpr (block_form(BITS) || BITS == MXF4) scales(0);
     for (int kt = 0; kt < p.stages; ++kt) {
-        if constexpr (block_form(BITS)) {
+        if constexpr (block_form(BITS) || BITS == MXF4) {
 #pragma unroll
             for (int j = 0; j < C::MR * 2; ++j) sb[j / 2][j % 2] = sn[j / 2][j % 2];
             if (kt + 1 < p.stages) scales(kt + 1);
@@ -254,10 +280,11 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
             for (int mt = 0; mt < C::MT; ++mt) ldsm4(a[mt][0], a[mt][1], a[mt][2], a[mt][3], su(as + sw(wtk * C::WTOK + mt * 16 + a_row, ks * 32 + a_col)));
 #pragma unroll
             for (int mr = 0; mr < C::MR; mr += 2) {
-                if (BITS == W4A8) {
+                if (BITS == W4A8 || BITS == MXF4) {
                     unsigned x0, x1;
                     ldsm2(x0, x1, su(ws + sw(wrw * C::WROW + mr * 8 + (lane & 15), ks * 16)));
-                    b[mr][0] = lo16(x0); b[mr][1] = hi16(x0); b[mr + 1][0] = lo16(x1); b[mr + 1][1] = hi16(x1);
+                    if (BITS == MXF4) { b[mr][0] = lo_mid(x0); b[mr][1] = hi_mid(x0); b[mr + 1][0] = lo_mid(x1); b[mr + 1][1] = hi_mid(x1); }
+                    else { b[mr][0] = lo16(x0); b[mr][1] = hi16(x0); b[mr + 1][0] = lo16(x1); b[mr + 1][1] = hi16(x1); }
                 } else ldsm4(b[mr][0], b[mr][1], b[mr + 1][0], b[mr + 1][1], su(ws + sw(wrw * C::WROW + mr * 8 + b_row, ks * 32 + b_col)));
             }
         };
@@ -298,6 +325,13 @@ __global__ void __launch_bounds__(C::NT) gemm_kernel(const gemm_args p) {
                             if constexpr (block_form(BITS)) mma_half(d[mt][mr], ah[mt], bh[mr]);
                             else mma_half(acc[mt][mr], ah[mt], bh[mr]);
                         }
+                }
+            } else if constexpr (BITS == MXF4) {
+#pragma unroll
+                for (int mr = 0; mr < C::MR; ++mr) {
+                    const unsigned scale = sb[mr][ks / 2] >> (16 * (ks % 2) + 8 * (lane >> 2 & 1)) & 0xFFu;
+#pragma unroll
+                    for (int mt = 0; mt < C::MT; ++mt) mma_mxf4(acc[mt][mr], af[slot][mt], bf[slot][mr], scale);
                 }
             } else {
 #pragma unroll

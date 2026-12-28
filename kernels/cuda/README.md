@@ -268,6 +268,11 @@ The tiling is the 4-bit integer kernel's, with one more 16-byte copy a row for t
 - **Decoded**, everywhere else from sm_80: a code times its scale is a fp16 number exactly, multiplied with `m16n8k16`. Run on an RTX 4090,
   2026-12-27: `backend_conformance` and `test_nvfp4 check` pass, and laya's 148 products agree with the CPU reference. Under a quarter of the int8 rate.
 
+**MXFP4 weights** on sm_120a and sm_121a have a native path too, `MXF4` in `gck_gemm.cuh`: `mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32`,
+E4M3 activations against E2M1 weights with an E8M0 scale per 32. The weights stay packed. **Written from the documentation, NEVER RUN.**
+Checked without a card: the compiled sm_120a code holds the instruction (`QMMA ... E4M3.E2M1.E8`).
+Option `mxfp4=wide` turns it off. Every other card widens MXFP4 to E4M3 bytes at upload.
+
 `GDS_ARCH=blackwell kernels/cuda/build.sh lib` builds for sm_100f, sm_120a and sm_121a; `GDS_ARCH="sm_89 blackwell"` for those and the
 RTX 40. The default stays sm_89. Data-centre Blackwell (sm_100, sm_103)
 has the product in `tcgen05.mma` only: `gck_nvfp4_sm100.cuh`, written from the documentation and never run.

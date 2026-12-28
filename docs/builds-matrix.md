@@ -60,7 +60,8 @@ which is Ada, R9700, Arc B50, B60 and B70, Apple M4) it is decoded into a wider 
 An `nvfp4` build has the format on **both** sides: weights and activations. That follows from the hardware. NVIDIA's instruction
 manual (PTX ISA, "mma" and "Block Scaling for mma.sync") has one form with E4M3 block scales, `mxf4nvf4`, and it takes E2M1 on both
 sides. The form that mixes 4-bit weights with 8-bit activations, `mxf8f6f4`, takes power-of-two scales only. So NVFP4 weights with
-FP8 activations are native nowhere; that pair (`nvfp4-fp8`) runs decoded on the CPU, Intel and the Vulkan float16 routes, and has no row here.
+FP8 activations are native nowhere; that pair of operands runs decoded on the CPU, Intel and the Vulkan float16 routes, and has no row here.
+(A build called `nvfp4-fp8` is something else: some matrices in NVFP4 on both sides, the others in FP8 on both sides.)
 
 | Part | Definition | Same as |
 |---|---|---|
@@ -77,6 +78,42 @@ FP8 activations are native nowhere; that pair (`nvfp4-fp8`) runs decoded on the 
 cuBLASLt of toolkit 13.2 has no NVFP4 product in its header, so the instruction is the way in. The backend asks the code that
 runs on the card whether it holds the native kernel; `nvfp4=decode` forces the other path, so that a tester can compare them.
 
+### Which matrices go to a 4-bit float
+
+`calib/every_format.py` solves three builds each for NVFP4 and MXFP4, for every model. A file is published under the 10% rule of the README.
+
+| Build | 4-bit float | FP8 |
+|---|---|---|
+| `nvfp4-ffn`, `mxfp4-ffn` | the feed-forward matrices | attention, and any other product |
+| `nvfp4-fp8`, `mxfp4-fp8` | the feed-forward output matrices | the rest |
+| `nvfp4`, `mxfp4` | every matrix | - |
+
+The mixed builds are the plan, and the all-matrix build is the test of how far a model can go. The reasons:
+
+- **NVIDIA does it.** Its recipe guide recommends NVFP4 on the feed-forward matrices only for dense models, with attention left at BF16,
+  or in FP8 where its weights have to shrink too. It gives the scheme with every matrix the "highest risk of accuracy loss"
+  ([Model Optimizer, `ptq.md`](https://github.com/NVIDIA/Model-Optimizer/blob/main/modelopt_recipes/ptq.md)). The same guide
+  names the recipe of the published [Qwen3.8-27B-NVFP4](https://huggingface.co/nvidia/Qwen3.8-27B-NVFP4): feed-forward NVFP4, attention FP8.
+- **Small models lose more.** NVIDIA's paper on distillation for NVFP4 says that calibration alone "often struggles with small models"
+  ([arXiv 2601.20088](https://arxiv.org/abs/2601.20088)). Its near-equal results by calibration alone are on models of hundreds of billions of
+  parameters, such as [DeepSeek-R1](https://huggingface.co/nvidia/DeepSeek-R1-NVFP4). Glint's models have 0.4 to 9 billion.
+- **Most of the loss is in the activations.** On laya, 114 answers of the calibration side, mean distance from float32: weights alone in
+  NVFP4 0.036, activations alone 0.059, both 0.075, NVFP4 weights with FP8 activations 0.041. For each product, NVFP4 activation codes carry
+  13 times the output error of FP8's (0.0058 against 0.00045, mean of 120 matrices). Better weights cannot remove that.
+
+Tried on laya, and what each gave:
+
+| Change | Result |
+|---|---|
+| Weight block scales searched over all E4M3 values from about 0.4 to 1.6 times the maximum's, instead of nine from 0.5 to 1.08 | 11 to 12% less output error in two matrices; now the solver's rule |
+| The same idea for MXFP4 | no change: powers of two leave nothing between, and the row scale already covers the octave |
+| Activation block scales by least squares instead of the block's maximum | 12% less error a product; mean 0.066 instead of 0.075, too small a step to be sure of on 114 answers. Not used: every backend would pay for the search at run time |
+| Exact activation block scales (not a real format; a bound) | 0.071 |
+| Hadamard rotation before the codes | 10% more error a product. Not used |
+
+laya magnifies small changes: moving its FP8 inputs by a millionth moves its answers by 0.019 in the mean, almost as much as FP8 itself (0.022).
+Differences of about 0.01 between two builds mean nothing there.
+
 ### Is there an "NVFP8"?
 
 None that we could find defined. NVIDIA's documents have two 8-bit block-scaled forms, and both use powers of two on Blackwell:
@@ -87,7 +124,12 @@ None that we could find defined. NVIDIA's documents have two 8-bit block-scaled 
   only be powers of two, and the recipe is "emulated with MXFP8" (Transformer Engine, "FP8 Blockwise Scaling").
 
 So Glint's `mxfp8` is the 8-bit format to give a Blackwell card, beside plain `fp8`. Glint's CUDA kernel folds the MXFP8 and MXFP4
-scales into E4M3 bytes, or applies them in registers where they are too far apart, and multiplies those; the block-scaled 8-bit instruction (`mxf8f6f4`) is not used.
+scales into E4M3 bytes, or applies them in registers where they are too far apart, and multiplies those; the block-scaled 8-bit instruction is not used for `mxfp8`.
+
+That instruction, `mxf8f6f4`, also takes 4-bit weights against 8-bit activations, with power-of-two scales: MXFP4 weights as they are
+stored. The CUDA backend has a path for it on compute capability 12 (`MXF4` in `kernels/cuda/gck_gemm.cuh`; option `mxfp4=wide` turns it off).
+**Written from the documentation, NEVER RUN: needs a Blackwell tester.** Data-centre Blackwell has the form in `tcgen05.mma` only, and
+widens MXFP4 to FP8 bytes here.
 
 ### Does the R9700 have MXFP4 hardware?
 
@@ -229,9 +271,11 @@ Evaluated on 639 held-out real requests, 3,333 answers. Differences of a cell ar
 | fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) |
 | mxfp4 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| mxfp4 + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| nvfp4 + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 
 ### d1-3B
 
@@ -247,9 +291,11 @@ Evaluated on 85 held-out real requests, 259 answers. Differences of a cell are a
 | fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) |
 | mxfp4 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| mxfp4 + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| nvfp4 + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 
 ### d1-Omni-2B
 
@@ -265,9 +311,11 @@ Evaluated on 86 held-out real requests, 262 answers. Differences of a cell are a
 | fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) |
 | mxfp4 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| mxfp4 + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| nvfp4 + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 
 ### decider
 
@@ -283,9 +331,11 @@ Evaluated on 251 answers of held-out real requests, at the calibrated temperatur
 | fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) |
 | mxfp4 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| mxfp4 + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| nvfp4 + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 
 ### Decider-4B
 
@@ -301,9 +351,11 @@ Evaluated on 853 answers of held-out real requests. Differences of a cell are ag
 | fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) |
 | mxfp4 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| mxfp4 + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| nvfp4 + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 
 ### Intern-Decision-4B
 
@@ -319,9 +371,11 @@ Evaluated on 87 held-out real requests, 264 answers. Differences of a cell are a
 | fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) |
 | mxfp4 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| mxfp4 + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| nvfp4 + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 
 ### laya
 
@@ -337,9 +391,11 @@ Evaluated on 175 held-out real requests, 545 answers. Differences of a cell are 
 | **fp8** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0222 / 0.104 / 0.210, 25 changed; 140 tokens/s | **outside limits** (Arc Pro B70); 0.0228 / 0.117 / 0.349, 28 changed; 18,332 tokens/s | **outside limits** (Radeon AI PRO R9700); 0.0222 / 0.110 / 0.144, 31 changed; 36,062 tokens/s | **outside limits** (RTX 4090); 0.0222 / 0.114 / 0.145, 22 changed; 23,402 tokens/s; through float16, the default<br>**outside limits** (RTX 4090); 0.0222 / 0.119 / 0.182, 32 changed; 25,880 tokens/s; option fp8=native: 4 of 148 products over tolerance | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet |
 | mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) |
 | **mxfp4** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0524 / 0.268 / 0.868, 55 changed; 124 tokens/s | **outside limits** (Arc Pro B70); 0.0529 / 0.265 / 0.883, 54 changed; 18,802 tokens/s | **outside limits** (Radeon AI PRO R9700); 0.0536 / 0.251 / 0.843, 50 changed; 35,480 tokens/s | **outside limits** (RTX 4090); 0.0541 / 0.265 / 0.891, 55 changed; 22,914 tokens/s; through float16, the default<br>**outside limits** (RTX 4090); 0.0544 / 0.272 / 0.837, 62 changed; 25,285 tokens/s; option fp8=native: 3 of 148 products over tolerance | native; ours goes to native FP8, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet |
-| mxfp4 + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | **nvfp4, weights and activations (native on NVIDIA Blackwell only)** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0655 / 0.301 / 0.468, 74 changed; 95 tokens/s | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0679 / 0.294 / 0.423, 71 changed; 33,330 tokens/s | **outside limits** (RTX 4090); 0.0616 / 0.258 / 0.506, 76 changed; 20,182 tokens/s | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet |
-| nvfp4 + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 
 ### SenseNova-Decision-4B
 
@@ -355,9 +411,11 @@ Evaluated on 106 held-out real requests, 399 answers. Differences of a cell are 
 | fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) |
 | mxfp4 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| mxfp4 + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| nvfp4 + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 
 ### strands
 
@@ -373,9 +431,11 @@ Evaluated on 699 answers of held-out real requests. Differences of a cell are ag
 | fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) |
 | mxfp4 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| mxfp4 + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| mxfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 | nvfp4, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
-| nvfp4 + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
+| nvfp4 feed-forward output + fp8 | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) |
 
 No build yet, their real models are not calibrated: d3-mini, H2O-Lightning-4B, kev, Nemotron-3.5-Decision-8B, pplx-decider-flash-v1.3.
 <!-- /builds:all -->

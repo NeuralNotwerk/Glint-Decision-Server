@@ -48,6 +48,14 @@ If the tests stop with a message about `GLIBC`, the host's system is newer than 
 
     GLINT_TEST_BACKEND=$PWD/kernels/cuda/build/libglint_cuda.so cargo test --release --test backend_conformance -- --test-threads=1 --nocapture
 
+The MXFP4 weights take a native path of their own on compute capability 12.x (`mma.sync ... mxf8f6f4.block_scale`), also never run. The
+line `mxfp4 x e4m3: ...` then says `native 1`. The same tests with that path turned off:
+
+    kernels/cuda/conf.sh "mxfp4=wide"
+    cp kernels/cuda/build/out_conf.txt conf-mxfp4-wide.txt
+
+If only the first run fails on `mxfp4`, that path is wrong, and `mxfp4=wide` keeps the backend usable.
+
 ## 3. A small model from request to answer (about 15 minutes, mostly CPU)
 
 This makes a small random model with the shapes of a real one, calibrates it on synthetic requests, and writes what the card has to
@@ -55,10 +63,10 @@ reproduce. It takes the tokenizer and request code of `convaiinnovations/laya` f
 
     python3 -m venv .venv && .venv/bin/pip install torch transformers safetensors huggingface_hub
     R=$(.venv/bin/python -c "from huggingface_hub import snapshot_download as s; print(s('convaiinnovations/laya'))")
-    PYTHON=.venv/bin/python calib/laya/fixture.sh "$R" fixture nvfp4 fp8 w8a8
+    PYTHON=.venv/bin/python calib/laya/fixture.sh "$R" fixture nvfp4 mxfp4 fp8 w8a8
     cargo build --release
 
-    for b in nvfp4 fp8 w8a8; do for l in stages blocks graph; do
+    for b in nvfp4 mxfp4 fp8 w8a8; do for l in stages blocks graph; do
       target/release/gds check --family laya --release fixture/release --backend cuda --backend-dir kernels/cuda/build --level $l \
         --model fixture/builds/tiny-$b.d1q.safetensors --golden fixture/builds/golden.$b.safetensors \
         --requests fixture/requests.jsonl --expect fixture/out/requests.$b.jsonl
@@ -84,7 +92,7 @@ Open an issue in the repository with:
 - the card's name, the driver version and the operating system (`nvidia-smi --query-gpu=name,driver_version --format=csv`);
 - the commit (`git rev-parse HEAD`);
 - `out_nvfp4-check.txt`, `out_nvfp4-bench.txt` and `out_int8-bench.txt` from `kernels/cuda/build`;
-- `conf-native.txt`, `conf-decode.txt`, `model-native.txt` and `model-decode.txt`, as far as you got.
+- `conf-native.txt`, `conf-decode.txt`, `conf-mxfp4-wide.txt`, `model-native.txt` and `model-decode.txt`, as far as you got.
 
 The outputs hold no names, addresses or request texts of yours. The `sensors_*.log` files beside them (temperature, power, clock) help
 in reading the rates.

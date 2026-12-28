@@ -439,7 +439,9 @@ All but `d1`, `lfm2`, `nemotron` and `laya` share one [Qwen3.5 trunk](docs/qwen3
 4. Real models on Metal; the AVX-512 and VNNI kernels on such CPUs; a Blackwell tester.
 5. Scheduling short requests against long ones. The whole forward pass in one call on SYCL and HIP.
 6. The reads from the state (`text`, `date`, open `number`), and accuracy on real speech and real photographs.
-7. A fully 4-bit integer build that stays close to its float model. That needs training with the quantizers in the loop.
+7. A fully 4-bit build, integer or NVFP4, that stays close to its float model. That needs training against the float model with the
+   quantizers in the loop (NVIDIA calls it QAD). It needs a GPU training script, and it changes the weights, so the card must say so. Not started.
+   Neither is collecting each layer's statistics on the outputs of the quantized layers before it.
 8. Rockchip NPUs.
 9. Quantized vision and audio towers. They stay float for now; what is missing is calibration material:
    [docs/backlog-tower-quantization.md](docs/backlog-tower-quantization.md).
