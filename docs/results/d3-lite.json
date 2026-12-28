@@ -16,6 +16,11 @@
    "file": "d3-lite-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
    "bytes": 1520538288
+  },
+  "int4-all": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "what": "4-bit x 4-bit integers in every matrix"
   }
  },
  "runs": [
@@ -110,6 +115,27 @@
    "max": 0.108,
    "changed": 3,
    "speed": "8,416 tokens/s",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.1615,
+   "p99": 0.714,
+   "max": 0.744,
+   "changed": 38,
    "source": "docs/d3.md"
   }
  ],
