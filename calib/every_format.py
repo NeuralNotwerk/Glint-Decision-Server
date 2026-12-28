@@ -12,6 +12,7 @@ FAMILY: a folder of calib/ ("d1": calib/ itself). SETTINGS.json, kept outside th
                  figures that count then come from a card
     solve        a program to run build.py with in place of `python`, for a solve on a card (formats.py, DQ_DEVICE);
                  GLINT_PASS names the variables of `env` for it to hand on
+    simulate     false: no PyTorch run of the build on the sample (the golden file already holds gds to it);
     card         {gds: [program, arguments ...], backend, backend_dir, column, name}: the whole evaluation set is judged there. An
                  integer build then has no such run on the CPU (its sums are the same bits); a float build has both
     builds       {name: configuration} added to, or in place of, BUILDS   gds_family  the name `gds check --family` takes (FAMILY)
@@ -78,7 +79,7 @@ for b in names:
            "--backend-opt", f"threads={n}", "--model", model]
     right = all([run(f"{b}.gds.{l}", gds + ["--golden", path("builds", f"golden.{b}.safetensors"), "--level", l], ok=range(-20, 256))[0] == 0 for l in ("stages", "blocks", "graph")])
     out = {"build": b, "config": c, "file": model, "bytes": os.path.getsize(model), "products_right": right}
-    if cfg.get("sample"):
+    if cfg.get("sample") and cfg.get("simulate", True):
         stem = os.path.basename(cfg["sample"]).rsplit(".", 1)[0]; script(f"{b}.evalq", "evalq", n, cfg["sample"], configs, b)
         out["against_simulation"] = compared(run(f"{b}.gds.sample", gds + ["--requests", cfg["sample"], "--expect", path("out", f"{stem}.{b}.jsonl")], ok=range(-20, 256))[1])
     card, floats = cfg.get("card"), any(not str(w).isdigit() for w, _ in pairs)
