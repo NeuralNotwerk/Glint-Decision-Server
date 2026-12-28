@@ -83,8 +83,16 @@ GROUP_OF = {"self_attn.q_proj": "attn_in", "self_attn.k_proj": "attn_in", "self_
             "mlp.gate_proj": "ffn_in", "mlp.up_proj": "ffn_in", "mlp.down_proj": "ffn_mid"}
 
 
+def expanded():
+    """On a card, repeat the key and value heads instead of asking for grouped attention: in float32 that has only the
+    kernel that forms all scores at once, 98 GB for 28,673 tokens. The same sums, by a kernel that does not keep them."""
+    from transformers.integrations import sdpa_attention
+    sdpa_attention.use_gqa_in_sdpa = lambda *a, **k: False
+
+
 class Decider:
     def __init__(self, threads=None):
+        if DEVICE: expanded()
         from transformers.models.ministral3 import modeling_ministral3 as mm
         from transformers import AutoConfig
         if threads: torch.set_num_threads(threads)
