@@ -103,7 +103,32 @@
   },
   "int4": {
    "source": "docs/intern.md",
-   "fails": true
+   "fails": true,
+   "file": "intern-decision-0.8b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 991399664,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.9262,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L19 L23",
+      "ffn_mid": "L0-L18 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4644
+    },
+    "int4 x int4": {
+     "work": 0.0738,
+     "inputs": {
+      "ffn_mid": "L19-L22",
+      "ffn_in": "L20-L22"
+     },
+     "file": 0.0185
+    }
+   }
   }
  },
  "evaluation": "87 held-out real requests, 264 answers",
