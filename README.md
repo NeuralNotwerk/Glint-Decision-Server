@@ -145,7 +145,7 @@ each, every model. What the words mean is below.
 | pplx-decider-flash-v1.2 (4.54B) | runs, not judged | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | runs, not judged | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | runs, not judged | int4: runs, not judged; int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); runs here | not built | not built | not built | runs, not judged |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | runs, not judged | int4: runs, not judged; int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); runs here | not built | not built | runs, not judged | runs, not judged |
 | THX-02 (4.54B) | runs, not judged | not built | not built | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
@@ -181,7 +181,7 @@ each, every model. What the words mean is below.
 | pplx-decider-flash-v1.2 (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | proven | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not run here | not run here; outside limits (mean 0.013, 1.7% changed) |
 | THX-02 (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
@@ -217,7 +217,7 @@ each, every model. What the words mean is below.
 | pplx-decider-flash-v1.2 (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | proven | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | outside limits (mean 0.017, 2.1% changed) | int4: outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); runs here | not built | not built | not built | outside limits (mean 0.013, 1.7% changed) |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | outside limits (mean 0.017, 2.1% changed) | int4: outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); runs here | not built | not built | proven | outside limits (mean 0.013, 1.7% changed) |
 | THX-02 (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
@@ -253,7 +253,7 @@ each, every model. What the words mean is below.
 | pplx-decider-flash-v1.2 (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | proven | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not run here | not run here; outside limits (mean 0.013, 1.7% changed) |
 | THX-02 (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
@@ -289,7 +289,7 @@ each, every model. What the words mean is below.
 | pplx-decider-flash-v1.2 (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | not run here | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not run here | not run here; outside limits (mean 0.013, 1.7% changed) |
 | THX-02 (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
@@ -325,7 +325,7 @@ each, every model. What the words mean is below.
 | pplx-decider-flash-v1.2 (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | proven | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not run here | not run here; outside limits (mean 0.013, 1.7% changed) |
 | THX-02 (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
@@ -361,7 +361,7 @@ each, every model. What the words mean is below.
 | pplx-decider-flash-v1.2 (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | not run here | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not run here | not run here; outside limits (mean 0.013, 1.7% changed) |
 | THX-02 (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
@@ -397,7 +397,7 @@ each, every model. What the words mean is below.
 | pplx-decider-flash-v1.2 (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | pplx-decider-flash-v1.3 (4.67B) | not run here | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not run here; outside limits (mean 0.017, 2.1% changed) | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not run here | not run here; outside limits (mean 0.013, 1.7% changed) |
 | THX-02 (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |

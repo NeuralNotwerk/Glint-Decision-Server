@@ -127,7 +127,8 @@ def gptq_float(W, H, kind, damp=0.01, step=128, sample=256):
     k = KINDS[kind]; W = W.double().clone(); H = H.double().clone(); m, n = W.shape; mxv = GRID[k.element][-1].item()
     dead = torch.diag(H) == 0; H[dead, dead] = 1; W[:, dead] = 0
     H += torch.eye(n, dtype=torch.float64, device=W.device) * damp * torch.diag(H).mean()
-    U = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(H)), upper=True); U32 = U.float()
+    # On the CPU: PyTorch has no Cholesky for Arc cards and would copy to the CPU and back for each of the three steps.
+    U = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(H.cpu())), upper=True).to(H.device); U32 = U.float()
     loss = 1 / torch.diag(U) ** 2                       # what an error in a column costs once the later columns have made up for it
     mx = W.abs().amax(1).clamp_min(1e-12); B = k.block; nb = -(-n // B) if B else 0; none = torch.zeros(m, dtype=torch.float64, device=W.device)
     P = torch.nn.functional.pad(W, (0, nb * B - n)) if B else W; Lp = torch.nn.functional.pad(loss, (0, P.shape[1] - n)); best = scale = K = None

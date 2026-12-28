@@ -102,6 +102,34 @@
      "file": 0.3997
     }
    }
+  },
+  "mxfp4": {
+   "source": "docs/strands.md",
+   "file": "strands-decider-2b-hobson-v21-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 2188942024,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6697,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L11",
+      "ffn_mid": "L0-L11",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4197
+    },
+    "mxfp4 x fp8": {
+     "work": 0.3303,
+     "inputs": {
+      "ffn_in": "L12-L23",
+      "ffn_mid": "L12-L23"
+     },
+     "file": 0.1099
+    }
+   }
   }
  },
  "runs": [
@@ -278,6 +306,27 @@
    "verdict": "runs",
    "against": "golden",
    "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 144 answers of the 52 shortest requests against float32: 0.0153 mean, 0.042 largest, 6 changed (the Arc Pro B70 on the same answers: 0.0135 mean, 0.055 largest, 4 changed; CPU against card: 0.0146 mean, 0.049 largest, 6 changed)",
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0099,
+   "p99": 0.042,
+   "max": 0.06,
+   "changed": 11,
    "source": "docs/strands.md"
   }
  ]
