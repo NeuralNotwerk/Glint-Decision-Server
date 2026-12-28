@@ -1,27 +1,218 @@
 # Media inputs: pictures and video
 
-What the multimodal releases accept, what their own servers expose, and how
-`gds` takes media: the request contract, where each step runs, what the
-backend ABI gains, and what stays float. The model-specific part is done for
-the `d1` family (LiquidAI d1-2B, an LFM3-VL model). The shared parts (the
-request contract, decoding, the limits, the endpoints) are written so the
-next multimodal family (SenseNova-Decision-4B) uses them unchanged.
+What the multimodal releases accept, how `gds` takes media, and which model
+reads what. **The next section is the state of every model.** Sections 1 to 11
+are the design and the results of the first family done this way, `d1`
+(LiquidAI d1-2B, an LFM3-VL model); the request contract, decoding, limits and
+endpoints in them hold for every family.
 
-Sections 1 to 3 are the survey and the design. From section 4 on, results:
-what was reproduced and how it is proven, what is served, what is not, what
-each device backend has to implement, and whether the vision tower should
-become integer.
+## Which model reads what
 
-**What is served now** (d1, CPU backend; every figure below is against the
-release's own code or its float32 model under HF transformers):
+Every family whose release has a vision tower serves pictures when it is given
+the tower's file (`--vision`, made by `calib/vision_pack.py`). Without it, or
+for a model that has no tower, a request with media is refused by name: HTTP
+400, never ignored.
 
-| | |
-|---|---|
-| Inputs | pictures (PNG, JPEG: inline, or a path under `--media-dir`); video as frames with `fps`; video files (MP4 / MOV, WebM / Matroska) when the server is started with `--ffmpeg` |
-| Question types | `noul`, `choice`, `score` over any media; `box`, `boxes` (one picture); and, with or without media, multiple choice and a number estimated on a range |
-| Endpoints | `POST /v1/systemone` (now with media), `POST /v1/systemone/batch`, `POST /v1/tokens`, `GET /v1/capabilities`; `/health`, `/v1/models` as before |
-| Audio | on d1-Omni-2B only: clips in `media` or `audios`, and questions asked aloud (`docs/d1-omni.md`) |
-| Not served | the reads from the state (`text`, `number` without a range, `date`); remote URLs; multipart upload; any device backend (level 3 exists on the CPU backend only) |
+| Family | Release | Pictures | Video | Tower, and where it comes from | Where media stand in the prompt |
+|---|---|---|---|---|---|
+| `d1` | LiquidAI/d1-2B, d1-Omni-2B | yes | yes | LFM3-VL's convolution and attention tower, in the release | head of the user turn, in list order |
+| `lfm2` | LiquidAI/d1-3B | yes, any number | no | SigLIP2 (27 layers, 1152 wide) and a 2 x 2 projector, in the release | head of the user turn: tiles by row and column, then a thumbnail |
+| `d3` | vllm-sr/d3-mini, -nano, -lite, -edge; grafanalabs/gavel-1-nano | yes, any number | yes, 2 frames a second | Qwen3.5, in the release | pictures, then videos, before the state |
+| `pplx` | perplexity-ai/pplx-decider-flash v1.2, v1.3 and relatives | yes; 1,638,400 pixels each | no | Qwen3.5, in the release | before the state |
+| `intern` | internlm/Intern-Decision-4B | 1 to 8; 16,777,216 pixels each, 8,192 tokens in all | no | Qwen3.5, in the release | `Picture N: ` and the picture, before the text |
+| `h2o` | h2oai/h2o-lightning-4b | up to 8; 1,638,400 pixels, 3,276,800 when an unsure answer is read again | no | Qwen3.5, in the release | before the state; its own temperatures |
+| `sensenova` | sensenova/SenseNova-Decision-4B | yes; 1,638,400 pixels each | one a request, as frames | Qwen3.5, trained, in the release, with four heads for boxes and time spans | named by a question, or `<image:N>` in the text |
+| `decider` | Mapika/decider-2b | up to 4; 768 x 768 pixels each | no | Qwen3.5-2B-Base's, in the release's `vision/` | in front of the whole prompt; the state may name one (`assets`) |
+| `strands` | StrandsAgents/strands-decider-2B-hobson-v21 | up to 4; longer side 448 | no | Qwen3.5-2B-Base's: **not in the release**, which names the base revision | before the state's text, a line each |
+| `decider4b` | roudone/Decider-4B, jaredpalmer/kev-4b | no | no | the releases are text models | |
+| `nemotron` | nvidia/NVIDIA-Nemotron-3.5-Decision-8B | no | no | none | |
+| `laya` | convaiinnovations/laya | no | no | none | |
+
+They fall into three groups by what had to be written:
+
+1. **The Qwen3.5 tower** (`src/family/qwen35/tower.rs`, `media.rs`): seven
+   families, one tower, one processor (`src/family/vision.rs`), one packer.
+   24 layers of 1024 at patches of 16, global attention with the row and the
+   column of a patch each turning half of every head, a learned 48 x 48
+   position table resized to the picture, and a projector that joins 2 x 2
+   patches. A family sets its pixel bounds, how a picture is opened (EXIF,
+   transparency) and resized (torch, Pillow, SenseNova's own sizing), and its
+   place in the prompt. The trunk gives a picture token three positions (time,
+   row, column); the text after it goes on from the largest.
+2. **SigLIP2** (`src/family/lfm2/tower.rs`, `picture.rs`): d1-3B. No positions
+   in the attention; the learned 16 x 16 table is resized with antialiasing. A
+   picture over 524,288 pixels is cut into 2 to 10 tiles of 512 x 512 and shown
+   once more whole. The trunk takes picture tokens as it takes text.
+3. **LFM3-VL** (`src/family/d1/tower.rs`): the rest of this document.
+
+Two towers that look the same are not always the same: d3-mini, Intern and h2o
+carry identical weights; pplx v1.3, SenseNova and the two bases each differ, so
+an exchanged file would load and give wrong answers. A vision file therefore
+says which release it is for, and `gds` refuses it for another.
+
+**What pictures do to the calibrated files: nothing.** The language model's
+8-bit file is the one made from text; the tower beside it is float, the
+release's own weights byte for byte. Whether text-only calibration holds for
+picture tokens is measured per model below.
+
+### How it is proven
+
+`calib/qwen35_media_ref.py` and `calib/lfm2/media_ref.py` run each release's own
+request code; `gds media` compares tokens, picture sizes and every pixel value,
+`gds tower` the tower's output with HF transformers' in float32. The set is 55
+requests: 1 x 1 to 4000 x 3000 pixels, sides 200 to 1 and beyond, grey, 16-bit,
+palette, transparent, EXIF-turned, JPEG, several pictures, video as frames;
+beside it each release's own request forms.
+
+| Family | Tokens and pixels against the release's processor | Tower against the float model: worst relative error (held to 1e-3) |
+|---|---|---|
+| `d3` | 55 requests, 109.4 M values, 0 differ | 3.5e-5 |
+| `pplx` | 55, 91.6 M, 0 differ | 2.7e-5 |
+| `intern` | 55, 84.4 M, 0 differ | 2.7e-5 |
+| `h2o` | 73 (assets and other forms with them), 166.8 M in the main set, 0 differ | 4.5e-5 |
+| `sensenova` | 83 (28 of its own forms), 152 M, 0 differ | 2.6e-5 |
+| `decider` | 63 (8 with `assets`), 60.4 M in the main set, 0 differ | 6.5e-5 |
+| `strands` | 55, 29.6 M, 0 differ | 5.0e-5 |
+| `lfm2` | 55, 43.6 M, 0 differ | 4.4e-6 |
+
+**Whole path, small random models** made in the release's layout
+(`calib/<family>/tiny.py`), `gds`'s 8-bit file against the release's code in
+float32, 114 answers over 38 pictures, the same at stages, blocks and whole
+forward: `pplx` mean 0.0047, largest 0.017; `intern` 0.0046, 0.012; `h2o`
+0.0059, 0.032; no decision changed. The answers move with the picture as the
+release's do (correlation 0.99, 0.88, 0.97; with the pictures shuffled 99% of
+trials are under 0.40). That proves order and placement, not a real model's
+accuracy.
+
+**Real models**, the calibrated 8-bit files on the CPU backend against each
+release's own code in float32 (`calib/qwen35_media_answers.py`,
+`calib/lfm2/media_answers.py`, then `gds check`): 23 requests, 117 answers (48
+`noul`, 46 `choice`, 23 `score`), on a photograph of parcels and variants of it,
+test pictures, two and three pictures, and one text request.
+
+| Family | Mean difference | 99th percentile | Largest | Decisions changed | The same file on text (CPU) |
+|---|---|---|---|---|---|
+| `decider` | 0.0039; `choice` alone 0.0060 | 0.026 | 0.030 | 0 | 0.0059, yes/no at temperature 3.185 |
+| `strands` | 0.0038 | 0.013 | 0.013 | 0 | 0.0050 |
+| `sensenova` | 0.0043 | 0.026 | 0.033 | 1 | 0.0101 |
+| `d3`, `d3-mini` | 0.0049 | 0.028 | 0.036 | 1 | 0.0054 |
+| `lfm2` | 0.0042 | 0.023 | 0.031 | 0 | 0.0062 |
+| `intern` | 0.0088 | 0.035 | 0.077 | **3** | 8 of 264 decisions changed |
+| `d1` | section 9 | | | | |
+
+So text-only calibration holds on these pictures for `decider`, `strands`,
+`sensenova`, `lfm2` and `d3`: none is clearly further from its float model than it is
+on text. **`intern` fails its limit on changed decisions (2.6% against 1.5%), as
+it does on text (3.0%)**; its three changes are near ties of the float model
+(margins under 0.03). Three limits of this check. The pictures are few and easy,
+and a sure answer moves little. decider's 48 `noul` answers all read 0 or 1 at the
+temperature it ships with (0.05), so they show only that no decision changed;
+its `choice` figure is the one to compare. And `pplx` and `h2o`
+had no calibrated file of the real model when this was measured: for them it is
+not known. d3's row was measured later, on the calibrated d3-mini (`docs/d3.md`).
+
+Video, 3 requests of 9 answers, too few to judge: `sensenova` mean 0.0020,
+largest 0.008; `d3` 0.0035, 0.014. SenseNova's boxes and time spans, 30: where
+the model's own confidence is 0.5 or more (11) an edge moves 0.012 of the side
+or the length at most, 0.003 on average; below that (19) 0.020 on average and
+0.14 at most.
+
+### Boxes and time spans
+
+- d1: `box` and `boxes`, read from the vocabulary (section 6).
+- SenseNova: `box` in its structured form, `bbox` and `temporal_grounding` in
+  its native form. Each is a pair of small float heads over the hidden states,
+  run on the host; their weights are part of the vision file.
+  (`docs/sensenova.md`)
+- h2o: its `box` is written out by guided generation, which `gds` does not do:
+  refused.
+- pplx: its `locate` adapter takes no pictures and is not served.
+
+### Differences from the releases
+
+- PNG and JPEG only. SenseNova's, strands' and h2o's servers also open WebP,
+  and some GIF.
+- No URL is fetched, though h2o's server would.
+- SenseNova takes video files; `gds` takes that model's video as frames with
+  times or a rate, because the release's own reading of a file is not
+  reproduced. A request over its 262,144 tokens is refused where the release
+  samples the video again more coarsely.
+- decider's processor asks for at most 768 x 768 pixels by an argument that
+  transformers before 5.27 ignores, so the release's own answers depend on that
+  version. `gds` keeps the documented bound.
+- A picture that is taken by the release but larger than `gds`'s own limits
+  (16 MiB, 40 M pixels; both can be raised) is refused.
+- With pictures in a request, text that spells out the model's placeholder
+  token is refused.
+
+### On the cards
+
+Two operations were added for these towers and trunks, at the end of the ABI:
+`GLINT_OP_GELU_TANH` and `GLINT_OP_ATTENTION_AXES` (`glint_gelu_tanh`,
+`glint_attention_prepare_axes`: positions given per axis, for the trunk's
+picture tokens). Every backend has them. On Metal they pass the conformance test
+(`kernels/metal/README.md`); no picture has been through a model there. The
+trunk's attention layers are driven stage by stage in a request with pictures,
+the other layers as blocks.
+
+Run on 2026-12-27 on an Arc Pro B70, a Radeon AI PRO R9700 and an RTX 4090.
+Conformance passes on all six pairs of backend and card, and the golden
+requests of nine calibrated files stay bit-exact at every level each backend
+has. Every tower is held to 1e-3 of the float model's features:
+
+| Tower, worst relative error | `decider` | `strands` | `sensenova` | `lfm2` | `d3` | `pplx` | `intern` | `h2o` |
+|---|---|---|---|---|---|---|---|---|
+| SYCL, Arc Pro B70 | 9.7e-5 | 6.6e-5 | 2.2e-5 | 4.2e-6 | 3.6e-5 | 3.6e-5 | 3.6e-5 | 4.2e-5 |
+| Vulkan, Arc Pro B70 | 1.2e-4 | 1.3e-4 | 5.5e-5 | 1.2e-5 | 3.3e-5 | 3.2e-5 | 3.2e-5 | 2.8e-5 |
+| HIP, Radeon R9700 | 1.5e-4 | 1.8e-4 | 5.1e-5 | 1.1e-5 | 3.8e-5 | 3.3e-5 | 3.3e-5 | 2.8e-5 |
+| Vulkan, Radeon R9700 | 8.9e-5 | 1.4e-4 | 5.1e-5 | 1.1e-5 | 3.9e-5 | 3.2e-5 | 3.2e-5 | 3.1e-5 |
+| CUDA, RTX 4090 | 1.1e-4 | 1.6e-4 | 4.6e-5 | 1.1e-5 | 3.1e-5 | 2.9e-5 | 2.9e-5 | 3.1e-5 |
+| Vulkan, RTX 4090 | 7.8e-5 | 1.2e-4 | 5.3e-5 | 1.2e-5 | 3.0e-5 | 3.0e-5 | 3.0e-5 | 3.0e-5 |
+
+The calibrated 8-bit files against each release in float32, the same requests as
+on the CPU above:
+
+| 117 answers: mean / 99th percentile / largest / changed | `decider` | `strands` | `sensenova` | `lfm2` | `d3`, `d3-mini` |
+|---|---|---|---|---|---|
+| SYCL, Arc Pro B70 | 0.0036 / 0.027 / 0.032 / 0 | 0.0039 / 0.017 / 0.017 / 0 | 0.0049 / 0.035 / 0.054 / 1 | 0.0046 / 0.023 / 0.055 / 1 | 0.0047 / 0.021 / 0.050 / 2 |
+| Vulkan, Arc Pro B70 | 0.0034 / 0.024 / 0.032 / 0 | 0.0040 / 0.013 / 0.014 / 0 | 0.0041 / 0.030 / 0.030 / 1 | 0.0044 / 0.021 / 0.024 / 0 | 0.0043 / 0.030 / 0.041 / 2 |
+| HIP, Radeon R9700 | 0.0040 / 0.028 / 0.036 / 0 | 0.0041 / 0.016 / 0.018 / 0 | 0.0055 / 0.037 / 0.039 / 1 | 0.0043 / 0.018 / 0.045 / 0 | 0.0046 / 0.021 / 0.024 / 0 |
+| Vulkan, Radeon R9700 | 0.0040 / 0.036 / 0.037 / 0 | 0.0042 / 0.016 / 0.025 / 0 | 0.0060 / 0.041 / 0.084 / 2 | 0.0040 / 0.022 / 0.023 / 0 | 0.0046 / 0.022 / 0.023 / 2 |
+| CUDA, RTX 4090 | 0.0040 / 0.037 / 0.039 / 0 | 0.0040 / 0.014 / 0.015 / 0 | 0.0055 / 0.033 / 0.047 / 1 | 0.0050 / 0.041 / 0.052 / 1 | 0.0042 / 0.022 / 0.022 / 1 |
+| Vulkan, RTX 4090 | 0.0036 / 0.030 / 0.037 / 0 | 0.0041 / 0.015 / 0.032 / 0 | 0.0052 / 0.036 / 0.038 / 1 | 0.0042 / 0.026 / 0.054 / 0 | 0.0051 / 0.021 / 0.033 / 1 |
+
+Every run is inside its family's limits. No card is clearly further from the
+float model than the CPU is, and Intel, AMD and NVIDIA do not differ. The
+decisions that change in this table are close calls of the float model: its two
+best options are within 0.11 of each other in each. SenseNova's video (9 answers) is at mean
+0.0010 to 0.0028, largest 0.011, d3's at 0.0023 to 0.0035, 0.015; no decision
+changed. SenseNova's boxes and time spans: with a confidence of 0.5 or more an
+edge moves 0.009 of the side or length at most; below that 0.034 on average on
+the worst card, and once 0.31, where the model's own confidence is 0.1.
+
+| mean / 99th percentile / largest / changed | d1-2B, 352 answers | d1-2B, 171 boxes and estimates | d1-Omni-2B, 352 | d1-Omni-2B, 171 |
+|---|---|---|---|---|
+| SYCL, Arc Pro B70 | 0.0045 / 0.022 / 0.027 / 2 | 0.0030 / 0.021 / 0.032 / 1 | 0.0053 / 0.026 / 0.039 / 2 | 0.0037 / 0.032 / 0.059 / 1 |
+| Vulkan, Arc Pro B70 | 0.0045 / 0.022 / 0.043 / 2 | 0.0032 / 0.029 / 0.031 / 2 | 0.0050 / 0.024 / 0.035 / 2 | 0.0039 / 0.034 / 0.042 / 1 |
+| HIP, Radeon R9700 | 0.0040 / 0.024 / 0.035 / 1 | 0.0029 / 0.024 / 0.027 / 2 | 0.0046 / 0.026 / 0.031 / 1 | 0.0038 / 0.032 / 0.043 / 2 |
+| Vulkan, Radeon R9700 | 0.0047 / 0.023 / 0.035 / 3 | 0.0031 / 0.027 / 0.035 / 1 | 0.0053 / 0.024 / 0.036 / 0 | 0.0037 / 0.034 / 0.034 / 2 |
+| CUDA, RTX 4090 | 0.0045 / 0.024 / 0.054 / 1 | 0.0028 / 0.017 / 0.020 / 2 | 0.0050 / 0.022 / 0.025 / 3 | 0.0034 / 0.023 / 0.044 / 3 |
+| Vulkan, RTX 4090 | 0.0046 / 0.021 / 0.045 / 1 | 0.0029 / 0.032 / 0.032 / 3 | 0.0046 / 0.022 / 0.028 / 0 | 0.0038 / 0.038 / 0.043 / 1 |
+
+`pplx`, `intern` and `h2o` ran with the small random models only: 114 answers
+over 38 pictures, `pplx` mean 0.0040 to 0.0054, largest 0.022; `intern` mean
+0.0034 to 0.0038, largest 0.011; `h2o` mean 0.0031 to 0.0062, largest 0.042; no
+decision changed. On a second set of 33 answers, some with several pictures,
+`pplx` changed one or two near ties on some cards.
+
+**SYCL refused d1-3B's tower at first**: SigLIP2's heads are 72 values wide and
+the kernel took 16, 32, 64 and 128. It takes 72 since commit `6272d67`.
+
+To run a card again (`$B` the backend):
+
+    cargo test --release --test backend_conformance     (GLINT_TEST_BACKEND set to the backend's library)
+    gds tower --family F --release R --vision V --backend $B --requests small.jsonl --expect F.small.feat.safetensors
+    gds check --model M --release R --vision V --backend $B --requests answers.jsonl --expect F.answers.float.jsonl
 
 ## 1. Survey
 
@@ -202,7 +393,7 @@ calibration table gives. A range without `step` is read on 128 values.
 | Contract: `media` parsing, sources, limits | host core, `src/media/` | shared by every family |
 | Decoding PNG and JPEG to 8-bit RGB | host core, `src/media/decode.rs` | crates `png` and `zune-jpeg` |
 | Resampling | host core, `src/media/resample.rs` | the two resamplers the releases use, reproduced (section 4) |
-| The family's processor: size rule, patches, normalisation, placeholder tokens | host, `src/family/d1/vision.rs` | token for token and pixel for pixel the release's |
+| The family's processor: size rule, patches, normalisation, placeholder tokens | host, `src/family/vision.rs` | token for token and pixel for pixel the release's |
 | Vision tower and projector | device backend, float, driven by the host at the stage level | new ABI feature level 3 (section 3.3) |
 | Language model | device backend, integer, unchanged | picture features replace the embedding rows of the placeholder tokens |
 | Read-out: several slots a question, box answers | host, `src/family/d1/`, `src/readout.rs` | |
@@ -419,7 +610,7 @@ user (needs privileges gds does not have).
 
 ## 4. The processor in the host: what was reproduced and how it is proven
 
-`src/media/` (shared) and `src/family/d1/vision.rs` (d1's processor).
+`src/media/` (shared) and `src/family/vision.rs` (d1's processor).
 
 A picture goes through, in the release's order:
 
@@ -517,13 +708,13 @@ language model (`d1-2b-w8a8`) and the float tower on the CPU backend
 (`gds check --requests --expect`). Eight questions a request (five `noul`,
 two `choice`, one `score`) about the picture or clip.
 
-| | Media requests (this work) | Text-only build, 639 real requests (README) |
+| | Media requests (this work) | Text only, 639 real requests ([d1.md](d1.md)) |
 |---|---|---|
 | Answers | 352 (44 requests) | 3,333 |
 | Mean difference from the float model | 0.0041 | 0.0049 |
 | 99th percentile | 0.022 | 0.029 (against the simulation) |
 | Largest | 0.033 | 0.069 (against the simulation) |
-| Decisions changed | 1 of 352 (0.28%): no `noul` across 0.5 of 220, 1 `choice` / `score` pick of 132 | 2 of 449 production decisions (0.45%) |
+| Decisions changed | 1 of 352 (0.28%): no `noul` across 0.5 of 220, 1 `choice` / `score` pick of 132 | 2 of the 449 decisions a caller acts on (0.45%) |
 | Pictures only | 304 answers, mean 0.0042, largest 0.033 | |
 | Video frames only | 48 answers, mean 0.0034, largest 0.012 | |
 
@@ -670,9 +861,10 @@ family's port.
 
 Nothing in the vision path is integer, so nothing here touches a backend's
 integer kernels. A backend (SYCL, HIP, CUDA, Vulkan) serves pictures when
-it does the following; until then it loads and serves text exactly as it
-does now, and `gds` refuses media on it with HTTP 400 naming the first
-missing operation (`GET /v1/capabilities` says so too).
+it does the following, as all four do today (9.2), and Metal with small
+random models. One that does not still loads and serves text, and `gds`
+refuses media on it with HTTP 400 naming the first missing operation
+(`GET /v1/capabilities` says so too).
 
 1. **Export the seven level-3 functions** of `kernels/glint_backend.h`
    (`glint_scatter`, `glint_layernorm`, `glint_gelu`, `glint_merge_rows`,
@@ -783,7 +975,7 @@ the text sample (158 requests, 804 answers) passes its holds.
 | Backend | How it does it |
 |---|---|
 | SYCL (Intel Arc) | `gsk_vision.hpp`. Float32 `glint_linear` as an explicit-register kernel (4 rows by 4 outputs a thread, float16 weights widened in registers), 16 times the rate of one work item a value (option `vision=plain` keeps that form as a reference). All-to-all attention streams its softmax, 4 query rows a thread: nothing of T x T is stored, so `attention_query_rows` stays 0. No whole forward with features: media is driven at the block level |
-| HIP (Radeon) | `../glint_vision_gpu.h`, shared with CUDA. The float32 product is a tiled kernel (a block of 256 threads owns 64 rows by 64 outputs, K through shared memory 32 at a time, float16 weights widened as they are loaded). Attention is that product twice a head with a softmax kernel between: scores of a range of query rows against every key in request memory (at most 256 MiB, so it chunks itself and `attention_query_rows` stays 0), then the weighted sum of the values. A first version that kept a query row and its output in a thread's registers was 11 times slower on this card |
+| HIP (Radeon) | `kernels/glint_vision_gpu.h`, shared with CUDA. The float32 product is a tiled kernel (a block of 256 threads owns 64 rows by 64 outputs, K through shared memory 32 at a time, float16 weights widened as they are loaded). Attention is that product twice a head with a softmax kernel between: scores of a range of query rows against every key in request memory (at most 256 MiB, so it chunks itself and `attention_query_rows` stays 0), then the weighted sum of the values. A first version that kept a query row and its output in a thread's registers was 11 times slower on this card |
 | CUDA | The same kernels as HIP. The products could go through cuBLAS with the weights widened; the tiled kernel reads them as float16 and keeps the tower's weights at one copy |
 | Vulkan | Eight shaders: `gemm32.comp` (the tiled float32 product, for the linears with the device's float16 weights and for both products of attention), `softmax32.comp`, `scatter.comp`, `layernorm.comp`, `gelu.comp` (GLSL has no erf: a Chebyshev fit of erfc good to 1.2e-7 of the value), `conv2d.comp`, `axial.comp` (angles from a table the host computes, as for the text rotary embedding); a merge of rows is a buffer copy. On a float16 device the stages over float32 buffers are the float32 builds of the shaders, and tensors of up to 131,072 values (norm weights, biases, kernels) are kept in float32 as well. With `float=32` every buffer is float32 already |
 
@@ -792,19 +984,19 @@ the text sample (158 requests, 804 answers) passes its holds.
 Today it is float, exact to 7e-6 against the release, and it is 0.38 GB.
 Per picture token its GEMMs cost 0.65 x 10^9 multiply-adds, a little under
 half of what the language model spends on that token (1.5 x 10^9), in
-float where the language model is integer. Whether that is
-worth changing depends on a number nobody has yet: the float tower's time
-on each card. If a card's float GEMM is near its integer rate, there is
-nothing to win.
+float where the language model is integer. On the cards (9.2) the tower took
+9.9 of 10.9 seconds with SYCL on an Arc Pro B70, 10.2 of 12.0 with HIP on an
+R9700 and 5.2 of 7.0 with CUDA on an RTX 4090, for 44 requests that are mostly
+picture. So for such requests the tower is most of the time. How much of it
+integer products would save is not measured.
 
-If it does matter, the route is the one the language model took, and no
+For doing it, the route is the one the language model took, and no
 other: **calibrated** integer weights and activations, every quantized
 tensor fitted against real activations. Rounding the weights is not an
 option in this project, at any width, for any purpose.
 
 Calibration needs pictures that look like the ones the server will be
-asked about. There are none: nkb sends no pictures to the decider today, so
-there is no real traffic to calibrate on, and the request sets of this work
+asked about. There is no such set: the request sets of this work
 are 37 synthetic pictures, one photograph and its variants, which are right
 for proving arithmetic and wrong for fitting activation ranges. The options:
 
@@ -831,24 +1023,16 @@ GEMM, quantizer and weight types exist. The evidence it would have to
 meet is section 5's: features within a stated distance of float and the
 answers within the holds, on pictures held out from the calibration set.
 
-Recommendation: option 3 until a card measurement shows the float tower is
-the bottleneck for a real workload, then option 1 or 2 by the user's call.
+Option 3 holds until somebody serves enough pictures to need more; then
+option 1 or 2. That choice is open.
 
 ## 11. Not done
 
 - `glint_graph_run_features` on the device backends: requests with media
   are driven at the block level there.
 - `text`, `number` without a range, `date`: the pointer read-out.
-- Audio on a card: written and compiled for every backend, run on none
-  (`docs/d1-omni.md`, "Not yet done").
 - The colour conversion of video files against the release's own loader
   (section 3.6): no loader in the reference environment.
 - A memory limit on the FFmpeg process.
 - WebP pictures (SenseNova's server takes them; d1's examples do not need
   them): a third decoder to vet.
-- SenseNova-Decision-4B itself: its port is another job in another
-  checkout. What it can use unchanged: `src/media/` (contract, limits,
-  decoding, both resamplers, video files), the level-3 operations, the
-  feature scatter, the slot read-out and the endpoints. What it must bring:
-  its processor's size rules and placeholders, its tower's graph, its
-  question types (`bbox`, `temporal_grounding`) and their answer shapes.

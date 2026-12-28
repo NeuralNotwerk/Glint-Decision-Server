@@ -1,0 +1,20 @@
+// E4M3 bytes, four a word, as the float16 numbers they are, two a word (exact), for a weight that is held as float16
+// on a device whose activation codes are bytes.
+#version 460
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint kw; } p; // words per row of bytes
+layout(binding = 0) readonly buffer A { uint a[]; };
+layout(binding = 1) writeonly buffer H { uint h[]; };
+uint half2(uint x) { // two bytes: magnitude c is (c + 64) << 7 as float16 bits from c = 8 on, c * 2^-9 below
+    const uvec2 b = uvec2(x & 0xffu, (x >> 8) & 0xffu), c = b & 0x7fu;
+    const uvec2 small = uvec2(packHalf2x16(vec2(float(c.x), 0) * 0.001953125), packHalf2x16(vec2(float(c.y), 0) * 0.001953125));
+    const uvec2 r = mix(small, (c + 64u) << 7, greaterThanEqual(c, uvec2(8))) | ((b & 0x80u) << 8);
+    return r.x | (r.y << 16);
+}
+void main() {
+    const uint q = gl_GlobalInvocationID.x, row = gl_GlobalInvocationID.y;
+    if (q >= p.kw) return;
+    const uint x = a[row * p.kw + q];
+    h[(row * p.kw + q) * 2] = half2(x);
+    h[(row * p.kw + q) * 2 + 1] = half2(x >> 16);
+}

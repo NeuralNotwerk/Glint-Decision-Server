@@ -3,11 +3,12 @@
 //! The file is memory-mapped; tensors are handed to the backend straight from
 //! the map, in the file's own layout.
 
+use crate::backend::{codes_name, FloatFormat, CODES_E4M3, CODES_NVFP4, ELEMENT_E2M1, ELEMENT_E4M3, ELEMENT_E5M2, SCALE_E4M3, SCALE_E8M0, SCALE_NONE};
 use anyhow::{anyhow, bail, Context, Result};
 use memmap2::Mmap;
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::path::Path;
 
@@ -152,18 +153,71 @@ pub fn f16_to_f32(h: u16) -> f32 {
     f32::from_bits(bits)
 }
 
+/// How a float weight's codes are laid out, as the manifest says it: the element grid ("e4m3", "e5m2", "e2m1") and, with
+/// block scales, their type ("e8m0", "e4m3") and how many neighbouring inputs share one. fp8 is `{"element": "e4m3"}`,
+/// mxfp4 `{"element": "e2m1", "block": 32, "block_scale": "e8m0"}`, nvfp4 `{"element": "e2m1", "block": 16, "block_scale": "e4m3"}`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeightKind {
+    pub element: String,
+    #[serde(default)]
+    pub block: u32,
+    #[serde(default)]
+    pub block_scale: Option<String>,
+}
+
+impl WeightKind {
+    pub fn format(&self) -> Result<FloatFormat> {
+        let element = match self.element.as_str() {
+            "e4m3" => ELEMENT_E4M3,
+            "e5m2" => ELEMENT_E5M2,
+            "e2m1" => ELEMENT_E2M1,
+            other => bail!("weight_kind: element `{other}` is none of e4m3, e5m2, e2m1"),
+        };
+        let scale_type = match self.block_scale.as_deref() {
+            None => SCALE_NONE,
+            Some("e8m0") => SCALE_E8M0,
+            Some("e4m3") => SCALE_E4M3,
+            Some(other) => bail!("weight_kind: block_scale `{other}` is none of e8m0, e4m3"),
+        };
+        if (scale_type == SCALE_NONE) != (self.block == 0) {
+            bail!("weight_kind: `block` and `block_scale` go together");
+        }
+        Ok(FloatFormat { element, scale_type, block: self.block, reserved: 0 })
+    }
+}
+
 /// One GEMM input in the manifest.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Group {
     pub act_bits: u32,
+    /// "e4m3" or "nvfp4": float codes with a step per row, no rotation (`alpha` unused, no `signs`). Absent: integers.
+    #[serde(default)]
+    pub act_kind: Option<String>,
+    #[serde(default)]
     pub alpha: f64,
     pub width: usize,
+}
+
+impl Group {
+    /// The float code type of this input (`CODES_*`); None: integers.
+    pub fn float_codes(&self) -> Result<Option<u32>> {
+        Ok(match self.act_kind.as_deref() {
+            None => None,
+            Some("e4m3") => Some(CODES_E4M3),
+            Some("nvfp4") => Some(CODES_NVFP4),
+            Some(other) => bail!("act_kind `{other}` is not supported (e4m3, nvfp4)"),
+        })
+    }
 }
 
 /// One weight GEMM in the manifest.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Linear {
     pub weight_bits: u32,
+    /// Absent: signed integers of `weight_bits`.
+    #[serde(default)]
+    pub weight_kind: Option<WeightKind>,
     pub shape: [usize; 2],
     pub input: String,
 }
@@ -175,7 +229,7 @@ pub struct Manifest {
     pub source: String,
     pub groups: BTreeMap<String, Group>,
     pub linears: BTreeMap<String, Linear>,
-    /// The build's name when the file records one ("w8a8", "mixB", ...).
+    /// The build's name when the file records one ("w8a8", "int4", ...).
     #[serde(default)]
     pub build: Option<String>,
     /// Set when the file was calibrated for one backend family ("sycl", "hip", ...).
@@ -199,16 +253,52 @@ impl Manifest {
     pub fn from_file(st: &SafeTensors) -> Result<Manifest> {
         let raw = st.metadata.get("manifest").ok_or_else(|| anyhow!("not a d1q container: no `manifest` in its metadata"))?;
         let m: Manifest = serde_json::from_str(raw).context("d1q manifest")?;
-        if m.format != "d1q-1" {
-            bail!("d1q format `{}` is not supported (this gds reads d1q-1)", m.format);
-        }
+        m.check_format()?;
         Ok(m)
+    }
+
+    /// d1q-1 holds integers only. A file with float codes says d1q-2, so that a gds from before them refuses it
+    /// and does not read packed 4-bit floats as integers.
+    fn check_format(&self) -> Result<()> {
+        if !matches!(self.format.as_str(), "d1q-1" | "d1q-2") {
+            bail!("d1q format `{}` is not supported (this gds reads d1q-1 and d1q-2)", self.format);
+        }
+        for (name, g) in &self.groups {
+            g.float_codes().with_context(|| format!("GEMM input {name}"))?;
+        }
+        for (name, l) in &self.linears {
+            let float = self.groups.get(&l.input).is_some_and(|g| g.act_kind.is_some());
+            if l.weight_kind.is_some() != float {
+                bail!("linear {name}: a float weight and float activations go together (its input is {})", l.input);
+            }
+            if let Some(k) = &l.weight_kind {
+                k.format().with_context(|| format!("linear {name}"))?;
+                if self.format == "d1q-1" {
+                    bail!("linear {name}: a d1q-1 file holds integer weights only; one with float weights is d1q-2");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// nvfp4 by itself is NVIDIA's format, on both sides; its weights with FP8 activations are "nvfp4 x fp8".
+    fn float_name(&self, weights: &str, input: &str) -> String {
+        let nvfp4 = self.groups.get(input).is_some_and(|g| g.act_kind.as_deref() == Some("nvfp4"));
+        if weights == "nvfp4" && !nvfp4 { "nvfp4 x fp8".into() } else { weights.into() }
     }
 
     /// The build's name: as recorded, else w<bits>a<bits> when the whole file is one pair, else "mixed".
     pub fn build_name(&self) -> String {
         if let Some(b) = &self.build {
             return b.clone();
+        }
+        let kinds: BTreeSet<String> =
+            self.linears.values().map(|l| l.weight_kind.as_ref().and_then(|k| k.format().ok()).map_or(String::new(), |f| self.float_name(&f.name(), &l.input))).collect();
+        if kinds.len() == 1 && !kinds.contains("") {
+            return kinds.into_iter().next().unwrap_or_default();
+        }
+        if kinds.len() > 1 {
+            return "mixed".to_string();
         }
         match self.pairs().ok().filter(|p| p.len() == 1).and_then(|p| p.keys().next().copied()) {
             Some((w, a)) => format!("w{w}a{a}"),
@@ -225,6 +315,21 @@ impl Manifest {
         let mut cost = 0.0;
         for (name, l) in &self.linears {
             let g = self.groups.get(&l.input).ok_or_else(|| format!("linear {name}: input {} is not in the manifest", l.input))?;
+            if let Some(k) = &l.weight_kind {
+                let f = k.format().map_err(|e| format!("linear {name}: {e}"))?;
+                let act = g.float_codes().map_err(|e| format!("{}: {e}", l.input))?.unwrap_or_default();
+                let Some(rate) = caps.float_rate(&f, act) else {
+                    return Err(format!(
+                        "it has {} weights x {} activations, which {backend} ({}) does not run (it runs: {})",
+                        f.name(),
+                        codes_name(act),
+                        caps.device_name,
+                        caps.precision_list()
+                    ));
+                };
+                cost += (l.shape[0] * l.shape[1]) as f64 / rate;
+                continue;
+            }
             match caps.rate(l.weight_bits, g.act_bits) {
                 Some(rate) => cost += (l.shape[0] * l.shape[1]) as f64 / rate,
                 None => {
@@ -276,6 +381,30 @@ mod tests {
         assert_eq!(f16_to_f32(0x3555), 0.333_251_95);
         assert_eq!(f16_to_f32(0x0001), 5.960_464_5e-8); // smallest subnormal
         assert!(f16_to_f32(0x7c00).is_infinite());
+    }
+
+    #[test]
+    fn float_kinds_are_read_and_checked() {
+        let parse = |format: &str, act: &str, kind: &str| {
+            let m: Manifest = serde_json::from_str(&format!(
+                r#"{{"format":"{format}","groups":{{"L0.x":{{"act_bits":8,{act}"width":256}}}},"linears":{{"L0.w":{{"weight_bits":8,{kind}"shape":[8,256],"input":"L0.x"}}}}}}"#
+            ))
+            .unwrap();
+            m.check_format().map(|_| m.build_name()).map_err(|e| format!("{e:#}"))
+        };
+        let act = r#""act_kind":"e4m3","#;
+        assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e4m3"},"#).unwrap(), "fp8");
+        assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e2m1","block":32,"block_scale":"e8m0"},"#).unwrap(), "mxfp4");
+        assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e2m1","block":16,"block_scale":"e4m3"},"#).unwrap(), "nvfp4 x fp8");
+        assert_eq!(parse("d1q-2", r#""act_kind":"nvfp4","#, r#""weight_kind":{"element":"e2m1","block":16,"block_scale":"e4m3"},"#).unwrap(), "nvfp4");
+        assert!(parse("d1q-2", r#""act_kind":"fp3","#, r#""weight_kind":{"element":"e4m3"},"#).unwrap_err().contains("fp3"));
+        assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e4m3","block":32,"block_scale":"e8m0"},"#).unwrap(), "mxfp8");
+        assert_eq!(parse("d1q-1", "", "").unwrap(), "w8a8");
+        assert!(parse("d1q-1", act, r#""weight_kind":{"element":"e4m3"},"#).unwrap_err().contains("d1q-2"));
+        assert!(parse("d1q-2", "", r#""weight_kind":{"element":"e4m3"},"#).unwrap_err().contains("go together"));
+        assert!(parse("d1q-2", act, "").unwrap_err().contains("go together"));
+        assert!(parse("d1q-2", act, r#""weight_kind":{"element":"e4m3","block":32},"#).unwrap_err().contains("go together"));
+        assert!(parse("d1q-3", "", "").unwrap_err().contains("not supported"));
     }
 
     #[test]

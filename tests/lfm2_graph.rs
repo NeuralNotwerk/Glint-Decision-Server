@@ -12,6 +12,8 @@
 //! By default the CPU reference backend is built and used. For another:
 //!   GLINT_TEST_BACKEND=/path/to/libglint_x.so [GLINT_TEST_BACKEND_OPT="k=v"] cargo test --release --test lfm2_graph
 
+mod common;
+
 use glint::backend::{Device, CAP_BLOCKS, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
 use glint::family::lfm2::graph::{Model, Spec};
@@ -23,11 +25,11 @@ fn library() -> PathBuf {
     if let Some(p) = std::env::var_os("GLINT_TEST_BACKEND") {
         return PathBuf::from(p);
     }
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = common::root();
     let out = root.join("target/backends-test");
     let status = std::process::Command::new("make").arg("-C").arg(root.join("kernels/cpu")).arg(format!("OUT={}", out.display())).status().expect("running make");
     assert!(status.success(), "building the CPU backend failed");
-    out.join("libglint_cpu.so")
+    out.join(format!("libglint_cpu{}", std::env::consts::DLL_SUFFIX))
 }
 
 fn options(extra: &str) -> String {
@@ -142,11 +144,17 @@ fn close(got: &[f32], want: &[f32], tol: f32, what: &str) {
 
 #[test]
 fn every_level_and_both_ways_of_running_a_request_agree() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
+    let dir = common::root().join("target/test-models");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("tiny-lfm2.d1q.safetensors");
     write_model(&path);
-    let st = SafeTensors::open(&path).unwrap();
+    for (build, st) in common::builds(&Device::open(&library(), &options("")).unwrap(), &path) {
+        println!("{build}");
+        levels_and_ways_agree(&st);
+    }
+}
+
+fn levels_and_ways_agree(st: &SafeTensors) {
     let spec = || Spec::from_config(&arch()).unwrap();
 
     // a state of 70 tokens, then questions of 12, 1 and 9 tokens: the taps of the second and of the
@@ -166,17 +174,18 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
         let mut out = Vec::new();
         for (b0, b1) in bounds {
             let row: Vec<i32> = ids[..state_len].iter().chain(&ids[b0..b1]).copied().collect();
-            out.extend(m.forward(&row, None, &[row.len() as i32 - 1], &tokens, None, None).unwrap());
+            out.extend(m.forward(&row, None, &[row.len() as i32 - 1], &tokens, None, None, None).unwrap());
         }
         out
     };
     let mut reference: Option<Vec<f32>> = None;
+    let mut pictured: Option<Vec<f32>> = None;
     let mut ran = Vec::new();
     for (level, flag) in [(Level::Stages, CAP_STAGES), (Level::Blocks, CAP_BLOCKS), (Level::Graph, CAP_WHOLE_FORWARD)] {
         if caps.flags & flag == 0 {
             continue;
         }
-        let m = match Model::load(&dev, &st, spec(), Some(level), true) {
+        let m = match Model::load(&dev, st, spec(), Some(level), true) {
             Ok(m) => m,
             Err(e) => {
                 let why = format!("{e:#}");
@@ -193,8 +202,20 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
         let want = reference.get_or_insert_with(|| rows.clone());
         close(&rows, want, fused, &format!("{level:?}, one row per question, against the first level run"));
         if m.branched {
-            let one = m.forward(&ids, Some((state_len, &group)), &slots, &tokens, None, None).unwrap();
+            let one = m.forward(&ids, Some((state_len, &group)), &slots, &tokens, None, None, None).unwrap();
             close(&one, &rows, fused, &format!("{level:?}: one branched pass against one row per question"));
+            // rows of a picture in the state: the levels agree on them, in one pass and in rows, and they are read
+            let at = [3i32, 4, 5, 40];
+            let seen = dev.buffer(4, 256).unwrap();
+            seen.write(&(0..4 * 256).map(|i| ((i * 37 % 101) as f32 - 50.0) / 60.0).collect::<Vec<_>>()).unwrap();
+            let with = m.forward(&ids, Some((state_len, &group)), &slots, &tokens, Some((&seen, &at)), None, None).unwrap();
+            let want = pictured.get_or_insert_with(|| with.clone());
+            close(&with, want, fused, &format!("{level:?}, with a picture, against the first level run"));
+            assert!(with.iter().zip(&one).any(|(a, b)| (a - b).abs() > 1e-2), "the picture's rows were not read");
+            let row: Vec<i32> = ids[..82].to_vec();
+            let alone = m.forward(&row, None, &[81], &tokens, Some((&seen, &at)), None, None).unwrap();
+            close(&alone, &with[..4], fused, &format!("{level:?}: a picture's request in one row"));
+            assert!(m.forward(&row, None, &[81], &tokens, Some((&seen, &at[..3])), None, None).is_err());
         }
         ran.push((level, m.branched));
     }
@@ -204,19 +225,25 @@ fn every_level_and_both_ways_of_running_a_request_agree() {
         // a backend that lists no branches is driven one row per question
         let chains = Device::open(&library(), &options("report=chains")).unwrap();
         for level in [Level::Stages, Level::Blocks, Level::Graph] {
-            let m = Model::load(&chains, &st, spec(), Some(level), true).unwrap();
+            let m = Model::load(&chains, st, spec(), Some(level), true).unwrap();
             assert!(!m.branched);
             close(&by_rows(&m), reference.as_ref().unwrap(), 0.0, "a backend without branches");
         }
         // one from before this family still runs it from the stage operations it has
         let before = Device::open(&library(), &options("report=level2")).unwrap();
-        let m = Model::load(&before, &st, spec(), None, true).unwrap();
-        assert!(m.level == Level::Stages && !m.branched, "{:?} {}", m.level, m.branched);
-        close(&by_rows(&m), reference.as_ref().unwrap(), 0.0, "a backend without this family's operations");
+        let float = st.metadata["manifest"].contains("weight_kind");
+        match Model::load(&before, st, spec(), None, true) {
+            Ok(m) => {
+                assert!(!float && m.level == Level::Stages && !m.branched, "{:?} {}", m.level, m.branched);
+                close(&by_rows(&m), reference.as_ref().unwrap(), 0.0, "a backend without this family's operations");
+            }
+            // such a backend has no float codes either, and is refused by the format's name
+            Err(e) => assert!(float && format!("{e:#}").contains("fp"), "{e:#}"),
+        }
         // one that lists nothing beyond feature level 1 is refused, by name
         let old = Device::open(&library(), &options("report=level1")).unwrap();
         for level in [None, Some(Level::Stages), Some(Level::Blocks), Some(Level::Graph)] {
-            let why = format!("{:#}", Model::load(&old, &st, spec(), level, true).err().expect("a level 1 backend cannot run this model"));
+            let why = format!("{:#}", Model::load(&old, st, spec(), level, true).err().expect("a level 1 backend cannot run this model"));
             println!("{why}");
             assert!(why.contains("feature level 1") && why.contains("does not implement") && why.contains("lfm2"), "{why}");
         }

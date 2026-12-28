@@ -1,15 +1,18 @@
 // Integer GEMM without cooperative matrices: SPIR-V OpSDot on packed words
 // (dotPacked4x8EXT), 4 x 4 outputs per invocation sharing their loads. Exact int32.
 // With -DPLAIN the same in widened integer arithmetic, for a device without the dot product.
+// With -DHALF float codes held as float16 (two a word), float32 sums, for a device without float tiles.
+// With -DW4 the weights are packed 4-bit codes, eight a word: the low nibbles are the four codes of one K word and
+// the high ones those of the next (gemm_cm.comp explains the factor of 16).
 #version 460
 #include "common.glsl"
-#ifndef PLAIN
+#if !defined(PLAIN) && !defined(HALF)
 #extension GL_EXT_integer_dot_product : require
 #endif
 layout(local_size_x = 8, local_size_y = 8) in;
 #define BT 4
 #define BO 4
-layout(push_constant) uniform P { uint T, O, KW, O0, OP; } p;
+layout(push_constant) uniform P { uint T, O, KW, O0, OP, WW; } p;
 layout(binding = 0) readonly buffer A { int a[]; };
 layout(binding = 1) readonly buffer W { int w[]; };
 #ifdef I32
@@ -19,6 +22,11 @@ layout(binding = 2) readonly buffer S { float step_[]; };
 layout(binding = 3) readonly buffer Q { float scale[]; };
 layout(binding = 4) writeonly buffer C { FT c[]; };
 #endif
+#ifdef HALF
+#define ST float
+float dot4(int x, int y) { return dot(unpackHalf2x16(uint(x)), unpackHalf2x16(uint(y))); }
+#else
+#define ST int
 int dot4(int x, int y) {
 #ifdef PLAIN
     return (x << 24 >> 24) * (y << 24 >> 24) + (x << 16 >> 24) * (y << 16 >> 24) + (x << 8 >> 24) * (y << 8 >> 24) + (x >> 24) * (y >> 24);
@@ -26,10 +34,22 @@ int dot4(int x, int y) {
     return dotPacked4x8EXT(x, y);
 #endif
 }
+#endif
 void main() {
     const uint o0 = p.O0 + gl_GlobalInvocationID.x * BO, t0 = gl_GlobalInvocationID.y * BT;
-    int acc[BT * BO];
-    [[unroll]] for (uint i = 0; i < BT * BO; i++) acc[i] = 0;
+    ST acc[BT * BO];
+    [[unroll]] for (uint i = 0; i < BT * BO; i++) acc[i] = ST(0);
+#ifdef W4
+    for (uint k = 0; k < p.WW; k++) {
+        int av[BT * 2], wv[BO];
+        [[unroll]] for (uint i = 0; i < BT * 2; i++) av[i] = 2 * k + i % 2 < p.KW ? a[(t0 + i / 2) * p.KW + 2 * k + i % 2] : 0;
+        [[unroll]] for (uint j = 0; j < BO; j++) wv[j] = w[(o0 + j) * p.WW + k];
+        [[unroll]] for (uint i = 0; i < BT; i++)
+            [[unroll]] for (uint j = 0; j < BO; j++)
+                acc[i * BO + j] += dot4(av[2 * i], (wv[j] << 4) & 0xF0F0F0F0) + dot4(av[2 * i + 1], wv[j] & 0xF0F0F0F0);
+    }
+    [[unroll]] for (uint i = 0; i < BT * BO; i++) acc[i] >>= 4;
+#else
     for (uint k = 0; k < p.KW; k++) {
         int av[BT], wv[BO];
         [[unroll]] for (uint i = 0; i < BT; i++) av[i] = a[(t0 + i) * p.KW + k];
@@ -37,6 +57,7 @@ void main() {
         [[unroll]] for (uint i = 0; i < BT; i++)
             [[unroll]] for (uint j = 0; j < BO; j++) acc[i * BO + j] += dot4(av[i], wv[j]);
     }
+#endif
     [[unroll]] for (uint i = 0; i < BT; i++)
         [[unroll]] for (uint j = 0; j < BO; j++) {
             const uint t = t0 + i, o = o0 + j;

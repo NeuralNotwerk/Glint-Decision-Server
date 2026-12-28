@@ -22,7 +22,7 @@
 pub mod graph;
 pub mod prompt;
 
-use super::{Family, Loaded, Prepared, Source, Text};
+use super::{Family, Loaded, Prepared, Sequence, Source, Text};
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
 use crate::d1q::SafeTensors;
@@ -111,7 +111,14 @@ impl Family for Laya {
         let rows = std::env::var_os("GLINT_LAYA_ROWS").is_some_and(|v| v != "0" && !v.is_empty());
         Ok(Box::new(LayaModel { model: Model::load(dev, file, Spec::from_config(&arch, &own)?, level, !rows)? }))
     }
-    // `answer_holds` is d1's until this family's own correct runs have been measured on the real model (docs/laya.md)
+
+    /// Provisional, from the CPU backend against the exact simulation of the 8-bit file: 132 held-out answers at mean
+    /// 0.0088, 99th percentile 0.038, 1.5% of decisions changed; the holds are about twice that. The largest is twice the
+    /// largest seen on the 545 answers against float32 (0.138), a longer tail than the sample has. To be checked against
+    /// the distances between cards (docs/laya.md).
+    fn answer_holds(&self, _float_bits: u32) -> crate::check::Tolerance {
+        crate::check::Tolerance { mean: 0.018, p99: 0.08, max: 0.28, flips: 0.04 }
+    }
 }
 
 pub struct HfTokenizer(tokenizers::Tokenizer);
@@ -151,6 +158,37 @@ impl LayaText {
     }
 }
 
+/// Several requests as one: their passes joined while `limit` rows hold them.
+fn join(requests: &[&Prepared], limit: usize) -> Prepared {
+    let mut all = Prepared {
+        questions: Vec::new(),
+        sequences: Vec::new(),
+        readouts: Vec::new(),
+        slot_readouts: Vec::new(),
+        temperatures: Vec::new(),
+        input_tokens: 0,
+        visuals: Vec::new(),
+    };
+    for r in requests {
+        for s in &r.sequences {
+            if all.sequences.last().is_none_or(|l| l.ids.len() + s.ids.len() > limit) {
+                all.sequences.push(Sequence { first: all.readouts.len(), ids: Vec::new(), state_len: 0, group: Vec::new(), ends: Vec::new(), slots: Vec::new() });
+            }
+            let into = all.sequences.last_mut().expect("just pushed");
+            let (at, questions) = (into.ids.len(), into.ends.len() as i32);
+            into.ids.extend(&s.ids);
+            into.group.extend(s.group.iter().map(|g| g + questions));
+            into.ends.extend(s.ends.iter().map(|e| e + at));
+            into.slots.extend(s.slots.iter().map(|q| q.iter().map(|e| e + at).collect::<Vec<_>>()));
+            all.readouts.extend(r.readouts[s.first..s.first + s.ends.len()].iter().map(|q| q.iter().map(|o| vec![o[0] + at as u32]).collect::<Vec<_>>()));
+        }
+        all.questions.extend(r.questions.iter().cloned());
+        all.temperatures.extend(&r.temperatures);
+        all.input_tokens += r.input_tokens;
+    }
+    all
+}
+
 impl Text for LayaText {
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
         let (state, questions) = prompt::parse(body)?;
@@ -165,6 +203,9 @@ impl Text for LayaText {
             sequences: packed.sequences,
             visuals: Vec::new(),
         })
+    }
+    fn join(&self, requests: &[&Prepared]) -> Option<Prepared> {
+        Some(join(requests, self.max_tokens.min(prompt::PACK)))
     }
     fn max_tokens(&self) -> usize {
         self.max_tokens
@@ -240,6 +281,32 @@ impl Loaded for LayaModel {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn joined_requests_keep_their_questions_apart_and_in_order() {
+        let noul = |n: &str| (n.to_string(), Question::Noul { instructions: String::new(), criteria: None });
+        // questions of 3 and 2 rows in one pass, its markers at rows 1 and 4
+        let request = |first: u32| Prepared {
+            questions: vec![noul("a"), noul("b")],
+            sequences: vec![Sequence { first: 0, ids: (first..first + 5).collect(), state_len: 0, group: vec![1, 1, 1, 2, 2], ends: vec![2, 4], slots: vec![vec![2], vec![4]] }],
+            readouts: vec![vec![vec![1]], vec![vec![4]]],
+            slot_readouts: Vec::new(),
+            temperatures: vec![first as f64, 1.0],
+            input_tokens: 5,
+            visuals: Vec::new(),
+        };
+        let (a, b, c) = (request(10), request(20), request(30));
+        let all = join(&[&a, &b, &c], 12);
+        assert_eq!((all.questions.len(), all.input_tokens, all.sequences.len()), (6, 15, 2));
+        let s = &all.sequences[0];
+        assert_eq!((s.first, s.ids.len(), s.ids[5]), (0, 10, 20));
+        assert_eq!(s.group, [1, 1, 1, 2, 2, 3, 3, 3, 4, 4]);
+        assert_eq!((s.ends.as_slice(), &s.slots[2]), (&[2usize, 4, 7, 9][..], &vec![7]));
+        // the third did not fit the first pass: its rows count from its own
+        assert_eq!((all.sequences[1].first, all.sequences[1].ids[0], &all.sequences[1].group), (4, 30, &vec![1, 1, 1, 2, 2]));
+        assert_eq!(all.readouts.iter().map(|r| r[0][0]).collect::<Vec<_>>(), [1, 4, 6, 9, 1, 4]);
+        assert_eq!(all.temperatures, [10.0, 1.0, 20.0, 1.0, 30.0, 1.0]);
+    }
 
     #[test]
     fn temperatures_by_type_and_size() {

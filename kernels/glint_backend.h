@@ -1,7 +1,7 @@
 /* glint_backend.h: the one C ABI between the Glint host (Rust, `gds`) and a
  * device backend.
  *
- * A backend is a shared library, `libglint_<name>.so` (cpu, sycl, hip, cuda,
+ * A backend is a shared library, `libglint_<name>.so` or .dylib (cpu, sycl, hip, cuda,
  * metal, rknn, ...), loaded at run time. The host holds no device or vendor
  * code: it reads the model file, builds the prompt, describes the model to the
  * backend and reads the answers. Everything a backend needs to know about its
@@ -1347,6 +1347,142 @@ int glint_silu(glint_device* dev, const glint_buffer* x, glint_buffer* out);
  * The rule for mixed calls is that of GLINT_FEATURE_BUFFER_F32. A backend
  * whose working precision is float32 sets it as well. */
 #define GLINT_FEATURE_CAUSAL_F32 (1ull << 10)
+
+/* ======================================================================== */
+/* Vision-language trunks with multi-axis positions (append-only, optional:  */
+/* no feature level)                                                         */
+/* ======================================================================== */
+/* What the Qwen3.5 models need for requests with pictures and video beyond
+ * the vision path of level 3: the activation of their vision tower's
+ * feed-forward, and the language model's rotary embedding when a row's
+ * position differs from axis to axis (interleaved MRoPE). The two symbols are
+ * looked up together: a library that exports glint_gelu_tanh exports
+ * glint_attention_prepare_axes too, and one without them is used as before
+ * (text requests; pictures are refused on it with the name of what is
+ * missing). Each is reported by its own bit.
+ *
+ * The rest of such a request is reused unchanged: the tower runs on
+ * glint_linear_bias, glint_add, glint_layernorm, glint_attention_prepare_axial
+ * without norms, glint_attention with GLINT_MASK_SET, glint_merge_rows and
+ * glint_gelu; the features enter with glint_scatter; the trunk's other layers
+ * run as for text, at any level, because positions enter at the attention
+ * layers only. */
+
+#define GLINT_OP_GELU_TANH      (1ull << 21) /* glint_features.ops: glint_gelu_tanh */
+#define GLINT_OP_ATTENTION_AXES (1ull << 22) /* glint_features.ops: glint_attention_prepare_axes */
+
+/* The tanh form of the GELU, element by element:
+ *   out[r][c] = v * 0.5 * (1 + tanh(sqrt(2 / pi) * (v + 0.044715 * v^3))),  v = x[r][c]
+ * out may alias x. Buffers of either kind (GLINT_FEATURE_BUFFER_F32), both of one. */
+int glint_gelu_tanh(glint_device* dev, const glint_buffer* x, glint_buffer* out);
+
+/* glint_attention_prepare_rope with several positions a row, each pair of
+ * elements turning by one of them:
+ *     angle[t][i] = positions[axis_of[i] * T + t] * rope_theta^(-2i / rope_dim)     i < rope_dim / 2
+ * and everything else as there: the norms (both given, or both NULL: not
+ * normalised), the pairs (i, i + rope_dim / 2), V untouched. rope_dim is even,
+ * above 0 and <= head_dim. axis_of [rope_dim / 2], each below `axes`;
+ * positions [axes * T], one axis after another, not NULL. With every axis
+ * alike it is glint_attention_prepare_rope. Buffers of the working precision. */
+int glint_attention_prepare_axes(glint_device* dev, glint_buffer* qkv, const glint_attn_shape* shape,
+                                 const glint_tensor* q_norm, const glint_tensor* k_norm, float eps,
+                                 double rope_theta, uint32_t rope_dim, uint32_t axes, const uint32_t* axis_of,
+                                 const int32_t* positions);
+
+/* ======================================================================== */
+/* Float codes (append-only, optional: no feature level)                     */
+/* ======================================================================== */
+/* GEMMs whose weights and activations are small floats instead of integers.
+ * A float weight is
+ *   W[o][k] = scale[o] * S[o][k / block] * v(code[o][k])
+ * with two independent choices: the ELEMENT grid v, and the layout of the
+ * BLOCK SCALES S (none, or one small number for every `block` neighbouring
+ * inputs of a row). The usual names are pairs of the two:
+ *   fp8    E4M3, no block scale          mxfp8  E4M3, E8M0 per 32
+ *   mxfp4  E2M1, E8M0 per 32             nvfp4  E2M1, E4M3 per 16
+ * scale[o] is a float32 per output row as for integer weights (equal in all
+ * rows for a per-tensor scale; 1 for pure OCP MX).
+ *
+ * Activations are E4M3 codes with one float32 step per row, WITHOUT the
+ * rotation and signs of the integer quantizer:
+ *   step = max(max_k |x[k]|, 1e-12) / 448
+ *   code[k] = the E4M3 value nearest to x[k] / step, ties to the even code,
+ *             magnitudes limited to 448; zero is always the byte 0x00
+ * and   glint_gemm: out[t][o] = step[t] * sum_k v(a[t][k]) * W[o][k]
+ *
+ * The sum is a float32 (or wider) sum in any order, so results are held to a
+ * tolerance and not to the bit; glint_gemm_i32 refuses float codes.
+ *
+ * The activation's code type is passed where the integer functions take
+ * `bits`: glint_quant_upload(dev, NULL, cols, 0, GLINT_CODES_E4M3, out) (no
+ * signs, alpha unused) and glint_codes_alloc(dev, rows, cols,
+ * GLINT_CODES_E4M3, out). glint_codes_read and glint_codes_write then carry
+ * the E4M3 bytes. Every operation, block and graph that takes a quantizer
+ * and a weight takes float ones, as long as both are float: an integer
+ * weight with float codes, or the reverse, is an error.
+ *
+ * NVFP4 activations (GLINT_CODES_NVFP4) are the second code type: E2M1 codes
+ * with an E4M3 scale for every 16 neighbouring inputs and a step per row,
+ *   step = max(max_k |x[k]|, 1e-12) / 2688                       (448 * 6)
+ *   S[b] = the E4M3 value nearest to max |x[k in b]| / step / 6, at least 2^-9
+ *   code[k] = the E2M1 value nearest to x[k] / (step * S[b]), ties to the even
+ *             code, magnitudes limited to 6; zero is always the nibble 0
+ * and   glint_gemm: out[t][o] = step[t] * sum_k S[t][k / 16] v(a[t][k]) * W[o][k]
+ * A row of them in glint_codes_read / glint_codes_write is
+ * cols + ceil(cols / 16) bytes: one code a byte (low nibble), then the block
+ * scales. With an nvfp4 weight this is NVIDIA's NVFP4 product, the one a
+ * Blackwell tensor core has in hardware. Which weight formats a backend
+ * multiplies with which activation is what glint_get_float_formats lists: an
+ * entry is a pair, and a pair that is not listed is an error in glint_gemm.
+ *
+ * Reported by GLINT_FEATURE_FLOAT_CODES; the two symbols below are looked up
+ * together, and a library without them is used as before. */
+
+#define GLINT_FEATURE_FLOAT_CODES (1ull << 11) /* glint_features.flags */
+
+#define GLINT_CODES_E4M3  0x108u /* in place of `bits` for activation codes */
+#define GLINT_CODES_NVFP4 0x204u /* the same: E2M1 with an E4M3 scale per 16 */
+
+/* Element grids. E4M3 and E5M2 are one byte per code (OCP 8-bit floats;
+ * NaN and infinity codes are refused). E2M1 is a nibble (sign, 2 exponent
+ * bits, 1 fraction bit: 0 .5 1 1.5 2 3 4 6), packed like 4-bit integers:
+ * element 2i in the low nibble, rows padded to a whole byte. */
+#define GLINT_ELEMENT_E4M3 1u
+#define GLINT_ELEMENT_E5M2 2u
+#define GLINT_ELEMENT_E2M1 3u
+
+/* Block scale types: one byte per block. E8M0 is 2^(byte - 127), 0xFF
+ * refused; E4M3 as above, not negative. */
+#define GLINT_SCALE_NONE 0u
+#define GLINT_SCALE_E8M0 1u
+#define GLINT_SCALE_E4M3 2u
+
+typedef struct glint_float_format {
+    uint32_t element;    /* GLINT_ELEMENT_* */
+    uint32_t scale_type; /* GLINT_SCALE_* */
+    uint32_t block;      /* inputs per block scale; 0 with GLINT_SCALE_NONE */
+    uint32_t reserved;   /* 0 */
+} glint_float_format;
+
+/* `block_scales` is [rows, ceil(cols / block)] bytes, or NULL with
+ * GLINT_SCALE_NONE. A backend may hold the weight in a wider type its
+ * hardware multiplies (glint_float8.h), but only one that holds every value
+ * exactly; it refuses a weight for which it has none. */
+int glint_weight_upload_float(glint_device* dev, const glint_float_format* format, const void* codes,
+                              const void* block_scales, uint64_t rows, uint64_t cols, const float* scale,
+                              glint_weight** out);
+
+typedef struct glint_float_support {
+    glint_float_format format;
+    uint32_t activation;   /* the code type it multiplies with: GLINT_CODES_* */
+    uint32_t weight_bits;  /* device memory per weight, as held */
+    uint32_t native;       /* 1: a matrix instruction takes these codes (or, E4M3 x E4M3, their exact E4M3 form); 0: a wider float */
+    float relative_rate;   /* as glint_precision.relative_rate, on the same scale; 0 if not measured */
+} glint_float_support;
+
+/* The weight formats this backend loads, up to `cap` of them into `list`
+ * (may be NULL with cap 0); *n is the full count. */
+int glint_get_float_formats(glint_device* dev, glint_float_support* list, uint32_t cap, uint32_t* n);
 
 #ifdef __cplusplus
 }

@@ -8,9 +8,11 @@ redistributing are allowed with the notices kept.
 
 It answers `noul`, `choice` and `score` questions. It is the first family
 here whose trunk is an encoder. State of the work: the prompt, the graph, the
-CPU backend and the conversion scripts are done and tested; **no calibrated
-build of the real model exists**.
-Every backend has run it on a card, with a small model ("On the cards").
+CPU backend and the conversion scripts are done and tested, and the root
+checkpoint has a calibrated 8-bit build ("The calibrated 8-bit build"),
+published as
+[NeuralNotwerk/laya-Glint-d1q](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q)
+and run on a card by every backend.
 
 ## Request to tokens
 
@@ -167,7 +169,95 @@ request code in float32 as the reference:
 output's name. Written against transformers 5.7.0 and torch 2.11.0; the
 release was saved with transformers 5.0.0.
 
-## Results
+## The calibrated 8-bit build
+
+Made 2026-12-26 from revision `ed6524f5`: 273 real requests, 1,065 questions,
+311,585 tokens in this layout, chosen by the rule in the build's RECIPE.md;
+120 matrices solved by GPTQ, none rounded; 586 MB. On 16 threads of a busy
+EPYC 7532 the pass took 28 minutes and the solve 8.
+
+| CPU backend | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| held-out real requests against float32 | 545 | 0.0093 | 0.051 | 0.138 | 11 (2.0%) |
+| of them `noul` | 411 | 0.0080 | 0.046 | 0.069 | 7 (1.7%) |
+| of them `choice` | 134 | 0.0135 | 0.061 | 0.138 | 4 (3.0%) |
+| `score`, 40 invented requests | 120 | 0.0115 | 0.044 | 0.047 | 3 (2.5%) |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0094 | 0.199 | 0.199 | 0 |
+| the exact simulation against float32, a sample | 132 | 0.0077 | 0.025 | 0.031 | 2 (1.5%) |
+| the CPU backend against the simulation, the same sample | 132 | 0.0088 | 0.038 | 0.044 | 2 (1.5%) |
+
+- Golden: 148 of 148 products bit-exact at the stages, blocks and graph levels.
+- The backend is as far from the simulation as either is from float32, so
+  there is no error left to look for in the backend or the solve: this is the
+  model's sensitivity to 8-bit activations. The build is accepted.
+- All 11 changed decisions were ones float32 gave with a margin under 0.1
+  (103 of the 545 answers have one).
+- **11 options or more.** At temperature 0.10 the logits' errors count ten
+  times. In 57 of the 60 answers nothing moved by more than 0.05 because the
+  model is nearly certain; two of the three it was unsure of (confidence 0.71
+  and 0.47) moved by 0.2. No pick changed, but such an answer's
+  probability is worth little more than its pick.
+- **Cut states.** 326 of the 545 sequences fill the 512 tokens, so most held-out
+  states were cut, by the release and by `gds` alike. The figures compare the
+  same cut text; they say nothing about what the cut costs.
+- Speed on the CPU backend: 317 tokens a second.
+- `answer_holds`: mean 0.018, 99th percentile 0.08, largest 0.28, 4% changed.
+
+### On the cards
+
+2026-12-27, one request at a time, float16 between the integer products. Golden:
+148 of 148 products bit-exact on every backend and card at the stages and blocks
+levels, and at the graph level on CUDA and Vulkan (SYCL and HIP have none).
+
+| Run, held-out requests (545 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0087 | 0.041 | 0.086 | 14 (2.6%) | 22,914 |
+| Arc Pro B70, Vulkan | 0.0087 | 0.044 | 0.072 | 16 (2.9%) | 22,914 |
+| Radeon R9700, HIP | 0.0090 | 0.046 | 0.095 | 11 (2.0%) | 37,285 |
+| Radeon R9700, Vulkan | 0.0084 | 0.044 | 0.127 | 12 (2.2%) | 26,188 |
+| RTX 4090, CUDA | 0.0090 | 0.051 | 0.106 | 16 (2.9%) | 26,827 |
+| RTX 4090, Vulkan | 0.0088 | 0.045 | 0.067 | 13 (2.4%) | 24,174 |
+
+| Over the six runs | Mean | Largest | Decisions changed |
+|---|---|---|---|
+| `score`, 40 invented requests, 120 answers | 0.0107 to 0.0115 | 0.046 to 0.073 | 1 to 7 |
+| `choice` of 11 to 23 options, 60 answers | 0.0072 to 0.0111 | 0.137 to 0.274 | 0 to 1 |
+| the held-out answers against the CPU backend's | 0.0099 to 0.0105 | 0.069 to 0.114 | 9 to 14 |
+
+- The cards are as close to float32 as the CPU is. float16 does not hurt the
+  scores multiplied by ten more than 8-bit activations already do.
+- **An unsure answer among 11 or more options is not repeatable**: between two
+  correct runs (CUDA and the CPU) one moved by 0.45. Its pick changed in one of
+  360 card answers. Use the pick, not its probability.
+- `score` changed 1 to 7 of 120 levels (up to 5.8%, over the family's 4% hold on
+  two pairs); all ten questions concerned were within 0.03 of the boundary
+  between two levels in float32. The hold was not raised for them.
+
+## The small-float builds
+
+2026-12-27, CPU backend. `fp8` and `mxfp4` were solved from the same kept
+statistics as `w8a8` (every code from GPTQ, none rounded), with FP8 E4M3
+activations. In both, 148 of 148 products are right at every level, within
+2.2e-6 of the exact sum. **Neither is accurate enough to serve.**
+
+| Held-out requests (545 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | File |
+|---|---|---|---|---|---|
+| `w8a8` | 0.0093 | 0.051 | 0.138 | 11 (2.0%) | 586 MB |
+| `fp8` | 0.0222 | 0.104 | 0.210 | 25 (4.6%) | 586 MB |
+| `mxfp4` | 0.0524 | 0.268 | 0.868 | 55 (10.1%) | 411 MB |
+
+- The loss is the format's, not the kernels'. The PyTorch simulation, on the
+  sample of 132 answers, is as far from float32: `w8a8` 0.0077, `fp8` 0.0184,
+  `mxfp4` 0.0533.
+- `fp8` repeats less well too. Its simulation against itself, with every product
+  input moved by a millionth, differs by 0.0195. `gds` against the simulation
+  is 0.0181 (`w8a8`: 0.0088), so inside that noise.
+- No mix of the two helps. On 114 answers from the calibration side, with one
+  kind of input in `mxfp4` and the rest in `fp8`: outputs of attention 0.0299,
+  inputs of the feed-forward 0.0358, its middle 0.0391, inputs of attention
+  0.0401. All of it in `fp8` is 0.0280, all in `mxfp4` 0.0571, `w8a8` 0.0088.
+
+## Earlier results
 
 All on CPU, with synthetic requests. These show that the pieces fit together;
 none of them measures the model's accuracy.
@@ -222,9 +312,9 @@ is for the real model to show.
 with CUDA, and all three with Vulkan; stages and blocks everywhere, the whole
 forward with CUDA and Vulkan). `backend_conformance` 21 of 21 and
 `laya_graph` 2 of 2. Golden sums 28 of 28 on the small `w8a8` model, 28 of 28
-on `w4a4` (not Vulkan, which has no 4-bit pair), 148 of 148 on the smoke
-build of the real model. `w4a8` is refused by name: no device backend has a
-kernel for that pair. A backend's levels give identical bytes.
+on `w4a4` (Vulkan's came a day later), 148 of 148 on the smoke
+build of the real model. `w4a8` came a day later and is exact
+on the small model on every one of them, and on Metal. A backend's levels give identical bytes.
 
 The device backends hold activations in float16, so their distance from the
 simulation is compared with the simulation disturbed by float16 rounding (3e-4)
@@ -247,14 +337,32 @@ Neither says anything about the accuracy of a calibrated model.
 
 ## Not yet done
 
-- **No calibration.** There is no usable build of the real model at any
-  width. The files of the smoke above must not be served.
-- **No accuracy figures** for the real model on real requests, at any width.
+- No equalised build, and none in 4-bit integers. The small-float builds have not run on a card (the products alone have: `docs/builds-matrix.md`).
 - SYCL and HIP have no whole-forward level.
-- `Family::answer_holds` is d1's. It must be set from two correct runs of the
-  calibrated build.
 - The siblings have not been converted or run.
-- No speed figure on a quiet machine.
-- The GPU backends keep the activations in float16; whether that holds the
-  scores of 11-option questions, which are multiplied by ten, on the calibrated
-  model is not known.
+- `answer_holds` rests on the CPU and six card runs of one set of 545 answers.
+- Real requests with `score` questions or more than ten options: our traffic
+  has none.
+
+## Builds: laya
+
+Written by `scripts/builds_matrix.py` from `docs/results/laya.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:laya -->
+Evaluated on 175 held-out real requests, 545 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0093 / 0.051 / 0.138, 11 changed; 317 tokens/s | **runs cleanly** (Arc Pro B70); 0.0087 / 0.041 / 0.086, 14 changed; 22,914 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0090 / 0.046 / 0.095, 11 changed; 37,285 tokens/s | **runs cleanly** (RTX 4090); 0.0090 / 0.051 / 0.106, 16 changed; 26,827 tokens/s | native, untested by us | **runs cleanly** (Arc Pro B70); 0.0087 / 0.044 / 0.072, 16 changed; 22,914 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0084 / 0.044 / 0.127, 12 changed; 26,188 tokens/s | **runs cleanly** (RTX 4090); 0.0088 / 0.045 / 0.067, 13 changed; 24,174 tokens/s | built; no real model has run on Metal yet | runs, accuracy not judged (RK3588S board, NPU and 4 A76 threads); 492 tokens/s (139 tokens, over HTTP); 30 synthetic answers identical to the CPU backend with fast=off, mean 0.0092 with the NEON attention |
+| w8a8e (equalised) | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| **w4a8** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0413 / 0.196 / 0.272, 49 changed | **outside limits** (Arc Pro B70); 0.0412 / 0.190 / 0.240, 43 changed | built, not run here | built, not run here | widened to int8, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | runs, accuracy not judged (RK3588S board, NPU and 4 A76 threads); 541 tokens/s (139 tokens, over HTTP) |
+| **int4, critical sections int8** | built, not run here | **runs cleanly** (Arc Pro B70); 0.0143 / 0.057 / 0.111, 17 changed | built, not run here | built, not run here | no instruction: two int8 products, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **int4-all** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0925 / 0.437 / 0.670, 112 changed | **outside limits** (Arc Pro B70); 0.0916 / 0.417 / 0.509, 98 changed | built, not run here | built, not run here | no instruction: two int8 products, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **fp8** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0222 / 0.104 / 0.210, 25 changed; 140 tokens/s | **outside limits** (Arc Pro B70); 0.0228 / 0.117 / 0.349, 28 changed; 18,332 tokens/s | **outside limits** (Radeon AI PRO R9700); 0.0222 / 0.110 / 0.144, 31 changed; 36,062 tokens/s | **outside limits** (RTX 4090); 0.0222 / 0.114 / 0.145, 22 changed; 23,402 tokens/s; through float16, the default<br>**outside limits** (RTX 4090); 0.0222 / 0.119 / 0.182, 32 changed; 25,880 tokens/s; option fp8=native: 4 of 148 products over tolerance | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | runs, accuracy not judged (RK3588S board, NPU and 4 A76 threads); 420 tokens/s (139 tokens, over HTTP) |
+| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| **mxfp4-all** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0524 / 0.268 / 0.868, 55 changed; 124 tokens/s | **outside limits** (Arc Pro B70); 0.0529 / 0.265 / 0.883, 54 changed; 18,802 tokens/s | **outside limits** (Radeon AI PRO R9700); 0.0536 / 0.251 / 0.843, 50 changed; 35,480 tokens/s | **outside limits** (RTX 4090); 0.0541 / 0.265 / 0.891, 55 changed; 22,914 tokens/s; through float16, the default<br>**outside limits** (RTX 4090); 0.0544 / 0.272 / 0.837, 62 changed; 25,285 tokens/s; option fp8=native: 3 of 148 products over tolerance | native; ours goes to native FP8, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | runs, accuracy not judged (RK3588S board, NPU and 4 A76 threads); 415 tokens/s (139 tokens, over HTTP) |
+| **nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only)** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0244 / 0.101 / 0.139, 23 changed | **outside limits** (Arc Pro B70); 0.0239 / 0.100 / 0.157, 24 changed | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **nvfp4 in every feed-forward matrix, attention fp8** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0499 / 0.273 / 0.349, 58 changed | **outside limits** (Arc Pro B70); 0.0508 / 0.252 / 0.771, 54 changed | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **nvfp4-all, weights and activations (native on NVIDIA Blackwell only)** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0655 / 0.301 / 0.468, 74 changed; 95 tokens/s | **outside limits** (Arc Pro B70); 0.0601 / 0.286 / 0.397, 69 changed | **outside limits** (Radeon AI PRO R9700); 0.0679 / 0.294 / 0.423, 71 changed; 33,330 tokens/s | **outside limits** (RTX 4090); 0.0616 / 0.258 / 0.506, 76 changed; 20,182 tokens/s | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+<!-- /builds:laya -->

@@ -60,6 +60,10 @@ Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `pci=<text>`, `w4a4=0
 4 x 4 pair), `pool_mb=<n>` (idle request memory kept for reuse, default 4096), `profile=1`
 (per-stage times on stderr, one line per request; every stage then waits for the device).
 
+**`TMPDIR` must be writable.** With one that is not, the runtime fails the first copy with
+"tensor_upload: copy to device: invalid argument", which points nowhere near the cause (2026-12-27: the
+same file loads and passes the golden check with `TMPDIR=/tmp` and fails with a read-only folder).
+
 ## Measured on a Radeon AI PRO R9700 (210 W cap, card otherwise idle), 2026-12-25
 
 Product rate, 7,680 outputs x K 2,048, x10^12 multiply-accumulates per second, fp16 store included.
@@ -81,7 +85,7 @@ kernel; the 8-bit integer product is 1.6 to 4x rocBLAS fp16.
 
 Whole requests, d1-2B w8a8, `gds serve`, client wall time, minimum of 3 rounds, the same eight
 evaluation requests sent alternately to this backend and to the live Glint SYCL server on an Arc Pro
-B50 (which was serving production traffic); llama.cpp Q8_0 on the B50 from `../sycl/README.md`:
+B50 (a shared card); llama.cpp Q8_0 on the B50 from `../sycl/README.md`:
 
 | input tokens | Glint HIP, R9700 | Glint SYCL, B50 | llama.cpp Q8_0, B50 |
 |---|---|---|---|
@@ -157,11 +161,12 @@ the stage and block levels:
   figures). Load 9 s.
 - `gds check --requests`, 204 real requests (178,326 tokens, 853 answers) against the float32 CPU
   backend's own answers: mean 0.0256, 99th percentile 0.112, largest 0.167, 27 decisions changed
-  (3.2%). No holds are set for this model yet; d1's (0.012 / 0.07 / 0.2 / 2%) would not pass.
+  (3.2%). Over d1's holds (0.012 / 0.07 / 0.2 / 2%), inside the
+  family's own (0.045 / 0.18 / 0.30 / 7%), set since.
   25.5 s of device time.
 - `gds serve` at the block level answered noul, choice and score questions. Made-up states with
   three questions, client wall time, minimum of 3 rounds (Glint SYCL on an Arc Pro B50 from
-  `../sycl/README.md`, measured there with production traffic on that card):
+  `../sycl/README.md`, measured there on a shared card):
 
   | input tokens | Glint HIP, R9700 | Glint SYCL, B50 |
   |---|---|---|
@@ -209,9 +214,12 @@ the stage and block levels. The 106 held-out requests (399 answers, 219,395 toke
 against the release's float32 model the answers are at mean 0.0105, 99th percentile 0.071, largest 0.092, 10 decisions changed. The whole-forward level is not implemented on this backend. `docs/sensenova.md` has every backend's row and why two correct runs differ by as much.
 d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
 
+## The shared Qwen3.5 trunk
+
 On a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 17 of 17 and `qwen35_graph` 6 of 6, at stages and blocks. This backend
 has no whole forward, so it lists neither `GLINT_FEATURE_GRAPH_POINTER_LAYERNORM` nor `GLINT_FEATURE_GRAPH_TAPS`; `strands` and `h2o`
 run at the block level.
+
 ## Attention without Q/K norms (op bit 15, block kind 7)
 
 `glint_attention_prepare_table` and `GLINT_BLOCK_PLAIN_ATTENTION`, for the `nemotron` family
@@ -221,6 +229,32 @@ every family here.
 Run on a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 21 of 21, `plain_attention` 3 of 3,
 `nemotron_graph` at stages and blocks, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
+
+## 4-bit weights under 8-bit activations
+
+RDNA4 has no s4 x s8 instruction. The weight stays packed (`relay_kernel` re-pairs its nibbles once, in place), a mask or a shift in
+the kernel moves the codes to the upper halves of bytes, the iu8 instruction sums 16 times the value and the end divides by 16.
+`w4a8=wide` widens at upload instead. R9700 at 210 W, 7,680 x 2,048, x10^12 multiply-accumulates a second, 2026-12-27:
+
+| Tokens | w8a8 | w4a8 packed | w4a8 wide | w4a4 | fp8 | mxfp4 |
+|---|---|---|---|---|---|---|
+| 128 | 65.7 | 53.9 | 63.9 | 93.9 | 65.5 | 64.2 |
+| 1,024 | 81.5 | 87.9 | 81.7 | 139.3 | 79.7 | 83.3 |
+| 4,096 | 83.8 | 89.8 | 84.4 | 147.4 | 81.5 | 85.5 |
+
+Packed is the default: half the memory, and faster except on short inputs.
+
+## Float codes (fp8, mxfp8, mxfp4, nvfp4)
+
+`GLINT_FEATURE_FLOAT_CODES`. E4M3 bytes on both sides through `v_wmma_f32_16x16x16_fp8_fp8`, float32 accumulators, in the int8
+kernel's tiling (`Op::e4m3`, `ghk_gemm.h`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly (`../glint_float8.h`);
+gfx1201 has no 4-bit float instruction and no block-scale one (the assembler refuses both). mxfp8 does too where a row's
+blocks fit E4M3 together; otherwise the kernel applies a power of two for every 32 inputs in registers (`Op::e4m3b`; compiled, not yet run
+on a card). An E2M1 value times an E4M3 scale has more digits than an E4M3 code, so nvfp4, weights and activations,
+is held as float16 and multiplied with `v_wmma_f32_16x16x16_f16` (`Op::f16`). The
+vLLM plugin for this card (vllm_r9700_mod, Apache-2.0) was read for the approach; no code was copied.
+Run on an R9700, 2026-12-27: every format's products agree with an exact sum, to float32's precision (`backend_conformance`), and
+laya's fp8, mxfp4 and nvfp4 builds agree with the CPU reference in all 148 products (`docs/results/laya.json`).
 
 ## Pictures and video (ABI feature level 3)
 
@@ -246,7 +280,7 @@ On the R9700, d1-2b w8a8, 44 requests with media (14,587 feature rows, 27,433 to
 Text is where it was: the golden check is bit-exact on 142 of 142 products with the vision weights
 loaded.
 
-Not yet: the whole forward (with or without features); the scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
+Not written: the whole forward, with or without features. The scaled fp16 store differs from `fp16(float(sum) * (scale * step))` by one
 fp16 step on 0.006% of values (never more).
 
 ## Audio encoder (operation bits 19 and 20, flag bit 10)
@@ -256,8 +290,13 @@ What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`), in `../glint_vision_g
 buffers. One thread a value, or a head vector; the attention streams its softmax over the window's keys in registers (heads of at
 most 256 values), which is meant for a window of 32 and not for a long one.
 
-**Not run on a card**: compiled only. The kernels' arithmetic was run as plain C++ on the host against double precision (within 2e-6);
-their dispatch was not.
+Run on an R9700 with the real encoder: `docs/d1-omni.md`.
+
+## Towers of the other families (operation bits 21 and 22)
+
+`glint_gelu_tanh` and `glint_attention_prepare_axes` (`../glint_vision_gpu.h`), for the vision towers and picture positions of the
+Qwen3.5, Qwen3-VL and SigLIP2 models. Run on an R9700, 2026-12-27: `backend_conformance` 29 of 29, eight families' towers within 2e-4 of the
+float model, and the picture answers in `docs/multimodal.md`.
 
 ## Encoder section (feature level 4)
 

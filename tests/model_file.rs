@@ -6,6 +6,8 @@
 //!
 //! The same checks as `gds check --golden`, at every level the backend offers.
 
+mod common;
+
 use glint::backend::{Device, CAP_BLOCKS, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::engine::{Engine, Options};
 use glint::model::Level;
@@ -20,7 +22,7 @@ fn env(name: &str) -> PathBuf {
 fn golden_file_passes_at_every_level() {
     let lib = std::env::var_os("GLINT_TEST_BACKEND")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/backends/libglint_cpu.so"));
+        .unwrap_or_else(|| common::root().join(format!("target/backends/libglint_cpu{}", std::env::consts::DLL_SUFFIX)));
     let dev = Device::open(&lib, &std::env::var("GLINT_TEST_BACKEND_OPT").unwrap_or_default()).unwrap();
     let caps = dev.caps().unwrap();
     let mut answers = Vec::new();

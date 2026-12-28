@@ -1,0 +1,46 @@
+{
+ "model": "Intern-Decision-4B",
+ "family": "intern",
+ "releases": [
+  {
+   "name": "Intern-Decision-4B",
+   "repo": "internlm/Intern-Decision-4B",
+   "parameters": 4539265536
+  },
+  {
+   "name": "Intern-Decision-2B",
+   "repo": "internlm/Intern-Decision-2B",
+   "parameters": 2213241664
+  },
+  {
+   "name": "Intern-Decision-0.8B",
+   "repo": "internlm/Intern-Decision-0.8B",
+   "parameters": 852985920
+  }
+ ],
+ "doc": "docs/intern.md",
+ "builds": {
+  "w8a8": {
+   "label": "first calibrated file",
+   "fails": true,
+   "source": "docs/intern.md"
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0143,
+   "p99": 0.061,
+   "max": 0.085,
+   "changed": 8,
+   "note": "3.0% of decisions changed, all 8 near ties; judged by d1's limits (0.01, 1.5%), its own are not set; 23 requests with pictures: 0.0088 / 0.035 / 0.077, 3 of 117 changed",
+   "source": "docs/intern.md"
+  }
+ ],
+ "evaluation": "87 held-out real requests, 264 answers",
+ "reference": "the release in float32"
+}

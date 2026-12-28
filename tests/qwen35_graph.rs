@@ -6,15 +6,19 @@
 //!   bit on the CPU reference backend);
 //! - where the family branches, one branched pass gives what one causal row
 //!   per branch gives;
+//! - the same with a picture's rows in the state, whose tokens have a row and a
+//!   column of their own;
 //! - a backend that lists no branches runs it all the same, and one that
 //!   lists nothing beyond feature level 1 is refused, by name.
 //!
 //! By default the CPU reference backend is built and used. For another:
 //!   GLINT_TEST_BACKEND=/path/to/libglint_x.so [GLINT_TEST_BACKEND_OPT="k=v"] cargo test --release --test qwen35_graph
 
+mod common;
+
 use glint::backend::{Caps, Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
-use glint::family::qwen35::graph::{Ask, LayerKind, Model, ReadOut, Spec, Use};
+use glint::family::qwen35::graph::{Ask, LayerKind, Model, Placed, ReadOut, Run, Spec, Use};
 use glint::family::{d3, decider, decider4b, h2o, intern, pplx, sensenova, strands, Sequence};
 use glint::model::Level;
 use serde_json::{json, Map, Value};
@@ -35,11 +39,11 @@ fn library() -> PathBuf {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
     BUILT
         .get_or_init(|| {
-            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            let root = common::root();
             let out = root.join("target/backends-test-qwen35");
             let status = std::process::Command::new("make").arg("-C").arg(root.join("kernels/cpu")).arg(format!("OUT={}", out.display())).status().expect("running make");
             assert!(status.success(), "building the CPU backend failed");
-            out.join("libglint_cpu.so")
+            out.join(format!("libglint_cpu{}", std::env::consts::DLL_SUFFIX))
         })
         .clone()
 }
@@ -147,11 +151,15 @@ fn write_model(name: &str, arch: &Value, read: ReadOut) -> SafeTensors {
     let mut out = (header.len() as u64).to_le_bytes().to_vec();
     out.extend(header);
     out.extend(c.data);
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("tiny-{name}.d1q.safetensors"));
+    let path = model_path(name);
     std::fs::write(&path, out).unwrap();
     SafeTensors::open(&path).unwrap()
+}
+
+fn model_path(name: &str) -> PathBuf {
+    let dir = common::root().join("target/test-models");
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.join(format!("tiny-{name}.d1q.safetensors"))
 }
 
 /// The trunks of the releases, in miniature.
@@ -205,9 +213,16 @@ fn same(caps: &Caps, got: &[f32], want: &[f32], what: &str) {
 /// `run` on the model at every level of the backend, each against the first; then on a backend without branches, and the
 /// refusal of a backend of feature level 1, which has to say every one of `missing` for the level.
 fn every_level(name: &str, shape: Shape, uses: Use, missing: [&str; 3], run: &dyn Fn(&Model, &Caps) -> Vec<f32>) {
+    let file = format!("{name}-{shape:?}");
+    write_model(&file, &arch(shape), uses.read);
+    for (build, st) in common::builds(&device(""), &model_path(&file)) {
+        every_level_of(&format!("{name} ({build})"), &st, shape, uses.clone(), missing, run);
+    }
+}
+
+fn every_level_of(name: &str, st: &SafeTensors, shape: Shape, uses: Use, missing: [&str; 3], run: &dyn Fn(&Model, &Caps) -> Vec<f32>) {
     let arch = arch(shape);
-    let st = write_model(&format!("{name}-{shape:?}"), &arch, uses.read);
-    let load = |dev: &Device, level: Option<Level>| Model::load(dev, &st, Spec::from_config(&arch).unwrap(), level, uses.clone());
+    let load = |dev: &Device, level: Option<Level>| Model::load(dev, st, Spec::from_config(&arch).unwrap(), level, uses.clone());
     let dev = device("");
     let caps = dev.caps().unwrap();
     let mut first: Option<Vec<f32>> = None;
@@ -257,8 +272,12 @@ fn branched() -> Sequence {
 
 /// The request as the model is loaded to run it, and on a branching model also one chain a branch.
 fn both_ways(m: &Model, caps: &Caps, read: &[Vec<usize>], head: Option<&[i32]>) -> Vec<f32> {
+    both_ways_with(m, caps, read, head, None)
+}
+
+fn both_ways_with(m: &Model, caps: &Caps, read: &[Vec<usize>], head: Option<&[i32]>, media: Option<&Placed>) -> Vec<f32> {
     let seq = branched();
-    let got = m.branches(&seq, read, head, None, None).unwrap().concat();
+    let got = m.branches(&seq, read, head, media, None, None).unwrap().concat();
     if m.branched {
         let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
         let mut from = seq.state_len;
@@ -266,7 +285,7 @@ fn both_ways(m: &Model, caps: &Caps, read: &[Vec<usize>], head: Option<&[i32]>) 
         for (b, end) in read.iter().zip(&seq.ends) {
             let row: Vec<i32> = ids[..seq.state_len].iter().chain(&ids[from..=*end]).copied().collect();
             let local: Vec<i32> = b.iter().map(|r| (r - from + seq.state_len) as i32).collect();
-            rows.extend(m.forward(&row, None, &local, head.map_or(Ask::Options(&[b.len() as u32]), Ask::Head), None, None).unwrap());
+            rows.extend(m.forward_with(&row, &local, head.map_or(Ask::Options(&[b.len() as u32]), Ask::Head), media, None, None).unwrap());
             from = end + 1;
         }
         // the same model either way
@@ -404,10 +423,10 @@ fn h2o_full_attention_with_the_hidden_state_between_layers() {
     // the logits and the hidden states, each on a scale of its own
     for part in [0, 1] {
         every_level("h2o", Shape::Four, h2o::uses(vec![1, 3, 4]), missing, &|m, _| {
-            let (logits, hidden) = m.forward_tapped(&ids, &[5, 9, 2], None, None).unwrap();
+            let (logits, hidden) = m.forward_tapped(&ids, &[5, 9, 2], None, None, None).unwrap();
             assert_eq!((logits.len(), hidden.len()), (3, 3 * 256));
             assert_eq!(logits, m.forward(&ids, None, &[93], Ask::Head(&[5, 9, 2]), None, None).unwrap(), "the same pass without the hidden states");
-            assert!(m.forward_tapped(&[], &[5], None, None).is_err(), "no row to read");
+            assert!(m.forward_tapped(&[], &[5], None, None, None).is_err(), "no row to read");
             if part == 0 { logits } else { hidden }
         });
     }
@@ -421,4 +440,38 @@ fn h2o_full_attention_with_the_hidden_state_between_layers() {
         let why = format!("{:#}", load(&device("report=level2"), Some(Level::Graph), &[1]).err().expect("no such graph"));
         assert!(why.contains("GLINT_FEATURE_GRAPH_TAPS"), "{why}");
     }
+}
+
+/// Two pictures in the state, of 2 x 15 and 3 x 1 tokens. `run` answers with what it is given placed.
+fn pictures_are_read(m: &Model, run: &dyn Fn(Option<&Placed>) -> Vec<f32>) -> Vec<f32> {
+    let features = |shift: usize| {
+        let b = m.dev.buffer(33, m.spec.hidden).unwrap();
+        b.write(&(0..33 * m.spec.hidden).map(|i| (((i + shift) * 37 % 101) as f32 - 50.0) / 60.0).collect::<Vec<_>>()).unwrap();
+        b
+    };
+    let (one, other) = (features(0), features(5));
+    let at = |height, width| vec![Run { at: 4, height, width }, Run { at: 40, height: 3, width: 1 }];
+    let got = run(Some(&Placed { features: &one, runs: at(2, 15) }));
+    let moved = |v: Vec<f32>, what: &str| assert!(v.iter().zip(&got).any(|(a, b)| (a - b).abs() > 1e-3), "{what}");
+    moved(run(None), "a picture is read");
+    moved(run(Some(&Placed { features: &other, runs: at(2, 15) })), "another picture reads otherwise");
+    moved(run(Some(&Placed { features: &one, runs: at(15, 2) })), "a token's row and column are read");
+    got
+}
+
+#[test]
+fn pictures_in_the_state_at_every_level() {
+    let read = [vec![81, 75, 79], vec![84, 83], vec![93, 87, 89, 91]];
+    let missing = ["glint_add", "GLINT_BLOCK_GDN", "GLINT_BLOCK_GDN"];
+    every_level("strands-pictures", Shape::Two, strands::uses(true), ["glint_layernorm", "glint_layernorm", "GLINT_BLOCK_GDN"], &|m, caps| pictures_are_read(m, &|p| both_ways_with(m, caps, &read, None, p)));
+    let last = [vec![81], vec![84], vec![93]];
+    every_level("decider-pictures", Shape::Two, decider::uses(true), missing, &|m, caps| pictures_are_read(m, &|p| both_ways_with(m, caps, &last, Some(&[1, 5, 9, 63]), p)));
+    let one = |m: &Model, p: Option<&Placed>| m.forward_with(&chain(94), &[93], Ask::Head(&[0, 1, 2, 15]), p, None, None).unwrap();
+    every_level("intern-pictures", Shape::Four, intern::uses(), missing, &|m, _| pictures_are_read(m, &|p| one(m, p)));
+    every_level("d3-pictures", Shape::Four, d3::uses(true), missing, &|m, _| {
+        let few = m.dev.buffer(5, m.spec.hidden).unwrap();
+        let short = Placed { features: &few, runs: vec![Run { at: 4, height: 2, width: 3 }] };
+        assert!(m.forward_with(&chain(94), &[93], Ask::Head(&[0]), Some(&short), None, None).is_err(), "fewer features than tokens");
+        pictures_are_read(m, &|p| one(m, p))
+    });
 }

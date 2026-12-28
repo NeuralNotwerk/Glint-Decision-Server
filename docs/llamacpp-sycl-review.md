@@ -2,9 +2,9 @@
 
 Read-only review. Nothing was started, stopped or loaded. Sources:
 
-- Checkout: `/tmp/claude-1000/s/768659983884/scratchpad/sycl-review/llama.cpp` at the exact commit `6a72ead8115d` (tag `b13559`). All `file:line` below are in this checkout unless a container path is given.
-- Running container `b50-d1-2b`: `--version`, `--list-devices`, `strings` on `/app/libggml-sycl.so`, `ldd`, `dpkg -l`, oneAPI headers, `docker logs` (1.0M lines since the last start, copied to `sycl-review/d1.log`), one `GET /slots`.
-- GGUF metadata read with the checkout's `gguf-py` (`sycl-review/ggufdump.py`).
+- Checkout: llama.cpp at the exact commit `6a72ead8115d` (tag `b13559`). All `file:line` below are in this checkout unless a container path is given.
+- A running container of the stock image: `--version`, `--list-devices`, `strings` on `/app/libggml-sycl.so`, `ldd`, `dpkg -l`, oneAPI headers, its log, one `GET /slots`.
+- GGUF metadata read with the checkout's `gguf-py`.
 
 Anything marked **UNVERIFIED** is inference, not something read or measured.
 
@@ -13,7 +13,7 @@ Anything marked **UNVERIFIED** is inference, not something read or measured.
 ## 0. The five things that change what to try
 
 1. **A d1 request cannot be chunked, cached, or batched with another request.** The model runs a non-causal graph with no memory object. `-b/-ub` smaller than a prompt is an error, not a chunking knob; there is no setting that lets a short request interleave inside a long one.
-2. **The server serves the lowest-numbered busy slot first, always.** With 8 slots and sustained load, slots 0-1 get everything and slots 2-7 starve: measured from the live log, median launch-to-release is ~100 ms on slots 0/1 and **3.9-4.8 s on slots 2-7** (max 122 s). This is why "only slots 0 and 1 show up". `-np 1` turns this into FIFO.
+2. **The server serves the lowest-numbered busy slot first, always.** With 8 slots and sustained load, slots 0-1 get everything and slots 2-7 starve: measured from the server log, median launch-to-release is ~100 ms on slots 0/1 and **3.9-4.8 s on slots 2-7** (max 122 s). This is why "only slots 0 and 1 show up". `-np 1` turns this into FIFO.
 3. **For any prompt over 80 tokens, every Q8_0 weight matrix is dequantized to F16 on every request and multiplied with a float (F16) oneDNN GEMM.** No integer matmul. An int8 DPAS kernel exists in this build but is gated to 2..80 columns by an env var (`GGML_SYCL_XMX_MAX_COLS`, default 80) that can be raised without a rebuild.
 4. **About 22 ms of every request is fixed cost** (log fit: 350 tok 74 ms, 500 tok 98 ms, 660 tok 120 ms, 1000 tok 162 ms → ~0.148 ms/token + ~22 ms; a 50-token health check takes 27 ms). The R9700 figure (52 req/s = 19 ms/request) is below this fixed cost alone, so GEMM speed is not the whole gap.
 5. **4-bit weights do not make the matrix engine faster unless activations are also 4-bit.** DPAS packs operands by the wider of the two operand widths (oneAPI header, see §6). W4A8 runs at the int8 rate.
@@ -22,7 +22,7 @@ Anything marked **UNVERIFIED** is inference, not something read or measured.
 
 ## 1. Model (GGUF metadata, `d1-2B-Q8_0.gguf`)
 
-File: `/storage/hf_cache/hub/models--LiquidAI--d1-2B-GGUF/snapshots/929bede74eacc1f46df9785207e979717818c639/d1-2B-Q8_0.gguf` (also present there: `d1-2B-Q4_0.gguf`, `d1-2B-Q4_K_M.gguf`, `mmproj-d1-2B-Q8_0.gguf`; no F16/BF16 file locally).
+File: `d1-2B-Q8_0.gguf` from LiquidAI/d1-2B-GGUF, revision `929bede7`.
 
 | Key | Value |
 |---|---|
@@ -133,7 +133,7 @@ Three hard properties:
 
 Why 8 concurrent gives 13.0 vs 10.3 req/s: not batching — just that the server always has the next request ready (no client round-trip gap).
 
-**Why only slots 0 and 1 appear / fairness.** Each loop iteration walks the slots in index order (`iterate`, 3704-3720) and the first busy slot claims the batch (4298-4310, 4923-4925); all others are skipped. A freed slot 0 is refilled by the next incoming request and wins again. From the live log (last 400k lines):
+**Why only slots 0 and 1 appear / fairness.** Each loop iteration walks the slots in index order (`iterate`, 3704-3720) and the first busy slot claims the batch (4298-4310, 4923-4925); all others are skipped. A freed slot 0 is refilled by the next incoming request and wins again. From the server log:
 
 | slot | requests | median launch→release | p90 | max |
 |---|---|---|---|---|
@@ -206,7 +206,7 @@ Effect columns: (a) short-request latency, (b) long-request time, (c) short-behi
 - This is the direct test of "use the int8 engine instead of unpacking".
 
 **3. Raise `-b`/`-ub` to cover real prompt sizes, or cap them in the client.**
-- Change: e.g. `-b 32768 -ub 32768` (I did not check for an upper limit on `n_ubatch` — confirm the server starts), or have nkb truncate/split.
+- Change: e.g. `-b 32768 -ub 32768` (I did not check for an upper limit on `n_ubatch` — confirm the server starts), or have the client truncate or split.
 - Mechanism: prompts above `n_ubatch` are rejected (`server-context.cpp:4396-4406`); 15 rejections in the current log (19.9k-27.1k tokens).
 - (a) none. (b) those requests succeed instead of erroring (each would take several seconds). (c) worse while they run. VRAM grows with `-ub`; only 3.8 GiB is free now, so this may need `--no-mmproj` or may not fit — measure.
 
@@ -223,7 +223,7 @@ Effect columns: (a) short-request latency, (b) long-request time, (c) short-behi
 
 **6. Send all questions about one state in one request.**
 - Mechanism: up to 16 questions share one forward pass (`server-decision.cpp:2111-2157`).
-- (a) K questions cost one state pass plus K short question tails instead of K full passes. The live log alternates ~350- and ~660-token tasks with only 10-20 % common prefix, so nkb may already be doing one question per state — check the client. (b)/(c) none.
+- (a) K questions cost one state pass plus K short question tails instead of K full passes. The log alternates ~350- and ~660-token tasks with only 10-20 % common prefix, so the client may already be sending one question per state. (b)/(c) none.
 
 **7. Two server instances on the card: one for short prompts (small `-ub`), one for long.**
 - Mechanism: one process cannot preempt a decode; two processes are time-sliced by the GPU driver.
@@ -234,7 +234,7 @@ Effect columns: (a) short-request latency, (b) long-request time, (c) short-behi
 ### Different model file
 
 **9. BF16 (or F16) GGUF instead of Q8_0.**
-- Change: convert `/storage/hf_cache/hub/models--LiquidAI--d1-2B` with the checkout's `convert_hf_to_gguf.py --outtype bf16` (check the HF repo for an official F16/BF16 file first — none is in the local snapshot).
+- Change: convert LiquidAI/d1-2B with the checkout's `convert_hf_to_gguf.py --outtype bf16` (check the HF repo for an official F16/BF16 file first).
 - Mechanism: BF16 weights go straight into a oneDNN bf16 GEMM (`ggml-sycl.cpp:3408-3431`); F16 weights are used in place (3450, 3476-3478). No per-request dequantize of 1.49e9 weights, no 3 GB of F16 scratch writes.
 - (a) removes whatever share of the ~22 ms fixed cost is the dequantize pass (**UNVERIFIED**, upper bound ~20 ms of a 74 ms request). (b) small relative gain. (c) none.
 - Weights are unrounded, so answers move toward the reference, not away. ~3.5 GB of weights; fits.

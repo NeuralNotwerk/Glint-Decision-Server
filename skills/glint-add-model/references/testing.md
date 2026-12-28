@@ -64,6 +64,10 @@ Passing means every integer sum of the golden request is bit for bit the simulat
 quantizer's codes differ only at ties (a fraction of a percent, by one step). Anything else is a
 bug; there is no tolerance to adjust. Run it at each level the backend has.
 
+**Float products** (`fp8`, `mxfp4`, ...) have no integer sum. Their golden file holds the exact output (summed in float64), and a
+backend is held to 1e-5 of each output's size where it writes float32 and 2e-3 where it writes float16. The CPU reference
+measures under 3e-7. The quantizer's codes are held as the integer ones are: at most 2% differ, by one neighbouring value.
+
 The integer sums are the gate. The check also compares each GEMM input's codes between the run
 and the golden file; in a deep model that comparison is only meaningful for the first few layers,
 because float differences between two correct runs decorrelate the codes after that. Do not read
@@ -104,6 +108,8 @@ simulation against itself with a relative disturbance of 1e-7 (about one float32
 output of the embedding, and again on the output of every norm. That is the distance two correct
 float32 implementations may show on this file.
 
+- `GLINT_NOISE=1e-7 evalq.py ...` disturbs every GEMM input by that relative amount, for integer and float builds alike. Use it
+  where the disturbance need not be at the norms.
 - Run it for **each width separately**: 8-bit passing says nothing about 4-bit. Print the same
   figures as `gds check` (mean, 99th percentile, largest, decisions changed) on the same requests.
 - `gds` at the control's distance: the fixture cannot judge the answers; say so and rely on the
@@ -116,6 +122,8 @@ float32 implementations may show on this file.
 - **A half-precision backend (SYCL, HIP, CUDA) has a floor of its own.** Disturb by 3e-4 (fp16
   rounding) at every norm and compare the card with that. Seen on SYCL, mean of card / control:
   lfm2 w8a8 0.0154 / 0.0159, w4a4 0.209 / 0.264, laya w8a8 0.0038 / 0.0037, w4a4 0.035 / 0.039.
+- Float builds have the same floor: laya's fixture in `mxfp4`, 565 answers, `gds` against the simulation mean 0.0055, 7.3% of decisions
+  changed; the simulation against itself with `GLINT_NOISE=1e-7` 0.0051 and 6.7%, with 1e-6 0.0077 and 8.5%. The products were within 1e-7.
 - A calibrated model has margins a random one lacks. The control explains a fixture; it never
   excuses a real build that misses its holds.
 
@@ -173,7 +181,8 @@ half precision, limits and speed are proven there only.
 
 ## The matrix to fill in
 
-Per build that passed on CPU, per backend, per card:
+Per build whose products are right on the CPU, per backend, per card. A build outside the accuracy limits is run on
+every backend like any other (`SKILL.md`, "Acceptance"):
 
 | | golden | answers vs simulation | answers vs float32 | timing |
 |---|---|---|---|---|
@@ -182,8 +191,19 @@ Per build that passed on CPU, per backend, per card:
 | HIP, each AMD card | | | | |
 | CUDA, each NVIDIA card | | | | |
 | Vulkan, one card of each vendor | | | | |
+| Metal | | | | |
 
 A cell is either a result or a stated reason it is empty.
+
+## When a set misses its hold by one or two answers
+
+A small set (under 200 answers) cannot tell 1.5% changed from 3%. List the changed decisions of every
+run with the float model's distance from its boundary (0.5 of a yes/no, 0.5 of the cumulative
+probability of a score, the lead of a choice). The same few near ties on every backend is the model's
+own indecision: report it as that, with the number over the hold, and leave the hold alone. A clear
+float answer that changes is a fault to find. `calib/wide_requests.py` and `calib/score_requests.py`
+make questions of 11 or more options and scores for traffic that has none; write a choice's options as
+`{name: null}`, since some releases refuse a list.
 
 ## Working on cards that serve production
 
@@ -208,7 +228,9 @@ A cell is either a result or a stated reason it is empty.
 | Golden passes, answers drift evenly | float precision; try the backend's float32 option where it has one |
 | Golden passes, a few answers far out | long inputs or many options: an overflow, a buffer limit, a branch restart |
 | Everything passes on CPU and fails on every device the same way | the build or the expected answers, not the kernels |
-| A build fails accuracy on every backend including CPU | the build. Record it as failed |
+| A build is outside the limits on every backend including CPU | the build. Record its figures; it is published with them |
+| HIP: `tensor_upload: copy to device: invalid argument` on the first tensor | `TMPDIR` is not writable in the container |
+| "no device visible" in a container that has the card | an empty `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES` from a sourced environment file |
 
 ## Edge cases the token and graph checks must include
 

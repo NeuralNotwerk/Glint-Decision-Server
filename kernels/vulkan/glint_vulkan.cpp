@@ -21,10 +21,12 @@
 //   float=16|32                   storage of float buffers
 //   gemm=auto|coop|dot|plain      integer product route
 //   attention=auto|coop|plain
+//   w4a8=packed|wide              4-bit weights: kept packed and widened in the kernel (default), or widened to
+//                                 bytes at upload (twice the memory)
 //   split=N                       outputs per product launch (default 7680)
 //   tiles=auto|4x4|4x2            cooperative-matrix tiles per work group
 //   subgroup=N                    subgroup size for the cooperative-matrix kernels (default: the smallest)
-//   fp8=auto|plain                the 8-bit float weight product: cooperative matrix where there is one, or scalar
+//   fp8=auto|native|half|plain    the product of float codes: 8-bit float tiles, float16 tiles, or scalar
 //   residual=32                   whole-forward level, float16 buffers: keep the residual stream in float32
 //   branch=0                      report single chains only (no branched sequences)
 //   gdn_rows=N                    rows per launch of the gated-delta-net recurrence (default 256)
@@ -37,6 +39,7 @@
 
 #include "gvk.hpp"
 #include "half.hpp"
+#include "../glint_float8.h"
 
 #include <algorithm>
 #include <cmath>
@@ -77,7 +80,7 @@ struct glint_tensor {
 struct glint_weight {
     uint64_t rows = 0, cols = 0, rows_p = 0, kw = 0; // kw: 32-bit words per padded row
     uint32_t bits = 8;
-    bool e4m3 = false; // the bytes are 8-bit floats (glint_x_weight_upload_e4m3), not integer codes
+    bool widened = false; // E4M3-kind codes held as float16 on a device that holds E4M3 as bytes
     gvk::Buf codes, scale;
 };
 struct glint_quant {
@@ -94,7 +97,7 @@ struct glint_buffer {
 struct glint_codes {
     uint64_t rows = 0, cols = 0, rows_p = 0, kw = 0;
     uint32_t bits = 8;
-    gvk::Buf codes, step;
+    gvk::Buf codes, step, scales; // scales: NVFP4 block scale bytes [rows_p][scale_bytes(cols)]
 };
 
 struct glint_device {
@@ -116,11 +119,13 @@ struct glint_device {
     double prof[ST_COUNT] = {0};
     double prof_t0 = 0;
 
-    gvk::Pipe p_rows, p_rmsnorm, p_rowstep, p_quant, p_gemm, p_gemm_i32, p_linear, p_head, p_swiglu, p_conv, p_conv_branch, p_headnorm, p_rope, p_qk, p_pv, p_qk_cm,
-        p_pv_cm, p_softmax, p_vt, p_gemm_f8, p_gemm_f8_cm, p_ew, p_linear_bias, p_rope2, p_rope3, p_gdn_conv, p_gdn_step, p_gdn_norm, p_rows_ow, p_rows_ww, p_rmsnorm_xw, p_rmsnorm_ow, p_ew_aw, p_round16;
+    gvk::Pipe p_rows, p_rmsnorm, p_rowstep, p_quant, p_gemm, p_gemm_i32, p_gemm_w4, p_gemm_w4_i32, p_linear, p_head, p_swiglu, p_conv, p_conv_branch, p_headnorm, p_rope, p_qk, p_pv, p_qk_cm,
+        p_pv_cm, p_softmax, p_vt, p_gemm_flt, p_gemm_half, p_rowmax, p_quant_flt, p_quant_nv, p_e4m3_half, p_ew, p_linear_bias, p_rope2, p_rope3, p_gdn_conv, p_gdn_step, p_gdn_norm, p_rows_ow, p_rows_ww, p_rmsnorm_xw, p_rmsnorm_ow, p_ew_aw, p_round16;
     // feature level 3: the six vision stages (the _w forms on float32 buffers of a float16 device), and the float stages a tower runs in such buffers
     gvk::Pipe p_scatter, p_scatter_w, p_scatter_sw, p_layernorm, p_layernorm_w, p_gelu, p_gelu_w, p_activate, p_conv2d, p_conv2d_w, p_axial, p_axial_w, p_rmsnorm_ww, p_ew_w, p_swiglu_w,
-        p_gemm32_w, p_gemm32_f, p_softmax32, p_dw, p_dw_w, p_silu, p_silu_w, p_conv_w, p_axial_row, p_window32;
+        p_gemm32_w, p_gemm32_f, p_softmax32, p_dw, p_dw_w, p_silu, p_silu_w, p_gelu_tanh, p_gelu_tanh_w, p_conv_w, p_axial_row, p_window32;
+    bool w4_wide = false;
+    uint32_t w4_span() const { return gemm == G_COOP ? cm_k : 4; } // codes between the two nibbles of a packed weight byte
     bool wide_residual = false;
     uint32_t round16 = 0; // diagnostic: 1 residual stream, 2 block-input norm, 4 integer products, 8 everything else a block makes
     void round(const glint_buffer* b, uint32_t bit) {
@@ -128,7 +133,12 @@ struct glint_device {
         const uint32_t n = static_cast<uint32_t>(b->rows * b->cols);
         run(p_round16, {gvk::Bind{b->b.buf, 0, VK_WHOLE_SIZE}}, &n, sizeof(n), (std::min<uint32_t>(n, 65536u * 64u) + 63) / 64, (n + 65536u * 64u - 1) / (65536u * 64u));
     }
-    bool f8_coop = false;
+    // How float codes are held and multiplied: E4M3 bytes on 8-bit float tiles, or float16 (tiles or scalar).
+    enum Flt { F_NATIVE, F_HALF, F_PLAIN } flt = F_PLAIN;
+    bool half_coop = false;                                         // the product of float16-held codes on float16 tiles (fm_*)
+    uint32_t gm_m = 16, gm_n = 16, gm_k = 16, gm_bm = 4, gm_bn = 2; // tiles of the float product
+    // Bytes a code, as held. NVFP4 is the float16 values of its codes everywhere: its block scales do not fit E4M3.
+    uint64_t unit(uint32_t bits) const { return bits == GLINT_CODES_NVFP4 || (bits == GLINT_CODES_E4M3 && flt != F_NATIVE) ? 2 : 1; }
     std::vector<gvk::Pipe*> pipes;
 
     std::multimap<VkDeviceSize, gvk::Buf> pool; // idle request buffers by size
@@ -300,18 +310,49 @@ void buffer_init(Dev* d, glint_buffer* b, uint64_t rows, uint64_t cols, bool zer
     if (to > from) d->vk.fill(b->b.buf, from, to - from);
 }
 
+uint64_t scale_bytes(uint64_t cols) { return round_up((cols + 15) / 16, 4); } // of a row of NVFP4 block scales
+
 void codes_init(Dev* d, glint_codes* c, uint64_t rows, uint64_t cols, uint32_t bits) {
     c->rows = rows;
     c->cols = cols;
     c->bits = bits;
     c->rows_p = round_up(std::max<uint64_t>(rows, 1), PAD);
-    c->kw = round_up(std::max<uint64_t>(cols, 1), PAD) / 4;
+    c->kw = round_up(std::max<uint64_t>(cols, 1), PAD) * d->unit(bits) / 4;
     c->codes = d->take(c->rows_p * c->kw * 4);
     c->step = d->take(c->rows_p * 4);
+    if (bits == GLINT_CODES_NVFP4) c->scales = d->take(c->rows_p * scale_bytes(cols));
     // padding rows multiply as zeros (padding columns exist only for widths the quantizer
     // never produces; glint_codes_write zeroes those itself)
     if (c->rows_p > rows) d->vk.fill(c->codes.buf, rows * c->kw * 4, (c->rows_p - rows) * c->kw * 4);
     d->vk.fill(c->step.buf, 0, c->rows_p * 4);
+}
+
+// A weight on the device: rows padded to whole tiles with zeros, repacked once, here. fill(row, r) writes row r's
+// codes as held (the staging row is zeroed before it).
+template <class Fill>
+void weight_init(Dev* d, uint32_t bits, uint64_t rows, uint64_t cols, const float* scale, glint_weight** out, Fill fill, bool widened = false) {
+    std::unique_ptr<glint_weight> w(new glint_weight());
+    w->rows = rows;
+    w->cols = cols;
+    w->bits = bits;
+    w->widened = widened;
+    w->rows_p = round_up(std::max<uint64_t>(rows, 1), PAD);
+    const uint64_t rb = bits == 4 ? round_up(std::max<uint64_t>(cols, 1), 2 * PAD) / 2 : round_up(std::max<uint64_t>(cols, 1), PAD) * (widened ? 2 : d->unit(bits));
+    w->kw = rb / 4;
+    w->codes = d->vk.make(w->rows_p * rb, false);
+    w->scale = d->vk.make(w->rows_p * 4, false);
+    d->upload(w->codes, 0, w->rows_p, rb, [&](void* dst, uint64_t at, uint64_t cnt) {
+#pragma omp parallel for if (cnt * rb > (1u << 20))
+        for (int64_t i = 0; i < static_cast<int64_t>(cnt); i++) {
+            uint8_t* row = static_cast<uint8_t*>(dst) + i * rb;
+            std::memset(row, 0, rb);
+            if (at + i < rows) fill(row, at + i);
+        }
+    });
+    d->upload(w->scale, 0, w->rows_p, 4, [&](void* dst, uint64_t at, uint64_t cnt) {
+        for (uint64_t i = 0; i < cnt; i++) static_cast<float*>(dst)[i] = at + i < rows ? scale[at + i] : 0.0f;
+    });
+    *out = w.release();
 }
 
 // ---- stage operations on device objects (shapes already checked by the callers)
@@ -348,6 +389,19 @@ void op_layernorm(Dev* d, const glint_buffer* x, const glint_tensor* w, const gl
 
 void op_quantize(Dev* d, const glint_buffer* x, const glint_quant* q, glint_codes* out) {
     if (!x->rows) return;
+    if (q->bits == GLINT_CODES_NVFP4) {
+        const uint32_t p1[4] = {static_cast<uint32_t>(x->cols), 0, 0, 0x45280000u /* 2688 */};
+        const uint32_t p2[3] = {static_cast<uint32_t>(x->cols), static_cast<uint32_t>(out->kw), static_cast<uint32_t>(scale_bytes(x->cols) / 4)};
+        d->run(d->p_rowmax, {whole(x->b), whole(out->step)}, p1, sizeof(p1), x->rows);
+        d->run(d->p_quant_nv, {whole(x->b), whole(out->step), whole(out->codes), whole(out->scales)}, p2, sizeof(p2), (x->cols / 64 + 63) / 64, x->rows);
+        return;
+    }
+    if (q->bits == GLINT_CODES_E4M3) {
+        const uint32_t p1[4] = {static_cast<uint32_t>(x->cols), 0, 0, 0x43e00000u /* 448 */}, p2[2] = {static_cast<uint32_t>(x->cols), static_cast<uint32_t>(out->kw)};
+        d->run(d->p_rowmax, {whole(x->b), whole(out->step)}, p1, sizeof(p1), x->rows);
+        d->run(d->p_quant_flt, {whole(x->b), whole(out->step), whole(out->codes)}, p2, sizeof(p2), (x->cols / 4 + 63) / 64, x->rows);
+        return;
+    }
     struct {
         uint32_t cols;
         float eps;
@@ -362,41 +416,45 @@ void op_quantize(Dev* d, const glint_buffer* x, const glint_quant* q, glint_code
     d->run(d->p_quant, {whole(x->b), whole(q->sbits), whole(out->step), whole(out->codes)}, &p2, sizeof(p2), (x->cols / 16 + 63) / 64, x->rows);
 }
 
+bool float_codes(uint32_t bits) { return bits == GLINT_CODES_E4M3 || bits == GLINT_CODES_NVFP4; }
+// Integer codes of either width multiply freely; float codes only among themselves, and as they are held.
+bool same_kind(const Dev* d, const glint_codes* a, const glint_weight* w) {
+    return float_codes(a->bits) == float_codes(w->bits) && (!float_codes(a->bits) || a->bits == w->bits || d->unit(a->bits) == d->unit(w->bits));
+}
+
 // The product, launched per `split` outputs. out == nullptr: raw sums into `sums` [rows_p, w.rows_p].
 void op_gemm(Dev* d, const glint_codes* a, const glint_weight* w, const gvk::Buf* out, const gvk::Buf* sums) {
     if (!a->rows || !w->rows) return;
     const uint64_t step_o = std::max<uint64_t>(PAD, d->split / PAD * PAD);
+    gvk::Buf wide; // the activations as float16, for a weight that is held so on a device whose E4M3 codes are bytes
+    if (w->widened) {
+        const uint32_t kw = static_cast<uint32_t>(a->kw);
+        wide = d->take(a->rows_p * a->kw * 8);
+        d->run(d->p_e4m3_half, {whole(a->codes), whole(wide)}, &kw, sizeof(kw), (a->kw + 63) / 64, a->rows_p);
+    }
     for (uint64_t o0 = 0; o0 < w->rows_p; o0 += step_o) {
         const uint64_t on = std::min(step_o, w->rows_p - o0);
-        const uint32_t push[5] = {static_cast<uint32_t>(a->rows), static_cast<uint32_t>(w->rows), static_cast<uint32_t>(a->kw), static_cast<uint32_t>(o0),
-                                  static_cast<uint32_t>(w->rows_p)};
+        const uint32_t push[6] = {static_cast<uint32_t>(a->rows), static_cast<uint32_t>(w->rows), static_cast<uint32_t>(a->kw * (w->widened ? 2 : 1)), static_cast<uint32_t>(o0),
+                                  static_cast<uint32_t>(w->rows_p), static_cast<uint32_t>(w->kw)};
         uint64_t gx, gy;
-        if (d->gemm == Dev::G_COOP) {
+        const bool flt = float_codes(a->bits), half = flt && (w->widened || d->unit(a->bits) == 2);
+        if (half && d->half_coop) {
+            gx = on / (d->fm_n * d->fm_bn);
+            gy = a->rows_p / (d->fm_m * d->fm_bm);
+        } else if (flt && !half) {
+            gx = on / (d->gm_n * d->gm_bn);
+            gy = a->rows_p / (d->gm_m * d->gm_bm);
+        } else if (!flt && d->gemm == Dev::G_COOP) {
             gx = on / (d->cm_n * d->cm_bn);
             gy = a->rows_p / (d->cm_m * d->cm_bm);
         } else {
             gx = on / 32;
             gy = a->rows_p / 32;
         }
-        if (out) d->run(d->p_gemm, {whole(a->codes), whole(w->codes), whole(a->step), whole(w->scale), whole(*out)}, push, sizeof(push), gx, gy);
-        else d->run(d->p_gemm_i32, {whole(a->codes), whole(w->codes), whole(*sums)}, push, sizeof(push), gx, gy);
+        if (out) d->run(half ? d->p_gemm_half : flt ? d->p_gemm_flt : w->bits == 4 ? d->p_gemm_w4 : d->p_gemm, {whole(w->widened ? wide : a->codes), whole(w->codes), whole(a->step), whole(w->scale), whole(*out)}, push, sizeof(push), gx, gy);
+        else d->run(w->bits == 4 ? d->p_gemm_w4_i32 : d->p_gemm_i32, {whole(a->codes), whole(w->codes), whole(*sums)}, push, sizeof(push), gx, gy);
     }
-}
-
-// out[t][o] = scale[o] * sum_k x[t][k] * e4m3(w[o][k]): the float product with 8-bit float weights.
-void op_gemm_f8(Dev* d, const glint_buffer* x, const glint_weight* w, glint_buffer* out) {
-    if (!x->rows || !w->rows) return;
-    const bool coop = d->f8_coop && x->cols % d->fm_k == 0 && x->cols % 2 == 0;
-    const uint64_t step_o = std::max<uint64_t>(PAD, d->split / PAD * PAD);
-    for (uint64_t o0 = 0; o0 < w->rows_p; o0 += step_o) {
-        const uint64_t on = std::min(step_o, w->rows_p - o0);
-        const uint32_t push[5] = {static_cast<uint32_t>(x->rows), static_cast<uint32_t>(w->rows), static_cast<uint32_t>(x->cols), static_cast<uint32_t>(w->kw),
-                                  static_cast<uint32_t>(o0)};
-        if (coop)
-            d->run(d->p_gemm_f8_cm, {whole(x->b), whole(w->codes), whole(w->scale), whole(out->b)}, push, sizeof(push), on / (d->fm_n * d->fm_bn),
-                   (x->rows + d->fm_m * d->fm_bm - 1) / (d->fm_m * d->fm_bm));
-        else d->run(d->p_gemm_f8, {whole(x->b), whole(w->codes), whole(w->scale), whole(out->b)}, push, sizeof(push), (on + 15) / 16, (x->rows + 31) / 32);
-    }
+    if (w->widened) d->give(wide);
 }
 
 void op_linear(Dev* d, const glint_buffer* x, const glint_tensor* w, glint_buffer* out) {
@@ -872,10 +930,10 @@ void parse_options(const char* options, gvk::Options* vo, std::map<std::string, 
         if (item.empty()) continue;
         size_t eq = item.find('=');
         std::string key = item.substr(0, eq), val = eq == std::string::npos ? "" : item.substr(eq + 1);
-        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile", "attn_mb", "tiles", "subgroup", "fp8", "gdn_rows", "branch", "residual", "round16"};
+        static const char* const known[] = {"device", "pci", "cpu", "float", "gemm", "attention", "split", "pool_mb", "stage_mb", "profile", "attn_mb", "tiles", "subgroup", "fp8", "gdn_rows", "branch", "residual", "round16", "w4a8"};
         bool ok = false;
         for (const char* k : known) ok = ok || key == k;
-        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, attn_mb, pool_mb, stage_mb, profile, tiles, subgroup, fp8, gdn_rows, branch, residual)");
+        if (!ok) throw std::runtime_error("vulkan backend: unknown option '" + key + "' (known: device, pci, cpu, float, gemm, attention, split, attn_mb, pool_mb, stage_mb, profile, tiles, subgroup, fp8, gdn_rows, branch, residual, w4a8)");
         (*kv)[key] = val;
     }
     if (kv->count("device")) vo->device = std::atoi((*kv)["device"].c_str());
@@ -916,6 +974,8 @@ int glint_open(const char* options, glint_device** out) {
         if (kv.count("round16")) d->round16 = static_cast<uint32_t>(std::stoul(kv["round16"]));
         d->wide_residual = kv.count("residual") && kv["residual"] == "32";
         if (kv.count("gdn_rows")) d->gdn_rows = static_cast<uint64_t>(std::max(1, std::atoi(kv["gdn_rows"].c_str())));
+        if (kv.count("w4a8") && kv["w4a8"] != "packed" && kv["w4a8"] != "wide") throw std::runtime_error("vulkan backend: w4a8 must be packed or wide");
+        d->w4_wide = kv.count("w4a8") && kv["w4a8"] == "wide";
         d->profile = kv.count("profile") && kv["profile"] != "0";
 
         // which integer product
@@ -929,7 +989,7 @@ int glint_open(const char* options, glint_device** out) {
             bm = 4, bn = want;
             return true;
         };
-        bool cm_int = false, cm_flt = false;
+        bool cm_int = false, cm_flt = false, cm_f8 = false;
         for (auto& c : vk.coop) {
             if (c.scope != VK_SCOPE_SUBGROUP_KHR) continue;
             if (c.a == VK_COMPONENT_TYPE_SINT8_KHR && c.b == VK_COMPONENT_TYPE_SINT8_KHR && c.c == VK_COMPONENT_TYPE_SINT32_KHR &&
@@ -941,6 +1001,12 @@ int glint_open(const char* options, glint_device** out) {
                 c.result == VK_COMPONENT_TYPE_FLOAT32_KHR && !cm_flt && c.k % 2 == 0 && PAD % c.k == 0 && blocks(c.m, c.n, d->fm_bm, d->fm_bn)) {
                 cm_flt = true;
                 d->fm_m = c.m, d->fm_n = c.n, d->fm_k = c.k;
+            }
+            if (vk.has_float8 && vk.has_float8_coop && c.a == VK_COMPONENT_TYPE_FLOAT8_E4M3_EXT && c.b == VK_COMPONENT_TYPE_FLOAT8_E4M3_EXT &&
+                c.c == VK_COMPONENT_TYPE_FLOAT32_KHR && c.result == VK_COMPONENT_TYPE_FLOAT32_KHR && !c.saturating && !cm_f8 && c.k % 4 == 0 && PAD % c.k == 0 &&
+                blocks(c.m, c.n, d->gm_bm, d->gm_bn)) {
+                cm_f8 = true;
+                d->gm_m = c.m, d->gm_n = c.n, d->gm_k = c.k;
             }
         }
         const bool can_sg = vk.has_sgsize && vk.has_full_subgroups;
@@ -986,12 +1052,18 @@ int glint_open(const char* options, glint_device** out) {
             const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->cm_m}, {2, d->cm_n}, {3, d->cm_k}};
             make(d->p_gemm, d->cm_bn == 4 ? PICK(gemm_cm44) : PICK(gemm_cm), 5, spec, d->cm_sg);
             make(d->p_gemm_i32, d->cm_bn == 4 ? SPV(gemm_cm44_i32) : SPV(gemm_cm_i32), 3, spec, d->cm_sg);
+            make(d->p_gemm_w4, d->cm_bn == 4 ? PICK(gemm_cm44_w4) : PICK(gemm_cm_w4), 5, spec, d->cm_sg);
+            make(d->p_gemm_w4_i32, d->cm_bn == 4 ? SPV(gemm_cm44_w4_i32) : SPV(gemm_cm_w4_i32), 3, spec, d->cm_sg);
         } else if (d->gemm == Dev::G_DOT) {
             make(d->p_gemm, PICK(gemm_dot), 5);
             make(d->p_gemm_i32, SPV(gemm_dot_i32), 3);
+            make(d->p_gemm_w4, PICK(gemm_dot_w4), 5);
+            make(d->p_gemm_w4_i32, SPV(gemm_dot_w4_i32), 3);
         } else {
             make(d->p_gemm, PICK(gemm_plain), 5);
             make(d->p_gemm_i32, SPV(gemm_plain_i32), 3);
+            make(d->p_gemm_w4, PICK(gemm_plain_w4), 5);
+            make(d->p_gemm_w4_i32, SPV(gemm_plain_w4_i32), 3);
         }
         make(d->p_ew, PICK(ew), 3);
         make(d->p_round16, SPV(round16), 1);
@@ -1011,6 +1083,7 @@ int glint_open(const char* options, glint_device** out) {
         make(d->p_axial, PICK(axial), 4);
         make(d->p_dw, PICK(conv2d_depthwise), 4);
         make(d->p_silu, PICK(silu), 2);
+        make(d->p_gelu_tanh, PICK(gelu_tanh), 2);
         if (h) { // float32 request buffers beside float16 weights
             make(d->p_scatter_w, SPV(scatter_f32), 3);
             make(d->p_scatter_sw, SPV(scatter_sw), 3);
@@ -1026,6 +1099,7 @@ int glint_open(const char* options, glint_device** out) {
             make(d->p_softmax32, SPV(softmax32), 2);
             make(d->p_dw_w, SPV(conv2d_depthwise_f32), 4);
             make(d->p_silu_w, SPV(silu_f32), 2);
+            make(d->p_gelu_tanh_w, SPV(gelu_tanh_f32), 2);
             make(d->p_conv_w, SPV(conv_f32), 3);
             make(d->p_axial_row, SPV(axial_row), 4);
             make(d->p_window32, SPV(attn_window32), 2);
@@ -1035,11 +1109,27 @@ int glint_open(const char* options, glint_device** out) {
         make(d->p_gdn_conv, PICK(gdn_conv), 3);
         make(d->p_gdn_step, PICK(gdn_step), 8);
         make(d->p_gdn_norm, PICK(gdn_norm), 4);
-        make(d->p_gemm_f8, PICK(gemm_f8_plain), 4);
-        d->f8_coop = cm_flt && (!kv.count("fp8") || kv["fp8"] != "plain");
-        if (d->f8_coop) {
+        const std::string f8 = kv.count("fp8") ? kv["fp8"] : "auto";
+        const bool can_f8 = cm_f8 && can_sg;
+        // NVIDIA's 8-bit float instruction loses small products beside a large one (measured on an RTX 4090, kernels/cuda/README.md)
+        if (f8 == "auto") d->flt = can_f8 && !(cm_flt && vk.props.vendorID == 0x10DE) ? Dev::F_NATIVE : cm_flt ? Dev::F_HALF : Dev::F_PLAIN;
+        else if (f8 == "native" && can_f8) d->flt = Dev::F_NATIVE;
+        else if (f8 == "half" && cm_flt) d->flt = Dev::F_HALF;
+        else if (f8 == "plain") d->flt = Dev::F_PLAIN;
+        else throw std::runtime_error("vulkan backend: fp8=" + f8 + " is not available on this device");
+        d->half_coop = cm_flt && f8 != "plain";
+        make(d->p_rowmax, PICK(rowmax), 2);
+        if (d->flt == Dev::F_NATIVE) make(d->p_quant_flt, PICK(quant_e4m3), 3);
+        else make(d->p_quant_flt, PICK(quant_half), 3);
+        make(d->p_quant_nv, PICK(quant_nvfp4), 4);
+        make(d->p_e4m3_half, SPV(e4m3_half), 2);
+        if (d->half_coop) {
             const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->fm_m}, {2, d->fm_n}, {3, d->fm_k}};
-            make(d->p_gemm_f8_cm, d->fm_bn == 4 ? SPV(gemm_f8_cm44_f16) : SPV(gemm_f8_cm_f16), 4, spec, d->cm_sg);
+            make(d->p_gemm_half, d->fm_bn == 4 ? PICK(gemm_cm44_half) : PICK(gemm_cm_half), 5, spec, d->cm_sg);
+        } else make(d->p_gemm_half, PICK(gemm_half), 5);
+        if (d->flt == Dev::F_NATIVE) {
+            const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->gm_m}, {2, d->gm_n}, {3, d->gm_k}, {4, vk.props.vendorID == 0x10DE}};
+            make(d->p_gemm_flt, d->gm_bn == 4 ? PICK(gemm_cm44_e4m3) : PICK(gemm_cm_e4m3), 5, spec, d->cm_sg);
         }
         if (d->attn_coop) {
             const std::vector<std::pair<uint32_t, uint32_t>> spec = {{0, d->cm_sg}, {1, d->fm_m}, {2, d->fm_n}, {3, d->fm_k}};
@@ -1087,10 +1177,13 @@ int glint_get_caps(glint_device* dev, glint_caps* caps) {
     caps->abi_version = GLINT_ABI_VERSION;
     caps->flags = GLINT_CAP_STAGES | GLINT_CAP_BLOCKS | GLINT_CAP_WHOLE_FORWARD | GLINT_CAP_ASYNC;
     caps->float_bits = dev->f16 ? 16 : 32;
-    caps->n_precisions = 1;
-    caps->precisions[0].weight_bits = 8;
-    caps->precisions[0].activation_bits = 8;
-    caps->precisions[0].relative_rate = 1.0f;
+    // no driver has a 4-bit cooperative matrix or dot product: 4-bit codes are multiplied exactly, as 8-bit ones
+    caps->n_precisions = 3;
+    for (int i = 0; i < 3; i++) {
+        caps->precisions[i].weight_bits = i ? 4 : 8;
+        caps->precisions[i].activation_bits = i == 2 ? 4 : 8;
+        caps->precisions[i].relative_rate = 1.0f;
+    }
     caps->preferred_level = GLINT_LEVEL_BLOCKS;
     caps->attention_query_rows = 0;
     caps->max_rows = 0;
@@ -1175,43 +1268,52 @@ void glint_tensor_free(glint_device* dev, glint_tensor* t) {
 int glint_weight_upload(glint_device* dev, uint32_t bits, const void* codes, uint64_t rows, uint64_t cols, const float* scale, glint_weight** out) {
     if (!dev || !codes || !scale || !out) return fail(dev, "glint_weight_upload: NULL argument");
     if (bits != 8 && bits != 4) return fail(dev, "glint_weight_upload: bits must be 8 or 4");
-    GUARD_BEGIN
-    std::unique_ptr<glint_weight> w(new glint_weight());
-    w->rows = rows;
-    w->cols = cols;
-    w->bits = bits;
-    w->rows_p = round_up(std::max<uint64_t>(rows, 1), PAD);
-    const uint64_t kp = round_up(std::max<uint64_t>(cols, 1), PAD);
-    w->kw = kp / 4;
-    w->codes = dev->vk.make(w->rows_p * kp, false);
-    w->scale = dev->vk.make(w->rows_p * 4, false);
     const uint8_t* p = static_cast<const uint8_t*>(codes);
-    const uint64_t stride4 = (cols + 1) / 2;
-    // repacked once, here: rows padded to whole tiles with zeros (4-bit codes widened to bytes)
-    dev->upload(w->codes, 0, w->rows_p, kp, [&](void* dst, uint64_t at, uint64_t cnt) {
-#pragma omp parallel for if (cnt * kp > (1u << 20))
-        for (int64_t i = 0; i < static_cast<int64_t>(cnt); i++) {
-            uint8_t* row = static_cast<uint8_t*>(dst) + i * kp;
-            const uint64_t r = at + i;
-            if (r >= rows) {
-                std::memset(row, 0, kp);
-                continue;
+    if (bits == 4 && dev->w4_wide) return glint_weight_upload(dev, 8, glf::unpack4(p, rows, cols).data(), rows, cols, scale, out);
+    const uint64_t rb = bits == 8 ? cols : (cols + 1) / 2, span = dev->w4_span();
+    GUARD_BEGIN
+    weight_init(dev, bits, rows, cols, scale, out, [&](uint8_t* row, uint64_t r) {
+        if (bits == 8) std::memcpy(row, p + r * cols, cols);
+        else
+            for (uint64_t c = 0; c < cols; c++) { // code c to byte c % span of its piece, low nibble for even pieces
+                const uint32_t nib = (p[r * rb + c / 2] >> ((c & 1) * 4)) & 0xf;
+                row[c / (2 * span) * span + c % span] |= static_cast<uint8_t>(nib << (c / span % 2 * 4));
             }
-            if (bits == 8) std::memcpy(row, p + r * cols, cols);
-            else
-                for (uint64_t c = 0; c < cols; c++) {
-                    const uint8_t nib = (p[r * stride4 + c / 2] >> ((c & 1) * 4)) & 0xf;
-                    row[c] = static_cast<uint8_t>(nib > 7 ? static_cast<int>(nib) - 16 : nib);
-                }
-            std::memset(row + cols, 0, kp - cols);
-        }
+        if (bits == 4 && dev->gemm == Dev::G_COOP) // as 16 * high + low, both signed: gemm_cm.comp takes them apart
+            for (uint64_t i = 0; i < (cols + 2 * span - 1) / (2 * span) * span; i++) row[i] = static_cast<uint8_t>(row[i] - ((row[i] & 8) << 1));
     });
-    dev->upload(w->scale, 0, w->rows_p, 4, [&](void* dst, uint64_t at, uint64_t cnt) {
-        for (uint64_t i = 0; i < cnt; i++) static_cast<float*>(dst)[i] = at + i < rows ? scale[at + i] : 0.0f;
-    });
-    *out = w.release();
     return 0;
     GUARD_END(dev)
+}
+int glint_weight_upload_float(glint_device* dev, const glint_float_format* format, const void* codes, const void* block_scales, uint64_t rows, uint64_t cols,
+                              const float* scale, glint_weight** out) {
+    if (!dev || !format || !codes || !scale || !out) return fail(dev, "glint_weight_upload_float: NULL argument");
+    GUARD_BEGIN
+    std::vector<float> sc;
+    std::string bad;
+    const bool nv = format->element == GLINT_ELEMENT_E2M1 && format->scale_type == GLINT_SCALE_E4M3 && dev->flt == Dev::F_NATIVE;
+    auto send = [&](auto unit) {
+        std::vector<decltype(unit)> v;
+        bad = glf::widen(*format, codes, block_scales, rows, cols, scale, &v, &sc);
+        if (bad.empty())
+            weight_init(dev, nv ? GLINT_CODES_NVFP4 : GLINT_CODES_E4M3, rows, cols, sc.data(), out, [&](uint8_t* row, uint64_t r) { std::memcpy(row, &v[r * cols], cols * sizeof(unit)); }, !nv && sizeof(unit) == 2 && dev->flt == Dev::F_NATIVE);
+    };
+    if (dev->flt == Dev::F_NATIVE && !nv) send(uint8_t{});
+    if (dev->flt != Dev::F_NATIVE || nv || !bad.empty()) send(uint16_t{});
+    if (!bad.empty()) return fail(dev, "glint_weight_upload_float: " + bad);
+    return 0;
+    GUARD_END(dev)
+}
+int glint_get_float_formats(glint_device* dev, glint_float_support* list, uint32_t cap, uint32_t* n) {
+    if (!dev || !n || (cap && !list)) return fail(dev, "glint_get_float_formats: NULL argument");
+    const uint32_t a = GLINT_CODES_E4M3;
+    // E4M3 tiles hold what widens to E4M3 exactly; mxfp8 rows whose blocks are too far apart, and nvfp4, go through float16
+    if (dev->flt == Dev::F_NATIVE)
+        glf::list_formats({{glf::FP8, a, 8, 1, 0}, {glf::FP8_E5M2, a, 16, 0, 0}, {glf::MXFP8, a, 8, 1, 0}, {glf::MXFP4, a, 8, 1, 0}, {glf::FP4, a, 8, 1, 0}, {glf::NVFP4, GLINT_CODES_NVFP4, 16, 0, 0}}, list, cap, n);
+    else
+        glf::list_formats({{glf::FP8, a, 16, 0, 0}, {glf::FP8_E5M2, a, 16, 0, 0}, {glf::MXFP8, a, 16, 0, 0}, {glf::MXFP4, a, 16, 0, 0}, {glf::NVFP4, a, 16, 0, 0}, {glf::FP4, a, 16, 0, 0}, {glf::NVFP4, GLINT_CODES_NVFP4, 16, 0, 0}},
+                          list, cap, n);
+    return 0;
 }
 void glint_weight_free(glint_device* dev, glint_weight* w) {
     if (!w) return;
@@ -1223,16 +1325,21 @@ void glint_weight_free(glint_device* dev, glint_weight* w) {
 }
 
 int glint_quant_upload(glint_device* dev, const int8_t* signs, uint64_t cols, float alpha, uint32_t bits, glint_quant** out) {
-    if (!dev || !signs || !out) return fail(dev, "glint_quant_upload: NULL argument");
-    if (bits != 8 && bits != 4) return fail(dev, "glint_quant_upload: bits must be 8 or 4");
+    const bool flt = float_codes(bits);
+    if (!dev || !out || (!signs && !flt)) return fail(dev, "glint_quant_upload: NULL argument");
+    if (bits != 8 && bits != 4 && !flt) return fail(dev, "glint_quant_upload: bits must be 8, 4 or a GLINT_CODES_*");
     if (cols % HBLOCK) return fail(dev, "glint_quant_upload: width must be a multiple of 128");
-    for (uint64_t i = 0; i < cols; i++)
+    for (uint64_t i = 0; i < cols && !flt; i++)
         if (signs[i] != 1 && signs[i] != -1) return fail(dev, "glint_quant_upload: signs must be +1 or -1");
     GUARD_BEGIN
     std::unique_ptr<glint_quant> q(new glint_quant());
     q->cols = cols;
     q->bits = bits;
     q->alpha = alpha;
+    if (flt) { // the step is the row's own; no signs
+        *out = q.release();
+        return 0;
+    }
     std::vector<uint32_t> sb(std::max<uint64_t>(cols / 16, 1), 0);
     for (uint64_t i = 0; i < cols; i++)
         if (signs[i] < 0) sb[i / 16] |= 1u << (i % 16);
@@ -1281,7 +1388,7 @@ void glint_buffer_free(glint_device* dev, glint_buffer* b) {
 
 int glint_codes_alloc(glint_device* dev, uint64_t rows, uint64_t cols, uint32_t bits, glint_codes** out) {
     if (!dev || !out) return fail(dev, "glint_codes_alloc: NULL argument");
-    if (bits != 8 && bits != 4) return fail(dev, "glint_codes_alloc: bits must be 8 or 4");
+    if (bits != 8 && bits != 4 && !float_codes(bits)) return fail(dev, "glint_codes_alloc: bits must be 8, 4 or a GLINT_CODES_*");
     GUARD_BEGIN
     std::unique_ptr<glint_codes> c(new glint_codes());
     codes_init(dev, c.get(), rows, cols, bits);
@@ -1293,6 +1400,7 @@ void glint_codes_free(glint_device* dev, glint_codes* c) {
     if (!c) return;
     if (dev) {
         dev->give(c->codes);
+        if (c->bits == GLINT_CODES_NVFP4) dev->give(c->scales);
         dev->give(c->step);
     }
     delete c;
@@ -1329,8 +1437,33 @@ int glint_codes_read(glint_device* dev, const glint_codes* c, int8_t* codes, flo
     if (!dev || !c || !codes || !step) return fail(dev, "glint_codes_read: NULL argument");
     GUARD_BEGIN
     const uint64_t kp = c->kw * 4;
+    const bool half = dev->unit(c->bits) == 2;
+    if (c->bits == GLINT_CODES_NVFP4) {
+        const uint64_t nb = (c->cols + 15) / 16, sb = scale_bytes(c->cols);
+        std::vector<uint8_t> bs(c->rows * sb);
+        dev->download(c->scales, 0, c->rows, sb, [&](const void* src, uint64_t at, uint64_t cnt) { std::memcpy(&bs[at * sb], src, cnt * sb); });
+        dev->sync();
+        dev->download(c->codes, 0, c->rows, kp, [&](const void* src, uint64_t at, uint64_t cnt) {
+            for (uint64_t i = 0; i < cnt; i++)
+                glf::nvfp4_encode(reinterpret_cast<const uint16_t*>(static_cast<const char*>(src) + i * kp), &bs[(at + i) * sb], c->cols,
+                                  reinterpret_cast<uint8_t*>(codes) + (at + i) * (c->cols + nb));
+        });
+        dev->download(c->step, 0, c->rows, 4, [&](const void* src, uint64_t at, uint64_t cnt) { std::memcpy(step + at, src, cnt * 4); });
+        dev->sync();
+        return 0;
+    }
     dev->download(c->codes, 0, c->rows, kp, [&](const void* src, uint64_t at, uint64_t cnt) {
-        for (uint64_t i = 0; i < cnt; i++) std::memcpy(codes + (at + i) * c->cols, static_cast<const char*>(src) + i * kp, c->cols);
+        for (uint64_t i = 0; i < cnt; i++) {
+            const char* row = static_cast<const char*>(src) + i * kp;
+            int8_t* o = codes + (at + i) * c->cols;
+            if (!half) std::memcpy(o, row, c->cols);
+            else
+                for (uint64_t k = 0; k < c->cols; k++) {
+                    uint16_t h;
+                    std::memcpy(&h, row + 2 * k, 2);
+                    o[k] = static_cast<int8_t>(glf::e4m3_of_fp16(h));
+                }
+        }
     });
     dev->download(c->step, 0, c->rows, 4, [&](const void* src, uint64_t at, uint64_t cnt) { std::memcpy(step + at, src, cnt * 4); });
     dev->sync();
@@ -1339,16 +1472,36 @@ int glint_codes_read(glint_device* dev, const glint_codes* c, int8_t* codes, flo
 }
 int glint_codes_write(glint_device* dev, glint_codes* c, const int8_t* codes, const float* step) {
     if (!dev || !c || !codes || !step) return fail(dev, "glint_codes_write: NULL argument");
-    const int lo = -(1 << (c->bits - 1)), hi = (1 << (c->bits - 1)) - 1;
+    if (c->bits == GLINT_CODES_NVFP4) {
+        const uint64_t nb = (c->cols + 15) / 16, sb = scale_bytes(c->cols), kp = c->kw * 4;
+        const uint8_t* in = reinterpret_cast<const uint8_t*>(codes);
+        GUARD_BEGIN
+        std::vector<uint8_t> h(c->rows * kp, 0);
+        for (uint64_t r = 0; r < c->rows; r++)
+            if (!glf::nvfp4_decode(in + r * (c->cols + nb), c->cols, reinterpret_cast<uint16_t*>(&h[r * kp]))) return fail(dev, "glint_codes_write: not an NVFP4 code or block scale");
+        dev->upload(c->codes, 0, c->rows, kp, [&](void* dst, uint64_t at, uint64_t cnt) { std::memcpy(dst, &h[at * kp], cnt * kp); });
+        dev->upload(c->scales, 0, c->rows, sb, [&](void* dst, uint64_t at, uint64_t cnt) {
+            std::memset(dst, 0, cnt * sb);
+            for (uint64_t i = 0; i < cnt; i++) std::memcpy(static_cast<char*>(dst) + i * sb, in + (at + i) * (c->cols + nb) + c->cols, nb);
+        });
+        dev->upload(c->step, 0, c->rows, 4, [&](void* dst, uint64_t at, uint64_t cnt) { std::memcpy(dst, step + at, cnt * 4); });
+        return 0;
+        GUARD_END(dev)
+    }
+    const bool flt = c->bits == GLINT_CODES_E4M3, half = dev->unit(c->bits) == 2;
+    const int lo = c->bits == 4 ? -8 : -128, hi = c->bits == 4 ? 7 : 127;
     for (uint64_t i = 0; i < c->rows * c->cols; i++)
-        if (codes[i] < lo || codes[i] > hi) return fail(dev, "glint_codes_write: code outside the buffer's width");
+        if (codes[i] < lo || codes[i] > hi || (flt && (codes[i] & 0x7F) == 0x7F)) return fail(dev, "glint_codes_write: code outside the buffer's width");
     GUARD_BEGIN
     const uint64_t kp = c->kw * 4;
     dev->upload(c->codes, 0, c->rows, kp, [&](void* dst, uint64_t at, uint64_t cnt) {
         for (uint64_t i = 0; i < cnt; i++) {
             char* row = static_cast<char*>(dst) + i * kp;
-            std::memcpy(row, codes + (at + i) * c->cols, c->cols);
-            std::memset(row + c->cols, 0, kp - c->cols);
+            const int8_t* in = codes + (at + i) * c->cols;
+            std::memset(row, 0, kp);
+            if (!half) std::memcpy(row, in, c->cols);
+            else
+                for (uint64_t k = 0; k < c->cols; k++) glf::to_fp16(glf::e4m3_value(static_cast<uint8_t>(in[k])), reinterpret_cast<uint16_t*>(row) + k); // exact
         }
     });
     dev->upload(c->step, 0, c->rows, 4, [&](void* dst, uint64_t at, uint64_t cnt) { std::memcpy(dst, step + at, cnt * 4); });
@@ -1415,7 +1568,7 @@ int glint_gemm(glint_device* dev, const glint_codes* a, const glint_weight* w, g
     if (!dev || !a || !w || !out) return fail(dev, "glint_gemm: NULL argument");
     NO_F32(dev, "glint_gemm", out);
     if (a->cols != w->cols) return fail(dev, "glint_gemm: activation width does not match the weight");
-    if (w->e4m3) return fail(dev, "glint_gemm: the weight holds 8-bit floats, which multiply float rows (glint_x_gemm_float)");
+    if (!same_kind(dev, a, w)) return fail(dev, "glint_gemm: one of weight and activation holds float codes, the other integers");
     if (out->rows != a->rows || out->cols != w->rows) return fail(dev, "glint_gemm: out must be [a.rows, w.rows]");
     GUARD_BEGIN
     dev->prof_begin();
@@ -1428,6 +1581,7 @@ int glint_gemm(glint_device* dev, const glint_codes* a, const glint_weight* w, g
 int glint_gemm_i32(glint_device* dev, const glint_codes* a, const glint_weight* w, int32_t* out) {
     if (!dev || !a || !w || !out) return fail(dev, "glint_gemm_i32: NULL argument");
     if (a->cols != w->cols) return fail(dev, "glint_gemm_i32: activation width does not match the weight");
+    if (float_codes(a->bits) || float_codes(w->bits)) return fail(dev, "glint_gemm_i32: float codes have no integer sums");
     GUARD_BEGIN
     gvk::Buf sums = dev->take(a->rows_p * w->rows_p * 4);
     op_gemm(dev, a, w, nullptr, &sums);
@@ -1437,32 +1591,6 @@ int glint_gemm_i32(glint_device* dev, const glint_codes* a, const glint_weight* 
     });
     dev->give(sums);
     dev->sync();
-    return 0;
-    GUARD_END(dev)
-}
-
-// ---- 8-bit float weights. NOT part of ABI v1 (kernels/glint_backend.h has no float weight kind
-// yet): provisional entry points with the semantics proposed for it, used by test/fp8_test.cpp.
-//   weight: E4M3 bytes [rows, cols] row-major and one float scale per output row
-//   glint_x_gemm_float: out [x.rows, w.rows] = scale[o] * sum_k x[t][k] * e4m3(w[o][k]), float32 sums
-extern "C" int glint_x_weight_upload_e4m3(glint_device* dev, const uint8_t* bytes, uint64_t rows, uint64_t cols, const float* scale, glint_weight** out) {
-    if (!dev || !bytes || !scale || !out) return fail(dev, "glint_x_weight_upload_e4m3: NULL argument");
-    for (uint64_t i = 0; i < rows * cols; i++)
-        if ((bytes[i] & 0x7f) == 0x7f) return fail(dev, "glint_x_weight_upload_e4m3: a weight byte is NaN (0x7F / 0xFF)");
-    const int rc = glint_weight_upload(dev, 8, bytes, rows, cols, scale, out);
-    if (rc == 0) (*out)->e4m3 = true;
-    return rc;
-}
-
-extern "C" int glint_x_gemm_float(glint_device* dev, const glint_buffer* x, const glint_weight* w, glint_buffer* out) {
-    if (!dev || !x || !w || !out) return fail(dev, "glint_x_gemm_float: NULL argument");
-    if (!w->e4m3) return fail(dev, "glint_x_gemm_float: the weight holds integer codes");
-    if (x->cols != w->cols) return fail(dev, "glint_x_gemm_float: input width does not match the weight");
-    if (out->rows != x->rows || out->cols != w->rows || out == x) return fail(dev, "glint_x_gemm_float: out must be [x.rows, w.rows] and not x");
-    GUARD_BEGIN
-    dev->prof_begin();
-    op_gemm_f8(dev, x, w, out);
-    dev->prof_end(ST_GEMM);
     return 0;
     GUARD_END(dev)
 }
@@ -1702,6 +1830,7 @@ struct Scratch {
     }
     void gemm(const glint_codes* a, const glint_weight* w, glint_buffer* out) {
         if (a->cols != w->cols || out->cols != w->rows) throw std::runtime_error("glint_block_run: product shapes do not chain");
+        if (!same_kind(d, a, w)) throw std::runtime_error("glint_block_run: one of weight and activation holds float codes, the other integers");
         d->prof_begin();
         op_gemm(d, a, w, &out->b, nullptr);
         d->round(out, 4);
@@ -2063,12 +2192,13 @@ int glint_get_features(glint_device* dev, glint_features* f) {
                GLINT_OP_GDN_BRANCH | GLINT_OP_SCATTER | GLINT_OP_LAYERNORM | GLINT_OP_GELU | GLINT_OP_MERGE_ROWS | GLINT_OP_CONV2D_GATE | GLINT_OP_ATTENTION_AXIAL |
                GLINT_OP_CONV_BRANCH | GLINT_OP_ATTENTION_TABLE |
                GLINT_OP_ACTIVATE | GLINT_OP_MASK_NEAR | GLINT_OP_ROPE_NO_NORM |
-               GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU;
+               GLINT_OP_CONV2D_DEPTHWISE | GLINT_OP_SILU |
+               GLINT_OP_GELU_TANH | GLINT_OP_ATTENTION_AXES;
     mine.block_kinds = (1ull << GLINT_BLOCK_CONV) | (1ull << GLINT_BLOCK_ATTENTION) | (1ull << GLINT_BLOCK_FFN) | (1ull << GLINT_BLOCK_GDN) |
                        (1ull << GLINT_BLOCK_GATED_ATTENTION) | (1ull << GLINT_BLOCK_CONV_BRANCH) |
                        (1ull << GLINT_BLOCK_PLAIN_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_ATTENTION) | (1ull << GLINT_BLOCK_ENCODER_FFN);
     // no whole forward with features: requests with media are driven at the block level
-    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION | GLINT_FEATURE_UNGATED | GLINT_FEATURE_GRAPH_POINTER_LAYERNORM | GLINT_FEATURE_GRAPH_TAPS | GLINT_FEATURE_GRAPH_SCORER | GLINT_FEATURE_CAUSAL_F32;
+    mine.flags = GLINT_FEATURE_PRENORM | GLINT_FEATURE_BRANCH | GLINT_FEATURE_GRAPH_POINTER | GLINT_FEATURE_BUFFER_F32 | GLINT_FEATURE_FULL_ATTENTION | GLINT_FEATURE_UNGATED | GLINT_FEATURE_GRAPH_POINTER_LAYERNORM | GLINT_FEATURE_GRAPH_TAPS | GLINT_FEATURE_GRAPH_SCORER | GLINT_FEATURE_CAUSAL_F32 | GLINT_FEATURE_FLOAT_CODES;
     if (dev->chains_only) { // "branch=0": report single chains only (the host then sends one chain per question)
         mine.ops &= ~static_cast<uint64_t>(GLINT_OP_MASK_BRANCH | GLINT_OP_GDN_BRANCH | GLINT_OP_CONV_BRANCH);
         mine.block_kinds &= ~(1ull << GLINT_BLOCK_CONV_BRANCH);
@@ -2438,6 +2568,65 @@ int glint_silu(glint_device* dev, const glint_buffer* x, glint_buffer* out) {
     const uint32_t push[1] = {static_cast<uint32_t>(x->cols)};
     dev->run(kind ? dev->p_silu_w : dev->p_silu, {whole(x->b), whole(out->b)}, push, sizeof(push), (x->cols + 63) / 64, x->rows);
     dev->prof_end(ST_SWIGLU);
+    return 0;
+    GUARD_END(dev)
+}
+
+int glint_gelu_tanh(glint_device* dev, const glint_buffer* x, glint_buffer* out) {
+    if (!dev || !x || !out) return fail(dev, "glint_gelu_tanh: NULL argument");
+    if (out->rows != x->rows || out->cols != x->cols) return fail(dev, "glint_gelu_tanh: out must have x's shape");
+    const int kind = kind_of({x, out});
+    if (kind < 0) return fail(dev, "glint_gelu_tanh: float32 and float16 buffers in one call");
+    if (!x->rows) return 0;
+    GUARD_BEGIN
+    dev->prof_begin();
+    const uint32_t push[1] = {static_cast<uint32_t>(x->cols)};
+    dev->run(kind ? dev->p_gelu_tanh_w : dev->p_gelu_tanh, {whole(x->b), whole(out->b)}, push, sizeof(push), (x->cols + 63) / 64, x->rows);
+    dev->prof_end(ST_SWIGLU);
+    return 0;
+    GUARD_END(dev)
+}
+
+// glint_attention_prepare_rope's shader with a table made for this call: one row of cos and sin a token row
+int glint_attention_prepare_axes(glint_device* dev, glint_buffer* qkv, const glint_attn_shape* s, const glint_tensor* q_norm, const glint_tensor* k_norm, float eps,
+                                 double rope_theta, uint32_t rope_dim, uint32_t axes, const uint32_t* axis_of, const int32_t* positions) {
+    if (!dev || !qkv || !s || !axis_of || !positions || !q_norm != !k_norm) return fail(dev, "glint_attention_prepare_axes: NULL argument");
+    NO_F32(dev, "glint_attention_prepare_axes", qkv);
+    const uint64_t T = qkv->rows;
+    const uint32_t D = s->head_dim, H = s->heads, NH = s->heads + s->kv_heads, half = rope_dim / 2;
+    if (!D || qkv->cols != static_cast<uint64_t>(H + 2 * s->kv_heads) * D) return fail(dev, "glint_attention_prepare_axes: qkv must be [T, (heads + 2 kv_heads) * head_dim]");
+    if (q_norm && (q_norm->rows * q_norm->cols != D || k_norm->rows * k_norm->cols != D)) return fail(dev, "glint_attention_prepare_axes: norm width mismatch");
+    if (!rope_dim || rope_dim % 2 || rope_dim > D) return fail(dev, "glint_attention_prepare_axes: rope_dim must be even, above 0 and at most head_dim");
+    for (uint32_t i = 0; i < half; i++)
+        if (axis_of[i] >= axes) return fail(dev, "glint_attention_prepare_axes: axis_of names an axis that is not there");
+    if (!T) return 0;
+    GUARD_BEGIN
+    dev->prof_begin();
+    std::vector<float> table(T * rope_dim), inv(half);
+    for (uint32_t i = 0; i < half; i++) inv[i] = 1.0f / std::pow(static_cast<float>(rope_theta), static_cast<float>(2 * i) / static_cast<float>(rope_dim));
+    std::vector<int32_t> row(T);
+    for (uint64_t t = 0; t < T; t++) {
+        row[t] = static_cast<int32_t>(t);
+        for (uint32_t i = 0; i < half; i++) {
+            const float ang = static_cast<float>(positions[axis_of[i] * T + t]) * inv[i];
+            table[t * rope_dim + i] = std::cos(ang);
+            table[t * rope_dim + half + i] = std::sin(ang);
+        }
+    }
+    gvk::Buf r = dev->take(T * NH * 4), cs = dev->take(table.size() * 4);
+    dev->upload(cs, 0, table.size(), 4, [&](void* dst, uint64_t at, uint64_t cnt) { std::memcpy(dst, &table[at], cnt * 4); });
+    struct {
+        uint32_t cols, D, NH, T;
+        float eps;
+    } p1 = {static_cast<uint32_t>(qkv->cols), D, NH, static_cast<uint32_t>(T), eps};
+    if (q_norm) dev->run(dev->p_headnorm, {whole(qkv->b), whole(r)}, &p1, sizeof(p1), (NH + 15) / 16, (T + 3) / 4);
+    const uint32_t p2[6] = {static_cast<uint32_t>(qkv->cols), D, H, NH, rope_dim, q_norm ? 0u : 1u};
+    const uint32_t span = std::max(half, D - rope_dim);
+    dev->run(dev->p_rope2, {whole(qkv->b), whole(r), whole(q_norm ? q_norm->b : r), whole(k_norm ? k_norm->b : r), whole(cs), dev->host_array(row.data(), T * 4)}, p2, sizeof(p2),
+             (span + 63) / 64, NH, T);
+    dev->give(r);
+    dev->give(cs);
+    dev->prof_end(ST_PREPARE);
     return 0;
     GUARD_END(dev)
 }

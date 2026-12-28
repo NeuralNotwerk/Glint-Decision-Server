@@ -9,6 +9,8 @@
 
 #![allow(clippy::type_complexity)]
 
+mod common;
+
 use glint::backend::*;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -19,7 +21,7 @@ fn library() -> PathBuf {
         if let Some(p) = std::env::var_os("GLINT_TEST_BACKEND") {
             return PathBuf::from(p);
         }
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let root = common::root();
         let out = root.join("target/backends-test");
         let status = std::process::Command::new("make")
             .arg("-C")
@@ -28,7 +30,7 @@ fn library() -> PathBuf {
             .status()
             .expect("running make for the CPU backend");
         assert!(status.success(), "building the CPU backend failed");
-        out.join("libglint_cpu.so")
+        out.join(format!("libglint_cpu{}", std::env::consts::DLL_SUFFIX))
     })
     .clone()
 }
@@ -87,6 +89,98 @@ fn pack4(codes: &[i8], rows: usize, cols: usize) -> Vec<u8> {
 
 fn as_bytes(v: &[i8]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), v.len()) }
+}
+
+/// What a GEMM multiplies: a pair of integer widths, or a float weight format and an activation code type.
+#[derive(Clone, Copy, Debug)]
+enum Pair {
+    Int(u32, u32),
+    Float(FloatFormat, u32),
+}
+
+/// The backend's first integer pair and up to three float ones: without block scales, with them, and NVFP4 on both sides.
+fn pairs(dev: &Device) -> Vec<Pair> {
+    let caps = dev.caps().unwrap();
+    let p = caps.precisions[0];
+    let mut out = vec![Pair::Int(p.weight_bits as u32, p.activation_bits as u32)];
+    out.extend(caps.floats.iter().filter(|f| matches!(f.name().as_str(), "fp8" | "mxfp4" | "nvfp4 x nvfp4")).map(|f| Pair::Float(f.format, f.activation)));
+    out
+}
+
+impl Pair {
+    fn weight(&self, dev: &Device, rng: &mut Rng, o: usize, i: usize, scale: &[f32]) -> Weight {
+        match self {
+            Pair::Int(4, _) => dev.weight(4, &pack4(&rng.codes(o * i, 4), o, i), o, i, scale).unwrap(),
+            Pair::Int(..) => dev.weight(8, as_bytes(&rng.codes(o * i, 8)), o, i, scale).unwrap(),
+            Pair::Float(f, _) => {
+                let (codes, blocks) = float_codes(rng, f, o, i, true);
+                // about the magnitude of random 8-bit integers
+                let up = if f.element == ELEMENT_E2M1 { 8.0 } else { 1.0 };
+                dev.weight_float(f, &codes, &blocks, o, i, &scale.iter().map(|s| s * up).collect::<Vec<_>>()).unwrap()
+            }
+        }
+    }
+    fn quant(&self, dev: &Device, rng: &mut Rng, n: usize) -> Quant {
+        match self {
+            Pair::Int(_, ab) => dev.quant(&rng.signs(n), if *ab == 8 { 0.031 } else { 0.335 }, *ab).unwrap(),
+            Pair::Float(_, act) => dev.quant_float(n, *act).unwrap(),
+        }
+    }
+}
+
+/// Random codes and block scales of a format, in its packing: no NaN or infinity, block exponents within 7 octaves and,
+/// for 8-bit elements under a block scale, elements that stay inside E4M3's range (all a backend that holds E4M3 takes).
+/// `together`: a row's block scales fold into its E4M3 codes exactly; otherwise any code under any scale, as a real mxfp8 file has.
+fn float_codes(rng: &mut Rng, f: &FloatFormat, o: usize, d: usize, together: bool) -> (Vec<u8>, Vec<u8>) {
+    let codes = (0..o * f.stride(d))
+        .map(|_| {
+            let c = (rng.next() % 256) as u8;
+            match f.element {
+                ELEMENT_E4M3 if f.block != 0 && together => (c & 0x87) | ((4 + (rng.next() % 7) as u8) << 3),
+                ELEMENT_E4M3 if c & 0x7f == 0x7f => c - 1,
+                ELEMENT_E5M2 if c & 0x7f >= 0x7c => c & 0x83,
+                _ => c,
+            }
+        })
+        .collect();
+    let blocks = (0..o * f.blocks(d))
+        .map(|_| match f.scale_type {
+            SCALE_E8M0 => 124 + (rng.next() % 7) as u8,
+            _ => (5 + (rng.next() % 5) as u8) << 3 | (rng.next() % 8) as u8,
+        })
+        .collect();
+    (codes, blocks)
+}
+
+fn small_float(c: u8, exp_bits: u32, man_bits: u32, bias: i32) -> f64 {
+    let man = (c & ((1 << man_bits) - 1)) as f64 / (1 << man_bits) as f64;
+    let exp = ((c >> man_bits) & ((1 << exp_bits) - 1)) as i32;
+    let sign = if (c >> (man_bits + exp_bits)) & 1 == 1 { -1.0 } else { 1.0 };
+    sign * if exp == 0 { man * 2f64.powi(1 - bias) } else { (1.0 + man) * 2f64.powi(exp - bias) }
+}
+fn e4m3(c: u8) -> f64 {
+    small_float(c, 4, 3, 7)
+}
+
+/// The values a float weight stands for, without its row scales.
+fn float_values(f: &FloatFormat, codes: &[u8], blocks: &[u8], o: usize, d: usize) -> Vec<f64> {
+    let mut out = Vec::new();
+    for r in 0..o {
+        for k in 0..d {
+            let v = match f.element {
+                ELEMENT_E4M3 => e4m3(codes[r * d + k]),
+                ELEMENT_E5M2 => small_float(codes[r * d + k], 5, 2, 15),
+                _ => small_float((codes[r * f.stride(d) + k / 2] >> ((k % 2) * 4)) & 0xf, 2, 1, 1),
+            };
+            let s = match f.scale_type {
+                SCALE_NONE => 1.0,
+                SCALE_E8M0 => 2f64.powi(blocks[r * f.blocks(d) + k / f.block as usize] as i32 - 127),
+                _ => e4m3(blocks[r * f.blocks(d) + k / f.block as usize]),
+            };
+            out.push(v * s);
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------- reference
@@ -205,6 +299,45 @@ fn capabilities_are_coherent() {
     }
 }
 
+/// Hardware limits are the only gaps a card may have; the CPU has none. Every number format a build can be in runs on
+/// the CPU backend, however slowly.
+#[test]
+fn the_cpu_backend_runs_every_number_format() {
+    if std::env::var_os("GLINT_TEST_BACKEND").is_some() {
+        return;
+    }
+    let caps = device().caps().unwrap();
+    for (w, a) in [(8, 8), (4, 8), (4, 4), (8, 4)] {
+        assert!(caps.runs(w, a), "{w}-bit weights x {a}-bit activations");
+    }
+    let names: Vec<String> = caps.floats.iter().map(|s| s.name().to_string()).collect();
+    for f in ["fp8", "mxfp8", "mxfp4", "nvfp4", "nvfp4 x nvfp4"] {
+        assert!(names.iter().any(|n| n == f), "{f} is not among {names:?}");
+    }
+}
+
+/// A backend may keep packed 4-bit weights in an order that suits the activations they meet: the same weight under
+/// 8-bit, then 4-bit, then 8-bit activations gives the exact sums each time.
+#[test]
+fn a_4_bit_weight_serves_both_activation_widths() {
+    let dev = device();
+    let caps = dev.caps().unwrap();
+    if !caps.runs(4, 8) || !caps.runs(4, 4) {
+        return;
+    }
+    for (t, o, d) in [(9, 37, 256), (130, 300, 384), (33, 512, 128)] {
+        let mut rng = Rng(d as u64);
+        let wc = rng.codes(o * d, 4);
+        let w = dev.weight(4, &pack4(&wc, o, d), o, d, &vec![1.0; o]).unwrap();
+        for bits in [8, 4, 8, 8, 4] {
+            let ac = rng.codes(t * d, bits);
+            let a = dev.codes(t, d, bits).unwrap();
+            a.write(&ac, &vec![1.0; t]).unwrap();
+            assert!(dev.gemm_i32(&a, &w).unwrap() == ref_gemm(&ac, &wc, t, o, d), "[{t}, {o}, {d}] under {bits}-bit activations");
+        }
+    }
+}
+
 #[test]
 fn integer_sums_are_exact_at_every_native_precision() {
     let dev = device();
@@ -237,6 +370,234 @@ fn integer_sums_are_exact_at_every_native_precision() {
             assert_close(&out.read(0, t).unwrap(), &scaled, tol(&dev), "scaled GEMM");
         }
     }
+}
+
+#[test]
+fn float_formats_are_reported_with_their_feature_flag() {
+    let dev = device();
+    let (caps, f) = (dev.caps().unwrap(), dev.features().unwrap());
+    assert_eq!(!caps.floats.is_empty(), f.flags & FEATURE_FLOAT_CODES != 0, "the flag, and at least one format");
+    for s in &caps.floats {
+        assert!(matches!(s.activation, CODES_E4M3 | CODES_NVFP4));
+        assert!((1..=3).contains(&s.format.element) && s.format.scale_type <= SCALE_E4M3 && s.format.reserved == 0);
+        assert_eq!(s.format.scale_type == SCALE_NONE, s.format.block == 0);
+        assert!(matches!(s.weight_bits, 4 | 8 | 16 | 32) && s.relative_rate >= 0.0);
+        println!("{} native {} held in {} bits, rate {}", s.name(), s.native, s.weight_bits, s.relative_rate);
+    }
+    if std::env::var_os("GLINT_TEST_BACKEND").is_none() {
+        // the CPU backend runs every number format there is, however slowly
+        let pairs: Vec<_> = caps.precisions.iter().map(|p| (p.weight_bits, p.activation_bits)).collect();
+        assert!([(8, 8), (4, 8), (8, 4), (4, 4)].iter().all(|p| pairs.contains(p)), "{pairs:?}");
+        assert_eq!(caps.floats.iter().map(|s| s.name()).collect::<Vec<_>>(), ["fp8", "e5m2", "fp4", "mxfp8", "mxfp4", "nvfp4", "nvfp4 x nvfp4"]);
+    }
+}
+
+/// Random activation codes as `Codes::write` takes them, the first row at the largest value, and what they stand for.
+fn activation_codes(rng: &mut Rng, kind: u32, t: usize, d: usize) -> (Vec<i8>, Vec<f64>) {
+    let (w, mut codes, mut values) = (codes_width(d, kind), Vec::new(), Vec::new());
+    for r in 0..t {
+        let row: Vec<u8> = (0..w)
+            .map(|i| {
+                let c = (rng.next() % 256) as u8;
+                match kind {
+                    CODES_NVFP4 if i < d => if r == 0 { 7 } else { c & 0xf },
+                    CODES_NVFP4 => if r == 0 { 0x7e } else { 1 + c % 0x7e },
+                    _ if r == 0 => 0x7e,
+                    _ => if c & 0x7f == 0x7f { c - 1 } else { c },
+                }
+            })
+            .collect();
+        values.extend((0..d).map(|k| if kind == CODES_NVFP4 { small_float(row[k], 2, 1, 1) * e4m3(row[d + k / 16]) } else { e4m3(row[k]) }));
+        codes.extend(row.iter().map(|c| *c as i8));
+    }
+    (codes, values)
+}
+
+/// The part of a sum's terms a device's E4M3 matrix instruction may lose. An RTX 40 adds 16 products aligned to the
+/// largest of them and drops what lies below about 2^-14 of it, in CUDA and in Vulkan alike; the other cards here keep
+/// float32's precision. Asked of the device itself: two large products that cancel, beside a small one.
+fn float_adder_loss(dev: &Device, f: &FloatFormat) -> f64 {
+    let small = |down: i32| {
+        let (ea, ew) = ((17 - down).div_euclid(2), 17 - down - (17 - down).div_euclid(2));
+        let (mut a, mut w) = (vec![0i8; 128], vec![0i8; 128]);
+        (a[0], w[0], a[1], w[1]) = (0x7e, 0x7e, 0x7e, 0xfeu8 as i8); // 448 * 448 = 1.5 * 2^17, and minus that
+        (a[2], w[2]) = (((ea + 7) << 3) as i8, ((ew + 7) << 3) as i8); // 2^(17 - down)
+        let weight = dev.weight_float(f, as_bytes(&w), &[], 1, 128, &[1.0]).unwrap();
+        let (c, o) = (dev.codes(1, 128, CODES_E4M3).unwrap(), dev.buffer(1, 1).unwrap());
+        c.write(&a, &[2f32.powi(down - 17)]).unwrap();
+        dev.gemm(&c, &weight, &o).unwrap();
+        o.read(0, 1).unwrap()[0]
+    };
+    assert_eq!(small(10), 1.0, "a term 2^-10 of the largest is kept");
+    // 16 terms, each cut by up to 2^-14 of the largest
+    if small(18) == 1.0 { 2e-6 } else { 2f64.powi(-10) }
+}
+
+/// Every float format against the same sum in float64. The error allowed is what float32 partial sums (or the device's
+/// own adder, `float_adder_loss`) can make of the terms, plus the rounding of the output buffer: a wrong block scale, a
+/// shifted row or a misread code shows.
+#[test]
+fn float_sums_match_exact_arithmetic_in_every_format() {
+    let dev = device();
+    let caps = dev.caps().unwrap();
+    if caps.flags & CAP_STAGES == 0 {
+        return;
+    }
+    // formats held as E4M3 share fp8's instruction; the wider routes and NVFP4's do not
+    let loss = caps.floats.iter().find(|s| s.format.name() == "fp8" && s.activation == CODES_E4M3).map_or(2e-6, |s| float_adder_loss(&dev, &s.format));
+    // widths that end inside a block, inside a byte of 4-bit codes, and inside a vector register
+    for (t, o, d) in [(9, 37, 256), (70, 131, 384), (3, 5, 331)] {
+        let mut rng = Rng(17 + d as u64);
+        for s in &caps.floats {
+            let f = &s.format;
+            let (codes, blocks) = float_codes(&mut rng, f, o, d, d == 256);
+            let scale: Vec<f32> = (0..o).map(|i| (0.001 + i as f32 * 1e-4) * if i % 2 == 0 { 1.0 } else { -0.5 }).collect();
+            let step: Vec<f32> = (0..t).map(|i| 1e-4 + i as f32 * 1e-6).collect();
+            let (ac, av) = activation_codes(&mut rng, s.activation, t, d);
+            // every quantized width is a multiple of 128 (glint_backend.h): a backend may refuse another, not get it wrong
+            let w = match dev.weight_float(f, &codes, &blocks, o, d, &scale) {
+                Err(_) if d % 128 != 0 => continue,
+                w => w.unwrap(),
+            };
+            let a = dev.codes(t, d, s.activation).unwrap();
+            a.write(&ac, &step).unwrap();
+            let (back, back_step) = a.read().unwrap();
+            assert_eq!((back, back_step), (ac.clone(), step.clone()), "codes round-trip");
+            let out = dev.buffer(t, o).unwrap();
+            dev.gemm(&a, &w, &out).unwrap();
+            let got = out.read(0, t).unwrap();
+            let v = float_values(f, &codes, &blocks, o, d);
+            let round = if caps.float_bits >= 32 { 1e-6 } else { 1.1e-3 };
+            let mut worst = 0f64;
+            for r in 0..t {
+                for c in 0..o {
+                    let k = step[r] as f64 * scale[c] as f64;
+                    let terms = (0..d).map(|i| av[r * d + i] * v[c * d + i]);
+                    let (sum, size) = terms.fold((0f64, 0f64), |(s, z), x| (s + x, z + x.abs()));
+                    let off = (got[r * o + c] as f64 - sum * k).abs();
+                    let allowed = if s.native == 1 && s.activation == CODES_E4M3 { loss } else { 2e-6 } * size * k.abs() + round * (sum * k).abs() + 1e-7;
+                    worst = worst.max(off / allowed);
+                    assert!(off <= allowed, "{} [{t}, {o}, {d}] row {r} col {c}: got {}, want {}, allowed {allowed}", s.name(), got[r * o + c], sum * k);
+                }
+            }
+            println!("{:<13} [{t}, {o}, {d}]: worst error {worst:.3} of the allowed ({loss:.1e} of the terms)", s.name());
+        }
+    }
+}
+
+#[test]
+fn float_quantizer_takes_the_nearest_value() {
+    let dev = device();
+    let caps = dev.caps().unwrap();
+    if caps.flags & CAP_STAGES == 0 || caps.floats.is_empty() {
+        return;
+    }
+    let (t, d) = (7, 384);
+    let mut rng = Rng(21);
+    // magnitudes over 24 octaves, so normal, subnormal and zero codes all occur
+    let mut x: Vec<f32> = (0..t * d).map(|_| rng.unit() * 2f32.powi(-((rng.next() % 14) as i32))).collect();
+    x[..d].fill(0.0);
+    x[d + 5] = -37.5; // one value far above its row
+    x[2 * d] = -0.0;
+    let q = dev.quant_float(d, CODES_E4M3).unwrap();
+    let xb = dev.buffer(t, d).unwrap();
+    xb.write(&x).unwrap();
+    let out = dev.codes(t, d, CODES_E4M3).unwrap();
+    dev.quantize(&xb, &q, &out).unwrap();
+    let (codes, step) = out.read().unwrap();
+    let grid: Vec<f64> = (0..127u8).map(e4m3).collect();
+    let near_tie = if caps.float_bits >= 32 { 1e-5 } else { 2e-2 };
+    let mut subnormal = 0;
+    for r in 0..t {
+        let row = &x[r * d..(r + 1) * d];
+        let want_step = row.iter().fold(1e-12f64, |m, v| m.max(v.abs() as f64)) / 448.0;
+        if r > 0 {
+            assert!(((step[r] as f64 - want_step) / want_step).abs() < near_tie, "step of row {r}: {} vs {want_step}", step[r]);
+        }
+        for k in 0..d {
+            let c = codes[r * d + k] as u8;
+            let v = row[k] as f64 / want_step;
+            assert!(c & 0x7f != 0x7f && c != 0x80, "row {r} col {k}: code {c:#x}");
+            assert!(c & 0x7f == 0 || (c & 0x80 != 0) == (v < 0.0), "sign of row {r} col {k}");
+            let got = (e4m3(c & 0x7f) - v.abs()).abs();
+            let best = grid.iter().map(|g| (g - v.abs()).abs()).fold(f64::MAX, f64::min);
+            assert!(got <= best + near_tie * v.abs() + 1e-9, "row {r} col {k}: {v} became {}", e4m3(c));
+            subnormal += (c & 0x7f != 0 && c & 0x7f < 8) as usize;
+        }
+    }
+    assert!(codes[..d].iter().all(|c| *c == 0), "a zero row quantizes to zeros");
+    assert_eq!(codes[d + 5] as u8, 0xfe, "the largest magnitude becomes the largest code");
+    assert!(subnormal > 20, "{subnormal} subnormal codes");
+}
+
+/// NVFP4 activations: the step, every block's scale and every code are the nearest ones the header defines.
+#[test]
+fn float_nvfp4_quantizer_takes_the_nearest_scales_and_values() {
+    let dev = device();
+    let caps = dev.caps().unwrap();
+    if caps.flags & CAP_STAGES == 0 || !caps.floats.iter().any(|f| f.activation == CODES_NVFP4) {
+        return;
+    }
+    let (t, d, w) = (7, 384, 384 + 24);
+    let mut rng = Rng(23);
+    // each block its own magnitude, over 13 octaves
+    let mut x: Vec<f32> = (0..t * d / 16).flat_map(|_| { let m = 2f32.powi(-((rng.next() % 14) as i32)); (0..16).map(|_| rng.unit() * m).collect::<Vec<_>>() }).collect();
+    x[..d].fill(0.0);
+    x[d..d + 16].fill(0.0); // a block of zeros in a row that has others
+    x[2 * d + 5] = -37.5;
+    let (xb, out) = (dev.buffer(t, d).unwrap(), dev.codes(t, d, CODES_NVFP4).unwrap());
+    xb.write(&x).unwrap();
+    dev.quantize(&xb, &dev.quant_float(d, CODES_NVFP4).unwrap(), &out).unwrap();
+    let (codes, step) = out.read().unwrap();
+    let grid: Vec<f64> = (0..8u8).map(|c| small_float(c, 2, 1, 1)).collect();
+    let near = if caps.float_bits >= 32 { 1e-5 } else { 2e-2 };
+    for r in 0..t {
+        let (row, c) = (&x[r * d..(r + 1) * d], &codes[r * w..(r + 1) * w]);
+        let want = row.iter().fold(1e-12f64, |m, v| m.max(v.abs() as f64)) / 2688.0;
+        assert!(r == 0 || ((step[r] as f64 - want) / want).abs() < near, "step of row {r}");
+        for b in 0..d / 16 {
+            let block = &row[b * 16..(b + 1) * 16];
+            let (s, ideal) = (e4m3(c[d + b] as u8), block.iter().fold(0f64, |m, v| m.max(v.abs() as f64)) / want / 6.0);
+            let best = (1..127u8).map(|c| (e4m3(c) - ideal).abs()).fold(f64::MAX, f64::min);
+            assert!((s - ideal).abs() <= best + near * ideal + 1e-9, "row {r} block {b}: scale {s} for {ideal}");
+            for (k, v) in block.iter().enumerate() {
+                let (code, v) = (c[b * 16 + k] as u8, *v as f64 / want / s);
+                assert!(code < 16 && code != 8 && (code & 7 == 0 || (code & 8 != 0) == (v < 0.0)), "row {r} block {b}: code {code:#x} for {v}");
+                let best = grid.iter().map(|g| (g - v.abs()).abs()).fold(f64::MAX, f64::min);
+                assert!((small_float(code & 7, 2, 1, 1) - v.abs()).abs() <= best + near * v.abs() + 1e-9, "row {r} block {b}: {v} became code {code}");
+            }
+        }
+    }
+    assert!(codes[..d].iter().all(|c| *c == 0), "a zero row quantizes to zeros");
+}
+
+#[test]
+fn float_codes_are_refused_where_they_do_not_belong() {
+    let dev = device();
+    if dev.caps().unwrap().floats.is_empty() {
+        return;
+    }
+    let fp8 = FloatFormat { element: ELEMENT_E4M3, ..Default::default() };
+    let mx = FloatFormat { element: ELEMENT_E2M1, scale_type: SCALE_E8M0, block: 32, reserved: 0 };
+    let refused = |f: &FloatFormat, codes: &[u8], blocks: &[u8]| dev.weight_float(f, codes, blocks, 1, 128, &[1.0]).err().map(|e| e.to_string());
+    assert!(refused(&fp8, &[0x7f; 128], &[]).unwrap().contains("NaN"));
+    assert!(refused(&mx, &[0x11; 64], &[0xff; 4]).unwrap().contains("block scale"));
+    assert!(refused(&FloatFormat { block: 32, ..fp8 }, &[1; 128], &[127; 4]).is_some(), "a block without a scale type");
+    assert!(refused(&FloatFormat { element: 9, ..fp8 }, &[1; 128], &[]).is_some());
+    // block scales 80 octaves apart fit neither E4M3 nor float16: refused rather than rounded, unless the product applies the scales itself
+    assert!(refused(&mx, &[0x11; 64], &[127, 47, 127, 127]).is_none_or(|e| e.contains("exactly")));
+    let fw = dev.weight_float(&mx, &[0x11; 64], &[127, 126, 125, 127], 1, 128, &[1.0]).unwrap();
+    let iw = dev.weight(8, &[1; 128], 1, 128, &[1.0]).unwrap();
+    let (fa, ia) = (dev.codes(1, 128, CODES_E4M3).unwrap(), dev.codes(1, 128, 8).unwrap());
+    let out = dev.buffer(1, 1).unwrap();
+    assert!(fa.write(&[0x7f; 128], &[1.0]).is_err(), "a NaN code");
+    fa.write(&[1; 128], &[1.0]).unwrap();
+    ia.write(&[1; 128], &[1.0]).unwrap();
+    assert!(dev.gemm(&fa, &iw, &out).is_err() && dev.gemm(&ia, &fw, &out).is_err(), "float codes with an integer weight, and the reverse");
+    assert!(dev.gemm_i32(&fa, &fw).is_err(), "float codes have no integer sums");
+    let xb = dev.buffer(1, 128).unwrap();
+    xb.write(&[1.0; 128]).unwrap();
+    assert!(dev.quantize(&xb, &dev.quant_float(128, CODES_E4M3).unwrap(), &ia).is_err() && dev.quantize(&xb, &dev.quant(&[1; 128], 0.03, 8).unwrap(), &fa).is_err());
 }
 
 /// The CPU backend's SIMD kernels: each one this processor has must give the
@@ -484,26 +845,29 @@ fn attention_obeys_its_masks_in_any_query_ranges() {
 
 #[test]
 fn blocks_and_graph_equal_the_stages_they_stand_for() {
+    for pair in pairs(&device()) {
+        println!("{pair:?}");
+        blocks_and_graph_equal_the_stages_they_stand_for_with(pair);
+    }
+}
+
+fn blocks_and_graph_equal_the_stages_they_stand_for_with(pair: Pair) {
     let dev = device();
     let caps = dev.caps().unwrap();
     if caps.flags & CAP_STAGES == 0 || caps.flags & (CAP_BLOCKS | CAP_WHOLE_FORWARD) == 0 {
         return;
     }
-    let p = caps.precisions[0];
-    let (wb, ab) = (p.weight_bits as u32, p.activation_bits as u32);
-    let alpha = if ab == 8 { 0.031 } else { 0.335 };
     let (d, inter, t, eps) = (256usize, 384usize, 23usize, 1e-5f32);
     let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 64, reserved: 0 };
     let qkv_cols = (4 + 2 * 2) * 64;
     let mut rng = Rng(42);
     let mut weight = |o: usize, i: usize| {
-        let codes = rng.codes(o * i, wb);
         let scale: Vec<f32> = (0..o).map(|r| 4e-4 + (r % 7) as f32 * 1e-5).collect();
-        if wb == 4 { dev.weight(4, &pack4(&codes, o, i), o, i, &scale) } else { dev.weight(8, as_bytes(&codes), o, i, &scale) }.unwrap()
+        pair.weight(&dev, &mut rng, o, i, &scale)
     };
     let (w_in, w_out, w_qkv, w_o, w_ab, w_2) = (weight(3 * d, d), weight(d, d), weight(qkv_cols, d), weight(d, 256), weight(2 * inter, d), weight(d, inter));
     let mut rng = Rng(43);
-    let mut quant = |n: usize| dev.quant(&rng.signs(n), alpha, ab).unwrap();
+    let mut quant = |n: usize| pair.quant(&dev, &mut rng, n);
     let (q_cin, q_cout, q_ain, q_aout, q_fin, q_mid) = (quant(d), quant(d), quant(d), quant(256), quant(d), quant(inter));
     let mut rng = Rng(44);
     let mut norm = |n: usize| dev.tensor_f32(&rng.floats(n, 1.0).iter().map(|v| 1.0 + 0.2 * v).collect::<Vec<_>>(), 1, n).unwrap();
@@ -995,6 +1359,13 @@ fn gated_delta_net_along_each_chain(hk: usize) {
 
 #[test]
 fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
+    for pair in pairs(&device()) {
+        println!("{pair:?}");
+        level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for_with(pair);
+    }
+}
+
+fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for_with(pair: Pair) {
     let dev = device();
     let (caps, f) = (dev.caps().unwrap(), dev.features().unwrap());
     let stage_ops = OP_ADD | OP_ATTENTION_ROPE | OP_GATE | OP_GDN | OP_POINTER_HEAD;
@@ -1002,23 +1373,19 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
     if caps.flags & CAP_STAGES == 0 || caps.flags & CAP_BLOCKS == 0 || f.ops & stage_ops != stage_ops || f.block_kinds & kinds != kinds || f.flags & FEATURE_PRENORM == 0 {
         return;
     }
-    let p = caps.precisions[0];
-    let (wb, ab) = (p.weight_bits as u32, p.activation_bits as u32);
-    let alpha = if ab == 8 { 0.031 } else { 0.335 };
     let (d, inter, t, eps) = (256usize, 384usize, 90usize, 1e-6f32);
     let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 64, reserved: 0 };
     let gshape = GdnShape { key_heads: 2, value_heads: 4, key_dim: 32, value_dim: 64 };
     let (qkv_cols, gate_cols, gdn_c, gdn_v) = ((4 + 2 * 2) * 64, 4 * 64, 2 * 2 * 32 + 4 * 64, 4 * 64);
     let mut rng = Rng(52);
     let mut weight = |o: usize, i: usize| {
-        let codes = rng.codes(o * i, wb);
         let scale: Vec<f32> = (0..o).map(|r| 4e-4 + (r % 7) as f32 * 1e-5).collect();
-        if wb == 4 { dev.weight(4, &pack4(&codes, o, i), o, i, &scale) } else { dev.weight(8, as_bytes(&codes), o, i, &scale) }.unwrap()
+        pair.weight(&dev, &mut rng, o, i, &scale)
     };
     let (w_gqkv, w_z, w_gout) = (weight(gdn_c, d), weight(gdn_v, d), weight(d, gdn_v));
     let (w_qkv, w_gate, w_o, w_ab, w_2) = (weight(qkv_cols, d), weight(gate_cols, d), weight(d, gate_cols), weight(2 * inter, d), weight(d, inter));
     let mut rng = Rng(53);
-    let mut quant = |n: usize| dev.quant(&rng.signs(n), alpha, ab).unwrap();
+    let mut quant = |n: usize| pair.quant(&dev, &mut rng, n);
     let (q_gin, q_gout, q_ain, q_aout, q_fin, q_mid) = (quant(d), quant(gdn_v), quant(d), quant(gate_cols), quant(d), quant(inter));
     let mut rng = Rng(54);
     let mut norm = |n: usize| dev.tensor_f32(&rng.floats(n, 1.0).iter().map(|v| 1.0 + 0.2 * v).collect::<Vec<_>>(), 1, n).unwrap();
@@ -1230,9 +1597,8 @@ fn level2_blocks_and_pointer_graph_equal_the_stages_they_stand_for() {
         let (a, b) = both(&w_o);
         let boost = (0.5 / apart(&a, &b).max(1e-6)).clamp(1.0, 1e4);
         let w_big = {
-            let codes = Rng(56).codes(d * gate_cols, wb);
             let scale: Vec<f32> = (0..d).map(|r| boost * (4e-4 + (r % 7) as f32 * 1e-5)).collect();
-            if wb == 4 { dev.weight(4, &pack4(&codes, d, gate_cols), d, gate_cols, &scale) } else { dev.weight(8, as_bytes(&codes), d, gate_cols, &scale) }.unwrap()
+            pair.weight(&dev, &mut Rng(56), d, gate_cols, &scale)
         };
         let (want, want_causal) = both(&w_big);
         let gap = apart(&want, &want_causal);
@@ -1350,6 +1716,13 @@ fn branched_convolution_continues_from_the_state() {
 
 #[test]
 fn prenorm_convolution_and_ungated_attention_blocks_equal_their_stages() {
+    for pair in pairs(&device()) {
+        println!("{pair:?}");
+        prenorm_convolution_and_ungated_attention_blocks_equal_their_stages_with(pair);
+    }
+}
+
+fn prenorm_convolution_and_ungated_attention_blocks_equal_their_stages_with(pair: Pair) {
     let dev = device();
     let (caps, f) = (dev.caps().unwrap(), dev.features().unwrap());
     let kinds = (1 << BLOCK_CONV) | (1 << BLOCK_GATED_ATTENTION) | (1 << BLOCK_FFN);
@@ -1360,22 +1733,18 @@ fn prenorm_convolution_and_ungated_attention_blocks_equal_their_stages() {
         println!("skipped: the backend does not list pre-norm and ungated blocks");
         return;
     }
-    let p = caps.precisions[0];
-    let (wb, ab) = (p.weight_bits as u32, p.activation_bits as u32);
-    let alpha = if ab == 8 { 0.031 } else { 0.335 };
     let (d, inter, t, eps) = (256usize, 384usize, 90usize, 1e-5f32);
     let (heads, kv, dim) = (8usize, 2usize, 32usize);
     let shape = AttnShape { heads: heads as u32, kv_heads: kv as u32, head_dim: dim as u32, reserved: 0 };
     let qkv_cols = (heads + 2 * kv) * dim;
     let mut rng = Rng(61);
     let mut weight = |o: usize, i: usize| {
-        let codes = rng.codes(o * i, wb);
         let scale: Vec<f32> = (0..o).map(|r| 4e-4 + (r % 7) as f32 * 1e-5).collect();
-        if wb == 4 { dev.weight(4, &pack4(&codes, o, i), o, i, &scale) } else { dev.weight(8, as_bytes(&codes), o, i, &scale) }.unwrap()
+        pair.weight(&dev, &mut rng, o, i, &scale)
     };
     let (w_in, w_out, w_qkv, w_o, w_ab, w_2) = (weight(3 * d, d), weight(d, d), weight(qkv_cols, d), weight(d, heads * dim), weight(2 * inter, d), weight(d, inter));
     let mut rng = Rng(62);
-    let mut quant = |n: usize| dev.quant(&rng.signs(n), alpha, ab).unwrap();
+    let mut quant = |n: usize| pair.quant(&dev, &mut rng, n);
     let (q_cin, q_cout, q_ain, q_aout, q_fin, q_mid) = (quant(d), quant(d), quant(d), quant(heads * dim), quant(d), quant(inter));
     let mut rng = Rng(63);
     let mut norm = |n: usize| dev.tensor_f32(&rng.floats(n, 1.0).iter().map(|v| 1.0 + 0.2 * v).collect::<Vec<_>>(), 1, n).unwrap();
@@ -1841,19 +2210,24 @@ fn level3_stages(dev: &Device, wide: bool) {
         let bad = AttnShape { head_dim: 18, ..shape };
         assert!(dev.attention_prepare_axial(&mk(n, 8 * 18).unwrap(), &bad, None, None, eps, theta, &ys, &xs).is_err(), "head_dim must divide by 4");
     }
-    // all-to-all attention over a frame is the set mask with every row in the state
+    // all-to-all attention over a frame is the set mask with every row in the state; SigLIP2's heads are 72 wide,
+    // which a backend's kernels may take in float32 buffers only (a tower runs there)
     if f.ops & OP_ATTENTION_AXIAL != 0 {
-        let s = Shape { heads: 4, kv: 2, dim: 16 };
-        let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 16, reserved: 0 };
-        let n = 9;
-        let cols = (s.heads + 2 * s.kv) * s.dim;
-        let qkv = rng.floats(n * cols, 1.0);
-        let b = mk(n, cols).unwrap();
-        b.write(&qkv).unwrap();
-        let out = mk(n, s.heads * s.dim).unwrap();
-        let group = vec![0i32; n];
-        dev.attention(&b, None, &shape, &Mask::Set { state_len: n, group: &group }, 0, n, &out).unwrap();
-        assert_close(&out.read(0, n).unwrap(), &ref_attention(&qkv, None, &s, &|_, _| true), tl, "all-to-all attention");
+        for (dim, n) in [(16usize, 9usize), (72, 21)] {
+            if dim == 72 && !wide {
+                continue;
+            }
+            let s = Shape { heads: 4, kv: 2, dim };
+            let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: dim as u32, reserved: 0 };
+            let cols = (s.heads + 2 * s.kv) * s.dim;
+            let qkv = rng.floats(n * cols, 1.0);
+            let b = mk(n, cols).unwrap();
+            b.write(&qkv).unwrap();
+            let out = mk(n, s.heads * s.dim).unwrap();
+            let group = vec![0i32; n];
+            dev.attention(&b, None, &shape, &Mask::Set { state_len: n, group: &group }, 0, n, &out).unwrap();
+            assert_close(&out.read(0, n).unwrap(), &ref_attention(&qkv, None, &s, &|_, _| true), tl, &format!("all-to-all attention, heads of {dim}"));
+        }
     }
 }
 
@@ -2138,5 +2512,127 @@ fn causal_stages_compute_in_float32() {
         }
         let want = ref_attention(&qkv, None, &s, &|i, j| j <= i && j + window > i);
         assert_close(&out.read(0, n).unwrap(), &want, tl, &format!("float32 attention within a window of {window}"));
+    }
+}
+
+// ------------------------------------------------- vision-language trunks with multi-axis positions
+
+fn axes_stages(dev: &Device, wide: bool) {
+    let f = dev.features().unwrap();
+    let held32 = wide || dev.caps().unwrap().float_bits == 32;
+    let tl = if held32 { 2e-6 } else { tol(dev) };
+    let mk = |r: usize, c: usize| if wide { dev.buffer_f32(r, c) } else { dev.buffer(r, c) };
+    let mut rng = Rng(77);
+    if f.ops & OP_GELU_TANH != 0 {
+        let (t, d) = (7usize, 130usize);
+        let mut x = rng.floats(t * d, 4.0);
+        x[..10].copy_from_slice(&[-40.0, -6.0, -3.0, -1.0, -0.5, 0.0, 0.5, 1.0, 6.0, 40.0]);
+        let want: Vec<f32> = x.iter().map(|v| { let v = *v as f64; (v * 0.5 * (1.0 + ((2.0 / std::f64::consts::PI).sqrt() * (v + 0.044715 * v * v * v)).tanh())) as f32 }).collect();
+        let (xb, ob) = (mk(t, d).unwrap(), mk(t, d).unwrap());
+        xb.write(&x).unwrap();
+        dev.gelu_tanh(&xb, &ob).unwrap();
+        let got = ob.read(0, t).unwrap();
+        for ((g, w), v) in got.iter().zip(&want).zip(&x) {
+            assert!((g - w).abs() <= tl * w.abs().max(0.2), "gelu_tanh({v}): got {g}, want {w}");
+        }
+        dev.gelu_tanh(&xb, &xb).unwrap();
+        assert_eq!(xb.read(0, t).unwrap(), got, "gelu_tanh in place");
+        assert!(dev.gelu_tanh(&xb, &mk(t, d + 1).unwrap()).is_err(), "another shape");
+    }
+    if f.ops & OP_ATTENTION_AXES != 0 && !wide {
+        let s = Shape { heads: 4, kv: 2, dim: 24 };
+        let shape = AttnShape { heads: 4, kv_heads: 2, head_dim: 24, reserved: 0 };
+        let (n, cols) = (11usize, (s.heads + 2 * s.kv) * s.dim);
+        let (eps, theta) = (1e-6f32, 1.0e7f64);
+        let (qn, kn) = (rng.floats(s.dim, 1.0), rng.floats(s.dim, 1.0));
+        let (qt, kt) = (dev.tensor_f32(&qn, 1, s.dim).unwrap(), dev.tensor_f32(&kn, 1, s.dim).unwrap());
+        let qkv = rng.floats(n * cols, 2.0);
+        let loose = tl.max(1e-5);
+        for rope_dim in [12usize, 24, 6] {
+            let half = rope_dim / 2;
+            // three axes interleaved, as the Qwen3.5 trunk's
+            let axis_of: Vec<u32> = (0..half as u32).map(|i| i % 3).collect();
+            let positions: Vec<i32> = (0..3).flat_map(|a| (0..n as i32).map(move |t| if t < 3 { t } else { 3 + a * (t % 4) + (a == 0) as i32 * 2 })).collect();
+            for norms in [true, false] {
+                let mut want = qkv.clone();
+                for (t, row) in want.chunks_mut(cols).enumerate() {
+                    for h in 0..s.heads + s.kv {
+                        let v = &mut row[h * s.dim..(h + 1) * s.dim];
+                        let normed = if norms { ref_rmsnorm(v, if h < s.heads { &qn } else { &kn }, eps, s.dim) } else { v.to_vec() };
+                        v.copy_from_slice(&normed);
+                        for i in 0..half {
+                            let ang = positions[axis_of[i] as usize * n + t] as f64 * theta.powf(-2.0 * i as f64 / rope_dim as f64);
+                            let (sin, cos) = (ang.sin() as f32, ang.cos() as f32);
+                            v[i] = normed[i] * cos - normed[i + half] * sin;
+                            v[i + half] = normed[i + half] * cos + normed[i] * sin;
+                        }
+                    }
+                }
+                let b = mk(n, cols).unwrap();
+                b.write(&qkv).unwrap();
+                dev.attention_prepare_axes(&b, &shape, norms.then_some((&qt, &kt)), eps, theta, rope_dim as u32, &axis_of, &positions).unwrap();
+                assert_close(&b.read(0, n).unwrap(), &want, loose, &format!("attention_prepare_axes, rope {rope_dim}, norms {norms}"));
+            }
+            // every axis alike is the one-position rotary, value for value
+            let line: Vec<i32> = (0..n as i32).map(|t| 2 * t + 1).collect();
+            let (a, b) = (mk(n, cols).unwrap(), mk(n, cols).unwrap());
+            a.write(&qkv).unwrap();
+            b.write(&qkv).unwrap();
+            dev.attention_prepare_axes(&a, &shape, Some((&qt, &kt)), eps, theta, rope_dim as u32, &axis_of, &[&line[..], &line, &line].concat()).unwrap();
+            dev.attention_prepare_rope(&b, &shape, &qt, &kt, eps, theta, rope_dim as u32, Some(&line)).unwrap();
+            assert_close(&a.read(0, n).unwrap(), &b.read(0, n).unwrap(), loose, "attention_prepare_axes with every axis alike");
+        }
+        let b = mk(n, cols).unwrap();
+        assert!(dev.attention_prepare_axes(&b, &shape, None, eps, theta, 12, &[0, 1, 2, 3, 0, 1], &vec![0; 3 * n]).is_err(), "an axis that is not there");
+    }
+}
+
+#[test]
+fn axes_stages_match_plain_arithmetic() {
+    let dev = device();
+    axes_stages(&dev, false);
+    if dev.features().unwrap().flags & FEATURE_BUFFER_F32 != 0 {
+        axes_stages(&dev, true);
+    }
+    let two = Features { level: 2, ops: (1 << 8) - 1, block_kinds: 0, flags: 0 };
+    for (ops, what) in [(OP_GELU_TANH, "glint_gelu_tanh"), (OP_ATTENTION_AXES, "glint_attention_prepare_axes")] {
+        assert!(two.missing(&Features { level: 2, ops, block_kinds: 0, flags: 0 }).unwrap().contains(what));
+    }
+}
+
+/// Not a test: how fast each pair the backend lists is multiplied, on the shape of a feed-forward layer. The products are
+/// timed together (the device works through them without waiting), after one run that is not counted.
+/// `cargo test --release --test backend_conformance -- --ignored --nocapture product_rates`
+#[test]
+#[ignore]
+fn product_rates() {
+    let dev = device();
+    let caps = dev.caps().unwrap();
+    let mut rng = Rng(3);
+    let (o, d) = (7680, 2048);
+    let ints = caps.precisions.iter().map(|p| (format!("w{}a{}", p.weight_bits, p.activation_bits), Pair::Int(p.weight_bits as u32, p.activation_bits as u32)));
+    let list: Vec<_> = ints.chain(caps.floats.iter().map(|f| (f.name().to_string(), Pair::Float(f.format, f.activation)))).collect();
+    println!("{}: weight [{o}, {d}], x10^12 multiply-accumulates a second", caps.device_name);
+    for (name, pair) in &list {
+        let (w, q) = (pair.weight(&dev, &mut rng, o, d, &vec![1e-4; o]), pair.quant(&dev, &mut rng, d));
+        let kind = match pair { Pair::Int(_, a) => *a, Pair::Float(_, a) => *a };
+        print!("  {name:<14}");
+        for t in [128, 1024, 4096] {
+            let x = dev.buffer(t, d).unwrap();
+            x.write(&rng.floats(t * d, 1.0)).unwrap();
+            let (a, y) = (dev.codes(t, d, kind).unwrap(), dev.buffer(t, o).unwrap());
+            dev.quantize(&x, &q, &a).unwrap();
+            dev.gemm(&a, &w, &y).unwrap();
+            dev.sync().unwrap();
+            let (mut n, mut each, start) = (0, 1, std::time::Instant::now());
+            while start.elapsed().as_secs_f64() < 0.4 {
+                (0..each).for_each(|_| dev.gemm(&a, &w, &y).unwrap());
+                dev.sync().unwrap();
+                n += each;
+                each = (each * 2).min(16);
+            }
+            print!("  T={t}: {:6.2}", n as f64 * (t * o * d) as f64 / start.elapsed().as_secs_f64() / 1e12);
+        }
+        println!();
     }
 }

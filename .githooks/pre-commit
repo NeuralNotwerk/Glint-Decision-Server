@@ -1,5 +1,5 @@
 #!/bin/sh
-# Regenerates docs/codemap/ from the STAGED tree and adds it to the commit.
+# Regenerates docs/codemap/ from the STAGED tree and adds it to the commit; stops if the build tables are out of date.
 # Enable once per clone:  git config core.hooksPath .githooks
 # Without cgg installed the commit goes ahead and the maps are left as they are.
 REPO=$(git rev-parse --show-toplevel) || exit 0
@@ -10,6 +10,10 @@ TMP=$(git rev-parse --absolute-git-dir)/codemap-tmp.$$
 rm -rf "$TMP"; mkdir -p "$TMP" || exit 0
 trap 'rm -rf "$TMP"' EXIT
 git checkout-index -a --prefix="$TMP/" || exit 0
+# The build tables must match docs/results/ (needs nothing but those files).
+if command -v python3 >/dev/null && ! python3 "$TMP/scripts/builds_matrix.py" --check; then
+  echo "pre-commit: run scripts/builds_matrix.py and stage what it writes" >&2; exit 1
+fi
 "$REPO/scripts/codemap.sh" "$TMP"
 rc=$?
 if [ $rc -eq 3 ]; then exit 0; fi

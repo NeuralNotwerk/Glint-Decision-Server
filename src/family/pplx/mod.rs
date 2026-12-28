@@ -17,8 +17,10 @@
 pub mod prompt;
 
 use super::qwen35::graph::{Ask, Model, ReadOut, Spec, Use};
+use super::qwen35::media::{split, Reader, Sight};
 use super::qwen35::softmax;
 use super::qwen35::tokenizer::Tokenizer;
+use super::vision::Bounds;
 use super::{Family, Loaded, Prepared, Source, Text};
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
@@ -106,6 +108,14 @@ fn arch_of_release(config: &Value, joint: &Value, decision: &Value) -> Result<Va
     }))
 }
 
+/// The release's picture settings, `decision_config.json`'s: its pixel budget (`LEGACY_MAX_PIXELS` for a checkpoint that
+/// names none) and LemonDecider's most pictures a request. Read from the release folder; the manifests have neither.
+fn pictures(decision: &Value) -> (Bounds, Option<usize>) {
+    let most = |keys: [&str; 2]| keys.iter().find_map(|k| decision[*k].as_u64()).map(|n| n as usize);
+    let bounds = Bounds { image_pixels: (65_536, most(["max_pixels", "max_image_pixels"]).unwrap_or(262_144)), ..Bounds::QWEN35 };
+    (bounds, most(["max_images", "max_images"]))
+}
+
 impl Family for Pplx {
     fn name(&self) -> &'static str {
         "pplx"
@@ -119,7 +129,10 @@ impl Family for Pplx {
         // the releases pin transformers 5.17.0
         let tok = Tokenizer::load(src.release, &["tokenizer.json"])?.split_as_qwen2()?;
         let max_tokens = max_tokens.min(s.rules.max_length);
-        Ok(Box::new(PplxText { prompt: Prompt::new(tok, s.rules, s.codes, &s.token_ids)?, temperature: s.temperature, max_tokens }))
+        let decision = if src.release.join("decision_config.json").is_file() { src.read("decision_config.json")? } else { Value::Null };
+        let (bounds, most) = pictures(&decision);
+        let reader = Reader::new(&tok, bounds, false, most)?;
+        Ok(Box::new(PplxText { reader, prompt: Prompt::new(tok, s.rules, s.codes, &s.token_ids)?, temperature: s.temperature, max_tokens }))
     }
     /// Not measured for this family yet: the holds of `sensenova`, the same
     /// trunk with the same attention and a head of the same shape.
@@ -128,7 +141,9 @@ impl Family for Pplx {
     }
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let spec = Spec::from_config(&Settings::load(src)?.text_config)?;
-        Ok(Box::new(PplxModel { model: Model::load(dev, file, spec, level, uses())? }))
+        let model = Model::load(dev, file, spec, level, uses())?;
+        let sight = Sight::load(dev, file, src, model.spec.hidden)?;
+        Ok(Box::new(PplxModel { model, sight }))
     }
 }
 
@@ -141,12 +156,15 @@ pub struct PplxText {
     pub prompt: Prompt<Tokenizer>,
     pub temperature: f64,
     pub max_tokens: usize,
+    reader: Reader,
 }
 
 impl Text for PplxText {
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
         let (state, asked) = prompt::parse(body, &self.prompt.rules)?;
-        let packed = self.prompt.pack(&state, &asked, self.max_tokens)?;
+        let (shown, visuals) = split(self.reader.read(&self.prompt.tok, crate::contract::body_object(body)?)?);
+        let packed = self.prompt.pack(&shown, &state, &asked, self.max_tokens)?;
+        self.reader.only_ours(&packed.sequences, &visuals)?;
         Ok(Prepared {
             sequences: packed.sequences,
             readouts: asked.iter().map(|a| (0..a.options.len() as u32).map(|i| vec![i]).collect()).collect(),
@@ -154,7 +172,7 @@ impl Text for PplxText {
             temperatures: vec![self.temperature; asked.len()],
             questions: asked.into_iter().map(|a| (a.name, a.question)).collect(),
             input_tokens: packed.input_tokens,
-            visuals: Vec::new(),
+            visuals,
         })
     }
     fn max_tokens(&self) -> usize {
@@ -162,6 +180,13 @@ impl Text for PplxText {
     }
     fn limit_tokens(&mut self, n: usize) {
         self.max_tokens = self.max_tokens.min(n);
+        self.reader.limit_rows(n);
+    }
+    fn media(&mut self, limits: crate::media::Limits) {
+        self.reader.set(limits);
+    }
+    fn capabilities(&self) -> Value {
+        json!({"question_types": ["noul", "choice", "score"], "max_tokens": self.max_tokens, "media": self.reader.capabilities()})
     }
     fn answer(&self, q: &Question, p: &[f64]) -> Value {
         answer(q, p)
@@ -200,6 +225,7 @@ fn answer(q: &Question, p: &[f64]) -> Value {
 
 pub struct PplxModel {
     pub model: Model,
+    sight: Sight,
 }
 
 impl Loaded for PplxModel {
@@ -215,17 +241,25 @@ impl Loaded for PplxModel {
     fn linear_names(&self) -> Vec<String> {
         self.model.linear_names()
     }
+    fn takes_media(&self) -> Result<(), String> {
+        self.sight.takes_media()
+    }
+    fn vision_features(&self, prep: &Prepared, cancel: Option<&AtomicBool>) -> Result<Option<(usize, usize, Vec<f32>)>> {
+        self.sight.values(prep, cancel)
+    }
 
     fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, mut trace: Option<Trace>) -> Result<Vec<Vec<f64>>> {
+        let features = self.sight.features(prep, cancel)?;
         let mut out = Vec::with_capacity(prep.questions.len());
         for seq in &prep.sequences {
             let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
             let rows: Vec<i32> = seq.ends.iter().map(|e| *e as i32).collect();
             let asked = seq.first..seq.first + rows.len();
+            let placed = self.sight.place(features.as_ref(), prep, &seq.ids)?;
             // every row is scored for as many classes as its longest question has options
             let widest = prep.readouts[asked.clone()].iter().map(Vec::len).max().unwrap_or(0);
             let classes: Vec<i32> = (0..widest as i32).collect();
-            let logits = self.model.forward(&ids, None, &rows, Ask::Head(&classes), cancel, trace.as_mut().map(|t| &mut **t as Trace))?;
+            let logits = self.model.forward_with(&ids, &rows, Ask::Head(&classes), placed.as_ref(), cancel, trace.as_mut().map(|t| &mut **t as Trace))?;
             for (k, row) in asked.zip(logits.chunks(widest)) {
                 out.push(softmax(&row[..prep.readouts[k].len()], prep.temperatures[k])?);
             }
@@ -261,6 +295,15 @@ mod tests {
         lemon["text_config"] = text;
         let lemon = load(lemon, Value::Null, Value::Null);
         assert_eq!((lemon.rules.max_length, lemon.rules.strict, lemon.rules.protocol), (8192, true, Protocol::Joint));
+    }
+
+    #[test]
+    fn a_release_says_how_large_a_picture_it_reads() {
+        assert_eq!(pictures(&json!({"max_pixels": 1638400})).0.image_pixels, (65_536, 1_638_400));
+        assert_eq!(pictures(&Value::Null), (Bounds { image_pixels: (65_536, 262_144), ..Bounds::QWEN35 }, None));
+        // LemonDecider
+        let (b, n) = pictures(&json!({"max_images": 4, "min_image_pixels": 65536, "max_image_pixels": 1638400}));
+        assert_eq!((b.image_pixels.1, n), (1_638_400, Some(4)));
     }
 
     #[test]

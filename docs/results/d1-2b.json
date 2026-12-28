@@ -1,0 +1,445 @@
+{
+ "model": "d1-2B",
+ "release": "LiquidAI/d1-2B",
+ "family": "d1",
+ "releases": [
+  {
+   "name": "d1-2B",
+   "repo": "LiquidAI/d1-2B",
+   "parameters": 1918181888
+  }
+ ],
+ "doc": "docs/d1.md",
+ "evaluation": "639 held-out real requests, 3,333 answers",
+ "reference": "the Python integer simulation (its own distance from the float32 release is the build's)",
+ "builds": {
+  "w8a8": {
+   "simulation": {
+    "mean": 0.0049,
+    "p99": 0.0286,
+    "max": 0.059,
+    "changed": 11,
+    "gates": "1 of 449"
+   },
+   "source": "docs/int4-ledger.md",
+   "published": "NeuralNotwerk/d1-2B-Glint-d1q",
+   "file": "d1-2b-w8a8.d1q.safetensors",
+   "what": "8-bit integer weights and activations",
+   "bytes": 1994440440,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.735
+    }
+   }
+  },
+  "int4-late": {
+   "label": "layers 16-23 (convolution and feed-forward) at 4 x 4; `mixB` until 2026-12-28",
+   "simulation": {
+    "mean": 0.0117,
+    "p99": 0.055,
+    "max": 0.118,
+    "changed": 26,
+    "gates": "6 of 449"
+   },
+   "source": "docs/int4-ledger.md",
+   "published": "NeuralNotwerk/d1-2B-Glint-d1q",
+   "fails": true,
+   "file": "d1-2b-int4-late.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in the last layers only, 8-bit in the others",
+   "bytes": 1772142872,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.6967,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15",
+      "ffn_in": "L0-L15",
+      "ffn_mid": "L0-L15",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.5763
+    },
+    "int4 x int4": {
+     "work": 0.3033,
+     "inputs": {
+      "ffn_in": "L16-L23",
+      "ffn_mid": "L16-L23",
+      "conv_in": "L17 L19 L21 L23",
+      "conv_out": "L17 L19 L21 L23"
+     },
+     "file": 0.1254
+    }
+   }
+  },
+  "int4-all": {
+   "simulation": {
+    "mean": 0.0771,
+    "p99": 0.5789,
+    "max": 0.928,
+    "changed": 266,
+    "gates": "50 of 449"
+   },
+   "fails": true,
+   "source": "docs/int4-ledger.md",
+   "file": "d1-2b-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 1261485744,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.5811
+    }
+   },
+   "published": "NeuralNotwerk/d1-2B-Glint-d1q"
+  },
+  "w4a8": {
+   "simulation": {
+    "mean": 0.0239,
+    "p99": 0.1368,
+    "max": 0.322,
+    "changed": 91,
+    "gates": "9 of 449"
+   },
+   "fails": true,
+   "source": "docs/int4-ledger.md",
+   "file": "d1-2b-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 1261482848,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.5811
+    }
+   },
+   "published": "NeuralNotwerk/d1-2B-Glint-d1q"
+  },
+  "int4": {
+   "label": "layers 0-7 and every attention projection at 8 x 8, the rest at 4 x 4; `mixA` until 2026-12-28",
+   "simulation": {
+    "mean": 0.0258,
+    "p99": 0.142,
+    "max": 0.275,
+    "changed": 78,
+    "gates": "18 of 449"
+   },
+   "fails": true,
+   "source": "docs/int4-ledger.md",
+   "file": "d1-2b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 1549844608,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.3934,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7",
+      "conv_out": "L0-L1 L3 L5 L7",
+      "ffn_in": "L0-L7",
+      "ffn_mid": "L0-L7",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.3721
+    },
+    "int4 x int4": {
+     "work": 0.6066,
+     "inputs": {
+      "ffn_in": "L8-L23",
+      "ffn_mid": "L8-L23",
+      "conv_in": "L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L9 L11 L13 L15 L17 L19 L21 L23"
+     },
+     "file": 0.2869
+    }
+   },
+   "published": "NeuralNotwerk/d1-2B-Glint-d1q"
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 16 threads",
+   "verdict": "slow",
+   "against": "simulation",
+   "mean": 0.0052,
+   "p99": 0.029,
+   "max": 0.069,
+   "speed": "253 tokens/s",
+   "source": "docs/d1.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B50 and B70",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0044,
+   "p99": null,
+   "max": 0.032,
+   "speed": "B50 33 / 266 / 1,800 ms, B70 18 / 124 / 1,100 ms at 109 / 2,346 / 9,288 tokens",
+   "note": "42 requests",
+   "source": "kernels/sycl/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0054,
+   "p99": 0.03,
+   "max": 0.081,
+   "changed": 11,
+   "speed": "10 / 75 / 330 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/hip/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0055,
+   "p99": 0.032,
+   "max": 0.085,
+   "changed": 18,
+   "speed": "8 / 80 / 419 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/cuda/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B50",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0056,
+   "p99": 0.029,
+   "max": 0.083,
+   "changed": 16,
+   "speed": "33 / 432 / 2,400 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/vulkan/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0056,
+   "p99": 0.031,
+   "max": 0.112,
+   "changed": 13,
+   "speed": "16 / 158 / 818 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/vulkan/README.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0056,
+   "p99": 0.032,
+   "max": 0.078,
+   "changed": 12,
+   "speed": "29 / 210 / 1,286 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/vulkan/README.md"
+  },
+  {
+   "build": "int4-late",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0091,
+   "p99": 0.046,
+   "max": 0.119,
+   "changed": 28,
+   "speed": "18 / 117 / 1,093 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/sycl/README.md"
+  },
+  {
+   "build": "int4-late",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0091,
+   "p99": 0.049,
+   "max": 0.117,
+   "changed": 33,
+   "speed": "31.4 s for the 639 requests (w8a8: 33.5 s)",
+   "source": "kernels/hip/README.md"
+  },
+  {
+   "build": "int4-late",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "simulation",
+   "mean": 0.0092,
+   "p99": 0.047,
+   "max": 0.115,
+   "changed": 27,
+   "speed": "7.7 / 74 / 407 ms at 109 / 2,346 / 9,288 tokens",
+   "source": "kernels/cuda/README.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "simulation",
+   "mean": 0.0303,
+   "p99": 0.238,
+   "max": 0.286,
+   "changed": 4,
+   "note": "50 requests, 232 answers",
+   "source": "kernels/sycl/README.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "simulation",
+   "mean": 0.0323,
+   "p99": 0.178,
+   "max": 0.426,
+   "changed": 114,
+   "speed": "26.1 s for the 639 requests",
+   "source": "kernels/hip/README.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "simulation",
+   "mean": 0.0327,
+   "p99": 0.16,
+   "max": 0.438,
+   "changed": 3,
+   "note": "328 answers",
+   "source": "kernels/cuda/README.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "142 of 142 products of a golden request exact",
+   "source": "docs/int4-ledger.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "142 of 142 products of a golden request exact",
+   "source": "docs/int4-ledger.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "142 of 142 products of a golden request exact",
+   "source": "docs/int4-ledger.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "simulation",
+   "mean": 0.0225,
+   "p99": 0.136,
+   "max": 0.17,
+   "changed": 4,
+   "note": "50 requests, 232 answers",
+   "source": "kernels/sycl/README.md"
+  },
+  {
+   "build": "int4",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "simulation",
+   "mean": 0.0187,
+   "p99": 0.101,
+   "max": 0.242,
+   "changed": 57,
+   "source": "kernels/hip/README.md"
+  },
+  {
+   "build": "int4",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "simulation",
+   "mean": 0.019,
+   "p99": 0.1,
+   "max": 0.134,
+   "changed": 4,
+   "note": "328 answers",
+   "source": "kernels/cuda/README.md"
+  },
+  {
+   "build": "int4-late",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "142 of 142 products of a golden request exact",
+   "source": "docs/int4-ledger.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "rockchip",
+   "card": "RK3588S board, NPU and 4 A76 threads",
+   "verdict": "runs",
+   "against": "golden",
+   "speed": "214 tokens/s (134 tokens, over HTTP)",
+   "source": "docs/rockchip.md"
+  },
+  {
+   "build": "int4",
+   "column": "rockchip",
+   "card": "RK3588S board, NPU and 4 A76 threads",
+   "verdict": "runs",
+   "against": "golden",
+   "speed": "223 tokens/s (134 tokens, over HTTP)",
+   "source": "docs/rockchip.md"
+  }
+ ]
+}

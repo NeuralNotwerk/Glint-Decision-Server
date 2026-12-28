@@ -4,12 +4,16 @@
 //   quantize_kernel   sign flip, Hadamard-128, row rms, round half even, clamp, packed codes.
 //                     A wave holds one 128-block as 32 lanes x 4 values; the two inner butterfly
 //                     stages are inside a lane and the five outer ones are lane exchanges.
+//   quantize_e4m3_kernel  float codes: the row's largest magnitude, then one E4M3 byte a value.
 //   attn_kernel       attention as two fp16 WMMA products with the softmax streamed in registers
 //                     between them (see the comment at the kernel).
 //   the rest          simple kernels, one thread per element or per row.
 #pragma once
 #include <hip/hip_runtime.h>
 #include <cstdint>
+
+#define GLF_FN __host__ __device__ inline
+#include "../glint_float8.h"
 
 namespace ghk {
 
@@ -97,6 +101,73 @@ __global__ __launch_bounds__(256) void quantize_kernel(const _Float16* __restric
             const uint16_t w = (uint16_t) ((q[0] & 15u) | ((q[1] & 15u) << 4) | ((q[2] & 15u) << 8) | ((q[3] & 15u) << 12));
             __builtin_memcpy(cr + b * 64u + lane * 2u, &w, 2);
         }
+    }
+}
+
+// ---- quantizer to E4M3 (float codes) ------------------------------------------------------------
+// One block a row, no rotation: step = max(max|x|, 1e-12) / 448, code = the E4M3 value nearest to x / step.
+// A thread takes four neighbouring columns at a time (the width is a multiple of 4).
+__global__ __launch_bounds__(256) void quantize_e4m3_kernel(const _Float16* __restrict__ X, uint8_t* __restrict__ codes, float* __restrict__ step,
+                                                            uint32_t d, uint32_t a_ld) {
+    __shared__ float s_mx[256];
+    const uint32_t row = blockIdx.x, tid = threadIdx.x;
+    const _Float16* const xr = X + (size_t) row * d;
+    float m = 0.0f;
+    for (uint32_t k = tid * 4u; k < d; k += 1024u) {
+        h4v x;
+        __builtin_memcpy(&x, xr + k, 8);
+        m = max(m, max(max(fabsf((float) x[0]), fabsf((float) x[1])), max(fabsf((float) x[2]), fabsf((float) x[3]))));
+    }
+    s_mx[tid] = m;
+    __syncthreads();
+    m = 0.0f;
+    for (uint32_t i = 0; i < 256u; i += 4u) m = max(m, max(max(s_mx[i], s_mx[i + 1]), max(s_mx[i + 2], s_mx[i + 3])));
+    const float st = max(m, 1e-12f) / glf::E4M3_MAX;
+    if (tid == 0) step[row] = st;
+    uint8_t* const cr = codes + (size_t) row * a_ld;
+    for (uint32_t k = tid * 4u; k < d; k += 1024u) {
+        h4v x;
+        __builtin_memcpy(&x, xr + k, 8);
+        uint32_t w = 0;
+#pragma unroll
+        for (uint32_t i = 0; i < 4; ++i) w |= (uint32_t) glf::e4m3_code((float) x[i] / st) << (8u * i);
+        __builtin_memcpy(cr + k, &w, 4);
+    }
+}
+
+// ---- quantizer to NVFP4 (glint_backend.h, "Float codes") -----------------------------------------
+// One block a row, one block of 16 inputs a thread and pass. codes: the fp16 values the codes stand for, [T][a_ld bytes];
+// scales: the block scale bytes [T][d / 16], from which the codes themselves can be read back. d is a multiple of 16.
+__global__ __launch_bounds__(256) void quantize_nvfp4_kernel(const _Float16* __restrict__ X, uint8_t* __restrict__ codes, uint8_t* __restrict__ scales,
+                                                             float* __restrict__ step, uint32_t d, uint32_t a_ld) {
+    __shared__ float s_mx[256];
+    const uint32_t row = blockIdx.x, tid = threadIdx.x;
+    const _Float16* const xr = X + (size_t) row * d;
+    auto load = [&](uint32_t k, h8v (&x)[2]) { __builtin_memcpy(x, xr + k, 32); };
+    auto top = [&](const h8v (&x)[2]) {
+        float m = 0.0f;
+#pragma unroll
+        for (uint32_t i = 0; i < 16; ++i) m = max(m, fabsf((float) x[i / 8][i % 8]));
+        return m;
+    };
+    float m = 0.0f;
+    h8v x[2];
+    for (uint32_t k = tid * 16u; k < d; k += 4096u) { load(k, x); m = max(m, top(x)); }
+    s_mx[tid] = m;
+    __syncthreads();
+    m = 0.0f;
+    for (uint32_t i = 0; i < 256u; i += 4u) m = max(m, max(max(s_mx[i], s_mx[i + 1]), max(s_mx[i + 2], s_mx[i + 3])));
+    const float st = glf::nvfp4_step(m);
+    if (tid == 0) step[row] = st;
+    _Float16* const cr = (_Float16*) (codes + (size_t) row * a_ld);
+    for (uint32_t k = tid * 16u; k < d; k += 4096u) {
+        load(k, x);
+        const uint8_t s = glf::nvfp4_block(top(x), st);
+        const float sv = glf::e4m3_value(s), unit = st * sv;
+#pragma unroll
+        for (uint32_t i = 0; i < 16; ++i) x[i / 8][i % 8] = (_Float16) (glf::e2m1_value(glf::e2m1_code((float) x[i / 8][i % 8] / unit)) * sv);
+        __builtin_memcpy(cr + k, x, 32);
+        scales[(size_t) row * (d / 16u) + k / 16u] = s;
     }
 }
 

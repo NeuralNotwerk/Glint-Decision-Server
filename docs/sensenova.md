@@ -1,10 +1,9 @@
 # The `sensenova` family: sensenova/SenseNova-Decision-4B
 
 SenseNova-Decision-4B is a decision model released under Apache-2.0. The release
-takes text, pictures and video and answers typed questions; **this family serves
-its structured text requests only** (`noul`, `choice`, `score`). Pictures, video
-and the two localization heads (boxes, time spans) are not ported; see "Not
-served". Its `LICENSE`, `NOTICE`, `licenses/Qwen-Apache-2.0.txt` and
+takes text, pictures and video and answers typed questions: `noul`, `choice`,
+`score`, boxes and time spans. `gds` serves all of them; what needs a picture
+or a video needs the vision file too (`--vision`; "Pictures and video"). Its `LICENSE`, `NOTICE`, `licenses/Qwen-Apache-2.0.txt` and
 `licenses/FLA-MIT.txt` must be retained with a quantized or redistributed
 model. The base text model is Qwen3.5-4B, also Apache-2.0. The release's
 `model.safetensors` SHA-256 was checked against its recorded value before
@@ -65,13 +64,26 @@ the answer selects the `true` entry by key, not by position. Null option
 descriptions render as the option key. An empty instruction uses the release's
 default question; whitespace-only instructions remain unchanged.
 
-The family deliberately serves only structured text-only `noul`, `choice` and
-`score` requests. Media, native requests, `box`/`bbox`, `temporal_grounding`,
-and the optional `decisive` output profile are refused. The release also has
-image and video paths and localization heads; gds does not half-implement
-those here. The release accepts some null or empty media fields, while gds
-refuses every media field for this family; that is a deliberate contract
-difference, not a tokenization difference.
+The optional `decisive` output profile is refused.
+
+### Pictures and video
+
+Two request forms, as the release has them:
+
+- **structured**: `assets` maps names to pictures, a question names its own,
+  and `box` asks for one box. `media` heads every question instead;
+- **native**: `image` / `images`, `media`, `videos`, `<image:N>` in the text or
+  an option's own picture, with `bbox` and `temporal_grounding`.
+
+Pictures are 65,536 to 1,638,400 pixels after the release's resize (structured:
+the longer side at most 1,568 first). One video a request, as its frames with
+`timestamps` and `duration`, or with `fps`: 64 frames up to 180 seconds, twice
+as many each time the length doubles, 131,072 pixels a frame.
+
+A box and a time span are read from the hidden states by four small float heads
+that are in the vision file with the tower; they run on the host.
+`calib/media_adapters/sensenova.py` holds tokens and pixels to the release's
+processor: 28 requests of these forms, 9 of them refused by both.
 
 The release's text limit is 262,144 tokens per question (`text_max_tokens` and
 `max_position_embeddings`). The release codebook has 255 entries. `choice`
@@ -184,7 +196,7 @@ own chain, and it loads on a backend that reports single chains only (tested
 with the CPU backend's `report=chains`). A backend without the flag refuses
 the family at the block and graph levels, naming the flag.
 
-All five backends implement it. `tests/backend_conformance.rs` holds the block
+All six backends implement it. `tests/backend_conformance.rs` holds the block
 to its stages, tells it apart from causal attention at the backend's own first
 precision, and checks the three refusals; it passes on the CPU backend and on
 SYCL (Arc Pro B70), HIP (Radeon AI PRO R9700), CUDA (RTX 4090) and Vulkan (all
@@ -238,7 +250,7 @@ first three questions; purposes take turns, each offering its requests in the
 order of the SHA-256 of their ids; a short part takes requests of at most
 2,500 tokens up to 110,000 tokens, a long part requests of 2,501 to 15,000
 tokens up to another 110,000. That is 106 requests, 399 answers (333 `noul`,
-66 `choice`), 219,395 tokens. Our production traffic has no `score` question,
+66 `choice`), 219,395 tokens. The real requests have no `score` question,
 so none is in either set; `score` is covered by the token checks, by the
 synthetic requests below and by a served request, not by this evaluation.
 
@@ -307,7 +319,7 @@ is inside those holds against float32; `gds check --requests --expect` was run
 for the CPU backend and passes, the card rows were compared from their saved
 answers.
 
-`score`: our traffic has none, so 12 synthetic requests (24 `score` and 12
+`score`: the real requests have none, so 12 synthetic requests (24 `score` and 12
 `choice` questions, 8,488 tokens) were answered on the CPU backend: mean 0.0088
 from float32, largest 0.060. One of the 24 scores changed its most probable
 level (levels 0 and 1, less than 0.03 apart in both runs); no choice changed.
@@ -335,10 +347,9 @@ deployed anywhere.
 
 ## Not served, not done
 
-- **Pictures and video.** The release reads images and video frames through a
-  vision tower. Nothing of that is ported; a request with media is refused.
-- **`box` and `temporal_grounding`.** The two localization heads and their
-  quality heads are not ported.
+- **Video files** (`docs/multimodal.md`): frames only. A video that makes a
+  request longer than 262,144 tokens is refused, where the release samples it
+  again more coarsely.
 - **The `decisive` profile** and the release's other answer profiles. `gds`
   serves the release's default (`raw`).
 - **The release's pinned transformers (5.13.1)** gave the reference tokens; the
@@ -351,3 +362,25 @@ deployed anywhere.
 - **Shared-state runs.** Each question repeats the state. The model's full
   attention sees the whole sequence, so a shared state cannot be reused
   across questions as the other families do.
+
+## Builds: SenseNova-Decision-4B
+
+Written by `scripts/builds_matrix.py` from `docs/results/sensenova.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:sensenova -->
+Evaluated on 106 held-out real requests, 399 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0101 / 0.061 / 0.092, 3 changed | **runs cleanly** (Arc Pro B70); 0.0106 / 0.065 / 0.112, 5 changed; 39.0 s for the 106 requests (219,395 tokens) | **runs cleanly** (Radeon AI PRO R9700); 0.0105 / 0.071 / 0.092, 10 changed; 32.4 s for the 106 requests (219,395 tokens) | **runs cleanly** (RTX 4090); 0.0108 / 0.058 / 0.113, 4 changed; 27.3 s for the 106 requests (219,395 tokens) | native, untested by us | **runs cleanly** (Arc Pro B70); 0.0099 / 0.062 / 0.082, 6 changed; 76.6 s for the 106 requests (219,395 tokens) | **runs cleanly** (Radeon AI PRO R9700); 0.0101 / 0.075 / 0.100, 6 changed; 80.0 s for the 106 requests (219,395 tokens) | **runs cleanly** (RTX 4090); 0.0104 / 0.063 / 0.080, 8 changed; 71.6 s for the 106 requests (219,395 tokens) | built; no real model has run on Metal yet | built, not run here |
+| w8a8e (equalised) | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| w4a8 | not built | not built | not built | not built (kernel runs stage by stage; whole blocks not proven on a card yet) | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+<!-- /builds:sensenova -->

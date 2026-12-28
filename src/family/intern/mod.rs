@@ -11,8 +11,8 @@
 //!   the temperature.
 //!
 //! One request is one causal chain whatever the number of questions, so no
-//! branching is asked of a backend. Text only: the release's vision tower is
-//! not in a model file.
+//! branching is asked of a backend. Up to eight pictures head the user turn,
+//! numbered (`qwen35::media`); the release takes no video.
 //!
 //! The release folder holds `tokenizer.json`, `config.json` (the trunk under
 //! `text_config`) and `inference.py`, whose `DEFAULT_TEMPERATURE` is the one
@@ -23,8 +23,10 @@
 pub mod prompt;
 
 use super::qwen35::graph::{Ask, Model, ReadOut, Spec, Use};
+use super::qwen35::media::{ids, Reader, Sight};
 use super::qwen35::softmax;
 use super::qwen35::tokenizer::Tokenizer;
+use super::vision::{Bounds, Mark};
 use super::{Family, Loaded, Prepared, Source, Text};
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
@@ -105,7 +107,8 @@ impl Family for Intern {
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let s = settings(src)?;
         let model = Model::load(dev, file, Spec::from_config(&s.arch)?, level, uses())?;
-        Ok(Box::new(InternModel { model }))
+        let sight = Sight::load(dev, file, src, model.spec.hidden)?;
+        Ok(Box::new(InternModel { model, sight }))
     }
 }
 
@@ -114,6 +117,7 @@ pub struct InternText {
     pub temperature: f64,
     /// The longest input this server was started for; the model's own limit is `prompt.limits.tokens`.
     pub max_tokens: usize,
+    reader: Reader,
 }
 
 impl InternText {
@@ -121,14 +125,23 @@ impl InternText {
         let s = settings(src)?;
         Spec::from_config(&s.arch)?;
         let tok = Tokenizer::load(src.release, &["tokenizer.json"])?.split_as_qwen2()?;
-        Ok(InternText { prompt: Prompt::new(tok, s.limits)?, temperature: s.temperature, max_tokens: max_tokens.min(s.limits.tokens) })
+        let reader = Reader::new(&tok, Bounds::QWEN35, false, Some(prompt::PICTURES))?;
+        Ok(InternText { reader, prompt: Prompt::new(tok, s.limits)?, temperature: s.temperature, max_tokens: max_tokens.min(s.limits.tokens) })
     }
 }
 
 impl Text for InternText {
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
         let (state, asked) = prompt::parse(body, &self.prompt.limits)?;
-        let sequence = self.prompt.pack(state, &asked)?;
+        let (mut shown, mut visuals) = (Vec::new(), Vec::new());
+        for (i, seen) in self.reader.read(&self.prompt.tok, crate::contract::body_object(body)?)?.into_iter().enumerate() {
+            // the chat template with `add_vision_id`
+            shown.extend(ids(&self.prompt.tok, &[Mark::Text(format!("Picture {}: ", i + 1))]).map_err(Refusal::Failed)?);
+            shown.extend(seen.ids);
+            visuals.push(seen.visual);
+        }
+        let sequence = self.prompt.pack(&shown, state, &asked)?;
+        self.reader.only_ours(std::slice::from_ref(&sequence), &visuals)?;
         let n = sequence.ids.len();
         if n > self.max_tokens {
             return Err(Refusal::TooLong { tokens: n, limit: self.max_tokens });
@@ -140,7 +153,7 @@ impl Text for InternText {
             questions: asked.into_iter().map(|a| (a.name, a.question)).collect(),
             sequences: vec![sequence],
             input_tokens: n,
-            visuals: Vec::new(),
+            visuals,
         })
     }
     fn max_tokens(&self) -> usize {
@@ -148,11 +161,19 @@ impl Text for InternText {
     }
     fn limit_tokens(&mut self, n: usize) {
         self.max_tokens = self.max_tokens.min(n);
+        self.reader.limit_rows(n);
+    }
+    fn media(&mut self, limits: crate::media::Limits) {
+        self.reader.set(limits);
+    }
+    fn capabilities(&self) -> Value {
+        serde_json::json!({"question_types": ["noul", "choice", "score"], "max_tokens": self.max_tokens, "media": self.reader.capabilities()})
     }
 }
 
 pub struct InternModel {
     pub model: Model,
+    sight: Sight,
 }
 
 impl Loaded for InternModel {
@@ -168,6 +189,12 @@ impl Loaded for InternModel {
     fn linear_names(&self) -> Vec<String> {
         self.model.linear_names()
     }
+    fn takes_media(&self) -> Result<(), String> {
+        self.sight.takes_media()
+    }
+    fn vision_features(&self, prep: &Prepared, cancel: Option<&AtomicBool>) -> Result<Option<(usize, usize, Vec<f32>)>> {
+        self.sight.values(prep, cancel)
+    }
 
     fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<Vec<Vec<f64>>> {
         let [seq] = prep.sequences.as_slice() else {
@@ -176,12 +203,14 @@ impl Loaded for InternModel {
         if seq.state_len != seq.ids.len() || seq.ends.len() != prep.readouts.len() {
             bail!("an intern request is one chain read once per question");
         }
+        let features = self.sight.features(prep, cancel)?;
+        let placed = self.sight.place(features.as_ref(), prep, &seq.ids)?;
         // every question's symbols are the first ones of one list: score the longest at every slot
         let longest = prep.readouts.iter().max_by_key(|r| r.len()).ok_or_else(|| anyhow!("no questions"))?;
         let tokens: Vec<i32> = longest.iter().map(|o| o[0] as i32).collect();
         let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
         let rows: Vec<i32> = seq.ends.iter().map(|e| *e as i32).collect();
-        let logits = self.model.forward(&ids, None, &rows, Ask::Head(&tokens), cancel, trace)?;
+        let logits = self.model.forward_with(&ids, &rows, Ask::Head(&tokens), placed.as_ref(), cancel, trace)?;
         let mut out = Vec::with_capacity(rows.len());
         for (k, row) in logits.chunks(tokens.len()).enumerate() {
             let n = prep.readouts[k].len();

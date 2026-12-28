@@ -3,7 +3,9 @@
 d1-Omni-2B is d1-2B's sibling with ears: the same LFM3 trunk, vision tower,
 prompt and read-out, trained again from LFM3-Omni-2B, with an audio encoder
 beside them. `gds` serves it in the existing `d1` family for text, pictures,
-video and audio, spoken questions included.
+video and audio, spoken questions included. The calibrated 8-bit build is
+published, with its vision and audio files, as
+[NeuralNotwerk/d1-Omni-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q).
 
 Read this first: the release's own card says "Without audio, use d1-2B: it is
 stronger on text and single boxes, reports missing values more often, and is
@@ -231,7 +233,89 @@ leave them out), and `calib/tiny_requests.py` its request sets. With
 `D1_REPO=<out folder>` every command above runs in minutes. Both work for
 d1-2B's release too.
 
-## Results so far (CPU backend only)
+## The calibrated 8-bit build
+
+Made 2026-12-27 on a CPU (16 threads) with the commands above. Compared with
+the release in float32; the requests are real ones held out from calibration
+unless named otherwise. Backend: CPU. "Changed" is a `noul` that crosses 0.5
+or another option or level picked.
+
+| Step | Result |
+|---|---|
+| Calibration | 249 text requests, 323,317 tokens, 3,196 s |
+| Solve | 142 matrices, every one by GPTQ, 1,024 s |
+| Integer sums, real golden request | 142 of 142 exact at the `stages`, `blocks` and `graph` levels |
+| Speed, 16 threads of a busy EPYC 7532 | 145 tokens a second (219,871 tokens in 1,520 s) |
+
+| Compared | Answers | Mean | p99 | Largest | Changed |
+|---|---|---|---|---|---|
+| `gds`, text, 86 requests | 262 | 0.0065 | 0.036 | 0.041 | 2 (0.8%) |
+| the Python simulation, 131 of those answers | 131 | 0.0058 | 0.033 | 0.044 | 3 (2.3%) |
+| `gds` against the simulation | 131 | 0.0063 | 0.032 | 0.034 | 1 (0.8%) |
+| `score`, 40 invented requests | 120 | 0.0076 | 0.023 | 0.024 | 1 (0.8%) |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0074 | 0.029 | 0.029 | 0 |
+| pictures and video, 43 requests | 344 | 0.0050 | 0.027 | 0.044 | 2 (0.6%) |
+| boxes, estimates, several choices, 23 requests | 171 | 0.0037 | 0.043 | 0.059 | 2 (1.2%) |
+| **audio, 50 requests** | 165 | 0.0091 | 0.033 | 0.033 | **3 (1.8%)** |
+
+Text and pictures are inside the family's holds (mean 0.01, 1.5% changed).
+**Audio is not, by one answer**: 1.5% of 165 is two. The three were close in
+the float model: a `noul` at 0.4999 (here 0.514), and two `score` answers with
+a cumulative probability of 0.496 and 0.475 at the median (here 0.523 and
+0.505; the boundary is 0.5). The float model with `gds`'s audio features
+changed none, so the shift is the integer language model's, not the encoder's.
+Audio's mean is 1.4 times the text's and its largest difference is smaller.
+The set is too small to tell 1.8% from 1.5%, and is mostly tones and noise. So
+the build is usable for audio, with that stated; calibrating on real speech,
+which this work had none of, is the first thing to try if it matters.
+
+### On the cards
+
+2026-12-27, one request at a time, float16 between the integer products. Golden:
+142 of 142 products bit-exact on every backend and card at the stages and blocks
+levels, and at the graph level on CUDA and Vulkan (SYCL and HIP have none).
+
+| Run, held-out requests (262 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0059 | 0.033 | 0.045 | 1 (0.4%) | 12,709 |
+| Arc Pro B70, Vulkan | 0.0060 | 0.042 | 0.045 | 3 (1.1%) | 8,656 |
+| Radeon R9700, HIP | 0.0056 | 0.028 | 0.035 | 2 (0.8%) | 29,316 |
+| Radeon R9700, Vulkan | 0.0062 | 0.044 | 0.054 | 6 (2.3%) | 12,709 |
+| RTX 4090, CUDA | 0.0058 | 0.029 | 0.041 | 1 (0.4%) | 24,985 |
+| RTX 4090, Vulkan | 0.0057 | 0.032 | 0.034 | 5 (1.9%) | 8,902 |
+
+| Over the six runs | Mean | Largest | Decisions changed |
+|---|---|---|---|
+| `score`, 40 invented requests, 120 answers | 0.0075 to 0.0085 | 0.025 to 0.035 | 1 to 2 |
+| `choice` of 11 to 23 options, 60 answers | 0.0062 to 0.0072 | 0.017 to 0.037 | 0 to 0 |
+| the held-out answers against the CPU backend's | 0.0065 to 0.0073 | 0.041 to 0.063 | 1 to 4 |
+
+**Audio and pictures on the cards** (the first run of the audio operations on
+any card, SYCL's first run at all). `backend_conformance` passes 24 of 24 on each
+of the six pairs, and on Vulkan also with `float=32`. 43 of the 51 audio
+requests ran: seven compressed clips need `--ffmpeg`, which the test containers
+lack, and one is a refusal the release makes too.
+
+| Run | Encoder, 458 s of sound | Worst relative error | Audio: mean, largest, changed of 144 | Pictures: mean, largest, changed of 344 | Boxes and estimates: mean, largest, changed of 171 |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.9 s | 4.7e-06 | 0.0089, 0.033, 3 | 0.0052, 0.034, 2 | 0.0037, 0.059, 1 |
+| Arc Pro B70, Vulkan | 1.5 s | 5.5e-06 | 0.0095, 0.045, 4 | 0.0049, 0.031, 2 | 0.0039, 0.042, 1 |
+| Radeon R9700, HIP | 1.7 s | 5.5e-06 | 0.0087, 0.035, 5 | 0.0046, 0.031, 1 | 0.0038, 0.043, 2 |
+| Radeon R9700, Vulkan | 2.0 s | 5.6e-06 | 0.0095, 0.033, 5 | 0.0053, 0.036, 0 | 0.0037, 0.034, 2 |
+| RTX 4090, CUDA | 1.0 s | 5.5e-06 | 0.0084, 0.039, 2 | 0.0050, 0.025, 3 | 0.0034, 0.044, 3 |
+| RTX 4090, Vulkan | 1.3 s | 5.9e-06 | 0.0094, 0.039, 4 | 0.0045, 0.028, 0 | 0.0038, 0.043, 1 |
+
+- The encoder's reference is the release's on the same mel frames (held to
+  1e-3). 458 seconds of sound take 0.9 to 2.0 s on a card, 12.1 s on 14 CPU threads.
+- Device memory with model and audio encoder loaded and running, GiB: Arc Pro B70, SYCL 3.0, Arc Pro B70, Vulkan 2.4, Radeon R9700, HIP 2.9, Radeon R9700, Vulkan 2.4, RTX 4090, CUDA 3.0, RTX 4090, Vulkan 2.5.
+- **Audio changes 2 to 5 of 144 decisions, over the 1.5% hold on most runs.** All
+  of them, over all seven runs, are the same seven questions, each within 0.026
+  of its boundary in the float model. No clear answer changed. Mean and largest
+  difference are inside the holds everywhere.
+- The small random model with audio, pictures and video answers alike at every
+  level a backend has.
+
+## Checks on the CPU backend, before the build
 
 | Check | Result |
 |---|---|
@@ -276,33 +360,40 @@ the encoder. `gds vision --out` writes the frames `gds` made, and
 `calib/audio_encoder_ref.py` runs the release's encoder on those.
 
 The encoder does about 240 tokens (19 seconds of sound) a second on 8 threads
-of a busy machine. No card has been timed.
+of a busy machine. The cards take 0.9 to 2.0 seconds for 458 seconds of sound
+("On the cards").
 
 ## Not yet done
 
-- **No calibrated file exists.** The full calibration, the build, and its
-  answers against the float model on the evaluation set are all to do, so
-  nothing is known yet about the accuracy of an integer d1-Omni-2B.
-- No answers with media were compared on the real model: only the tower's
-  features were. The release's float answers for 67 such requests were made
-  for that comparison.
-- On cards only the small random model has run (2026-12-26, SYCL, HIP, CUDA and
-  Vulkan on three cards): 31 of 31 products exact at `w8a8`, and at `w4a4` where
-  the backend has the pair; answers mean 0.0032 to 0.0033 from the simulation at `w8a8`.
-- No speed was measured.
-- **Audio on a card.** The operations are written for SYCL, HIP, CUDA and
-  Vulkan and compile; none has run on a card. The HIP and CUDA kernels have
-  been run as plain C++ on the host against double arithmetic (within 2e-6),
-  not their dispatch; the SYCL ones not at all.
-- **Audio answers of an integer build of the real model**: there is no such
-  build. The figures above are the real encoder in the release's float model,
-  and the whole path on the small random model.
-- Calibration has only text requests. Whether the language model's activation
-  ranges, fitted on text, hold on audio rows has to be measured on the first
-  calibrated file.
+- Compressed sound formats were decoded on the CPU backend's runs only.
+- Calibration has only text requests, and the audio answers sit one decision
+  over the family's hold (above). No audio was added to calibration.
+- No equalised or 4-bit build was made.
 - Accuracy on speech was not measured: two short recordings prove arithmetic,
   not hearing.
 - Audio features are made again for every request; nothing is cached.
 - Float WAV of 64 bits, A-law and mu-law WAV, and NumPy files (which the
   release reads from a path) are not taken.
 - `text`, `number` without a range, and `date` questions, as for d1-2B.
+
+## Builds: d1-Omni-2B
+
+Written by `scripts/builds_matrix.py` from `docs/results/d1-omni-2b.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:d1-omni-2b -->
+Evaluated on 86 held-out real requests, 262 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 16 threads); 0.0065 / 0.036 / 0.041, 2 changed; 145 tokens/s | **runs cleanly** (Arc Pro B70); 0.0059 / 0.033 / 0.045, 1 changed; 12,709 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0056 / 0.028 / 0.035, 2 changed; 29,316 tokens/s | **runs cleanly** (RTX 4090); 0.0058 / 0.029 / 0.041, 1 changed; 24,985 tokens/s | native, untested by us | **runs cleanly** (Arc Pro B70); 0.0060 / 0.042 / 0.045, 3 changed; 8,656 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0062 / 0.044 / 0.054, 6 changed; 12,709 tokens/s | **runs cleanly** (RTX 4090); 0.0057 / 0.032 / 0.034, 5 changed; 8,902 tokens/s | built; no real model has run on Metal yet | built, not run here |
+| w8a8e (equalised) | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| w4a8 | not built | not built | not built | not built (kernel runs stage by stage; whole blocks not proven on a card yet) | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+<!-- /builds:d1-omni-2b -->

@@ -234,6 +234,13 @@ struct Ctx {
             e13.pNext = &ecm;
             want.push_back(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME);
         }
+        VkPhysicalDeviceShaderFloat8FeaturesEXT ef8{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT};
+        if (has_float8 && has_float8_coop) {
+            ef8.shaderFloat8 = ef8.shaderFloat8CooperativeMatrix = VK_TRUE;
+            ef8.pNext = e13.pNext;
+            e13.pNext = &ef8;
+            want.push_back(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME);
+        }
         if (has_budget) want.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
         float prio = 1.0f;
         VkDeviceQueueCreateInfo qci{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};

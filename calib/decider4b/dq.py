@@ -13,7 +13,7 @@ import copy, json, math, os, sys, time
 import torch, torch.nn as nn
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import d1q  # noqa: E402  the format: rotation, quantizer, GPTQ
+import d1q, formats  # noqa: E402  the format: rotation, quantizer, GPTQ
 
 WORK = os.environ.get("DQ_WORK", "/work")
 BUNDLE = os.environ.get("DQ_BUNDLE", "")
@@ -210,7 +210,7 @@ def cache_path(name, w, a): return os.path.join(cache_dir(), f"{name}.w{w}a{a}.p
 
 
 def choose(cfg, gname):
-    """(weight bits, activation bits) of a GEMM input under a configuration {"default": [w, a], "overrides": [[regex, [w, a]], ...]}."""
+    """[weights, activations] of a GEMM input (bits, or a float format's name with "e4m3") under a configuration {"default": [w, a], "overrides": [[regex, [w, a]], ...]}."""
     import re
     w, a = cfg["default"]
     for pat, wa in cfg.get("overrides", []):
@@ -219,14 +219,11 @@ def choose(cfg, gname):
 
 
 def install(q, groups, cfg, keep_codes=False):
-    """Put a configuration's calibrated integer weights into the wrapped model (exact simulation: values on the
-    integer grid, in the rotated basis). The float weights are dropped to save memory."""
+    """Put a configuration's calibrated weights into the wrapped model (../formats.py: exactly the values the codes
+    stand for). The float weights are dropped to save memory."""
     for gname, g in groups.items():
-        w, a = choose(cfg, gname); g.mode, g.bits, g._last = "quant", a, None
-        for ql in [x for x in q.values() if x.group is g]:
-            c = torch.load(cache_path(ql.name, w, a))
-            ql.qweight = c["codes"].float() * c["scale"][:, None]; ql.lin = None; g.alpha = c["alpha"]
-            if keep_codes: ql.codes, ql.scale = c["codes"], c["scale"]
+        w, a = choose(cfg, gname)
+        for ql in [x for x in q.values() if x.group is g]: formats.install(ql, w, a, torch.load(cache_path(ql.name, w, a)), keep_codes)
 
 
 # The attention query projection (8192 x 2560) yields, per head, 256 query values then 256 gate values. In the
@@ -249,19 +246,20 @@ def gptq(W, H, bits, damp, blocksize=128, sample=256):
     """d1q.gptq for this model's sizes: the same solver (same scale search, same column order, same error feedback
     through the Cholesky factor of the inverse Hessian), with the one costly step, the update of the columns not yet
     quantized (rows x cols^2 operations: 2 x 10^14 for a 2560 x 9216 matrix), done in float32 instead of float64,
-    and the two error figures measured on `sample` rows instead of all. Returns the same tuple."""
-    W0 = W.double(); H = H.double().clone(); n = W.shape[1]
+    and the two error figures measured on `sample` rows instead of all. Returns the same tuple. A float64 H is worked
+    on in place (only its diagonal changes) and handed back as it was: a copy is 1.6 GB at width 14,336."""
+    W0 = W.double(); H = H.double(); n = W.shape[1]; diagonal = torch.diag(H).clone()
     dead = torch.diag(H) == 0; H[dead, dead] = 1; W0 = W0.clone(); W0[:, dead] = 0
-    H += torch.eye(n, dtype=torch.float64) * damp * torch.diag(H).mean()
+    H.diagonal().add_(damp * torch.diag(H).mean())
     lo, hi = -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
     hd = torch.diag(H); mx = W0.abs().amax(1, keepdim=True).clamp_min(1e-12)
-    best_err = torch.full((W0.shape[0], 1), float("inf"), dtype=torch.float64); scale = mx / hi
+    best_err = torch.full((W0.shape[0], 1), float("inf"), dtype=torch.float64, device=W.device); scale = mx / hi
     for f in ([1.0] if bits >= 8 else [1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4]):
         sc = mx * f / hi
         e = (((torch.clamp(torch.round(W0 / sc), lo, hi) * sc - W0) ** 2) * hd).sum(1, keepdim=True)
         better = e < best_err; best_err = torch.where(better, e, best_err); scale = torch.where(better, sc, scale)
     Hinv = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(H)), upper=True)
-    Hinv32 = Hinv.float(); Wc = W0.float(); codes = torch.empty(W0.shape, dtype=torch.int8); sc1 = scale[:, 0]
+    Hinv32 = Hinv.float(); Wc = W0.float(); codes = torch.empty(W0.shape, dtype=torch.int8, device=W.device); sc1 = scale[:, 0]
     for i1 in range(0, n, blocksize):
         i2 = min(i1 + blocksize, n); Wb = Wc[:, i1:i2].double(); Eb = torch.zeros_like(Wb); Hb = Hinv[i1:i2, i1:i2]
         for j in range(i2 - i1):
@@ -270,11 +268,12 @@ def gptq(W, H, bits, damp, blocksize=128, sample=256):
             err = (w - c * sc1) / d
             Wb[:, j:] -= err[:, None] * Hb[j, j:][None, :]; Eb[:, j] = err
         if i2 < n: Wc[:, i2:] -= Eb.float() @ Hinv32[i1:i2, i2:]
-    rows = torch.randperm(W0.shape[0], generator=torch.Generator().manual_seed(0))[:sample]; Ws = W0[rows]; base = ((Ws @ H) * Ws).sum().item()
+    rows = torch.randperm(W0.shape[0], generator=torch.Generator().manual_seed(0))[:sample].to(W0.device); Ws = W0[rows]; base = ((Ws @ H) * Ws).sum().item()
     def rel(A):
         D = A - Ws; return ((D @ H) * D).sum().item() / max(base, 1e-30)
     rtn = torch.clamp(torch.round(Ws / scale[rows]), lo, hi) * scale[rows]     # for the error figure only; never stored
-    return codes, sc1.float(), rel(rtn), rel(codes[rows].double() * scale[rows])
+    out = codes, sc1.float(), rel(rtn), rel(codes[rows].double() * scale[rows]); H.diagonal().copy_(diagonal)
+    return out
 
 
 def best_alpha(samples, bits):

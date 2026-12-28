@@ -1,0 +1,621 @@
+{
+ "model": "laya",
+ "family": "laya",
+ "releases": [
+  {
+   "name": "laya",
+   "repo": "convaiinnovations/laya",
+   "parameters": 421293830
+  },
+  {
+   "name": "laya-typed-decisions",
+   "repo": "convaiinnovations/laya-typed-decisions",
+   "parameters": 421293830
+  },
+  {
+   "name": "laya-multilingual",
+   "repo": "convaiinnovations/laya-multilingual",
+   "parameters": 321908998
+  }
+ ],
+ "doc": "docs/laya.md",
+ "evaluation": "175 held-out real requests, 545 answers",
+ "reference": "the release in float32",
+ "builds": {
+  "w8a8": {
+   "source": "docs/laya.md",
+   "published": "NeuralNotwerk/laya-Glint-d1q",
+   "file": "laya-w8a8.d1q.safetensors",
+   "what": "8-bit integer weights and activations",
+   "bytes": 586197916,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.6378
+    }
+   }
+  },
+  "fp8": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 586018068,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.638
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "mxfp4-all": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "what": "MXFP4 weights in every matrix; FP8 activations",
+   "bytes": 410811516,
+   "file": "laya-mxfp4-all.d1q.safetensors",
+   "widths": {
+    "mxfp4 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.4835
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "nvfp4-all": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "what": "NVFP4 weights and activations in every matrix",
+   "bytes": 422493396
+  },
+  "w4a8": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 399288980,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.4682
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "int4-all": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "what": "4-bit x 4-bit integers in every matrix"
+  },
+  "int4": {
+   "source": "docs/laya.md",
+   "file": "laya-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 537898572,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.7416,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "L0-L17",
+      "ffn_mid": "L0-L18"
+     },
+     "file": 0.5155
+    },
+    "int4 x int4": {
+     "work": 0.2584,
+     "inputs": {
+      "ffn_in": "H0-H1 L18-L27",
+      "ffn_mid": "H0-H1 L19-L27"
+     },
+     "file": 0.0898
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "nvfp4-ffn": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-nvfp4-ffn.d1q.safetensors",
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "bytes": 477535732,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3366,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27"
+     },
+     "file": 0.2635
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.6634,
+     "inputs": {
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.2922
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "nvfp4": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 537740588,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.7048,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "L0-L2 L4-L17",
+      "ffn_mid": "L0-L15"
+     },
+     "file": 0.49
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.2952,
+     "inputs": {
+      "ffn_in": "H0-H1 L3 L18-L27",
+      "ffn_mid": "H0-H1 L16-L27"
+     },
+     "file": 0.1155
+    }
+   }
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 16 threads",
+   "verdict": "slow",
+   "against": "float32",
+   "mean": 0.0093,
+   "p99": 0.051,
+   "max": 0.138,
+   "changed": 11,
+   "speed": "317 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0087,
+   "p99": 0.041,
+   "max": 0.086,
+   "changed": 14,
+   "speed": "22,914 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.009,
+   "p99": 0.046,
+   "max": 0.095,
+   "changed": 11,
+   "speed": "37,285 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.009,
+   "p99": 0.051,
+   "max": 0.106,
+   "changed": 16,
+   "speed": "26,827 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0087,
+   "p99": 0.044,
+   "max": 0.072,
+   "changed": 16,
+   "speed": "22,914 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0084,
+   "p99": 0.044,
+   "max": 0.127,
+   "changed": 12,
+   "speed": "26,188 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0088,
+   "p99": 0.045,
+   "max": 0.067,
+   "changed": 13,
+   "speed": "24,174 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0222,
+   "p99": 0.104,
+   "max": 0.21,
+   "changed": 25,
+   "speed": "140 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4-all",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0524,
+   "p99": 0.268,
+   "max": 0.868,
+   "changed": 55,
+   "speed": "124 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "fp8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0222,
+   "p99": 0.11,
+   "max": 0.144,
+   "changed": 31,
+   "speed": "36,062 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0228,
+   "p99": 0.117,
+   "max": 0.349,
+   "changed": 28,
+   "speed": "18,332 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4-all",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0536,
+   "p99": 0.251,
+   "max": 0.843,
+   "changed": 50,
+   "speed": "35,480 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0529,
+   "p99": 0.265,
+   "max": 0.883,
+   "changed": 54,
+   "speed": "18,802 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4-all",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0616,
+   "p99": 0.258,
+   "max": 0.506,
+   "changed": 76,
+   "speed": "20,182 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4-all",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0655,
+   "p99": 0.301,
+   "max": 0.468,
+   "changed": 74,
+   "speed": "95 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4-all",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0679,
+   "p99": 0.294,
+   "max": 0.423,
+   "changed": 71,
+   "speed": "33,330 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0222,
+   "p99": 0.114,
+   "max": 0.145,
+   "changed": 22,
+   "speed": "23,402 tokens/s",
+   "source": "docs/laya.md",
+   "note": "through float16, the default"
+  },
+  {
+   "build": "mxfp4-all",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0541,
+   "p99": 0.265,
+   "max": 0.891,
+   "changed": 55,
+   "speed": "22,914 tokens/s",
+   "source": "docs/laya.md",
+   "note": "through float16, the default"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0413,
+   "p99": 0.196,
+   "max": 0.272,
+   "changed": 49,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0925,
+   "p99": 0.437,
+   "max": 0.67,
+   "changed": 112,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0222,
+   "p99": 0.119,
+   "max": 0.182,
+   "changed": 32,
+   "speed": "25,880 tokens/s",
+   "note": "option fp8=native: 4 of 148 products over tolerance",
+   "option": "fp8=native",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4-all",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0544,
+   "p99": 0.272,
+   "max": 0.837,
+   "changed": 62,
+   "speed": "25,285 tokens/s",
+   "note": "option fp8=native: 3 of 148 products over tolerance",
+   "option": "fp8=native",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0499,
+   "p99": 0.273,
+   "max": 0.349,
+   "changed": 58,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0508,
+   "p99": 0.252,
+   "max": 0.771,
+   "changed": 54,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0601,
+   "p99": 0.286,
+   "max": 0.397,
+   "changed": 69,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0412,
+   "p99": 0.19,
+   "max": 0.24,
+   "changed": 43,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0916,
+   "p99": 0.417,
+   "max": 0.509,
+   "changed": 98,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0143,
+   "p99": 0.057,
+   "max": 0.111,
+   "changed": 17,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0244,
+   "p99": 0.101,
+   "max": 0.139,
+   "changed": 23,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0239,
+   "p99": 0.1,
+   "max": 0.157,
+   "changed": 24,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "rockchip",
+   "card": "RK3588S board, NPU and 4 A76 threads",
+   "verdict": "runs",
+   "against": "golden",
+   "speed": "492 tokens/s (139 tokens, over HTTP)",
+   "note": "30 synthetic answers identical to the CPU backend with fast=off, mean 0.0092 with the NEON attention",
+   "source": "docs/rockchip.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "rockchip",
+   "card": "RK3588S board, NPU and 4 A76 threads",
+   "verdict": "runs",
+   "against": "golden",
+   "speed": "541 tokens/s (139 tokens, over HTTP)",
+   "source": "docs/rockchip.md"
+  },
+  {
+   "build": "fp8",
+   "column": "rockchip",
+   "card": "RK3588S board, NPU and 4 A76 threads",
+   "verdict": "runs",
+   "against": "golden",
+   "speed": "420 tokens/s (139 tokens, over HTTP)",
+   "source": "docs/rockchip.md"
+  },
+  {
+   "build": "mxfp4-all",
+   "column": "rockchip",
+   "card": "RK3588S board, NPU and 4 A76 threads",
+   "verdict": "runs",
+   "against": "golden",
+   "speed": "415 tokens/s (139 tokens, over HTTP)",
+   "source": "docs/rockchip.md"
+  }
+ ]
+}

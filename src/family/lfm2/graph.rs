@@ -340,13 +340,17 @@ impl Model {
     /// One pass over `ids`: a causal row (`branches` = `None`), or a state of
     /// `state_len` tokens followed by branches (`group` = each token's
     /// branch). Returns the logits of the vocabulary rows `tokens` at the
-    /// rows `slots`, [slots.len() * tokens.len()].
+    /// rows `slots`, [slots.len() * tokens.len()]. `features`: rows that
+    /// replace the embedding of the tokens at the given positions (the vision
+    /// tower's, for the placeholders).
+    #[allow(clippy::too_many_arguments)]
     pub fn forward(
         &self,
         ids: &[i32],
         branches: Option<(usize, &[i32])>,
         slots: &[i32],
         tokens: &[i32],
+        features: Option<(&Buffer, &[i32])>,
         cancel: Option<&AtomicBool>,
         mut trace: Option<Trace>,
     ) -> Result<Vec<f32>> {
@@ -370,7 +374,13 @@ impl Model {
         if self.level != Level::Stages && trace.is_some() {
             bail!("intermediate values can only be traced at the stages level");
         }
-        if let Some(graph) = &self.graph {
+        if let Some((f, at)) = features {
+            if f.rows != at.len() || f.cols != s.hidden || at.iter().any(|r| *r < 0 || *r as usize >= t) {
+                bail!("forward: {} feature rows of width {} for {} positions", f.rows, f.cols, at.len());
+            }
+        }
+        // the whole-forward call takes tokens only: a sequence with pictures is run block by block
+        if let Some(graph) = self.graph.as_ref().filter(|_| features.is_none()) {
             return match rows {
                 Rows::Branched { state_len, group } => dev.graph_run(graph, ids, state_len, group, slots, tokens),
                 Rows::Chain => dev.graph_run(graph, ids, t, &vec![-1; t], slots, tokens),
@@ -385,13 +395,16 @@ impl Model {
         let (d, eps) = (s.hidden, s.norm_eps);
         let h = dev.buffer(t, d)?;
         dev.embed(&self.embed, ids, &h)?;
+        if let Some((f, at)) = features {
+            dev.scatter(f, at, &h)?;
+        }
         let finish = |h: &Buffer| -> Result<Vec<f32>> {
             let picked = dev.buffer(slots.len(), d)?;
             dev.gather(h, slots, &picked)?;
             dev.rmsnorm(&picked, &self.final_norm, eps, None, &picked)?;
             dev.head(&picked, &self.embed, tokens)
         };
-        if self.level == Level::Blocks {
+        if self.level != Level::Stages {
             for block in &self.blocks {
                 check()?;
                 dev.block_run_rows(block, rows, &h)?;

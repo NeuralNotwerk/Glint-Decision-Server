@@ -56,6 +56,14 @@ template <typename E> sycl::event gelu_k(sycl::queue & q, const E * x, E * out, 
     });
 }
 
+// The tanh form of the GELU, element-wise over n values. out may alias x.
+template <typename E> sycl::event gelu_tanh_k(sycl::queue & q, const E * x, E * out, size_t n) {
+    return q.parallel_for(sycl::range<1>(n), [=](sycl::id<1> i) {
+        const float v = (float) x[i[0]];
+        out[i[0]] = (E) (v * 0.5f * (1.0f + sycl::tanh(0.79788456080286535588f * (v + 0.044715f * v * v * v))));
+    });
+}
+
 // Gated depthwise 2-D convolution over one frame whose rows are in merge-block order.
 // bcx [T, 3C] = B, C, X; kernel [C, KW * KW] (float32 copy kf when the tensor has one, else kh).
 template <typename E>
@@ -222,11 +230,21 @@ struct attn_w_args {
     const float * kp;
 };
 
+// Vector s of a head of D values: 16 of them, or the last 8 and zeros.
+template <int D> SYCL_ESIMD_FUNCTION es::simd<float, 16> load_head(const float * head, int s) {
+    es::simd<float, 16> v(0.0f);
+    if (D - s * 16 >= 16) v.copy_from(head + s * 16);
+    else v.template select<8, 1>(0) = es::simd<float, 8>(head + s * 16);
+    return v;
+}
+
 // Query rows [q0, q0 + nq). One hardware thread owns 4 query rows of one head and walks every key
 // block with a streaming softmax (running maximum, rescaled sums) in registers; nothing of size
-// T x T is stored. NS = head_dim / 16. qkv must hold whole tiles of 4 rows.
-template <int NS> sycl::event attention_w(sycl::queue & q, attn_w_args a) {
-    constexpr int D = NS * 16, R = 4;
+// T x T is stored. D: the head's width, whole vectors of 16 and at most one of 8 after them (SigLIP2's
+// 72), which is a register half used: the other half stays 0. qkv must hold whole tiles of 4 rows.
+template <int D> sycl::event attention_w(sycl::queue & q, attn_w_args a) {
+    constexpr int NS = (D + 15) / 16, R = 4;
+    static_assert(D % 16 == 0 || D % 16 == 8);
     const uint32_t tile0 = a.q0 / R, ntiles = (a.q0 + a.nq + R - 1) / R - tile0, nb = (a.T + 15) / 16;
     return q.parallel_for(sycl::range<2>(ntiles, a.H), [=](sycl::id<2> idx) SYCL_ESIMD_KERNEL {
         const uint32_t tile = tile0 + (uint32_t) idx[0], i0 = tile * R, h = (uint32_t) idx[1], kvh = h / (a.H / a.Hk);
@@ -237,7 +255,7 @@ template <int NS> sycl::event attention_w(sycl::queue & q, attn_w_args a) {
         for (int r = 0; r < R; ++r)
             #pragma unroll
             for (int s = 0; s < NS; ++s) {
-                Q[r][s].copy_from(a.qkv + (size_t) (i0 + r) * a.cols + (size_t) h * D + s * 16);  // rows past T exist as padding
+                Q[r][s] = load_head<D>(a.qkv + (size_t) (i0 + r) * a.cols + (size_t) h * D, s);  // rows past T exist as padding
                 acc[r][s] = 0.0f;
             }
         es::simd<float, R> m(-1e30f), l(0.0f);
@@ -253,7 +271,7 @@ template <int NS> sycl::event attention_w(sycl::queue & q, attn_w_args a) {
             const float * kk = kb + (size_t) b * D * 16;
             #pragma unroll
             for (int s = 0; s < NS; ++s)
-                for (int e = 0; e < 16; ++e) {
+                for (int e = 0; e < std::min(16, D - s * 16); ++e) {
                     es::simd<float, 16> kv;
                     kv.copy_from(kk + (size_t) (s * 16 + e) * 16);
                     #pragma unroll
@@ -290,8 +308,7 @@ template <int NS> sycl::event attention_w(sycl::queue & q, attn_w_args a) {
                 const float * vr = vb + (size_t) j * a.cols;
                 #pragma unroll
                 for (int s = 0; s < NS; ++s) {
-                    es::simd<float, 16> vv;
-                    vv.copy_from(vr + s * 16);
+                    const es::simd<float, 16> vv = load_head<D>(vr, s);
                     #pragma unroll
                     for (int r = 0; r < R; ++r) acc[r][s] = acc[r][s] + vv * (float) P[r][jj];
                 }
@@ -306,7 +323,9 @@ template <int NS> sycl::event attention_w(sycl::queue & q, attn_w_args a) {
             #pragma unroll
             for (int s = 0; s < NS; ++s) {
                 es::simd<float, 16> o = acc[r][s] * f;
-                o.copy_to(a.out + (size_t) i * a.H * D + (size_t) h * D + s * 16);
+                float * to = a.out + (size_t) i * a.H * D + (size_t) h * D + s * 16;
+                if (D - s * 16 >= 16) o.copy_to(to);
+                else es::simd<float, 8>(o.template select<8, 1>(0)).copy_to(to);
             }
         }
     });

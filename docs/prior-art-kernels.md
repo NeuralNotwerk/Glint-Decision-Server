@@ -14,8 +14,8 @@ attention paths matter.
 | Finding | Evidence |
 |---|---|
 | **4-bit x 4-bit doubles the multiply rate on all three vendors**, not only Intel. | RDNA4: `v_wmma_i32_16x16x32_iu4` issues at the rate of `v_wmma_i32_16x16x16_iu8` (measured 281.6 vs 140.6 x10^12 MAC/s, 2.00x). Ada: `mma m16n8k64 s4` vs `m16n8k32 s8` measured 357.3 vs 178.1 x10^12 MAC/s, 2.01x. Section 7. |
-| 4-bit weights with 8-bit activations gain nothing anywhere. | No mixed-width matrix instruction exists on RDNA4, and the sm_89 assembler rejects one; every engine widens the nibbles to bytes and uses the 8-bit instruction (Radiance `pf_dq8`, llama.cpp `load_tiles_q4_0`, Basalt `nvfp4_frag_s8`). |
-| No surveyed engine has Glint's exact kernel (whole-K int32, s4 x s4, per-row scale) at production quality. | Closest: Basalt `i8_gemm.cu` (s8 x s8, whole-K int32, token scale x row scale; Blackwell-only build), Radiance `r4d_gemm_i8a8` (s8 x s8, int32 per 128/256 of K), and this box's own `vllm_r9700_mod/csrc/w4a4_int.hip` (the only s4 x s4 kernel found, unblocked and slow). |
+| 4-bit weights with 8-bit activations gain little speed (5 to 17%, from memory traffic) and half the weight memory. | No mixed-width matrix instruction exists on RDNA4, and the sm_89 assembler rejects one; every engine widens the nibbles to bytes and uses the 8-bit instruction; Glint does it in registers since 2026-12-27, R9700 90 against 84 and RTX 4090 100 against 86 x10^12 MAC/s (Radiance `pf_dq8`, llama.cpp `load_tiles_q4_0`, Basalt `nvfp4_frag_s8`). |
+| No surveyed engine has Glint's exact kernel (whole-K int32, s4 x s4, per-row scale) at production quality. | Closest: Basalt `i8_gemm.cu` (s8 x s8, whole-K int32, token scale x row scale; Blackwell-only build), Radiance `r4d_gemm_i8a8` (s8 x s8, int32 per 128/256 of K), and our own `vllm_r9700_mod/csrc/w4a4_int.hip` (the only s4 x s4 kernel found, unblocked and slow). |
 | Every engine tunes per vendor, and they chose differently. | Section 8.3. |
 | Basalt identified with confidence. "Darkstar4" not found under that name; the nearest match is DwarfStar 4 (`ds4`), surveyed as a candidate only. | Section 5, 6. |
 
@@ -26,7 +26,7 @@ images, which ship without a licence: ideas only.
 
 ## 2. llama.cpp (ggml-cuda, its HIP build, Vulkan, Metal, OpenCL)
 
-Checkout `/tmp/claude-1000/s/768659983884/scratchpad/sycl-review/llama.cpp`, commit `6a72ead8`
+llama.cpp, commit `6a72ead8`
 (2026-12-20). MIT. Paths relative to `ggml/src/`. The SYCL backend is covered in
 `llamacpp-sycl-review.md` and is not repeated.
 
@@ -115,7 +115,7 @@ kernels are binaries only and were disassembled in a GPU-less container.
 
 ## 4. Radiance (the gfx1201 engine serving this box)
 
-Checkout `/storage/inference_servers/third_party/radiance`, branch `pp-dual`, commit `03f337b`
+Radiance, a working branch, commit `03f337b`
 (2026-12-15). Apache-2.0 with a NOTICE listing contributors; code can be reused with the notice.
 The most relevant prior art for the HIP backend.
 
@@ -171,7 +171,7 @@ The most relevant prior art for the HIP backend.
 - **Dense non-causal attention exists**, bf16: `attn_dense` (bidirectional within segments,
   optional window) and `attn_cross` (`abi/rad_op_schemas.h:707-708`); the d1 port uses
   `gather_rows` + `attn_cross` for d1's set mask.
-- **d1-2B on Radiance, measured** (`/storage/inference_servers/D1-RADIANCE.md`; 120 requests,
+- **d1-2B on Radiance, measured** (120 requests,
   serial, one R9700): IQ8R 3.25 s (p50 26 ms), bf16 4.18 s (p50 32 ms), HF transformers 9.52 s.
   On 2,284 real claim checks: 39.6 s, p50 17 ms. Both published containers were rounded, which
   is why they are not in use.
@@ -213,8 +213,7 @@ sushi (MIT). Reusable with notices.
 
 ## 6. "Darkstar4": not found; DwarfStar 4 (ds4) is the nearest match
 
-No inference engine or kernel library named Darkstar4 turned up, locally (no file, image,
-compose file or note under `/storage` or the home directory) or on the web. The web search's
+No inference engine or kernel library named Darkstar4 turned up, locally or on the web. The web search's
 closest hit is **DwarfStar 4** (`github.com/antirez/ds4`), which matches the "4" and the
 abbreviation but never calls itself Darkstar. **Whether this is the project meant needs
 confirming.** Surveyed as a candidate, commit `c2337bd` (2026-12-25), MIT (with ggml copyright
@@ -270,7 +269,7 @@ lines).
 |---|---|---|
 | Metal tensor operations (Metal Performance Primitives `matmul2d`) "natively support quantized data types"; "support for 4- and 8-bit integer types in an update to macOS and iOS 26"; macOS/iOS 27 add 4- and 8-bit float and 2-bit integer types and block-wise scale planes. | Apple, WWDC26 session 330 "Optimize custom machine learning operations with Metal tensors", https://developer.apple.com/videos/play/wwdc2026/330/ | Confirmed as stated by Apple |
 | Hardware acceleration: "takes full advantage of the neural accelerator in the M5 chip family", a block "located directly in each shader core". | Same session | Vendor claim |
-| Whether an integer `matmul2d` accumulates exactly in int32, whether its result can be read as integers, and its rate against fp16. | Not stated; the session's only destination type is `float` | **Unconfirmed** |
+| Whether an integer `matmul2d` accumulates exactly in int32, whether its result can be read as integers, and its rate against fp16. | Not stated in the session. Measured since on an M4 (`kernels/probe/metal`): int8 x int8 and int8 x int4 into int32, every sum exact, at 1.5 to 1.6 x10^12 products a second against 1.8 for float16 | Confirmed on an M4 |
 | On M4 Max, fp8 `matmul2d` is emulated (0.94x fp16) and runs on the shader cores with no matrix datapath. Says nothing about integer types. | Third-party, https://arxiv.org/abs/2606.12765 | Third-party measurement |
 | No engine surveyed uses an integer path on Metal (llama.cpp and ds4 both dequantize to half). | Sections 2, 6 | Confirmed |
 
@@ -279,9 +278,7 @@ lines).
 Each checks one instruction per form against a CPU reference on random asymmetric signed data,
 then issues eight independent accumulator chains a wave for 1.2 s per form, random operands. Each
 used a few hundred kB of card memory and ran about 5 s in a container that was removed after; no
-service was stopped. Sources (scratchpad, may be cleared):
-`/tmp/claude-1000/s/768659983884/scratchpad/amdprobe/iprobe.hip` and
-`/tmp/claude-1000/s/768659983884/scratchpad/nvprobe/nprobe.cu`.
+service was stopped. Sources: `kernels/probe/hip` and `kernels/probe/cuda`.
 
 R9700 `d4:00.0`, built with ROCm clang 24 in `radiance-build:latest`, 210 W cap:
 
@@ -324,7 +321,7 @@ vendor and from the measurements in section 7.
 | The binding limit | LDS bandwidth (64 bytes a clock per CU, 256 bytes per WMMA) and power, not instruction issue. `16x16x32_iu4` moves the same bytes per instruction as iu8, so bytes per MAC halve: 4-bit should keep close to its 2x in a full kernel. To be measured. |
 | Accumulate | int32 across the whole K with no fold inside the loop (127^2 x 7,680 = 1.2 x10^8). This removes the largest non-matrix cost Radiance has. One epilogue: convert, multiply by `step[t] * scale[o]`, store 16 bytes a lane. |
 | Launch | 256 threads, `__launch_bounds__`, non-CU mode, one accumulator chain of a single opcode (feeding D back as C avoids the hazard instruction). Keep the summation order fixed; integer sums make any split bit-identical. |
-| Fastest bit-width mix | s4 x s4 wherever calibration allows; s8 x s8 elsewhere; never W4A8. |
+| Fastest bit-width mix | s4 x s4 wherever calibration allows; s8 x s8 elsewhere; W4A8 for memory. |
 | RDNA3 | No `16x16x32_iu4`, operands twice as wide, different fragment map. Treat as an 8-bit-only device until probed. |
 
 ### 8.2 NVIDIA Ada (CUDA, sm_80 to sm_89)
@@ -357,7 +354,7 @@ vendor and from the measurements in section 7.
 | Card | Matmul hardware favours | Recommendation |
 |---|---|---|
 | Intel Arc (Xe2) | 4 x 4 at 2.0x int8 (measured earlier) | Unchanged: 8-bit first, then mixed. |
-| AMD RDNA4 | 4 x 4 at 2.0x int8 (measured) | The same mixed build as Intel benefits; W4A8 does not. One d1q calibration can serve Intel and RDNA4, since both execute s8 x s8 and s4 x s4 with no zero point. |
+| AMD RDNA4 | 4 x 4 at 2.0x int8 (measured) | The same mixed build as Intel benefits; W4A8 hardly (memory, not speed). One d1q calibration can serve Intel and RDNA4, since both execute s8 x s8 and s4 x s4 with no zero point. |
 | NVIDIA Ampere / Ada | 4 x 4 at 2.0x int8 (measured on Ada) | Same file family as above. |
 | NVIDIA Hopper / Blackwell | No integer 4-bit (documented); FP4 float instead | 8-bit d1q only, or a separate FP4 calibration. A separate backend family for calibration. |
 | AMD RDNA3 | 8-bit only until probed | 8-bit d1q. |
@@ -384,7 +381,7 @@ a CPU reference on a sampled set of outputs, comparing three variants at s8 and 
 (c) (b) with the grid walked in groups of 8 token bands.
 Report MAC/s against the ceilings 140.6 and 281.6, clock and power. It needs about 250 MB and
 tens of seconds of sustained load, so it should run on an R9700 whose seat has been stopped for
-the purpose, not beside production. Every R9700 currently holds 31.7 of 32.6 GiB.
+the purpose, not beside production.
 
 **CUDA.** First confirm the `ldmatrix` to `m16n8k64` s4 mapping against a CPU reference (the
 register interleave found here suggests the PTX tables must be followed exactly). Then the same

@@ -22,11 +22,10 @@
 //!    model, what is integer and what is float, and what a backend
 //!    implements. jaredpalmer/kev's releases on the Qwen3.5 bases are the
 //!    same model shape and load here, with their own request rules.
-//!  - `sensenova` (SenseNova-Decision-4B: structured text requests, a Qwen3.5
+//!  - `sensenova` (SenseNova-Decision-4B: a Qwen3.5
 //!    trunk with non-causal full attention and causal gated-delta-net
 //!    recurrence, and a separate classification head). It needs the appended
-//!    full-attention feature (bit 5) and no branching; it serves the
-//!    release's text requests only. `docs/sensenova.md` has the model, the
+//!    full-attention feature (bit 5) and no branching. `docs/sensenova.md` has the model, the
 //!    results on every backend, and what is not served.
 //!  - `decider` (Mapika/decider-2b, -4b, -0.8b: the same Qwen3.5 trunk at each
 //!    model's size, a plain-text prompt, answers read from the vocabulary
@@ -65,8 +64,11 @@
 //!    ABI's encoder section; `docs/laya.md`.
 //!  - `d3` (vllm-sr/d3-mini and the releases of its format, d3-nano, -lite,
 //!    -edge and grafanalabs/gavel-1-nano: a chat prompt with one-token option
-//!    codes, the same trunk use as `sensenova`, a 255-row code matrix). Text
-//!    requests only. `docs/d3.md`.
+//!    codes, the same trunk use as `sensenova`, a 255-row code matrix). `docs/d3.md`.
+//!
+//! Pictures: every family whose release has a vision tower reads them (all
+//! but `decider4b`, `nemotron` and `laya`); `docs/multimodal.md` has each
+//! one's tower, limits and checks.
 //!
 //! `qwen35` is not a family: it is the Qwen3.5 text trunk, which every family
 //! above but `d1`, `lfm2`, `nemotron` and `laya` runs on, and what those families share (`docs/qwen35.md`).
@@ -89,6 +91,7 @@ pub mod pplx;
 pub mod qwen35;
 pub mod sensenova;
 pub mod strands;
+pub mod vision;
 
 use crate::backend::{Device, Quant, Weight};
 use crate::check::Tolerance;
@@ -164,7 +167,8 @@ pub struct Visual {
     pub mel: Option<Mel>,
     /// Its placeholder tokens: the rows of its features.
     pub tokens: usize,
-    /// The question this clip is, by its index in the request; None for the request's media.
+    /// The one question this is for, by its index in the request (a question asked aloud, a picture a question names);
+    /// None for the request's media, which every question sees.
     pub question: Option<usize>,
 }
 
@@ -227,6 +231,12 @@ pub trait Text: Send + Sync {
     /// weights, the backend lacks an operation). A family that reads text
     /// only ignores this and refuses media itself.
     fn media(&mut self, _limits: crate::media::Limits) {}
+    /// Several requests as one, when nothing one of them holds can reach another's answers (each question a sequence of
+    /// its own): their questions in order, packed into as few passes as `prepare` would. None: this family runs them one
+    /// at a time. A device does the same work faster over more rows, a request alone may have too few.
+    fn join(&self, _requests: &[&Prepared]) -> Option<Prepared> {
+        None
+    }
     /// One question's answer object from its probabilities.
     fn answer(&self, q: &Question, p: &[f64]) -> serde_json::Value {
         crate::readout::answer(q, p)

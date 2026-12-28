@@ -5,14 +5,44 @@
 // loads instead of one load per byte (3x on Intel Xe2).
 //   default   out[t][o] = acc * step[t] * scale[o], stored as FT
 //   -DI32     the raw sums, [padded rows, padded outputs] int32
+//   -DE4M3    8-bit floats on both sides (VK_EXT_shader_float8), float32 sums
+//   -DHALF    float codes held as float16 on both sides, for a device without 8-bit float tiles, float32 sums
+//   -DW4      weights are packed 4-bit codes: byte i of a TK-byte piece holds code i of one K step in its low
+//             nibble and of the next in its high one, as the number 16 * high + low modulo 256 (so the high nibble is
+//             one less where low is negative). Both codes come out times 16 by arithmetic on whole tiles: indexing a
+//             tile's elements costs 30 times the rate on Intel's driver. The sums are divided by 16, exactly, at the end.
 #version 460
 #include "common.glsl"
 #extension GL_KHR_cooperative_matrix : require
 #extension GL_KHR_memory_scope_semantics : require
+#if defined(E4M3)
+#extension GL_EXT_float_e4m3 : require
+#define CT floate4m3_t
+#define ST float
+#define PER 4
+#elif defined(HALF)
+#define CT float16_t
+#define ST float
+#define PER 2
+#else
+#define CT int8_t
+#define ST int32_t
+#define PER 4 // codes a word
+#endif
 layout(constant_id = 0) const uint LS = 16;
 layout(constant_id = 1) const uint TM = 8;
 layout(constant_id = 2) const uint TN = 16;
 layout(constant_id = 3) const uint TK = 32;
+#ifdef E4M3
+// NVIDIA's instruction drops what lies below about 2^-14 of the largest number it adds, the running sum included (measured on
+// an RTX 4090): there the products of one step start from zero and the sums are added as float32 beside it.
+layout(constant_id = 4) const bool APART = false;
+#endif
+#ifdef W4
+#define SUM(x) ((x) >> 4)
+#else
+#define SUM(x) (x)
+#endif
 #ifndef BM
 #define BM 4
 #define BN 2
@@ -20,7 +50,8 @@ layout(constant_id = 3) const uint TK = 32;
 layout(local_size_x_id = 0) in;
 // T, O: real rows and outputs; KW: words per row (both operands); O0: first output of this launch;
 // OP: outputs per row of the int32 result (padded)
-layout(push_constant) uniform P { uint T, O, KW, O0, OP; } p;
+// WW: words per weight row (-DW4)
+layout(push_constant) uniform P { uint T, O, KW, O0, OP, WW; } p;
 layout(binding = 0) readonly buffer A { uint a[]; };
 layout(binding = 1) readonly buffer W { uint w[]; };
 #ifdef I32
@@ -29,20 +60,52 @@ layout(binding = 2) writeonly buffer C { int c[]; };
 layout(binding = 2) readonly buffer S { float step_[]; };
 layout(binding = 3) readonly buffer Q { float scale[]; };
 layout(binding = 4) writeonly buffer C { FT c[]; };
-shared int sacc[TM * BM * TN * BN];
+shared ST sacc[TM * BM * TN * BN];
 #endif
 void main() {
     const uint t0 = gl_WorkGroupID.y * TM * BM, o0 = p.O0 + gl_WorkGroupID.x * TN * BN;
-    coopmat<int32_t, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator> acc[BM * BN];
-    [[unroll]] for (uint i = 0; i < BM * BN; i++) acc[i] = coopmat<int32_t, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator>(0);
-    for (uint k = 0; k < p.KW; k += TK / 4) {
-        coopmat<int8_t, gl_ScopeSubgroup, TM, TK, gl_MatrixUseA> ma[BM];
-        coopmat<int8_t, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> mb[BN];
+    coopmat<ST, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator> acc[BM * BN];
+    [[unroll]] for (uint i = 0; i < BM * BN; i++) acc[i] = coopmat<ST, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator>(0);
+#ifdef W4
+    for (uint wk = 0; wk < p.WW; wk += TK / PER) {
+        coopmat<CT, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> pk[BN];
+        [[unroll]] for (uint j = 0; j < BN; j++) coopMatLoad(pk[j], w, (o0 + j * TN) * p.WW + wk, p.WW, gl_CooperativeMatrixLayoutColumnMajor);
+        [[unroll]] for (uint h = 0; h < 2; h++) {
+            const uint k = 2 * wk + h * TK / PER;
+            if (k >= p.KW) break;
+            coopmat<CT, gl_ScopeSubgroup, TM, TK, gl_MatrixUseA> ma[BM];
+            coopmat<CT, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> mb[BN];
+            [[unroll]] for (uint i = 0; i < BM; i++) coopMatLoad(ma[i], a, (t0 + i * TM) * p.KW + k, p.KW, gl_CooperativeMatrixLayoutRowMajor);
+            [[unroll]] for (uint j = 0; j < BN; j++) {
+                const coopmat<CT, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> low = pk[j] * int8_t(16);
+                mb[j] = h == 0 ? low : pk[j] - low / coopmat<CT, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB>(int8_t(16));
+            }
+            [[unroll]] for (uint i = 0; i < BM; i++)
+                [[unroll]] for (uint j = 0; j < BN; j++) acc[i * BN + j] = coopMatMulAdd(ma[i], mb[j], acc[i * BN + j]);
+        }
+    }
+#ifdef I32
+    [[unroll]] for (uint i = 0; i < BM * BN; i++)
+        for (uint e = 0; e < acc[i].length(); e++) acc[i][e] = acc[i][e] >> 4;
+#endif
+#else
+    for (uint k = 0; k < p.KW; k += TK / PER) {
+        coopmat<CT, gl_ScopeSubgroup, TM, TK, gl_MatrixUseA> ma[BM];
+        coopmat<CT, gl_ScopeSubgroup, TK, TN, gl_MatrixUseB> mb[BN];
         [[unroll]] for (uint i = 0; i < BM; i++) coopMatLoad(ma[i], a, (t0 + i * TM) * p.KW + k, p.KW, gl_CooperativeMatrixLayoutRowMajor);
         [[unroll]] for (uint j = 0; j < BN; j++) coopMatLoad(mb[j], w, (o0 + j * TN) * p.KW + k, p.KW, gl_CooperativeMatrixLayoutColumnMajor);
         [[unroll]] for (uint i = 0; i < BM; i++)
-            [[unroll]] for (uint j = 0; j < BN; j++) acc[i * BN + j] = coopMatMulAdd(ma[i], mb[j], acc[i * BN + j]);
+            [[unroll]] for (uint j = 0; j < BN; j++) {
+#ifdef E4M3
+                if (APART) {
+                    acc[i * BN + j] += coopMatMulAdd(ma[i], mb[j], coopmat<ST, gl_ScopeSubgroup, TM, TN, gl_MatrixUseAccumulator>(0));
+                    continue;
+                }
+#endif
+                acc[i * BN + j] = coopMatMulAdd(ma[i], mb[j], acc[i * BN + j]);
+            }
     }
+#endif
 #ifdef I32
     [[unroll]] for (uint i = 0; i < BM; i++)
         [[unroll]] for (uint j = 0; j < BN; j++)
@@ -55,7 +118,7 @@ void main() {
     barrier();
     for (uint e = gl_LocalInvocationIndex; e < RT * RO; e += LS) {
         const uint t = t0 + e / RO, o = o0 + e % RO;
-        if (t < p.T && o < p.O) c[t * p.O + o] = FT(float(sacc[e]) * (step_[t] * scale[o]));
+        if (t < p.T && o < p.O) c[t * p.O + o] = FT(float(SUM(sacc[e])) * (step_[t] * scale[o]));
     }
 #endif
 }

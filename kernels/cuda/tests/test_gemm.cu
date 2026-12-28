@@ -80,16 +80,23 @@ template <typename T> struct dbuf {
 
 static gemm_tuning g_tu;
 
+// a "mode" is 8, 4, W4A8 (packed 4-bit weights x 8-bit activations) or S4D (4 x 4 on the 8-bit instruction)
+static int wbits_of(int m) { return m == 8 ? 8 : 4; }
+static int abits_of(int m) { return m == 8 || m == W4A8 ? 8 : 4; }
+static const char * name_of(int m) { return m == 8 ? "w8a8" : m == 4 ? "w4a4" : m == W4A8 ? "w4a8 packed" : "w4a4 decoded"; }
+
 static void launch(int bits, int out, gemm_args p, int tile) {
     gemm_tuning tu = g_tu; tu.tile = tile;
+    if (bits == W4A8) { CK(out == OUT_I32 ? gemm_launch<W4A8, OUT_I32>(p, tu, 0) : gemm_launch<W4A8, OUT_F16>(p, tu, 0)); return; }
+    if (bits == S4D) { CK(out == OUT_I32 ? gemm_launch<S4D, OUT_I32>(p, tu, 0) : gemm_launch<S4D, OUT_F16>(p, tu, 0)); return; }
     if (bits == 8) CK(out == OUT_I32 ? gemm_launch<8, OUT_I32>(p, tu, 0) : gemm_launch<8, OUT_F16>(p, tu, 0));
     else CK(out == OUT_I32 ? gemm_launch<4, OUT_I32>(p, tu, 0) : gemm_launch<4, OUT_F16>(p, tu, 0));
 }
 
 // one product against the reference; returns the number of wrong values (sums + fp16)
 static long check_one(int bits, const int8_t * ha, size_t T, const int8_t * hw, size_t O, size_t K, int tile, const int32_t * want_or_null, rng & g, long * bad_f16 = nullptr) {
-    const size_t kb = row_bytes(K, bits);
-    auto pa = pack(ha, T, K, bits), pw = pack(hw, O, K, bits);
+    const size_t kb = row_bytes(K, abits_of(bits)), kw = row_bytes(K, wbits_of(bits));
+    auto pa = pack(ha, T, K, abits_of(bits)), pw = pack(hw, O, K, wbits_of(bits));
     std::vector<float> step(T), scale(O);
     for (auto & v : step) v = 1e-3f * (float) (1 + g.next() % 1000);
     for (auto & v : scale) v = 1e-4f * (float) (1 + g.next() % 1000);
@@ -98,7 +105,15 @@ static long check_one(int bits, const int8_t * ha, size_t T, const int8_t * hw, 
     da.up(pa.data(), pa.size()); dw.up(pw.data(), pw.size()); dstep.up(step.data(), T); dscale.up(scale.data(), O);
     CK(cudaMemset(dy.p, 0x5A, T * ld * 4)); CK(cudaMemset(dh.p, 0x5A, T * ld * 2));
     gemm_args p{};
-    p.a = da.p; p.w = dw.p; p.step = dstep.p; p.scale = dscale.p; p.ld = (int64_t) ld; p.kb = (int64_t) kb; p.T = (int) T; p.O = (int) O;
+    p.a = da.p; p.w = dw.p; p.step = dstep.p; p.scale = dscale.p; p.ld = (int64_t) ld; p.kb = (int64_t) kb; p.kw = (int64_t) kw; p.T = (int) T; p.O = (int) O;
+    if (bits == W4A8) {  // to the layout this product reads; there and back must change nothing
+        const int64_t n = (int64_t) (pw.size() / 16);
+        std::vector<uint8_t> back(pw.size());
+        for (int dir : { 1, 0 }) relay_kernel<<<(unsigned) ((n + 255) / 256), 256>>>((uint4 *) dw.p, n, dir);
+        dw.down(back.data(), back.size());
+        if (back != pw) return -1;
+        relay_kernel<<<(unsigned) ((n + 255) / 256), 256>>>((uint4 *) dw.p, n, 1);
+    }
     p.out = dy.p; launch(bits, OUT_I32, p, tile);
     p.out = dh.p; launch(bits, OUT_F16, p, tile);
     CK(cudaDeviceSynchronize());
@@ -124,27 +139,27 @@ static int run_random(bool quick) {
     rng g(1);
     const int shapes[][2] = { { 2048, 2048 }, { 6144, 2048 }, { 7680, 2048 }, { 2048, 7680 }, { 512, 2048 }, { 37, 256 }, { 300, 384 }, { 129, 100 }, { 1, 31 }, { 255, 129 } };
     const int Ts[] = { 1, 7, 9, 31, 32, 33, 64, 105, 128, 129, 257, 370, 1001 };
-    for (int bits : { 8, 4 })
+    for (int bits : { 8, 4, (int) W4A8, (int) S4D })
         for (auto & sh : shapes) {
             const size_t O = sh[0], K = sh[1];
             std::vector<int8_t> hw(O * K);
-            g.codes(hw.data(), hw.size(), bits);
+            g.codes(hw.data(), hw.size(), wbits_of(bits));
             // the extremes in the first row, so a saturating or unsigned multiply would show
-            std::fill(hw.begin(), hw.begin() + K, (int8_t) -(1 << (bits - 1)));
+            std::fill(hw.begin(), hw.begin() + K, (int8_t) -(1 << (wbits_of(bits) - 1)));
             for (int T : Ts) {
                 if ((double) T * O * K > (quick ? 3e9 : 2.2e10)) continue;
                 std::vector<int8_t> ha((size_t) T * K);
-                g.codes(ha.data(), ha.size(), bits);
-                std::fill(ha.begin(), ha.begin() + K, (int8_t) -(1 << (bits - 1)));
+                g.codes(ha.data(), ha.size(), abits_of(bits));
+                std::fill(ha.begin(), ha.begin() + K, (int8_t) -(1 << (abits_of(bits) - 1)));
                 std::vector<int32_t> yr((size_t) T * O);
                 ref_gemm(ha.data(), T, hw.data(), O, K, yr.data());
                 for (int tile : { TILE_BIG, TILE_MID, TILE_SMALL, TILE_AUTO }) {
                     const long bad = check_one(bits, ha.data(), T, hw.data(), O, K, tile, yr.data(), g);
                     ++cases; fails += bad != 0;
-                    if (bad) printf("random s%d O=%-4zu K=%-4zu T=%-4d tile %d : %ld wrong  FAIL\n", bits, O, K, T, tile, bad);
+                    if (bad) printf("random %s O=%-4zu K=%-4zu T=%-4d tile %d : %ld wrong  FAIL\n", name_of(bits), O, K, T, tile, bad);
                 }
             }
-            printf("random s%d O=%-4zu K=%-4zu : done (%d cases so far, %d failing)\n", bits, O, K, cases, fails);
+            printf("random %s O=%-4zu K=%-4zu : done (%d cases so far, %d failing)\n", name_of(bits), O, K, cases, fails);
         }
     printf("random: %d cases, %d failing (int32 sums, fused fp16 store, no write past a row; tiles big/mid/small/auto)\n", cases, fails);
     return fails;
@@ -181,13 +196,13 @@ static int run_golden(const std::string & model_path, const std::string & golden
 static int run_codes(const std::string & model_path, size_t T) {
     st::file model(model_path);
     st::json man = st::parse_json(model.meta("manifest").data(), model.meta("manifest").size());
-    int fails = 0, n8 = 0, n4 = 0, skipped = 0;
+    int fails = 0, n8 = 0, n4 = 0, n48 = 0, skipped = 0;
     rng g(9);
     for (auto & kv : man.at("linears").obj) {
         const std::string & name = kv.first;
         const int wbits = (int) kv.second.at("weight_bits").num;
         const int abits = (int) man.at("groups").at(kv.second.at("input").str).at("act_bits").num;
-        if (wbits != abits) { ++skipped; continue; }
+        if (wbits != abits && abits != 8) { ++skipped; continue; }
         const st::tensor & tw = model.at(name + ".codes");
         const size_t O = (size_t) kv.second.at("shape").arr[0].num, K = (size_t) kv.second.at("shape").arr[1].num;
         std::vector<int8_t> hw(O * K);
@@ -202,12 +217,12 @@ static int run_codes(const std::string & model_path, size_t T) {
         }
         std::vector<int8_t> ha(T * K);
         g.codes(ha.data(), ha.size(), abits);
-        const long bad = check_one(wbits, ha.data(), T, hw.data(), O, K, TILE_AUTO, nullptr, g);
-        (wbits == 8 ? n8 : n4)++; fails += bad != 0;
+        const long bad = check_one(wbits != abits ? (int) W4A8 : wbits, ha.data(), T, hw.data(), O, K, TILE_AUTO, nullptr, g);
+        (wbits == 8 ? n8 : wbits == abits ? n4 : n48)++; fails += bad != 0;
         if (bad) printf("%-28s w%d a%d O=%-4zu K=%-4zu : %ld wrong\n", name.c_str(), wbits, abits, O, K, bad);
     }
-    printf("codes %s: %d products at 8x8 and %d at 4x4 against the CPU reference on %zu random rows (sums and fused fp16), %d failing; %d mixed-width products skipped\n",
-           model_path.c_str(), n8, n4, T, fails, skipped);
+    printf("codes %s: %d products at 8x8, %d at 4x8 and %d at 4x4 against the CPU reference on %zu random rows (sums and fused fp16), %d failing; %d mixed-width products skipped\n",
+           model_path.c_str(), n8, n48, n4, T, fails, skipped);
     return fails;
 }
 
@@ -230,14 +245,14 @@ static int run_bench(size_t O, size_t K, double secs) {
             return (double) n * T * O * K / dt / 1e12;
         };
         printf("T=%-6zu", T);
-        for (int bits : { 8, 4 }) {
-            g.codes(ha.data(), ha.size(), bits); g.codes(hw.data(), hw.size(), bits);
-            auto pa = pack(ha.data(), T, K, bits), pw = pack(hw.data(), O, K, bits);
+        for (int bits : { 8, (int) W4A8, 4, (int) S4D }) {  // rates only: the order of the nibbles does not matter here
+            g.codes(ha.data(), ha.size(), abits_of(bits)); g.codes(hw.data(), hw.size(), wbits_of(bits));
+            auto pa = pack(ha.data(), T, K, abits_of(bits)), pw = pack(hw.data(), O, K, wbits_of(bits));
             dbuf<uint8_t> da(pa.size()), dw(pw.size());
             da.up(pa.data(), pa.size()); dw.up(pw.data(), pw.size());
             gemm_args p{};
-            p.a = da.p; p.w = dw.p; p.step = dstep.p; p.scale = dscale.p; p.out = dh.p; p.ld = (int64_t) O; p.kb = (int64_t) row_bytes(K, bits); p.T = (int) T; p.O = (int) O;
-            printf("  s%d: auto %.1f", bits, time([&] { launch(bits, OUT_F16, p, TILE_AUTO); }));
+            p.a = da.p; p.w = dw.p; p.step = dstep.p; p.scale = dscale.p; p.out = dh.p; p.ld = (int64_t) O; p.kb = (int64_t) row_bytes(K, abits_of(bits)); p.kw = (int64_t) row_bytes(K, wbits_of(bits)); p.T = (int) T; p.O = (int) O;
+            printf("  %s: auto %.1f", name_of(bits), time([&] { launch(bits, OUT_F16, p, TILE_AUTO); }));
             printf(" big %.1f mid %.1f small %.1f", time([&] { launch(bits, OUT_F16, p, TILE_BIG); }), time([&] { launch(bits, OUT_F16, p, TILE_MID); }),
                    time([&] { launch(bits, OUT_F16, p, TILE_SMALL); }));
         }

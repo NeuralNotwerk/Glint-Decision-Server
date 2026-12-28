@@ -11,9 +11,11 @@ outside 8.x: the integer 4-bit tensor-core form is documented as removed from 9.
 | `gck_gemm.cuh` | s8 x s8 (`mma.sync m16n8k32`) and s4 x s4 (`m16n8k64`) products: one kernel over bytes, whole-K int32 sums, scale and fp16 conversion at the store |
 | `gck_attn.cuh` | attention fused on tensor cores: fp16 operands, fp32 scores, online softmax, values product; set, window and branch masks; heads 32 to 256 wide |
 | `gck_gdn.cuh` | gated delta net: state in registers (four lanes a column), convolution, unit vectors, gated norm |
+| `gck_nvfp4.cuh` | NVFP4 x NVFP4: the block-scaled `mma.sync` of sm_120 and sm_121 (never run), or decoded to fp16; its quantizer |
 | `gck_ops.cuh` | quantizer (sign flip, Hadamard-128 inside a warp, rms, round half even, clamp), RMSNorm, SwiGLU, gated conv, RoPE, softmax for the cuBLAS path, heads |
 | `glint_cuda.cu` | the C ABI: uploads, request memory, stages, blocks, graphs |
 | `tests/test_gemm.cu` | the product kernel alone: random shapes, a d1q file's golden vectors, any file's weights on random codes, rates beside cuBLAS fp16 |
+| `tests/test_nvfp4.cu` | both NVFP4 paths against float64, the quantizer against the host's, rates; needs no model |
 | `tests/bench_ops.cu` | through the ABI: attention and gated-delta-net times; 256-wide attention against the cuBLAS path; gated delta net against double arithmetic |
 
 ## Design (for this hardware only)
@@ -54,8 +56,10 @@ Everything builds and runs in a CUDA toolkit container (`nvidia/cuda:13.2.0-deve
     kernels/cuda/serve.sh <tag> [gds serve options]
 
 Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `tables=host`, `w4a4=0` (do not list
-the 4 x 4 pair), `tile=auto|big|mid|small`, `group=<n>`, `attn=fused|blas`, `attn_mb=<n>`,
-`ffn_rows=<n>`, `gdn_rows=<n>`, `pool_mb=<n>`, `profile=1` (time by stage on stderr per request).
+the 4 x 4 pair), `w4a4=decode` (it as two 8-bit products, which is all Blackwell can do), `w4a8=packed|wide` (4-bit weights under 8-bit
+activations stay packed on the card, the default, or are widened to bytes at upload), `fp8=native|half` (E4M3 codes on their own
+instruction, or decoded to float16), `tile=auto|big|mid|small`, `group=<n>`, `attn=fused|blas`, `attn_mb=<n>`,
+`nvfp4=auto|decode` (`decode`: not the native NVFP4 instruction even where there is one), `ffn_rows=<n>`, `gdn_rows=<n>`, `pool_mb=<n>`, `profile=1` (time by stage on stderr per request).
 
 ## Measured (RTX 4090 at a 150 W power cap, 2026-12-26)
 
@@ -120,7 +124,7 @@ layer at 9,288 rows, causal and branch mask, equal to the cuBLAS path within fp1
   quantizer codes differ on at most 0.400% of an input, by one step, steps within 3.8e-4. PASS.
 - 204 real requests (853 answers, 178,326 tokens) against the float32 CPU backend's answers, the
   same at all three levels: mean 0.0247, 99th percentile 0.097, largest 0.140, 24 decisions
-  changed (2.8%). That is over d1's holds; no scale has been set for this model yet. Device time
+  changed (2.8%). That is over d1's holds and inside the family's own (0.045 / 0.18 / 0.30 / 7%), set since. Device time
   24 s at the block level, 22 s as a graph, 34 s by stages.
 - `gds serve` answers noul, choice and score questions. Client wall time, made-up states with
   three questions, least of 3 rounds (rounds within 10% of each other):
@@ -154,7 +158,7 @@ Same card, the embedding server running beside the checks, so the times are not 
   `gds check` PASS under the family's holds (mean 0.045 / p99 0.18 / max 0.3 / 7% of
   decisions). The plain build's answers from this backend are 0.0216 / 0.090 / 0.157 / 25
   from the float32 model, so equalisation takes the mean drift from 0.022 to 0.013 here too.
-  The largest difference is one `title_check` answer; the Python simulation is 0.087 at its
+  The largest difference is one answer; the Python simulation is 0.087 at its
   largest from the float32 model, and this backend and the Vulkan backend on the same card
   are 0.0135 / 0.117 from each other.
 - The card held 5.6 GiB more at the peak of the request run.
@@ -212,6 +216,67 @@ Run on an RTX 4090, 2026-12-26: `backend_conformance` 21 of 21, `plain_attention
 `nemotron_graph` at stages, blocks and whole forward, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
+## 4-bit weights under 8-bit activations, and 4 x 4 without its instruction
+
+No card multiplies s4 by s8. The weight's nibbles are re-paired once, in place, so that one mask or shift moves 32 codes to the
+upper halves of 32 bytes; the 8-bit instruction then sums 16 times the value, and the last step divides by 16, exactly.
+The 4 x 4 product on Blackwell, whose `s4` instruction is gone, does the same on both sides: two 8-bit products and a shift by 8.
+RTX 4090 at 150 W, 7,680 x 2,048, x10^12 multiply-accumulates a second, 2026-12-27:
+
+| Tokens | w8a8 | w4a8 packed | w4a8 wide | w4a4 | w4a4 as 8-bit |
+|---|---|---|---|---|---|
+| 128 | 48.8 | 56.8 | 49.0 | 89.1 | 71.8 |
+| 1,024 | 85.5 | 100.4 | 84.7 | 159.3 | 118.5 |
+| 4,096 | 69.5 | 80.9 | 69.2 | 123.3 | 100.2 |
+
+Packed is faster than wide and takes half the memory, so it is the default.
+
+## Float codes (fp8, mxfp8, mxfp4)
+
+`GLINT_FEATURE_FLOAT_CODES`. From compute capability 8.9 `mma.sync.aligned.m16n8k32` with
+`f32.e4m3.e4m3.f32` in the int8 kernel's tiling (`gck_gemm.cuh`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly
+(`../glint_float8.h`); mxfp8 too where a row's blocks fit E4M3 together, and otherwise with a power of two for every 32 inputs that the kernel applies in
+registers (`E4M3B`, `E4M3HB`; compiled, not yet run on a card). NVFP4 weights against E4M3 codes are not offered: an E2M1 value times an E4M3
+scale has more digits than an E4M3 code, and no NVIDIA card multiplies that pair as it is. ptxas refuses E2M1 operands below Blackwell, and E4M3 against float16.
+On compute capability 8 by default (`fp8=half`) the bytes are decoded to float16 in registers and multiplied there; `fp8=native` takes the instruction from 8.9 on.
+
+**The instruction must not carry the sum.** An RTX 40 aligns what it adds to the largest number in the group, the accumulator
+included, and drops the rest (`docs/builds-matrix.md`). `tests/probe_fp8_mma.cu` on the card, chains of 64 instructions over codes of one
+size: error up to 0.71 of the largest term with the sum carried by the instruction, none with the sum added in registers. Over codes of
+many sizes what one instruction itself drops remains: up to 0.9% of the largest term, 0.1% in the square mean.
+So the kernel starts every instruction from zero and adds with `fadd`. That is not enough for a real model: laya's fp8 build still has 4 of its 148 products, and its
+mxfp4 build 3, outside our tolerance of 2e-3 (the worst 6.1e-3; one was 3% off before the change). With `fp8=half` all 148 of both are
+within 4.6e-4, so that is the default. It costs a tenth of laya's time: 9.4 s against 8.5 s for 219,979 tokens.
+
+Rates, x10^12 multiply-accumulates a second (int8 beside it: 48.8, 85.5, 69.5), 2026-12-27:
+
+| Tokens | fp8 | mxfp4 | fp8, `fp8=half` | nvfp4 x nvfp4 (float16) |
+|---|---|---|---|---|
+| 128 | 40.9 | 41.2 | 24.2 | 18.2 |
+| 1,024 | 58.9 | 58.0 | 37.4 | 19.3 |
+| 4,096 | 50.4 | 55.9 | 34.1 | 19.8 |
+
+## NVFP4 on both sides: the native path never run
+
+`GLINT_CODES_NVFP4` with an nvfp4 weight, `gck_nvfp4.cuh`. Rows stay packed: two codes a byte, then a scale byte per 16 codes.
+The tiling is the 4-bit integer kernel's, with one more 16-byte copy a row for the scales.
+
+- **Native**, on sm_120a and sm_121a only: `mma.sync.aligned.kind::mxf4nvf4.block_scale.scale_vec::4X.m16n8k64`.
+  **Written from the documentation, compiles with toolkit 13.2, NEVER RUN: needs a Blackwell tester**
+  (`docs/testing-nvfp4-blackwell.md`). What was checked without a card: the instruction is in the sm_120a and sm_121a code of the library, and
+  a model of the documented register layout gives every operand its intended place.
+- **Decoded**, everywhere else from sm_80: a code times its scale is a fp16 number exactly, multiplied with `m16n8k16`. Run on an RTX 4090,
+  2026-12-27: `backend_conformance` and `test_nvfp4 check` pass, and laya's 148 products agree with the CPU reference. Under a quarter of the int8 rate.
+
+**MXFP4 weights** on sm_120a and sm_121a have a native path too, `MXF4` in `gck_gemm.cuh`: `mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32`,
+E4M3 activations against E2M1 weights with an E8M0 scale per 32. The weights stay packed. **Written from the documentation, NEVER RUN.**
+Checked without a card: the compiled sm_120a code holds the instruction (`QMMA ... E4M3.E2M1.E8`).
+Option `mxfp4=wide` turns it off. Every other card widens MXFP4 to E4M3 bytes at upload.
+
+`GDS_ARCH=blackwell kernels/cuda/build.sh lib` builds for sm_100f, sm_120a and sm_121a; `GDS_ARCH="sm_89 blackwell"` for those and the
+RTX 40. The default stays sm_89. Data-centre Blackwell (sm_100, sm_103)
+has the product in `tcgen05.mma` only: `gck_nvfp4_sm100.cuh`, written from the documentation and never run.
+
 ## Pictures and video (ABI feature level 3)
 
 `../glint_vision_gpu.h` (shared with the HIP backend): the six vision operations and float32
@@ -240,7 +305,6 @@ with the vision weights loaded.
 ## Not done
 
 - `glint_graph_run_features`: requests with media are driven at the block level.
-- An answer scale for Decider-4B: its float16 answers are 0.025 from the float32 CPU backend's on average.
 - Tuning left on the table: the product kernel sits at half the instruction ceiling; the gated
   delta net is the largest stage of Decider-4B, ahead of the product (its surrounding kernels,
   a convolution over 8,192 channels in fp32, take most of that);
@@ -251,7 +315,12 @@ with the vision weights loaded.
 ## Audio encoder (operation bits 19 and 20, flag bit 10)
 
 What d1-Omni-2B's audio encoder needs (`docs/d1-omni.md`): the kernels of `../glint_vision_gpu.h`, shared with HIP and described in its
-README. **Not run on a card**: compiled only; the kernels' arithmetic was run as plain C++ on the host, their dispatch was not.
+README. Run on an RTX 4090 with the real encoder: `docs/d1-omni.md`.
+
+## Towers of the other families (operation bits 21 and 22)
+
+`glint_gelu_tanh` and `glint_attention_prepare_axes`, shared with HIP. Run on an RTX 4090, 2026-12-27: `backend_conformance` 30 of 30, eight
+families' towers within 2e-4 of the float model, and the picture answers in `docs/multimodal.md`.
 
 ## Encoder section (feature level 4)
 

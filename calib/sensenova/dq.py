@@ -9,7 +9,7 @@ import json, math, os, sys, time, types
 import torch, torch.nn as nn
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import d1q  # noqa: E402
+import d1q, formats  # noqa: E402
 
 WORK = os.environ.get("DQ_WORK", "/work")
 BUNDLE = os.environ.get("DQ_BUNDLE", "")
@@ -114,6 +114,11 @@ class SenseNova:
             out.append((qid, q.kind, q.keys, request["questions"][qid].get("criteria"), p))
         return out, usage
 
+    def passes(self, request):
+        """[(tokens, what runs that sequence through the trunk as `probabilities` does)], for calibrate_layers.py."""
+        def run(inputs): self.model.model.rope_deltas = None; self.model.model(**inputs, use_cache=False, return_dict=True)
+        return [(q.inputs["input_ids"].numel(), lambda inputs=q.inputs: run(inputs)) for _, q in self.proc.encode(request)]
+
     def answer(self, request):
         rows, usage = self.probabilities(request)
         answers = {qid: gds_answer(kind, keys, criteria, p) for qid, kind, keys, criteria, p in rows}
@@ -171,12 +176,10 @@ class Group(d1q.Group):
             self._left -= 1
             if self._left <= 0: self._last = None
             return xr
-        xr = d1q.rotate(x, self.s)
         self._last_codes = self._last_step = None
         if self.mode == "quant" and self.bits:
-            codes, step = d1q.quant_rows(xr, self.alpha, self.bits)
-            self._last_codes, self._last_step = codes, step
-            xr = codes * step
+            _, step, codes = formats.encode(self, x); self._last_codes, self._last_step = codes, step; xr = codes * step
+        else: xr = x if self.plain else d1q.rotate(x, self.s)
         self._left = self.fan - 1
         self._last = (x, xr) if self._left > 0 else None
         return xr
@@ -214,6 +217,44 @@ def wrap(dec):
     return q, groups
 
 
+STREAM = bool(os.environ.get("DQ_STREAM"))
+
+
+def lean(backbone):
+    """The start of `stream` for a release that loads its bfloat16 file as it is (mapped, so no memory of its own): the
+    layers and the embedding stay so, the rest is float32, and so is what the embedding gives."""
+    text = backbone.language_model; keep = {id(p) for m in (text.layers, text.embed_tokens) for p in m.parameters()}
+    for p in backbone.parameters():
+        if id(p) not in keep: p.data = p.data.float()
+    text.embed_tokens.register_forward_hook(lambda m, i, out: out.float())
+    return backbone.eval()
+
+
+def stream(dec, hooks=True):
+    """With DQ_STREAM=1 the trunk's layers live in a mapped bfloat16 file, and each is widened to float32 only while it
+    runs: the same values, checked here where the release loaded float32, and the same results, for a layer's memory in
+    place of the trunk's and up to a second more a sequence. After `wrap` and `install`. Without `hooks` the caller widens
+    and drops a layer itself, with the two functions returned."""
+    if not STREAM: return
+    layers = dec.model.model.language_model.layers; held = {}; empty = torch.empty(0)
+    params = [p for l in layers for p in l.parameters()]; wide = [p for p in params if p.dtype != torch.bfloat16]
+    if wide:
+        os.makedirs(WORK, exist_ok=True); path = os.path.join(WORK, f"stream.{os.getpid()}.bin"); size = sum(p.numel() for p in wide)
+        open(path, "wb").close(); os.truncate(path, 2 * size); flat = torch.from_file(path, shared=True, size=size, dtype=torch.bfloat16); os.unlink(path); at = 0
+    for p in params:
+        part = p.data
+        if part.dtype != torch.bfloat16:
+            part = flat[at:at + p.numel()].view(p.shape); at += p.numel(); part.copy_(p.data)
+            if not torch.equal(part.float(), p.data): part = p.data.clone()      # a tensor the release keeps in float32
+        held[p] = part; p.data = empty
+    def widen(layer, *_):
+        for p in layer.parameters(): p.data = held[p].float()
+    def drop(layer, *_):
+        for p in layer.parameters(): p.data = empty
+    if not hooks: return widen, drop
+    for l in layers: l.register_forward_pre_hook(widen, prepend=True); l.register_forward_hook(drop, always_call=True)
+
+
 def cache_path(name, w, a): return os.path.join(WORK, "builds", "cache-eq" if EQ else "cache", f"{name}.w{w}a{a}.pt")
 
 
@@ -227,18 +268,13 @@ def choose(cfg, gname):
 
 def install(q, groups, cfg, keep_codes=False, exact=False):
     for gname, g in groups.items():
-        w, a = choose(cfg, gname); g.mode, g.bits, g._last = "quant", a, None
-        alpha = None
+        w, a = choose(cfg, gname); alpha = None; first = True
         for ql in [x for x in q.values() if x.group is g]:
             c = torch.load(cache_path(ql.name, w, a))
-            if alpha is None: alpha = c["alpha"]
+            if first: alpha, first = c["alpha"], False
             assert c["alpha"] == alpha, f"inconsistent activation step in {gname}"
-            if exact or keep_codes:
-                ql.codes, ql.scale = c["codes"], c["scale"]
-            if not exact:
-                ql.qweight = c["codes"].float() * c["scale"][:, None]
-            ql.lin = None
-        g.alpha = alpha
+            formats.install(ql, w, a, c, keep_codes or exact)
+            if exact and not formats.is_float(w): ql.codes, ql.scale, ql.qweight = c["codes"], c["scale"], None
 
 
 def split_q(rows, heads=16, head_dim=256):
@@ -256,16 +292,16 @@ def container_linears(name, out_rows, cfg_arch):
 def gptq(W, H, bits, damp, blocksize=128, sample=256):
     W0 = W.double(); H = H.double().clone(); n = W.shape[1]
     dead = torch.diag(H) == 0; H[dead, dead] = 1; W0 = W0.clone(); W0[:, dead] = 0
-    H += torch.eye(n, dtype=torch.float64) * damp * torch.diag(H).mean()
+    H += torch.eye(n, dtype=torch.float64, device=W.device) * damp * torch.diag(H).mean()
     lo, hi = -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
     hd = torch.diag(H); mx = W0.abs().amax(1, keepdim=True).clamp_min(1e-12)
-    best_err = torch.full((W0.shape[0], 1), float("inf"), dtype=torch.float64); scale = mx / hi
+    best_err = torch.full((W0.shape[0], 1), float("inf"), dtype=torch.float64, device=W.device); scale = mx / hi
     for f in ([1.0] if bits >= 8 else [1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4]):
         sc = mx * f / hi
         e = (((torch.clamp(torch.round(W0 / sc), lo, hi) * sc - W0) ** 2) * hd).sum(1, keepdim=True)
         better = e < best_err; best_err = torch.where(better, e, best_err); scale = torch.where(better, sc, scale)
     Hinv = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(H)), upper=True)
-    Hinv32 = Hinv.float(); Wc = W0.float(); codes = torch.empty(W0.shape, dtype=torch.int8); sc1 = scale[:, 0]
+    Hinv32 = Hinv.float(); Wc = W0.float(); codes = torch.empty(W0.shape, dtype=torch.int8, device=W.device); sc1 = scale[:, 0]
     for i1 in range(0, n, blocksize):
         i2 = min(i1 + blocksize, n); Wb = Wc[:, i1:i2].double(); Eb = torch.zeros_like(Wb); Hb = Hinv[i1:i2, i1:i2]
         for j in range(i2 - i1):
@@ -274,7 +310,7 @@ def gptq(W, H, bits, damp, blocksize=128, sample=256):
             err = (w - c * sc1) / d
             Wb[:, j:] -= err[:, None] * Hb[j, j:][None, :]; Eb[:, j] = err
         if i2 < n: Wc[:, i2:] -= Eb.float() @ Hinv32[i1:i2, i2:]
-    rows = torch.randperm(W0.shape[0], generator=torch.Generator().manual_seed(0))[:sample]; Ws = W0[rows]; base = ((Ws @ H) * Ws).sum().item()
+    rows = torch.randperm(W0.shape[0], generator=torch.Generator().manual_seed(0))[:sample].to(W0.device); Ws = W0[rows]; base = ((Ws @ H) * Ws).sum().item()
     def rel(A):
         D = A - Ws; return ((D @ H) * D).sum().item() / max(base, 1e-30)
     rtn = torch.clamp(torch.round(Ws / scale[rows]), lo, hi) * scale[rows]

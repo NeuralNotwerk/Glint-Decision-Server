@@ -50,6 +50,21 @@ pub const FEATURE_GRAPH_SCORER: u64 = 1 << 9;
 pub const OP_CONV2D_DEPTHWISE: u64 = 1 << 19;
 pub const OP_SILU: u64 = 1 << 20;
 pub const FEATURE_CAUSAL_F32: u64 = 1 << 10;
+// vision-language trunks with multi-axis positions: two operations looked up together
+pub const OP_GELU_TANH: u64 = 1 << 21;
+pub const OP_ATTENTION_AXES: u64 = 1 << 22;
+// the float codes section
+pub const FEATURE_FLOAT_CODES: u64 = 1 << 11;
+/// E4M3 activation codes, where the integer ones pass their bits.
+pub const CODES_E4M3: u32 = 0x108;
+/// NVFP4 activation codes: E2M1 with an E4M3 scale per 16 inputs.
+pub const CODES_NVFP4: u32 = 0x204;
+pub const ELEMENT_E4M3: u32 = 1;
+pub const ELEMENT_E5M2: u32 = 2;
+pub const ELEMENT_E2M1: u32 = 3;
+pub const SCALE_NONE: u32 = 0;
+pub const SCALE_E8M0: u32 = 1;
+pub const SCALE_E4M3: u32 = 2;
 
 pub const OP_ADD: u64 = 1 << 0;
 pub const OP_LINEAR_BIAS: u64 = 1 << 1;
@@ -145,7 +160,9 @@ impl Features {
 
     /// The first thing in `needs` this backend lacks, by its header name.
     pub fn missing(&self, needs: &Features) -> Option<String> {
-        const OPS: [(u64, &str); 21] = [
+        const OPS: [(u64, &str); 23] = [
+            (OP_GELU_TANH, "the tanh GELU activation (glint_gelu_tanh)"),
+            (OP_ATTENTION_AXES, "the multi-axis rotary embedding (glint_attention_prepare_axes)"),
             (OP_CONV2D_DEPTHWISE, "the strided depthwise 2-D convolution (glint_conv2d_depthwise)"),
             (OP_SILU, "the SiLU activation (glint_silu)"),
             (OP_CONV_BRANCH, "the gated convolution over a branched sequence (glint_conv_gate_branch)"),
@@ -179,7 +196,8 @@ impl Features {
             (BLOCK_GDN, "the gated-delta-net block (GLINT_BLOCK_GDN)"),
             (BLOCK_GATED_ATTENTION, "the gated attention block (GLINT_BLOCK_GATED_ATTENTION)"),
         ];
-        const FLAGS: [(u64, &str); 11] = [
+        const FLAGS: [(u64, &str); 12] = [
+            (FEATURE_FLOAT_CODES, "weights and activations in small floats (GLINT_FEATURE_FLOAT_CODES)"),
             (FEATURE_CAUSAL_F32, "causal convolution and windowed attention in float32 buffers (GLINT_FEATURE_CAUSAL_F32)"),
             (FEATURE_GRAPH_TAPS, "the whole forward with hidden states read between blocks (GLINT_FEATURE_GRAPH_TAPS)"),
             (FEATURE_GRAPH_POINTER_LAYERNORM, "a layer norm in front of a graph's pointer head (GLINT_FEATURE_GRAPH_POINTER_LAYERNORM)"),
@@ -441,6 +459,76 @@ pub enum Rows<'a> {
     Branched { state_len: usize, group: &'a [i32] },
 }
 
+/// `glint_float_format`: a float weight's element grid and the layout of its block scales.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FloatFormat {
+    pub element: u32,
+    pub scale_type: u32,
+    pub block: u32,
+    pub reserved: u32,
+}
+
+impl FloatFormat {
+    /// Bytes of one row of codes.
+    pub fn stride(&self, cols: usize) -> usize {
+        if self.element == ELEMENT_E2M1 { cols.div_ceil(2) } else { cols }
+    }
+    /// Block scales of one row.
+    pub fn blocks(&self, cols: usize) -> usize {
+        if self.block == 0 { 0 } else { cols.div_ceil(self.block as usize) }
+    }
+    /// The usual name, where the pair of choices has one.
+    pub fn name(&self) -> String {
+        match (self.element, self.scale_type, self.block) {
+            (ELEMENT_E4M3, SCALE_NONE, 0) => "fp8".into(),
+            (ELEMENT_E2M1, SCALE_NONE, 0) => "fp4".into(),
+            (ELEMENT_E4M3, SCALE_E8M0, 32) => "mxfp8".into(),
+            (ELEMENT_E2M1, SCALE_E8M0, 32) => "mxfp4".into(),
+            (ELEMENT_E2M1, SCALE_E4M3, 16) => "nvfp4".into(),
+            (e, s, b) => {
+                let element = ["?", "e4m3", "e5m2", "e2m1"][e.min(3) as usize];
+                if b == 0 { element.into() } else { format!("{element}/{}x{b}", ["none", "e8m0", "e4m3"][s.min(2) as usize]) }
+            }
+        }
+    }
+}
+
+/// `glint_float_support`: a weight format the backend loads, and how it runs it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FloatSupport {
+    pub format: FloatFormat,
+    pub activation: u32,
+    pub weight_bits: u32,
+    pub native: u32,
+    pub relative_rate: f32,
+}
+
+impl FloatSupport {
+    /// The pair's name: the weight format, and the activations where they are not E4M3 ("nvfp4 x nvfp4").
+    pub fn name(&self) -> String {
+        match self.activation {
+            CODES_E4M3 => self.format.name(),
+            a => format!("{} x {}", self.format.name(), codes_name(a)),
+        }
+    }
+}
+
+/// The name of an activation code type, as a manifest's `act_kind` gives it.
+pub fn codes_name(bits: u32) -> &'static str {
+    match bits {
+        CODES_E4M3 => "e4m3",
+        CODES_NVFP4 => "nvfp4",
+        _ => "integer",
+    }
+}
+
+/// Bytes of one row of activation codes as `Codes::read` and `write` have them: NVFP4's block scales follow the codes.
+pub fn codes_width(cols: usize, bits: u32) -> usize {
+    if bits == CODES_NVFP4 { cols + cols.div_ceil(16) } else { cols }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Precision {
@@ -476,6 +564,8 @@ pub struct Caps {
     pub float_bits: u32,
     /// Fastest first.
     pub precisions: Vec<Precision>,
+    /// The float weight formats it loads (`GLINT_FEATURE_FLOAT_CODES`); empty without them.
+    pub floats: Vec<FloatSupport>,
     /// 1 stages, 2 blocks, 3 whole forward.
     pub preferred_level: u32,
     /// The build (bit-width mix) the backend says is fastest on its hardware; may be empty.
@@ -501,11 +591,21 @@ impl Caps {
             .find(|p| p.weight_bits as u32 == weight_bits && p.activation_bits as u32 == activation_bits)
             .map(|p| if p.relative_rate > 0.0 { p.relative_rate as f64 } else { 1.0 })
     }
+    /// Relative rate of a float weight format with activations of code type `activation` (`CODES_*`); None when the
+    /// device does not multiply the two.
+    /// One that nobody has measured on the card counts as slow: a build with a known rate is served before it.
+    pub fn float_rate(&self, format: &FloatFormat, activation: u32) -> Option<f64> {
+        self.floats
+            .iter()
+            .find(|f| f.format == *format && f.activation == activation)
+            .map(|f| if f.relative_rate > 0.0 { f.relative_rate as f64 } else { 0.01 })
+    }
     pub fn precision_list(&self) -> String {
         let v: Vec<String> = self
             .precisions
             .iter()
             .map(|p| format!("w{}a{}", p.weight_bits, p.activation_bits))
+            .chain(self.floats.iter().map(FloatSupport::name))
             .collect();
         v.join(", ")
     }
@@ -809,6 +909,19 @@ struct FnsAudio {
     silu: unsafe extern "C" fn(Dev, H, H) -> i32,
 }
 
+/// What a vision-language trunk adds to the vision path; present together or not at all.
+struct FnsAxes {
+    gelu_tanh: unsafe extern "C" fn(Dev, H, H) -> i32,
+    #[allow(clippy::type_complexity)]
+    attention_prepare_axes: unsafe extern "C" fn(Dev, H, *const AttnShape, H, H, f32, f64, u32, u32, *const u32, *const i32) -> i32,
+}
+
+/// The float codes section; present together or not at all.
+struct FnsFloat {
+    weight_upload_float: unsafe extern "C" fn(Dev, *const FloatFormat, *const c_void, *const c_void, u64, u64, *const f32, *mut H) -> i32,
+    get_float_formats: unsafe extern "C" fn(Dev, *mut FloatSupport, u32, *mut u32) -> i32,
+}
+
 struct FnsEncoder {
     activate: unsafe extern "C" fn(Dev, H, u32, H, H) -> i32,
     graph_create_scorer: unsafe extern "C" fn(Dev, *const H, u64, *const RawScorer, *mut H) -> i32,
@@ -824,6 +937,8 @@ struct Inner {
     prepare_table: Option<PrepareTable>,
     encoder: Option<FnsEncoder>,
     audio: Option<FnsAudio>,
+    axes: Option<FnsAxes>,
+    float: Option<FnsFloat>,
     dev: Dev,
     name: String,
     // Never unloaded: device runtimes (OpenMP here, SYCL / CUDA / HIP elsewhere)
@@ -855,7 +970,7 @@ macro_rules! sym {
 }
 
 /// Where a backend name resolves to: a path as given, else
-/// `libglint_<name>.so` in `dir`, in `$GLINT_BACKEND_DIR`, or beside the
+/// `libglint_<name>.so` (`.dylib` on macOS) in `dir`, in `$GLINT_BACKEND_DIR`, or beside the
 /// executable (and its `backends/` folder).
 pub fn resolve(backend: &str, dir: Option<&Path>) -> Result<PathBuf> {
     if backend.contains('/') || backend.ends_with(".so") || backend.ends_with(".dylib") {
@@ -987,6 +1102,17 @@ impl Device {
             } else {
                 None
             };
+            let axes = if lib.get::<unsafe extern "C" fn()>(b"glint_gelu_tanh\0").is_ok() {
+                Some(FnsAxes { gelu_tanh: sym!(lib, "glint_gelu_tanh"), attention_prepare_axes: sym!(lib, "glint_attention_prepare_axes") })
+            } else {
+                None
+            };
+            // The float codes section: told by its first symbol.
+            let float = if lib.get::<unsafe extern "C" fn()>(b"glint_weight_upload_float\0").is_ok() {
+                Some(FnsFloat { weight_upload_float: sym!(lib, "glint_weight_upload_float"), get_float_formats: sym!(lib, "glint_get_float_formats") })
+            } else {
+                None
+            };
             let abi = (fns.abi_version)();
             if abi != ABI_VERSION {
                 bail!("backend {} speaks ABI {abi}, this gds speaks {ABI_VERSION}", library.display());
@@ -998,7 +1124,7 @@ impl Device {
                 let why = CStr::from_ptr((fns.last_error)(std::ptr::null_mut())).to_string_lossy().into_owned();
                 bail!("backend `{name}` could not open a device: {why}");
             }
-            Ok(Device(Arc::new(Inner { fns, fns2, fns3, conv_gate_branch, prepare_table, encoder, audio, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
+            Ok(Device(Arc::new(Inner { fns, fns2, fns3, conv_gate_branch, prepare_table, encoder, audio, axes, float, dev, name, _lib: std::mem::ManuallyDrop::new(lib) })))
         }
     }
 
@@ -1024,6 +1150,7 @@ impl Device {
             flags: raw.flags,
             float_bits: raw.float_bits,
             precisions: raw.precisions[..n].to_vec(),
+            floats: self.float_formats()?,
             preferred_level: raw.preferred_level,
             preferred_build: unsafe { CStr::from_ptr(raw.preferred_build.as_ptr()) }.to_string_lossy().into_owned(),
             attention_query_rows: raw.attention_query_rows,
@@ -1032,6 +1159,17 @@ impl Device {
             memory_free: raw.memory_free,
             device_name: name,
         })
+    }
+
+    fn float_formats(&self) -> Result<Vec<FloatSupport>> {
+        let Some(f) = &self.0.float else { return Ok(Vec::new()) };
+        if self.features()?.flags & FEATURE_FLOAT_CODES == 0 {
+            return Ok(Vec::new());
+        }
+        let mut n = 0u32;
+        let mut list = [FloatSupport::default(); 32];
+        self.check("get_float_formats", unsafe { (f.get_float_formats)(self.0.dev, list.as_mut_ptr(), list.len() as u32, &mut n) })?;
+        Ok(list[..(n as usize).min(list.len())].to_vec())
     }
 
     /// What the backend implements beyond feature level 1.
@@ -1052,9 +1190,13 @@ impl Device {
         if self.0.audio.is_none() {
             raw.ops &= !AUDIO_OPS;
         }
+        const AXES_OPS: u64 = OP_GELU_TANH | OP_ATTENTION_AXES;
+        if self.0.axes.is_none() {
+            raw.ops &= !AXES_OPS;
+        }
         if self.0.fns3.is_none() {
             // a library without the level 3 symbols has none of level 3, whatever it reports
-            raw.ops &= ((1 << 8) - 1) | OP_CONV_BRANCH | OP_ATTENTION_TABLE | ENCODER_OPS | AUDIO_OPS;
+            raw.ops &= ((1 << 8) - 1) | OP_CONV_BRANCH | OP_ATTENTION_TABLE | ENCODER_OPS | AUDIO_OPS | AXES_OPS;
             raw.flags &= !FEATURE_GRAPH_FEATURES;
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.buffer_alloc_f32.is_some()) {
@@ -1065,6 +1207,9 @@ impl Device {
         }
         if !self.0.fns3.as_ref().is_some_and(|f| f.graph_run_taps.is_some()) {
             raw.flags &= !FEATURE_GRAPH_TAPS;
+        }
+        if self.0.float.is_none() {
+            raw.flags &= !FEATURE_FLOAT_CODES;
         }
         if self.0.conv_gate_branch.is_none() {
             raw.ops &= !OP_CONV_BRANCH;
@@ -1143,6 +1288,32 @@ impl Device {
             (self.0.fns.quant_upload)(self.0.dev, signs.as_ptr(), signs.len() as u64, alpha, bits, &mut h)
         })?;
         Ok(Quant { dev: self.clone(), h, cols: signs.len(), bits })
+    }
+
+    /// A float GEMM weight [rows, cols]: `codes` in the format's own packing, `block_scales` empty without any.
+    pub fn weight_float(&self, format: &FloatFormat, codes: &[u8], block_scales: &[u8], rows: usize, cols: usize, scale: &[f32]) -> Result<Weight> {
+        let Some(f) = &self.0.float else {
+            bail!("backend `{}` has no float weights (glint_weight_upload_float)", self.0.name);
+        };
+        if codes.len() != rows * format.stride(cols) || block_scales.len() != rows * format.blocks(cols) || scale.len() != rows {
+            bail!("weight upload: {} code bytes, {} block scales and {} scales for [{rows}, {cols}] in {}", codes.len(), block_scales.len(), scale.len(), format.name());
+        }
+        let blocks = if block_scales.is_empty() { std::ptr::null() } else { block_scales.as_ptr() };
+        let mut h: H = std::ptr::null_mut();
+        self.check("weight_upload_float", unsafe {
+            (f.weight_upload_float)(self.0.dev, format, codes.as_ptr().cast(), blocks.cast(), rows as u64, cols as u64, scale.as_ptr(), &mut h)
+        })?;
+        Ok(Weight { dev: self.clone(), h, rows, cols, bits: CODES_E4M3 })
+    }
+
+    /// The quantizer to float codes (`CODES_E4M3`, `CODES_NVFP4`): no rotation, no signs, nothing calibrated.
+    pub fn quant_float(&self, cols: usize, codes: u32) -> Result<Quant> {
+        if self.0.float.is_none() {
+            bail!("backend `{}` has no float codes", self.0.name);
+        }
+        let mut h: H = std::ptr::null_mut();
+        self.check("quant_upload", unsafe { (self.0.fns.quant_upload)(self.0.dev, std::ptr::null(), cols as u64, 0.0, codes, &mut h) })?;
+        Ok(Quant { dev: self.clone(), h, cols, bits: codes })
     }
 
     // ------------------------------------------------------------ buffers
@@ -1311,6 +1482,38 @@ impl Device {
         self.check("attention_prepare_rope", unsafe {
             (f.attention_prepare_rope)(self.0.dev, qkv.h, shape, q_norm.h, k_norm.h, eps, rope_theta, rope_dim, p)
         })
+    }
+
+    /// `attention_prepare_rope` where a row has a position on each of several axes (`positions`: one axis after another)
+    /// and pair `i` of a head turns by the one `axis_of[i]` names.
+    #[allow(clippy::too_many_arguments)]
+    pub fn attention_prepare_axes(
+        &self,
+        qkv: &Buffer,
+        shape: &AttnShape,
+        norms: Option<(&Tensor, &Tensor)>,
+        eps: f32,
+        rope_theta: f64,
+        rope_dim: u32,
+        axis_of: &[u32],
+        positions: &[i32],
+    ) -> Result<()> {
+        let f = self.0.axes.as_ref().ok_or_else(|| anyhow!("backend `{}` has no glint_attention_prepare_axes", self.0.name))?;
+        if qkv.rows == 0 || !positions.len().is_multiple_of(qkv.rows) || axis_of.len() != rope_dim as usize / 2 {
+            bail!("attention_prepare_axes: {} positions for {} rows, {} pairs of {}", positions.len(), qkv.rows, axis_of.len(), rope_dim / 2);
+        }
+        let none = std::ptr::null_mut();
+        let (q, k) = norms.map_or((none, none), |(q, k)| (q.h, k.h));
+        let axes = (positions.len() / qkv.rows) as u32;
+        self.check("attention_prepare_axes", unsafe {
+            (f.attention_prepare_axes)(self.0.dev, qkv.h, shape, q, k, eps, rope_theta, rope_dim, axes, axis_of.as_ptr(), positions.as_ptr())
+        })
+    }
+
+    /// The tanh form of the GELU. `out` may be `x`.
+    pub fn gelu_tanh(&self, x: &Buffer, out: &Buffer) -> Result<()> {
+        let f = self.0.axes.as_ref().ok_or_else(|| anyhow!("backend `{}` has no glint_gelu_tanh", self.0.name))?;
+        self.check("gelu_tanh", unsafe { (f.gelu_tanh)(self.0.dev, x.h, out.h) })
     }
 
     /// Rotate Q and K heads by a frequency table and scale the queries by position; nothing is normalised.
@@ -1840,7 +2043,7 @@ handle!(
     Tensor, tensor_free, { rows: usize, cols: usize }
 );
 handle!(
-    /// An integer GEMM weight on the device.
+    /// A GEMM weight on the device. `bits` is the code type it multiplies with for a float one (`CODES_E4M3`).
     Weight, weight_free, { rows: usize, cols: usize, bits: u32 }
 );
 handle!(
@@ -1883,16 +2086,16 @@ impl Buffer {
 }
 
 impl Codes {
-    /// Debug / check: (codes [rows * cols], steps [rows]).
+    /// Debug / check: (codes [rows * codes_width], steps [rows]).
     pub fn read(&self) -> Result<(Vec<i8>, Vec<f32>)> {
-        let mut codes = vec![0i8; self.rows * self.cols];
+        let mut codes = vec![0i8; self.rows * codes_width(self.cols, self.bits)];
         let mut step = vec![0f32; self.rows];
         let d = &self.dev;
         d.check("codes_read", unsafe { (d.0.fns.codes_read)(d.0.dev, self.h, codes.as_mut_ptr(), step.as_mut_ptr()) })?;
         Ok((codes, step))
     }
     pub fn write(&self, codes: &[i8], step: &[f32]) -> Result<()> {
-        if codes.len() != self.rows * self.cols || step.len() != self.rows {
+        if codes.len() != self.rows * codes_width(self.cols, self.bits) || step.len() != self.rows {
             bail!("codes write: wrong sizes for [{}, {}]", self.rows, self.cols);
         }
         let d = &self.dev;

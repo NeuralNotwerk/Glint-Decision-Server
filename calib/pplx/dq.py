@@ -4,7 +4,7 @@ Qwen3.5 trunk with the same full attention; here are the release's loading, its 
 
 Environment: DQ_BUNDLE = the release snapshot; DQ_WORK = statistics/builds/outputs.
 Releases: pplx-decider-flash v1.2 and v1.3, gavel-1-flash (package under source/src), THX-02 (package thx02).
-LemonDecider has the same prompt in its own code: its tokens are checked (tokens_ref.py), its weights are not loaded here.
+LemonDecider has the same prompt and trunk in its own code (`Lemon` below).
 Importing this module registers it as `dq`, so that ../sensenova's scripts run on it (run.py)."""
 import importlib, importlib.util, json, os, sys, types
 import torch
@@ -50,6 +50,11 @@ def config():
         "max_length": c.get("max_input_length", 32768 if j["version"] == 4 else 262144), "strict": lemon(), "codes": d["codes"], "token_ids": d["token_ids"]}}
 
 
+def lemon_module():
+    spec = importlib.util.spec_from_file_location("lemon_model", os.path.join(BUNDLE, "model.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+
+
 def encoder():
     """request -> the release's sequences, each with .keys, .counts, .input_ids and .markers. No weights are loaded."""
     from transformers import Qwen3VLProcessor
@@ -59,7 +64,7 @@ def encoder():
     if not lemon():
         protocol, _ = release(); e = protocol.Encoder(proc, arch["codes"])
         return lambda request: e.plan(request, limit)
-    spec = importlib.util.spec_from_file_location("lemon_model", os.path.join(BUNDLE, "model.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    m = lemon_module()
     dec = m.DecisionModel.__new__(m.DecisionModel); c = read("config.json"); marker = c["joint_readout"]["marker"]
     dec.rt, dec.processor, dec.tokenizer, dec.device = m._runtime(), proc, proc.tokenizer, "cpu"
     dec.config = types.SimpleNamespace(max_options=c["max_options"], codes=c["codes"]); dec.marker, dec.max_length = marker, limit
@@ -78,9 +83,11 @@ class Deciding:
     """The release's `Decider` on CPU in float32, with the attributes ../sensenova's scripts read of theirs."""
     def __init__(self, threads=None):
         self.protocol, model = release()
+        if STREAM: load = model._backbone; model._backbone = lambda path, config, dtype: load(path, config, torch.bfloat16)
         self.dec = model.Decider.from_pretrained(BUNDLE, device="cpu", cpu_threads=threads or 8)
         self.limit = config()["decision"]["max_length"]
         self.dec.backbone.visual = None          # text only: its memory is not needed
+        if STREAM: lean(self.dec.backbone)
         self.model = types.SimpleNamespace(model=self.dec.backbone, lm_head=self.dec.readout)
         self.proc = types.SimpleNamespace(encode=lambda r: [(c.keys, types.SimpleNamespace(inputs={"input_ids": c.input_ids})) for c in self.dec.encoder.plan(r, self.limit)])
         self.groups = {}
@@ -94,9 +101,46 @@ class Deciding:
                 out.append((key, (torch.tensor(logits) / self.dec.temperature).softmax(-1).tolist()))
         return out, {"input_tokens": sum(c.length for c in chunks), "output_tokens": 0}
 
+    def passes(self, request):
+        """For calibrate_layers.py: (tokens, the release's own pass of them), one a sequence."""
+        return [(c.length, lambda c=c: self.dec.reference_logits([c])) for c in self.dec.encoder.plan(request, self.limit)]
+
     def answer(self, request):
         rows, usage = self.probabilities(request)
         return {"answers": {k: self.protocol.answer(request["questions"][k], p) for k, p in rows}, "usage": usage}
 
 
-SenseNova = Deciding       # the name ../sensenova's scripts call
+class Lemon:
+    """LemonDecider's own `DecisionModel` on CPU in float32, one of its sequences at a time, with the same attributes."""
+    def __init__(self, threads=None):
+        torch.set_num_threads(threads or 8); self.dec = lemon_module().DecisionModel(BUNDLE, device="cpu"); net = self.dec.model
+        net.backbone.visual = None; net.readout.float(); lean(net.backbone) if STREAM else net.backbone.float().eval()
+        self.model = types.SimpleNamespace(model=net.backbone, lm_head=net.readout); self.groups = {}
+        self.proc = types.SimpleNamespace(encode=lambda r: [(tuple(part), types.SimpleNamespace(inputs={"input_ids": x["input_ids"]})) for part, x in self.plan(r)])
+
+    def plan(self, request):
+        """[(questions, inputs)] after `predict`'s own checks."""
+        state, questions = request.get("state", ""), request.get("questions")
+        if not isinstance(questions, dict) or not 1 <= len(questions) <= 256 or any(not k for k in questions): raise ValueError("questions")
+        json.dumps(state, allow_nan=False)
+        for q in questions.values(): self.dec.rt.options(q, self.dec.config.max_options)
+        return self.dec._plan(state, questions, [])
+
+    def probabilities(self, request):
+        out, used = [], 0
+        for part, x in self.plan(request):
+            for g in self.groups.values(): g._last = g._seen = None
+            p = (self.dec.model(**x).logits / float(self.dec.config.temperature)).softmax(-1).tolist(); used += int(x["attention_mask"].sum())
+            out += [(k, v[:len(self.dec.rt.options(q, self.dec.config.max_options)[0])]) for (k, q), v in zip(part.items(), p, strict=True)]
+        return out, {"input_tokens": used, "output_tokens": 0}
+
+    def passes(self, request):
+        """For calibrate_layers.py: (tokens, the release's own pass of them), one a sequence."""
+        return [(x["input_ids"].numel(), lambda x=x: self.dec.model(**x)) for _, x in self.plan(request)]
+
+    def answer(self, request):
+        rows, usage = self.probabilities(request)
+        return {"answers": {k: self.dec.rt.answer(request["questions"][k], p) for k, p in rows}, "usage": usage}
+
+
+SenseNova = Lemon if BUNDLE and lemon() else Deciding       # the name ../sensenova's scripts call

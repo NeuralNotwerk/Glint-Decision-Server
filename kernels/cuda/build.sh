@@ -4,15 +4,20 @@
 #   ./build.sh [target...]     targets: "lib" (build/libglint_cuda.so) or a file stem under tests/
 #                              (default: lib and every test)
 #   GDS_IMAGE     container image with the CUDA toolkit (default: nvidia/cuda:13.2.0-devel-ubuntu24.04)
-#   GDS_ARCH      -arch value (default sm_89; the integer 4-bit forms exist on sm_75 .. sm_89 only)
+#   GDS_ARCH      the cards to build for, one or more of sm_80 .. (default sm_89, an RTX 40; the integer 4-bit forms
+#                 exist on sm_75 .. sm_89 only). "blackwell" is "sm_100f sm_120a sm_121a": data centre, GeForce RTX 50 and
+#                 DGX Spark. The native NVFP4 product needs these "a" and "f" targets (gck_nvfp4.cuh); each adds its compile time.
 #   GDS_NVCCFLAGS extra compiler flags
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 IMAGE=${GDS_IMAGE:-nvidia/cuda:13.2.0-devel-ubuntu24.04}
 ARCH=${GDS_ARCH:-sm_89}
+ARCH=${ARCH/blackwell/sm_100f sm_120a sm_121a}
+GEN=""
+for a in $ARCH; do GEN="$GEN -gencode arch=compute_${a#sm_},code=$a"; done
 mkdir -p "$HERE/build"
 if [ $# -eq 0 ]; then set -- lib $(cd "$HERE/tests" && ls *.cu | sed 's/\.cu$//'); fi
-FLAGS="-arch=$ARCH -O3 -std=c++17 -Xcompiler -fopenmp,-mavx2,-mf16c,-fPIC,-ffp-contract=off ${GDS_NVCCFLAGS:-}"
+FLAGS="$GEN -O3 -std=c++17 -Xcompiler -fopenmp,-mavx2,-mf16c,-fPIC,-ffp-contract=off ${GDS_NVCCFLAGS:-}"
 CMDS=""
 for t in "$@"; do
   if [ "$t" = lib ]; then

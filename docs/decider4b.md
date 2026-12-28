@@ -330,8 +330,7 @@ trunks (Qwen2.5, Qwen3), and full-weight kev checkpoints are refused by `kev_rel
 
 Real requests, CPU. Calibration: 485 requests, 326,368 tokens (19 more were
 refused by the release's own limits). Evaluation: 204 requests the
-calibration did not see (140 claim checks in 70 pairs, 40 soft-fail checks,
-12 title checks, 5 community judgements, 7 bot gates), 178,326 tokens, 853
+calibration did not see, 178,326 tokens, 853
 answers. Reference: the release's code and backbone in float32. Per answer
 the largest probability difference; a decision is a yes/no answer's side of
 0.5 or a choice / score pick.
@@ -343,6 +342,10 @@ the largest probability difference; a decision is a yes/no answer's side of
 | `w8a8e`, Python integer simulation | 0.0131 | 0.056 | 0.087 | 18 (2.1%) |
 | `w8a8e`, `gds` CPU backend | 0.0137 | 0.055 | 0.086 | 25 (2.9%) |
 | d1-2B `w8a8`, for scale (its own 639 requests) | 0.0049 | 0.029 | 0.059 | 0.3% |
+
+Of 174 decisions a caller acts on in these requests, with thresholds fitted for
+d1's answers and used here only as a yardstick, these change: `w8a8` 7
+(simulation) and 6 (CPU backend), `w8a8e` 4 and 7.
 
 Two things to read from it. The 8-bit file of this model sits further from
 its float model than d1's does, equalised or not: 128 eight-bit quantizers in
@@ -368,3 +371,33 @@ against the Python simulation mean 0.0127, 99th percentile 0.056, largest
    float32 backends are the same distance from the float model;
  - `gds check --requests --expect` holds this family to its own figures
    (`Family::answer_holds`).
+
+## Builds: Decider-4B
+
+Written by `scripts/builds_matrix.py` from `docs/results/decider-4b.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:decider-4b -->
+Evaluated on 853 answers of held-out real requests. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8**<br>simulation against float32: 0.0211 / 0.091 / 0.131, 28 changed | **correct, slow** (EPYC 7532, 16 threads); 0.0207 / 0.083 / 0.099, 19 changed | built, not run here | runs, accuracy not judged (Radeon AI PRO R9700); 35 / 329 / 1,160 ms at 161 / 2,326 / 7,966 tokens; golden bit-exact; answers compared only with another float run | runs, accuracy not judged (RTX 4090); 25 / 213 / 868 ms at 150 / 2,230 / 7,780 tokens; golden bit-exact; answers compared only with another float run | native, untested by us | runs, accuracy not judged (Arc Pro B50); 1.3 s at 2,230 tokens; golden bit-exact; answers compared only with another float run | runs, accuracy not judged (Radeon AI PRO R9700); 0.76 s at 2,230 tokens; golden bit-exact; answers compared only with another float run | runs, accuracy not judged (RTX 4090); 0.67 s at 2,230 tokens; golden bit-exact; answers compared only with another float run | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)**<br>simulation against float32: 0.0131 / 0.056 / 0.087, 18 changed | **correct, slow** (EPYC 7532, 16 threads); 0.0137 / 0.055 / 0.086, 25 changed | **runs cleanly** (Arc Pro B70); 0.0134 / 0.059 / 0.085, 26 changed | **runs cleanly** (Radeon AI PRO R9700); 0.0131 / 0.056 / 0.081, 16 changed | **runs cleanly** (RTX 4090); 0.0129 / 0.059 / 0.137, 16 changed; 20.0 s for the 204 requests (178,326 tokens) | native, untested by us | **runs cleanly** (Arc Pro B70); 0.0133 / 0.058 / 0.111, 14 changed | **runs cleanly** (Radeon AI PRO R9700); 0.0141 / 0.061 / 0.082, 23 changed | **runs cleanly** (RTX 4090); 0.0133 / 0.061 / 0.105, 18 changed | built; no real model has run on Metal yet | built, not run here |
+| w4a8 | not built | not built | not built | not built (kernel runs stage by stage; whole blocks not proven on a card yet) | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+<!-- /builds:decider-4b -->
+
+## Builds: kev
+
+Written by `scripts/builds_matrix.py` from `docs/results/kev.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:kev -->
+No build yet: its real model is not calibrated yet.
+<!-- /builds:kev -->

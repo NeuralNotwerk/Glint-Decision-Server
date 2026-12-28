@@ -11,13 +11,15 @@ use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub struct Engine {
     pub family: &'static dyn Family,
     pub text: Box<dyn Text>,
-    /// The device runs one request at a time.
+    /// The device runs one thing at a time.
     pub model: Mutex<Box<dyn Loaded>>,
+    /// Requests waiting for it. Whoever gets the device next takes the others along where the family can (`Text::join`).
+    waiting: Mutex<Vec<Arc<Waiting>>>,
     pub manifest: Manifest,
     pub model_file: PathBuf,
     pub model_name: String,
@@ -45,7 +47,36 @@ pub struct Options<'a> {
     pub media: crate::media::Limits,
 }
 
+/// A request in the queue: another one's turn may answer it.
+struct Waiting {
+    prep: Prepared,
+    probabilities: Mutex<Option<Vec<Vec<f64>>>>,
+}
+
+fn hold<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn refusal(e: anyhow::Error) -> Refusal {
+    if e.downcast_ref::<Cancelled>().is_some() {
+        Refusal::Cancelled
+    } else {
+        Refusal::Failed(e)
+    }
+}
+
+/// Out of the queue however its request ends.
+struct Queued<'a>(&'a Engine, Arc<Waiting>);
+impl Drop for Queued<'_> {
+    fn drop(&mut self) {
+        hold(&self.0.waiting).retain(|w| !Arc::ptr_eq(w, &self.1));
+    }
+}
+
 impl Engine {
+    /// Most tokens of other requests that a request takes along: they all wait for the last of them.
+    const JOINED_TOKENS: usize = 1024;
+
     pub fn load(dev: &Device, o: &Options) -> Result<Engine> {
         let caps = dev.caps()?;
         let (model_file, why) = crate::model::choose(o.model_files, &caps, dev.name())?;
@@ -79,31 +110,75 @@ impl Engine {
             let stem = model_file.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             stem.trim_end_matches(".safetensors").to_string()
         });
-        Ok(Engine { family, text, model: Mutex::new(model), manifest, model_file, model_name, device: dev.clone() })
+        Ok(Engine { family, text, model: Mutex::new(model), waiting: Mutex::default(), manifest, model_file, model_name, device: dev.clone() })
     }
 
     /// Run a prepared request on the device and shape the response.
     pub fn run(&self, prep: &Prepared, cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<Value, Refusal> {
-        let model = self.model.lock().unwrap_or_else(|p| p.into_inner());
+        let model = hold(&self.model);
         if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
             return Err(Refusal::Cancelled); // the caller left while this waited for the device
         }
-        let probabilities = model.probabilities(prep, cancel, trace).map_err(|e| {
-            if e.downcast_ref::<Cancelled>().is_some() {
-                Refusal::Cancelled
-            } else {
-                Refusal::Failed(e)
-            }
-        })?;
+        let probabilities = model.probabilities(prep, cancel, trace).map_err(refusal)?;
+        Ok(self.answer(prep, &probabilities))
+    }
+
+    fn answer(&self, prep: &Prepared, probabilities: &[Vec<f64>]) -> Value {
         let mut answers = Map::new();
-        for ((name, q), p) in prep.questions.iter().zip(&probabilities) {
+        for ((name, q), p) in prep.questions.iter().zip(probabilities) {
             answers.insert(name.clone(), self.text.answer(q, p));
         }
-        Ok(json!({
+        json!({
             "model": self.model_name,
             "answers": answers,
             "usage": {"input_tokens": prep.input_tokens, "output_tokens": 0},
+        })
+    }
+
+    /// Several requests in one run, each one's probabilities; None where the family has no such thing.
+    fn joined(&self, model: &dyn Loaded, requests: &[&Prepared], cancel: Option<&AtomicBool>) -> Option<Result<Vec<Vec<Vec<f64>>>>> {
+        let all = self.text.join(requests)?;
+        Some(model.probabilities(&all, cancel, None).map(|p| {
+            let mut p = p.into_iter();
+            requests.iter().map(|r| p.by_ref().take(r.questions.len()).collect()).collect()
         }))
+    }
+
+    /// `run` through the queue: answered by another request's turn, or taking along those that wait.
+    fn run_queued(&self, prep: Prepared, cancel: Option<&AtomicBool>) -> Result<Value, Refusal> {
+        if self.text.join(&[]).is_none() {
+            return self.run(&prep, cancel, None);
+        }
+        let me = Queued(self, Arc::new(Waiting { prep, probabilities: Mutex::new(None) }));
+        hold(&self.waiting).push(me.1.clone());
+        let model = hold(&self.model);
+        if let Some(p) = hold(&me.1.probabilities).take() {
+            return Ok(self.answer(&me.1.prep, &p));
+        }
+        if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
+            return Err(Refusal::Cancelled);
+        }
+        let mut tokens = 0;
+        let mut others = hold(&self.waiting).clone();
+        others.retain(|w| {
+            let fits = !Arc::ptr_eq(w, &me.1) && hold(&w.probabilities).is_none() && tokens + w.prep.input_tokens <= Self::JOINED_TOKENS;
+            tokens += if fits { w.prep.input_tokens } else { 0 };
+            fits
+        });
+        if !others.is_empty() {
+            let requests: Vec<&Prepared> = std::iter::once(&me.1).chain(&others).map(|w| &w.prep).collect();
+            // not to be cancelled by one of them; if it fails, everyone runs alone and gets an error of their own
+            if let Some(Ok(all)) = self.joined(&**model, &requests, None) {
+                let mut all = all.into_iter();
+                let mine = all.next().unwrap_or_default();
+                for (w, p) in others.iter().zip(all) {
+                    *hold(&w.probabilities) = Some(p);
+                }
+                return Ok(self.answer(&me.1.prep, &mine));
+            }
+        }
+        let p = model.probabilities(&me.1.prep, cancel, None).map_err(refusal)?;
+        Ok(self.answer(&me.1.prep, &p))
     }
 
     /// Most requests one batch call may hold.
@@ -119,10 +194,22 @@ impl Engine {
         if requests.len() > Self::MAX_BATCH {
             return Err(Refusal::Invalid(format!("{} requests; a batch holds at most {}", requests.len(), Self::MAX_BATCH)));
         }
+        let prepared: Vec<Result<Prepared, Refusal>> = requests.iter().map(|r| self.text.prepare(r)).collect();
+        let good: Vec<&Prepared> = prepared.iter().filter_map(|p| p.as_ref().ok()).collect();
+        let together = if good.len() > 1 { self.joined(&**hold(&self.model), &good, cancel) } else { None };
+        let mut together = match together {
+            Some(Ok(p)) => Some(p.into_iter()),
+            Some(Err(e)) if e.downcast_ref::<Cancelled>().is_some() => return Err(Refusal::Cancelled),
+            _ => None, // no such thing here, or it failed: one at a time, each with an error of its own
+        };
         let mut responses = Vec::with_capacity(requests.len());
         let (mut input_tokens, mut refused) = (0u64, 0usize);
-        for r in requests {
-            match self.decide(r, cancel) {
+        for p in prepared {
+            let answered = p.and_then(|p| match together.as_mut().and_then(Iterator::next) {
+                Some(done) => Ok(self.answer(&p, &done)),
+                None => self.run(&p, cancel, None),
+            });
+            match answered {
                 Ok(mut v) => {
                     input_tokens += v["usage"]["input_tokens"].as_u64().unwrap_or(0);
                     if let Some(o) = v.as_object_mut() {
@@ -208,7 +295,7 @@ impl Engine {
     /// Validate, run and answer one request body.
     pub fn decide(&self, body: &Value, cancel: Option<&AtomicBool>) -> Result<Value, Refusal> {
         let prep = self.text.prepare(body)?;
-        self.run(&prep, cancel, None)
+        self.run_queued(prep, cancel)
     }
 }
 
@@ -227,7 +314,7 @@ mod tests {
         let b = r.body();
         assert_eq!(b["error"]["type"], "exceed_context_size_error");
         assert_eq!((b["error"]["n_prompt_tokens"].as_u64(), b["error"]["n_ctx"].as_u64()), (Some(40000), Some(32768)));
-        // the phrase nkb's client recognises an over-long input by
+        // the phrase clients recognise an over-long input by
         assert!(b.to_string().contains("exceeds the available context size"));
         assert_eq!(Refusal::Failed(anyhow!("x")).status(), 500);
     }
