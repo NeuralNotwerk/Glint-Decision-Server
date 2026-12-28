@@ -66,7 +66,33 @@
   },
   "int4": {
    "source": "docs/laya.md",
-   "fails": true
+   "fails": true,
+   "file": "laya-typed-decisions-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 500739908,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.5428,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "L0-L8",
+      "ffn_mid": "L0-L9"
+     },
+     "file": 0.4053
+    },
+    "int4 x int4": {
+     "work": 0.4572,
+     "inputs": {
+      "ffn_in": "H0-H1 L9-L27",
+      "ffn_mid": "H0-H1 L10-L27"
+     },
+     "file": 0.1707
+    }
+   }
+  },
+  "mxfp4": {
+   "source": "docs/laya.md"
   }
  },
  "runs": [
@@ -250,6 +276,15 @@
    "p99": 0.084,
    "max": 0.293,
    "changed": 11,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "148 of 148 products of a golden request right, stage by stage, in whole blocks and as a graph",
    "source": "docs/laya.md"
   }
  ],
