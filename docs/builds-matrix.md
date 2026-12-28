@@ -421,6 +421,24 @@ Evaluated on 102 held-out real requests, 314 answers. Differences of a cell are 
 | nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 
+### pplx-decider-flash-v1.3
+
+Evaluated on 62 held-out real requests, 185 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **outside limits** (EPYC 7532, 12 threads); 0.0073 / 0.049 / 0.049, 0 changed; 74 tokens/s; a sample of 60 answers | **runs cleanly** (Arc Pro B70); 0.0045 / 0.039 / 0.046, 0 changed; 5,347 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0044 / 0.032 / 0.040, 0 changed; 7,158 tokens/s | **runs cleanly** (RTX 4090); 0.0043 / 0.030 / 0.042, 0 changed; 9,006 tokens/s | native, untested by us | **runs cleanly** (Arc Pro B70); 0.0043 / 0.032 / 0.040, 0 changed; 2,843 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0041 / 0.041 / 0.054, 0 changed; 2,799 tokens/s | **runs cleanly** (RTX 4090); 0.0044 / 0.039 / 0.052, 1 changed; 3,185 tokens/s | built; no real model has run on Metal yet | built, not run here |
+| w8a8e (equalised) | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| w4a8 | not built | not built | not built | not built (kernel runs stage by stage; whole blocks not proven on a card yet) | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+
 ### SenseNova-Decision-4B
 
 Evaluated on 106 held-out real requests, 399 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
@@ -457,7 +475,7 @@ Evaluated on 699 answers of held-out real requests. Differences of a cell are ag
 | nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 
-No build yet, their real models are not calibrated: H2O-Lightning-4B, kev, Nemotron-3.5-Decision-8B, pplx-decider-flash-v1.3.
+No build yet, their real models are not calibrated: H2O-Lightning-4B, kev, Nemotron-3.5-Decision-8B.
 <!-- /builds:all -->
 
 ## Sources
