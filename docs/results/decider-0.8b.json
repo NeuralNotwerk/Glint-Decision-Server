@@ -87,6 +87,27 @@
      "file": 0.1
     }
    }
+  },
+  "w4a8": {
+   "source": "docs/decider.md",
+   "fails": true,
+   "file": "decider-0.8b-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 761232328,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.3265
+    }
+   }
   }
  },
  "evaluation": "82 held-out real requests, 251 answers",
@@ -188,6 +209,27 @@
    "p99": 0.406,
    "max": 0.454,
    "changed": 24,
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0546,
+   "p99": 0.326,
+   "max": 0.473,
+   "changed": 17,
    "source": "docs/decider.md"
   }
  ]
