@@ -171,7 +171,32 @@
    }
   },
   "int4": {
-   "source": "docs/decider4b.md"
+   "source": "docs/decider4b.md",
+   "file": "decider-4b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 4298810344,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.6824,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L14 L31",
+      "ffn_mid": "L0-L14 L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5659
+    },
+    "int4 x int4": {
+     "work": 0.3176,
+     "inputs": {
+      "ffn_in": "L15-L30",
+      "ffn_mid": "L15-L30"
+     },
+     "file": 0.1317
+    }
+   }
   }
  },
  "runs": [
