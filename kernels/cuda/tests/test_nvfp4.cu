@@ -62,7 +62,7 @@ struct side {
     }
 };
 
-static int check_products(bool native) {
+static int check_products(int native) {
     rng g(1);
     int cases = 0, fails = 0;
     double worst = 0;
@@ -87,7 +87,7 @@ static int check_products(bool native) {
             for (int tile : { TILE_MID, TILE_SMALL, TILE_AUTO }) {
                 dbuf<uint16_t> out(std::vector<uint16_t>(T * ld, 0x5A5A));
                 gemm_args p{};
-                p.a = da.p; p.w = dw.p; p.step = ds.p; p.scale = dc.p; p.out = out.p; p.ld = (int64_t) ld; p.kb = (int64_t) a.kb; p.T = T; p.O = (int) O;
+                p.a = da.p; p.w = dw.p; p.step = ds.p; p.scale = dc.p; p.out = out.p; p.ld = (int64_t) ld; p.kb = p.kw = (int64_t) a.kb; p.T = T; p.O = (int) O;
                 gemm_tuning tu = g_tu; tu.tile = tile;
                 CK(nvfp4_launch(p, tu, native, 0));
                 CK(cudaDeviceSynchronize());
@@ -141,7 +141,7 @@ static int check_quantizer() {
     return fails;
 }
 
-static void bench(bool has_native, size_t O, size_t K, double secs) {
+static void bench(int has_native, size_t O, size_t K, double secs) {
     printf("bench O=%zu K=%zu: x10^12 multiply-accumulates a second\n", O, K);
     rng g(3);
     const side w(g, O, K);
@@ -150,14 +150,15 @@ static void bench(bool has_native, size_t O, size_t K, double secs) {
         const side a(g, T, K);
         dbuf<uint8_t> da(a.packed); dbuf<float> ds(std::vector<float>(T, 1e-4f)), dc(std::vector<float>(O, 1e-4f)); dbuf<uint16_t> out(T * O);
         printf("T=%-5zu", T);
-        for (int native = has_native; native >= 0; --native) {
+        for (int native = has_native;; native = 0) {
             gemm_args p{};
-            p.a = da.p; p.w = dw.p; p.step = ds.p; p.scale = dc.p; p.out = out.p; p.ld = (int64_t) O; p.kb = (int64_t) a.kb; p.T = (int) T; p.O = (int) O;
-            auto run = [&] { CK(nvfp4_launch(p, g_tu, native != 0, 0)); };
+            p.a = da.p; p.w = dw.p; p.step = ds.p; p.scale = dc.p; p.out = out.p; p.ld = (int64_t) O; p.kb = p.kw = (int64_t) a.kb; p.T = (int) T; p.O = (int) O;
+            auto run = [&] { CK(nvfp4_launch(p, g_tu, native, 0)); };
             run(); CK(cudaDeviceSynchronize());
             long n = 0; const double t0 = now_s(); double dt;
             do { for (int i = 0; i < 4; ++i) run(); CK(cudaDeviceSynchronize()); n += 4; dt = now_s() - t0; } while (dt < secs);
             printf("  %s %.1f", native ? "native" : "decoded", (double) n * T * O * K / dt / 1e12);
+            if (!native) break;
         }
         printf("\n");
     }
@@ -174,12 +175,12 @@ int main(int argc, char ** argv) {
     dbuf<int> has(1);
     nvfp4_native_probe<<<1, 1>>>(has.p);
     CK(cudaGetLastError());
-    const bool native = has.down()[0] != 0;
-    printf("test_nvfp4: %s, compute capability %d.%d, native NVFP4 kernel in the code running here: %s\n", pr.name, pr.major, pr.minor, native ? "yes" : "no");
+    const int native = has.down()[0];
+    printf("test_nvfp4: %s, compute capability %d.%d, native NVFP4 kernel in the code running here: %s\n", pr.name, pr.major, pr.minor, native == 2 ? "yes (tcgen05.mma)" : native ? "yes (mma.sync)" : "no");
     int rc = 0;
     if (mode == "check") {
-        if (native) rc += check_products(true);
-        rc += check_products(false) + check_quantizer();
+        if (native) rc += check_products(native);
+        rc += check_products(0) + check_quantizer();
         printf("test_nvfp4 check: %s\n", rc ? "FAIL" : "PASS");
     } else if (mode == "bench") bench(native, argc > 3 ? atoi(argv[2]) : 7680, argc > 3 ? atoi(argv[3]) : 2048, argc > 4 ? atof(argv[4]) : 0.5);
     else { fprintf(stderr, "usage: test_nvfp4 check | bench [O K [seconds]]\n"); return 2; }

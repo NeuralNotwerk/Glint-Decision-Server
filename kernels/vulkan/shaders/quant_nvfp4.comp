@@ -1,0 +1,43 @@
+// NVFP4 activation codes (glint_backend.h, "Float codes"): a block of 16 inputs takes the E4M3 scale S nearest to its
+// largest magnitude / step / 6 (at least 2^-9), and each input the E2M1 value v nearest to x / (step * S), ties to
+// the even code, zero always +0. The step is rmsnorm.comp's -DROWMAX form with the divisor 2688. One invocation is
+// 64 inputs: v * S as float16, two a word (exact), and the four scale bytes as one word.
+#version 460
+#include "common.glsl"
+layout(local_size_x = 64) in;
+layout(push_constant) uniform P { uint cols, kw, sw; } p; // kw, sw: words per row of codes and of scales
+layout(binding = 0) readonly buffer X { FV4 x4[]; };
+layout(binding = 1) readonly buffer S { float step_[]; };
+layout(binding = 2) writeonly buffer C { uint codes[]; };
+layout(binding = 3) writeonly buffer B { uint scales[]; };
+void main() {
+    const uint q = gl_GlobalInvocationID.x, row = gl_GlobalInvocationID.y;
+    if (q >= p.cols / 64) return;
+    const float st = step_[row];
+    uint packed = 0;
+    for (uint b = 0; b < 4; b++) {
+        const uint at = q * 16 + b * 4; // vec4 of this row
+        vec4 v[4];
+        float m = 0.0;
+        [[unroll]] for (uint i = 0; i < 4; i++) {
+            v[i] = vec4(x4[row * (p.cols / 4) + at + i]);
+            const vec4 a = abs(v[i]);
+            m = max(m, max(max(a.x, a.y), max(a.z, a.w)));
+        }
+        const uint u = min(floatBitsToUint(m / st / 6.0), 0x43e00000u); // 448
+        uint c = u >= 0x3c800000u ? ((u + 0x7ffffu + ((u >> 20) & 1u)) >> 20) - 960u : uint(roundEven(uintBitsToFloat(u) * 512.0));
+        c = max(c, 1u);
+        packed |= c << (8 * b);
+        const float s = c < 8u ? float(c) * 0.001953125 : uintBitsToFloat((c + 960u) << 20);
+        [[unroll]] for (uint i = 0; i < 4; i++) {
+            const vec4 r = v[i] / (st * s);
+            const uvec4 ru = floatBitsToUint(r), a = min(ru & 0x7fffffffu, uvec4(0x40c00000u)); // 6
+            const uvec4 e = mix(floatBitsToUint(roundEven(uintBitsToFloat(a) * 2.0) * 0.5), (a + 0x1fffffu + ((a >> 22) & 1u)) & 0xffc00000u,
+                                greaterThanEqual(a, uvec4(0x3f800000u)));
+            const vec4 f = uintBitsToFloat(e | mix(uvec4(0), ru & 0x80000000u, notEqual(e, uvec4(0)))) * s;
+            codes[row * p.kw + (at + i) * 2] = packHalf2x16(f.xy);
+            codes[row * p.kw + (at + i) * 2 + 1] = packHalf2x16(f.zw);
+        }
+    }
+    scales[row * p.sw + q] = packed;
+}

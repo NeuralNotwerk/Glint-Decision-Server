@@ -56,7 +56,9 @@ Everything builds and runs in a CUDA toolkit container (`nvidia/cuda:13.2.0-deve
     kernels/cuda/serve.sh <tag> [gds serve options]
 
 Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `tables=host`, `w4a4=0` (do not list
-the 4 x 4 pair), `tile=auto|big|mid|small`, `group=<n>`, `attn=fused|blas`, `attn_mb=<n>`,
+the 4 x 4 pair), `w4a4=decode` (it as two 8-bit products, which is all Blackwell can do), `w4a8=packed|wide` (4-bit weights under 8-bit
+activations stay packed on the card, the default, or are widened to bytes at upload), `fp8=native|half` (E4M3 codes on their own
+instruction, or decoded to float16), `tile=auto|big|mid|small`, `group=<n>`, `attn=fused|blas`, `attn_mb=<n>`,
 `nvfp4=auto|decode` (`decode`: not the native NVFP4 instruction even where there is one), `ffn_rows=<n>`, `gdn_rows=<n>`, `pool_mb=<n>`, `profile=1` (time by stage on stderr per request).
 
 ## Measured (RTX 4090 at a 150 W power cap, 2026-12-26)
@@ -214,14 +216,45 @@ Run on an RTX 4090, 2026-12-26: `backend_conformance` 21 of 21, `plain_attention
 `nemotron_graph` at stages, blocks and whole forward, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
+## 4-bit weights under 8-bit activations, and 4 x 4 without its instruction
+
+No card multiplies s4 by s8. The weight's nibbles are re-paired once, in place, so that one mask or shift moves 32 codes to the
+upper halves of 32 bytes; the 8-bit instruction then sums 16 times the value, and the last step divides by 16, exactly.
+The 4 x 4 product on Blackwell, whose `s4` instruction is gone, does the same on both sides: two 8-bit products and a shift by 8.
+RTX 4090 at 150 W, 7,680 x 2,048, x10^12 multiply-accumulates a second, 2026-12-27:
+
+| Tokens | w8a8 | w4a8 packed | w4a8 wide | w4a4 | w4a4 as 8-bit |
+|---|---|---|---|---|---|
+| 128 | 48.8 | 56.8 | 49.0 | 89.1 | 71.8 |
+| 1,024 | 85.5 | 100.4 | 84.7 | 159.3 | 118.5 |
+| 4,096 | 69.5 | 80.9 | 69.2 | 123.3 | 100.2 |
+
+Packed is faster than wide and takes half the memory, so it is the default.
+
 ## Float codes (fp8, mxfp8, mxfp4)
 
-`GLINT_FEATURE_FLOAT_CODES`, on compute capability 8.9 and later only (`has_e4m3`). `mma.sync.aligned.m16n8k32` with
+`GLINT_FEATURE_FLOAT_CODES`. From compute capability 8.9 `mma.sync.aligned.m16n8k32` with
 `f32.e4m3.e4m3.f32` in the int8 kernel's tiling (`gck_gemm.cuh`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly
-(`../glint_float8.h`); mxfp8 as far as a row's blocks fit E4M3 together. NVFP4 weights against E4M3 codes are not offered: an E2M1 value times an E4M3
+(`../glint_float8.h`); mxfp8 too where a row's blocks fit E4M3 together, and otherwise with a power of two for every 32 inputs that the kernel applies in
+registers (`E4M3B`, `E4M3HB`; compiled, not yet run on a card). NVFP4 weights against E4M3 codes are not offered: an E2M1 value times an E4M3
 scale has more digits than an E4M3 code, and no NVIDIA card multiplies that pair as it is. ptxas refuses E2M1 operands below Blackwell, and E4M3 against float16.
-Run on an RTX 4090, 2026-12-27: every format's products agree with an exact sum as closely as the instruction allows. It drops a term about
-2^-15 of the largest in its group of 16 (`docs/builds-matrix.md`). No float build of a model has run, and the rate is not measured.
+On compute capability 8 by default (`fp8=half`) the bytes are decoded to float16 in registers and multiplied there; `fp8=native` takes the instruction from 8.9 on.
+
+**The instruction must not carry the sum.** An RTX 40 aligns what it adds to the largest number in the group, the accumulator
+included, and drops the rest (`docs/builds-matrix.md`). `tests/probe_fp8_mma.cu` on the card, chains of 64 instructions over codes of one
+size: error up to 0.71 of the largest term with the sum carried by the instruction, none with the sum added in registers. Over codes of
+many sizes what one instruction itself drops remains: up to 0.9% of the largest term, 0.1% in the square mean.
+So the kernel starts every instruction from zero and adds with `fadd`. That is not enough for a real model: laya's fp8 build still has 4 of its 148 products, and its
+mxfp4 build 3, outside our tolerance of 2e-3 (the worst 6.1e-3; one was 3% off before the change). With `fp8=half` all 148 of both are
+within 4.6e-4, so that is the default. It costs a tenth of laya's time: 9.4 s against 8.5 s for 219,979 tokens.
+
+Rates, x10^12 multiply-accumulates a second (int8 beside it: 48.8, 85.5, 69.5), 2026-12-27:
+
+| Tokens | fp8 | mxfp4 | fp8, `fp8=half` | nvfp4 x nvfp4 (float16) |
+|---|---|---|---|---|
+| 128 | 40.9 | 41.2 | 24.2 | 18.2 |
+| 1,024 | 58.9 | 58.0 | 37.4 | 19.3 |
+| 4,096 | 50.4 | 55.9 | 34.1 | 19.8 |
 
 ## NVFP4 on both sides: the native path never run
 
@@ -233,10 +266,16 @@ The tiling is the 4-bit integer kernel's, with one more 16-byte copy a row for t
   (`docs/testing-nvfp4-blackwell.md`). What was checked without a card: the instruction is in the sm_120a and sm_121a code of the library, and
   a model of the documented register layout gives every operand its intended place.
 - **Decoded**, everywhere else from sm_80: a code times its scale is a fp16 number exactly, multiplied with `m16n8k16`. Run on an RTX 4090,
-  2026-12-27: products and quantizer pass `backend_conformance`; no model and no rate yet (`tests/test_nvfp4.cu` has not run). Expect well below the int8 rate: it is the fp16 instruction plus the decoding.
+  2026-12-27: `backend_conformance` and `test_nvfp4 check` pass, and laya's 148 products agree with the CPU reference. Under a quarter of the int8 rate.
 
-`GDS_ARCH=blackwell kernels/cuda/build.sh lib` builds for sm_100, sm_120a and sm_121a; `GDS_ARCH="sm_89 blackwell"` for those and the
-RTX 40. The default stays sm_89. Data-centre Blackwell (sm_100) has the product in `tcgen05.mma` only, which is not written: it decodes.
+**MXFP4 weights** on sm_120a and sm_121a have a native path too, `MXF4` in `gck_gemm.cuh`: `mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32`,
+E4M3 activations against E2M1 weights with an E8M0 scale per 32. The weights stay packed. **Written from the documentation, NEVER RUN.**
+Checked without a card: the compiled sm_120a code holds the instruction (`QMMA ... E4M3.E2M1.E8`).
+Option `mxfp4=wide` turns it off. Every other card widens MXFP4 to E4M3 bytes at upload.
+
+`GDS_ARCH=blackwell kernels/cuda/build.sh lib` builds for sm_100f, sm_120a and sm_121a; `GDS_ARCH="sm_89 blackwell"` for those and the
+RTX 40. The default stays sm_89. Data-centre Blackwell (sm_100, sm_103)
+has the product in `tcgen05.mma` only: `gck_nvfp4_sm100.cuh`, written from the documentation and never run.
 
 ## Pictures and video (ABI feature level 3)
 

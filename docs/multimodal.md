@@ -95,23 +95,21 @@ test pictures, two and three pictures, and one text request.
 | `decider` | 0.0039; `choice` alone 0.0060 | 0.026 | 0.030 | 0 | 0.0059, yes/no at temperature 3.185 |
 | `strands` | 0.0038 | 0.013 | 0.013 | 0 | 0.0050 |
 | `sensenova` | 0.0043 | 0.026 | 0.033 | 1 | 0.0101 |
-| `d3`, **a smoke build** | 0.0041 | 0.023 | 0.028 | 0 | not measured |
+| `d3`, `d3-mini` | 0.0049 | 0.028 | 0.036 | 1 | 0.0054 |
 | `lfm2` | 0.0042 | 0.023 | 0.031 | 0 | 0.0062 |
 | `intern` | 0.0088 | 0.035 | 0.077 | **3** | 8 of 264 decisions changed |
 | `d1` | section 9 | | | | |
 
 So text-only calibration holds on these pictures for `decider`, `strands`,
-`sensenova` and `lfm2`: none is clearly further from its float model than it is
+`sensenova`, `lfm2` and `d3`: none is clearly further from its float model than it is
 on text. **`intern` fails its limit on changed decisions (2.6% against 1.5%), as
 it does on text (3.0%)**; its three changes are near ties of the float model
 (margins under 0.03). Three limits of this check. The pictures are few and easy,
 and a sure answer moves little. decider's 48 `noul` answers all read 0 or 1 at the
 temperature it ships with (0.05), so they show only that no decision changed;
-its `choice` figure is the one to compare. And `pplx`, `h2o` and `d3`
+its `choice` figure is the one to compare. And `pplx` and `h2o`
 had no calibrated file of the real model when this was measured: for them it is
-not known. d3's row is a file solved from 7 short requests (`docs/d3.md`); it
-shows that pictures go through the real model rightly, not what a calibrated
-file will give.
+not known. d3's row was measured later, on the calibrated d3-mini (`docs/d3.md`).
 
 Video, 3 requests of 9 answers, too few to judge: `sensenova` mean 0.0020,
 largest 0.008; `d3` 0.0035, 0.014. SenseNova's boxes and time spans, 30: where
@@ -174,20 +172,20 @@ has. Every tower is held to 1e-3 of the float model's features:
 The calibrated 8-bit files against each release in float32, the same requests as
 on the CPU above:
 
-| 117 answers: mean / 99th percentile / largest / changed | `decider` | `strands` | `sensenova` | `lfm2` | `d3`, the smoke build |
+| 117 answers: mean / 99th percentile / largest / changed | `decider` | `strands` | `sensenova` | `lfm2` | `d3`, `d3-mini` |
 |---|---|---|---|---|---|
-| SYCL, Arc Pro B70 | 0.0036 / 0.027 / 0.032 / 0 | 0.0039 / 0.017 / 0.017 / 0 | 0.0049 / 0.035 / 0.054 / 1 | 0.0046 / 0.023 / 0.055 / 1 | 0.0038 / 0.017 / 0.025 / 2 |
-| Vulkan, Arc Pro B70 | 0.0034 / 0.024 / 0.032 / 0 | 0.0040 / 0.013 / 0.014 / 0 | 0.0041 / 0.030 / 0.030 / 1 | 0.0044 / 0.021 / 0.024 / 0 | 0.0042 / 0.020 / 0.024 / 1 |
-| HIP, Radeon R9700 | 0.0040 / 0.028 / 0.036 / 0 | 0.0041 / 0.016 / 0.018 / 0 | 0.0055 / 0.037 / 0.039 / 1 | 0.0043 / 0.018 / 0.045 / 0 | 0.0042 / 0.028 / 0.039 / 0 |
-| Vulkan, Radeon R9700 | 0.0040 / 0.036 / 0.037 / 0 | 0.0042 / 0.016 / 0.025 / 0 | 0.0060 / 0.041 / 0.084 / 2 | 0.0040 / 0.022 / 0.023 / 0 | 0.0045 / 0.020 / 0.022 / 1 |
-| CUDA, RTX 4090 | 0.0040 / 0.037 / 0.039 / 0 | 0.0040 / 0.014 / 0.015 / 0 | 0.0055 / 0.033 / 0.047 / 1 | 0.0050 / 0.041 / 0.052 / 1 | 0.0041 / 0.023 / 0.026 / 0 |
-| Vulkan, RTX 4090 | 0.0036 / 0.030 / 0.037 / 0 | 0.0041 / 0.015 / 0.032 / 0 | 0.0052 / 0.036 / 0.038 / 1 | 0.0042 / 0.026 / 0.054 / 0 | 0.0043 / 0.024 / 0.037 / 1 |
+| SYCL, Arc Pro B70 | 0.0036 / 0.027 / 0.032 / 0 | 0.0039 / 0.017 / 0.017 / 0 | 0.0049 / 0.035 / 0.054 / 1 | 0.0046 / 0.023 / 0.055 / 1 | 0.0047 / 0.021 / 0.050 / 2 |
+| Vulkan, Arc Pro B70 | 0.0034 / 0.024 / 0.032 / 0 | 0.0040 / 0.013 / 0.014 / 0 | 0.0041 / 0.030 / 0.030 / 1 | 0.0044 / 0.021 / 0.024 / 0 | 0.0043 / 0.030 / 0.041 / 2 |
+| HIP, Radeon R9700 | 0.0040 / 0.028 / 0.036 / 0 | 0.0041 / 0.016 / 0.018 / 0 | 0.0055 / 0.037 / 0.039 / 1 | 0.0043 / 0.018 / 0.045 / 0 | 0.0046 / 0.021 / 0.024 / 0 |
+| Vulkan, Radeon R9700 | 0.0040 / 0.036 / 0.037 / 0 | 0.0042 / 0.016 / 0.025 / 0 | 0.0060 / 0.041 / 0.084 / 2 | 0.0040 / 0.022 / 0.023 / 0 | 0.0046 / 0.022 / 0.023 / 2 |
+| CUDA, RTX 4090 | 0.0040 / 0.037 / 0.039 / 0 | 0.0040 / 0.014 / 0.015 / 0 | 0.0055 / 0.033 / 0.047 / 1 | 0.0050 / 0.041 / 0.052 / 1 | 0.0042 / 0.022 / 0.022 / 1 |
+| Vulkan, RTX 4090 | 0.0036 / 0.030 / 0.037 / 0 | 0.0041 / 0.015 / 0.032 / 0 | 0.0052 / 0.036 / 0.038 / 1 | 0.0042 / 0.026 / 0.054 / 0 | 0.0051 / 0.021 / 0.033 / 1 |
 
 Every run is inside its family's limits. No card is clearly further from the
 float model than the CPU is, and Intel, AMD and NVIDIA do not differ. The
 decisions that change in this table are close calls of the float model: its two
 best options are within 0.11 of each other in each. SenseNova's video (9 answers) is at mean
-0.0010 to 0.0028, largest 0.011, d3's at 0.0024 to 0.0047, 0.019; no decision
+0.0010 to 0.0028, largest 0.011, d3's at 0.0023 to 0.0035, 0.015; no decision
 changed. SenseNova's boxes and time spans: with a confidence of 0.5 or more an
 edge moves 0.009 of the side or length at most; below that 0.034 on average on
 the worst card, and once 0.31, where the model's own confidence is 0.1.

@@ -192,6 +192,31 @@ std::string widen(const glint_float_format& f, const void* codes, const void* bl
     return "";
 }
 
+// The same weight for a kernel that multiplies E4M3 bytes and applies a power of two for every 32 inputs itself, for rows whose
+// block scales are too far apart for `widen`: the element codes as E4M3 bytes, a scale per row, and `power` [rows, ceil(cols / 32)],
+// the exponent bits of each block's float32 scale (127: 1, the largest of a row).
+inline std::string widen_apart(const glint_float_format& f, const void* codes, const void* block_scales, uint64_t rows, uint64_t cols, const float* scale,
+                               std::vector<uint8_t>* out, std::vector<float>* out_scale, std::vector<uint8_t>* power) {
+    if (f.scale_type != GLINT_SCALE_E8M0 || f.block % 32) return "a row's values do not fit E4M3 exactly";
+    const glint_float_format plain{f.element, GLINT_SCALE_NONE, 0, 0};
+    std::string bad = widen(plain, codes, nullptr, rows, cols, scale, out, out_scale);
+    if (!bad.empty()) return bad;
+    const uint8_t* bs = static_cast<const uint8_t*>(block_scales);
+    const uint64_t blocks = (cols + f.block - 1) / f.block, mine = (cols + 31) / 32;
+    power->assign(rows * mine, 0);
+    for (uint64_t r = 0; r < rows; r++) {
+        int top = -1; // over the blocks that hold anything
+        for (uint64_t k = 0; k < cols; k++)
+            if ((*out)[r * cols + k] & 0x7F) top = std::max(top, static_cast<int>(bs[r * blocks + k / f.block]));
+        if (top < 0) continue;
+        for (uint64_t b = 0; b < mine; b++) (*power)[r * mine + b] = static_cast<uint8_t>(std::max(0, std::min(127, 127 - top + bs[r * blocks + b * 32 / f.block])));
+        const float moved = std::ldexp((*out_scale)[r], top - 127);
+        if (!std::isfinite(moved) || std::ldexp(moved, 127 - top) != (*out_scale)[r]) return "a row's scale does not fit float32";
+        (*out_scale)[r] = moved;
+    }
+    return "";
+}
+
 // The six formats with a name, for glint_get_float_formats.
 constexpr glint_float_format FP8{GLINT_ELEMENT_E4M3, GLINT_SCALE_NONE, 0, 0}, FP8_E5M2{GLINT_ELEMENT_E5M2, GLINT_SCALE_NONE, 0, 0},
     FP4{GLINT_ELEMENT_E2M1, GLINT_SCALE_NONE, 0, 0}, MXFP8{GLINT_ELEMENT_E4M3, GLINT_SCALE_E8M0, 32, 0}, MXFP4{GLINT_ELEMENT_E2M1, GLINT_SCALE_E8M0, 32, 0},
@@ -202,6 +227,36 @@ constexpr glint_float_format FP8{GLINT_ELEMENT_E4M3, GLINT_SCALE_NONE, 0, 0}, FP
 inline void list_formats(const std::vector<glint_float_support>& mine, glint_float_support* list, uint32_t cap, uint32_t* n) {
     *n = static_cast<uint32_t>(mine.size());
     for (uint32_t i = 0; i < cap && i < *n; i++) list[i] = mine[i];
+}
+
+// One row of NVFP4 activation codes, `cols` E2M1 codes then a scale byte per 16 of them, as fp16 values (always exact:
+// a product of a 2-bit and a 4-bit significand), and back from the values and the scale bytes. False: not such codes.
+inline bool nvfp4_decode(const uint8_t* codes, uint64_t cols, uint16_t* h) {
+    for (uint64_t k = 0; k < cols; k++) {
+        const uint8_t s = codes[cols + k / NVFP4_BLOCK];
+        if (codes[k] > 0xF || !s || s >= 0x7F) return false;
+        h[k] = 0;
+        to_fp16(e2m1_value(codes[k]) * e4m3_value(s), &h[k]);
+    }
+    return true;
+}
+inline void nvfp4_encode(const uint16_t* h, const uint8_t* scales, uint64_t cols, uint8_t* codes) {
+    for (uint64_t k = 0; k < cols; k++)
+        codes[k] = static_cast<uint8_t>((e2m1_code(fp16_value(h[k] & 0x7FFF) / e4m3_value(scales[k / NVFP4_BLOCK]))) | ((h[k] >> 12) & 8));
+    memcpy(codes + cols, scales, (cols + NVFP4_BLOCK - 1) / NVFP4_BLOCK);
+}
+
+// Packed 4-bit integer codes [rows][(cols + 1) / 2 bytes], low nibble first, as one signed byte a code.
+inline std::vector<int8_t> unpack4(const uint8_t* packed, uint64_t rows, uint64_t cols) {
+    std::vector<int8_t> v(rows * cols);
+    const uint64_t rb = (cols + 1) / 2;
+#pragma omp parallel for schedule(static)
+    for (int64_t r = 0; r < static_cast<int64_t>(rows); r++)
+        for (uint64_t c = 0; c < cols; c++) {
+            const int n = packed[r * rb + c / 2] >> (c % 2 * 4) & 0xF;
+            v[r * cols + c] = static_cast<int8_t>(n > 7 ? n - 16 : n);
+        }
+    return v;
 }
 
 } // namespace glf

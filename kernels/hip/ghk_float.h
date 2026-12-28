@@ -135,6 +135,42 @@ __global__ __launch_bounds__(256) void quantize_e4m3_kernel(const _Float16* __re
     }
 }
 
+// ---- quantizer to NVFP4 (glint_backend.h, "Float codes") -----------------------------------------
+// One block a row, one block of 16 inputs a thread and pass. codes: the fp16 values the codes stand for, [T][a_ld bytes];
+// scales: the block scale bytes [T][d / 16], from which the codes themselves can be read back. d is a multiple of 16.
+__global__ __launch_bounds__(256) void quantize_nvfp4_kernel(const _Float16* __restrict__ X, uint8_t* __restrict__ codes, uint8_t* __restrict__ scales,
+                                                             float* __restrict__ step, uint32_t d, uint32_t a_ld) {
+    __shared__ float s_mx[256];
+    const uint32_t row = blockIdx.x, tid = threadIdx.x;
+    const _Float16* const xr = X + (size_t) row * d;
+    auto load = [&](uint32_t k, h8v (&x)[2]) { __builtin_memcpy(x, xr + k, 32); };
+    auto top = [&](const h8v (&x)[2]) {
+        float m = 0.0f;
+#pragma unroll
+        for (uint32_t i = 0; i < 16; ++i) m = max(m, fabsf((float) x[i / 8][i % 8]));
+        return m;
+    };
+    float m = 0.0f;
+    h8v x[2];
+    for (uint32_t k = tid * 16u; k < d; k += 4096u) { load(k, x); m = max(m, top(x)); }
+    s_mx[tid] = m;
+    __syncthreads();
+    m = 0.0f;
+    for (uint32_t i = 0; i < 256u; i += 4u) m = max(m, max(max(s_mx[i], s_mx[i + 1]), max(s_mx[i + 2], s_mx[i + 3])));
+    const float st = glf::nvfp4_step(m);
+    if (tid == 0) step[row] = st;
+    _Float16* const cr = (_Float16*) (codes + (size_t) row * a_ld);
+    for (uint32_t k = tid * 16u; k < d; k += 4096u) {
+        load(k, x);
+        const uint8_t s = glf::nvfp4_block(top(x), st);
+        const float sv = glf::e4m3_value(s), unit = st * sv;
+#pragma unroll
+        for (uint32_t i = 0; i < 16; ++i) x[i / 8][i % 8] = (_Float16) (glf::e2m1_value(glf::e2m1_code((float) x[i / 8][i % 8] / unit)) * sv);
+        __builtin_memcpy(cr + k, x, 32);
+        scales[(size_t) row * (d / 16u) + k / 16u] = s;
+    }
+}
+
 // ---- RMSNorm (+ residual) ----------------------------------------------------------------------
 // One block a row; a thread takes 8 columns a step (W8: the width is a multiple of 8) or one.
 // O may alias X or R.

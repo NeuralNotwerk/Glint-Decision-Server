@@ -15,13 +15,21 @@ calibration pass.
 |---|---|---|---|
 | `w8a8` | 8-bit x 8-bit integer everywhere | the baseline; accepted for both families | every backend |
 | `w8a8e` | the same, after channel equalisation | accepted for `decider4b` (drift down a third) | every backend (same format) |
-| `mixB` | 4-bit x 4-bit on the matrices that tolerate it, 8-bit elsewhere | passes for `d1` (32 of 142 matrices: feed-forward and convolution of the last layers); a few percent faster overall | CPU, SYCL, HIP, CUDA. Not Vulkan |
-| `mixA` | 4-bit on more matrices | fails accuracy for `d1` on every backend | as `mixB` |
-| `w4a4` | 4-bit x 4-bit everywhere | fails accuracy for `d1`; needs training with the quantizer in the loop, which is not built | as `mixB` |
+| `int4-late` | 4-bit x 4-bit on the matrices that tolerate it, 8-bit elsewhere | passes for `d1` (32 of 142 matrices: feed-forward and convolution of the last layers); a few percent faster overall | every backend but Metal |
+| `int4` | 4-bit on more matrices | outside limits for `d1` on every backend | as `int4-late` |
+| `int4-all` | 4-bit x 4-bit everywhere | outside limits for `d1` (mean 0.077, 8% changed); published with its figures | as `int4-late` |
+| `w4a8` | 4-bit weights under 8-bit activations | packed on the card; half the weight memory of `w8a8` | every backend |
 | `fp8`, `mxfp8`, `mxfp4`, `nvfp4` | small-float weights with E4M3 activations (`nvfp4`: with NVFP4 activations): one format, by element grid and block scale | solver, container and kernels exist; see the listing for which builds exist and pass | `docs/builds-matrix.md` |
 
 `docs/builds-matrix.md` is the listing of every build on every backend. It is written by
 `scripts/builds_matrix.py` from `docs/results/<model>.json`: add a run there, never to a table.
+
+**Every format of a release is built, and every calibrated file is staged and published**, one `.safetensors` file per format in
+the model's one repository. A build outside the accuracy limits says so with its figures ("outside limits: mean ..., ... %
+changed"), in the card and in the matrix, and a better mix goes beside it. What is never published: an uncalibrated file, or one
+whose products a backend gets wrong. One script does them all from the kept statistics, and can be stopped and started again:
+
+    calib/every_format.py FAMILY settings.json [BUILD ...]
 
 `gds` can be given several `--model` files; it serves the one whose pairs the device lists first.
 A backend lists (8,8) before (4,4) unless told otherwise, so the 8-bit build stays preferred.

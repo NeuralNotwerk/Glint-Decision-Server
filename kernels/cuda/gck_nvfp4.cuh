@@ -8,8 +8,8 @@
 //            tensor core takes packed codes and four scale bytes a row. PTX has it for the targets sm_120a (GeForce
 //            RTX 50, compute capability 12.0) and sm_121a only, and only with BOTH sides in this form: its mixed form
 //            (.kind::mxf8f6f4, 4-bit weights against FP8) takes powers of two for scales, so NVFP4 weights against FP8
-//            activations are not a native product anywhere. Data-centre Blackwell (sm_100) has the product in another
-//            instruction, tcgen05.mma, which needs its own kernel (tensor memory, TMA): not written, it decodes.
+//            activations are not a native product anywhere. Data-centre Blackwell (sm_100, sm_103) has the product in another
+//            instruction, tcgen05.mma, with a kernel of its own: gck_nvfp4_sm100.cuh.
 //            WRITTEN FROM THE DOCUMENTATION AND ASSEMBLED, NEVER RUN: this project has no Blackwell card.
 //            docs/testing-nvfp4-blackwell.md says how to run it.
 //   decoded  every other card: each code times its scale is a fp16 number exactly (6 significant bits, 2^-10 to 2688),
@@ -25,6 +25,7 @@
 #pragma once
 
 #include "gck_gemm.cuh"
+#include "gck_nvfp4_sm100.cuh"
 
 #if defined(__CUDA_ARCH_FEAT_SM120_ALL) || defined(__CUDA_ARCH_FEAT_SM121_ALL)
 #define GCK_HAS_NVF4 1
@@ -34,8 +35,8 @@
 
 namespace gck {
 
-// 1 when the code the driver picked for this device holds the native instruction
-__global__ void nvfp4_native_probe(int * out) { *out = GCK_HAS_NVF4; }
+// Which native kernel the code that the driver picked for this device holds: 0 none, 1 mma.sync, 2 tcgen05.mma
+__global__ void nvfp4_native_probe(int * out) { *out = GCK_HAS_NVF4 ? 1 : GCK_HAS_TCGEN05 ? 2 : 0; }
 
 __device__ __forceinline__ void mma_nvf4(float (&c)[4], const unsigned (&a)[4], const unsigned (&b)[2], unsigned sa, unsigned sb) {
 #if GCK_HAS_NVF4
@@ -198,7 +199,9 @@ template <class C, bool NATIVE> inline cudaError_t nvfp4_launch_as(gemm_args p, 
 }
 
 // As gemm_launch, fp16 out. The large tile of the integer product does not fit beside its scales: the other two serve.
-inline cudaError_t nvfp4_launch(const gemm_args & p, const gemm_tuning & tu, bool native, cudaStream_t stream) {
+// native: what nvfp4_native_probe answered, or 0 to decode.
+inline cudaError_t nvfp4_launch(const gemm_args & p, const gemm_tuning & tu, int native, cudaStream_t stream) {
+    if (native == 2) return nvfp4_tcgen05_launch(p, tu, stream);
     const int     sms = tu.sms > 0 ? tu.sms : 128;
     const int64_t mid = (int64_t) ((p.T + 63) / 64) * ((p.O + 127) / 128);
     const bool    big = tu.tile == TILE_AUTO ? mid >= 2 * sms : tu.tile != TILE_SMALL;

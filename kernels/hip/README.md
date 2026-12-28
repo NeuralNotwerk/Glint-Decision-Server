@@ -230,15 +230,31 @@ Run on a Radeon AI PRO R9700, 2026-12-26: `backend_conformance` 21 of 21, `plain
 `nemotron_graph` at stages and blocks, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
-## Float codes (fp8, mxfp8, mxfp4)
+## 4-bit weights under 8-bit activations
+
+RDNA4 has no s4 x s8 instruction. The weight stays packed (`relay_kernel` re-pairs its nibbles once, in place), a mask or a shift in
+the kernel moves the codes to the upper halves of bytes, the iu8 instruction sums 16 times the value and the end divides by 16.
+`w4a8=wide` widens at upload instead. R9700 at 210 W, 7,680 x 2,048, x10^12 multiply-accumulates a second, 2026-12-27:
+
+| Tokens | w8a8 | w4a8 packed | w4a8 wide | w4a4 | fp8 | mxfp4 |
+|---|---|---|---|---|---|---|
+| 128 | 65.7 | 53.9 | 63.9 | 93.9 | 65.5 | 64.2 |
+| 1,024 | 81.5 | 87.9 | 81.7 | 139.3 | 79.7 | 83.3 |
+| 4,096 | 83.8 | 89.8 | 84.4 | 147.4 | 81.5 | 85.5 |
+
+Packed is the default: half the memory, and faster except on short inputs.
+
+## Float codes (fp8, mxfp8, mxfp4, nvfp4)
 
 `GLINT_FEATURE_FLOAT_CODES`. E4M3 bytes on both sides through `v_wmma_f32_16x16x16_fp8_fp8`, float32 accumulators, in the int8
 kernel's tiling (`Op::e4m3`, `ghk_gemm.h`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly (`../glint_float8.h`);
-gfx1201 has no 4-bit float instruction and no block-scale one (the assembler refuses both). mxfp8 loads as far as a row's
-blocks fit E4M3 together. nvfp4 is refused: an E2M1 value times an E4M3 scale has more digits than an E4M3 code. The
+gfx1201 has no 4-bit float instruction and no block-scale one (the assembler refuses both). mxfp8 does too where a row's
+blocks fit E4M3 together; otherwise the kernel applies a power of two for every 32 inputs in registers (`Op::e4m3b`; compiled, not yet run
+on a card). An E2M1 value times an E4M3 scale has more digits than an E4M3 code, so nvfp4, weights and activations,
+is held as float16 and multiplied with `v_wmma_f32_16x16x16_f16` (`Op::f16`). The
 vLLM plugin for this card (vllm_r9700_mod, Apache-2.0) was read for the approach; no code was copied.
-Run on an R9700, 2026-12-27: every format's products agree with an exact sum, to float32's precision (`backend_conformance`). No float build
-of a model has run, and the rate is not measured.
+Run on an R9700, 2026-12-27: every format's products agree with an exact sum, to float32's precision (`backend_conformance`), and
+laya's fp8, mxfp4 and nvfp4 builds agree with the CPU reference in all 148 products (`docs/results/laya.json`).
 
 ## Pictures and video (ABI feature level 3)
 

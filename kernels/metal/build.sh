@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 OUT=${OUT:-../../target/backends}
 mkdir -p build "$OUT"
 {
-    for f in params.h common.metal stages.metal attention.metal gdn.metal tensor.metal; do
+    for f in params.h common.metal stages.metal attention.metal gdn.metal tensor.metal float8.metal float8_native.metal; do
         name=$(echo "${f%.*}" | tr a-z A-Z)
         printf 'static const char* const SHADER_%s = R"MSL(' "$name"
         cat "shaders/$f"

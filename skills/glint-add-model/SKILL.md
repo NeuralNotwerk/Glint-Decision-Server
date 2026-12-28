@@ -61,6 +61,17 @@ as complete.
 - **Supported means:** a calibrated build of that format, served by that backend, bit-exact where
   the format has an exact check, run on the card, and compared with float32 over the whole
   evaluation set with the figures recorded.
+- **A 4-bit build keeps its critical sections at 8 bits. That is what the name means.** A file
+  called `nvfp4` has attention and the other critical sections in FP8 and the rest in NVFP4; an
+  `mxfp4` file likewise, with FP8 (or MXFP8) critical sections; a 4-bit integer file (`int4`) has
+  8-bit integer critical sections and 4-bit elsewhere. This is the default 4-bit build of every
+  model, and the one the matrix and the card mean by the plain name. The critical sections are
+  attention first (NVIDIA's own guidance for dense models), then whatever the per-matrix ablation
+  shows the model cannot lose at 4 bits: the read-out head, the first and last layers, the
+  matrices next to normalisation. The file's manifest and its card row list exactly which
+  matrices are at which width. The same file with every matrix at 4 bits is a separate build with
+  `-all` in its name (`nvfp4-all`, `mxfp4-all`, `int4-all`); it is still solved and judged, and
+  published under the 10% line.
 - **The CPU backend runs every format, with no exception.** It is the reference every device
   kernel is judged against, so it needs a kernel for each format however slow: NVFP4 included,
   weights and activations. A format is not added to any device backend before the CPU has it. On

@@ -123,8 +123,14 @@ Sensitivity (36 calibration-side requests, 136 answers; mean abs dp): w8a8 0.004
 Kept float in every build (not measured at lower precision): token embedding and tied head, RMSNorms, gate_proj, depthwise conv, attention products.
 
 
+Glint's own CPU backend, 2026-12-27: `w4a4`, `w4a8`, `mixA` and `mixB` reproduce every integer sum of a golden request (142 of 142 at stages, blocks and
+graph). On the 60 shortest requests (168 answers), from float32: `w4a4` 0.107 / 0.318 / 0.343 with 27 decisions changed, `w4a8` 0.027 / 0.107 / 0.151
+with 4, `mixA` 0.034 / 0.140 / 0.164 with 7. No card has run `w4a8` yet; `mixA` ran on the B70, the R9700 and the
+RTX 4090 (`docs/d1.md`).
+
 ## 7. What became of it
 
+- **Names.** This ledger uses the old ones. Since 2026-12-28 the files are `int4` (was `mixA`), `int4-late` (was `mixB`) and `int4-all` (was `w4a4`).
 - The scripts are in `calib/`; `calib/d1q.py` defines the file format.
 - `w8a8` and `mixB` are published. `w4a4`, `mixA` and `w4a8` are calibrated and outside the limits; the rule since then is
   that such a build is published too, with these figures (`docs/builds-matrix.md` has the state).

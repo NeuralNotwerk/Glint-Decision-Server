@@ -229,7 +229,7 @@ pub struct Manifest {
     pub source: String,
     pub groups: BTreeMap<String, Group>,
     pub linears: BTreeMap<String, Linear>,
-    /// The build's name when the file records one ("w8a8", "mixB", ...).
+    /// The build's name when the file records one ("w8a8", "int4", ...).
     #[serde(default)]
     pub build: Option<String>,
     /// Set when the file was calibrated for one backend family ("sycl", "hip", ...).
@@ -281,10 +281,10 @@ impl Manifest {
         Ok(())
     }
 
-    /// nvfp4 by itself is NVIDIA's format, on both sides; its weights with FP8 activations are "nvfp4-fp8".
+    /// nvfp4 by itself is NVIDIA's format, on both sides; its weights with FP8 activations are "nvfp4 x fp8".
     fn float_name(&self, weights: &str, input: &str) -> String {
         let nvfp4 = self.groups.get(input).is_some_and(|g| g.act_kind.as_deref() == Some("nvfp4"));
-        if weights == "nvfp4" && !nvfp4 { "nvfp4-fp8".into() } else { weights.into() }
+        if weights == "nvfp4" && !nvfp4 { "nvfp4 x fp8".into() } else { weights.into() }
     }
 
     /// The build's name: as recorded, else w<bits>a<bits> when the whole file is one pair, else "mixed".
@@ -395,7 +395,7 @@ mod tests {
         let act = r#""act_kind":"e4m3","#;
         assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e4m3"},"#).unwrap(), "fp8");
         assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e2m1","block":32,"block_scale":"e8m0"},"#).unwrap(), "mxfp4");
-        assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e2m1","block":16,"block_scale":"e4m3"},"#).unwrap(), "nvfp4-fp8");
+        assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e2m1","block":16,"block_scale":"e4m3"},"#).unwrap(), "nvfp4 x fp8");
         assert_eq!(parse("d1q-2", r#""act_kind":"nvfp4","#, r#""weight_kind":{"element":"e2m1","block":16,"block_scale":"e4m3"},"#).unwrap(), "nvfp4");
         assert!(parse("d1q-2", r#""act_kind":"fp3","#, r#""weight_kind":{"element":"e4m3"},"#).unwrap_err().contains("fp3"));
         assert_eq!(parse("d1q-2", act, r#""weight_kind":{"element":"e4m3","block":32,"block_scale":"e8m0"},"#).unwrap(), "mxfp8");
