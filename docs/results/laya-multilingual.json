@@ -21,12 +21,27 @@
    "published": "NeuralNotwerk/laya-multilingual-Glint-d1q",
    "file": "laya-multilingual-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
-   "bytes": 914234948
+   "bytes": 914234948,
+   "fails": true
   },
   "int4-all": {
    "source": "docs/laya.md",
    "fails": true,
-   "what": "4-bit x 4-bit integers in every matrix"
+   "what": "4-bit x 4-bit integers in every matrix",
+   "file": "laya-multilingual-int4-all.d1q.safetensors",
+   "bytes": 852008428,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L21",
+      "attn_out": "H0-H1 L0-L21",
+      "ffn_in": "H0-H1 L0-L21",
+      "ffn_mid": "H0-H1 L0-L21"
+     },
+     "file": 0.073
+    }
+   }
   },
   "int4": {
    "source": "docs/laya.md",
@@ -150,7 +165,27 @@
   "nvfp4-ffn": {
    "source": "docs/laya.md",
    "fails": true,
-   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8"
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "file": "laya-multilingual-nvfp4-ffn.d1q.safetensors",
+   "bytes": 884479844,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.455,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L21",
+      "attn_out": "H0-H1 L0-L21"
+     },
+     "file": 0.064
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.545,
+     "inputs": {
+      "ffn_in": "H0-H1 L0-L21",
+      "ffn_mid": "H0-H1 L0-L21"
+     },
+     "file": 0.0431
+    }
+   }
   },
   "mxfp4-ffn": {
    "source": "docs/laya.md",

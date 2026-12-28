@@ -84,7 +84,23 @@
   "int4-all": {
    "source": "docs/intern.md",
    "fails": true,
-   "what": "4-bit x 4-bit integers in every matrix"
+   "what": "4-bit x 4-bit integers in every matrix",
+   "file": "intern-decision-0.8b-int4-all.d1q.safetensors",
+   "bytes": 761237328,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.3265
+    }
+   }
   },
   "fp8": {
    "source": "docs/intern.md",
@@ -160,7 +176,29 @@
   "nvfp4-ffn": {
    "source": "docs/intern.md",
    "fails": true,
-   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8"
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "file": "intern-decision-0.8b-nvfp4-ffn.d1q.safetensors",
+   "bytes": 893969552,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.4684,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.2604
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.5316,
+     "inputs": {
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23"
+     },
+     "file": 0.1663
+    }
+   }
   },
   "mxfp4-ffn": {
    "source": "docs/intern.md",
