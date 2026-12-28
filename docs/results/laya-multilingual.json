@@ -12,6 +12,15 @@
  "builds": {
   "w8a8": {
    "source": "docs/laya.md"
+  },
+  "int4-all": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "what": "4-bit x 4-bit integers in every matrix"
+  },
+  "int4": {
+   "source": "docs/laya.md",
+   "fails": true
   }
  },
  "runs": [
@@ -105,6 +114,48 @@
    "max": 0.088,
    "changed": 5,
    "speed": "44,864 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "118 of 118 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.1114,
+   "p99": 0.605,
+   "max": 0.735,
+   "changed": 40,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "118 of 118 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0161,
+   "p99": 0.099,
+   "max": 0.148,
+   "changed": 7,
    "source": "docs/laya.md"
   }
  ],
