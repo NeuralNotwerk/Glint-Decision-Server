@@ -24,7 +24,7 @@ fn library() -> PathBuf {
     if let Some(p) = std::env::var_os("GLINT_TEST_BACKEND") {
         return PathBuf::from(p);
     }
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let root = common::root();
     let out = root.join("target/backends-test-nemotron");
     let status = std::process::Command::new("make").arg("-C").arg(root.join("kernels/cpu")).arg(format!("OUT={}", out.display())).status().expect("running make");
     assert!(status.success(), "building the CPU backend failed");
@@ -129,7 +129,7 @@ fn write_model(path: &Path, bend: f32) {
 }
 
 fn model_file(name: &str, bend: f32) -> SafeTensors {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
+    let dir = common::root().join("target/test-models");
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     write_model(&path, bend);
@@ -147,7 +147,7 @@ fn close(got: &[f32], want: &[f32], tol: f32, what: &str) {
 #[test]
 fn every_level_agrees_and_reads_both_ways() {
     model_file("tiny-nemotron.d1q.safetensors", 1.0);
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models/tiny-nemotron.d1q.safetensors");
+    let path = common::root().join("target/test-models/tiny-nemotron.d1q.safetensors");
     for (build, st) in common::builds(&Device::open(&library(), &options("")).unwrap(), &path) {
         println!("{build}");
         levels_agree(&st);
