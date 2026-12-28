@@ -6,6 +6,12 @@ use glint::d1q::SafeTensors;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
+/// The checkout: where cargo runs the test, or where it was built. A test binary copied to another machine is told with
+/// CARGO_MANIFEST_DIR=<folder>, under which it looks for `target/` and writes its small models.
+pub fn root() -> PathBuf {
+    std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from)
+}
+
 /// "fp8", "mxfp8", "mxfp4", "nvfp4" (weights and activations), or "mixed": every third GEMM input's linears in mxfp4 and the others in fp8.
 pub const FLOAT_BUILDS: [&str; 5] = ["fp8", "mxfp8", "mxfp4", "nvfp4", "mixed"];
 /// 4-bit integer weights under 8-bit activations, on both sides, and "mix": every third GEMM input 4 x 4, the next 4 x 8, the rest 8 x 8.

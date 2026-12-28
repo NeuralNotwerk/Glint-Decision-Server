@@ -68,7 +68,7 @@ One shared library each, behind one C interface. Speeds and proofs are in each R
 | [Vulkan](kernels/vulkan/README.md) | Any card whose driver has Vulkan 1.3 and 8-bit integers; run on the three cards above | Every published model proven in 8 bits; every other format on small models. Mostly 1.4 to 3 times slower than the vendor's own backend. |
 | [Metal](kernels/metal/README.md) | Apple silicon; run on one M4 | **Small random models only; no real model yet.** 8-bit, and 4-bit weights under 8-bit activations. Random stacks of a 2B model's size run at about 850 tokens a second. |
 | CPU (`kernels/cpu`) | x86-64 and ARM64, Linux and macOS | The reference. Runs every number format. AVX2 and NEON kernels are tested; AVX-512 and VNNI ones have never run on such hardware and are checked against plain code when the device opens. About 250 tokens a second on 16 threads of an EPYC 7532. |
-| Rockchip NPU | RK35xx | Planned, not started. |
+| [Rockchip](kernels/rockchip/README.md) | RK3588 and RK3588S, through the mainline kernel's `rocket` driver; run on one RK3588S board | Matrix products on the NPU, the rest on the CPU. Every number format; the small floats as float16. One real model run (laya), at 1.7 to 2 times the speed of the CPU alone in 8 bits and about 7 times in FP8. [What the chip can do](docs/rockchip.md). |
 
 ## Number formats
 
@@ -387,7 +387,7 @@ each, every model. What the words mean is below.
 
 "int4 x int8" is 4-bit weights under 8-bit activations. "int4 x int4" has 4-bit activations too.
 A plain 4-bit name (`int4`, `mxfp4`, `nvfp4`) keeps attention and whatever else the model cannot lose at 8 bits; `-all` is 4-bit in every
-matrix. Each file's manifest lists which matrices are at which width. Rockchip NPUs are planned.
+matrix. Each file's manifest lists which matrices are at which width.
 Parameters are counted from the release's files, vision and audio parts included (kev and strands: base plus adapter).
 Speeds, accuracy figures and sources: [docs/builds-matrix.md](docs/builds-matrix.md).
 
@@ -443,7 +443,7 @@ All but `d1`, `lfm2`, `nemotron` and `laya` share one [Qwen3.5 trunk](docs/qwen3
 7. A fully 4-bit build, integer or NVFP4, that stays close to its float model. That needs training against the float model with the
    quantizers in the loop (NVIDIA calls it QAD). It needs a GPU training script, and it changes the weights, so the card must say so. Not started.
    Neither is collecting each layer's statistics on the outputs of the quantized layers before it.
-8. Rockchip NPUs.
+8. On Rockchip: int4 products on the NPU, and faster attention and quantizer on its CPU cores ([docs/rockchip.md](docs/rockchip.md)).
 9. Quantized vision and audio towers. They stay float for now; what is missing is calibration material:
    [docs/backlog-tower-quantization.md](docs/backlog-tower-quantization.md).
 

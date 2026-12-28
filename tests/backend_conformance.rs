@@ -9,6 +9,8 @@
 
 #![allow(clippy::type_complexity)]
 
+mod common;
+
 use glint::backend::*;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -19,7 +21,7 @@ fn library() -> PathBuf {
         if let Some(p) = std::env::var_os("GLINT_TEST_BACKEND") {
             return PathBuf::from(p);
         }
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let root = common::root();
         let out = root.join("target/backends-test");
         let status = std::process::Command::new("make")
             .arg("-C")

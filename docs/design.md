@@ -28,7 +28,7 @@ What we measured with a general server on an Intel Arc Pro B50 (`llamacpp-sycl-r
    both sides are small floats, multiplied natively where the hardware has the format.
 2. **Calibrated, never rounded.** Every quantized weight is solved against measured activations (GPTQ), in every format,
    8-bit included. A build is judged on held-out real requests: how far probabilities move, and how many decisions flip.
-3. **Every backend, each tuned on its own.** Intel (SYCL), AMD (HIP), NVIDIA (CUDA), Vulkan, Apple (Metal) and CPUs, later Rockchip
+3. **Every backend, each tuned on its own.** Intel (SYCL), AMD (HIP), NVIDIA (CUDA), Vulkan, Apple (Metal), CPUs and Rockchip
    NPUs. The hardware differs, so nothing about tiling or packing is shared.
 4. **Many models.** Nothing in the server is specific to one model. A model family supplies its prompt format, layer graph and
    answer read; the model file's manifest names the family.

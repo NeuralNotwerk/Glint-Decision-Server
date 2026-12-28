@@ -39,6 +39,26 @@
 #endif
 #include "int8_kernels.hpp"
 #include "../glint_float8.h"
+// Another backend is this file with an offload unit: GLINT_OFFLOAD names a header with a `glint_offload` that may take a
+// product off the CPU (../rockchip/offload.hpp), and that backend's name. Everything else stays as it is here.
+#ifdef GLINT_OFFLOAD
+#include GLINT_OFFLOAD
+#else
+#define GLINT_BACKEND_NAME "cpu"
+#define GLINT_BACKEND_FLAGS GLINT_CAP_REFERENCE
+struct glint_offload { // no unit: the CPU computes everything
+    struct Held {};
+    bool option(const std::string&, const std::string&) { return false; }
+    const char* options() const { return ""; }
+    bool open(std::string*) { return true; }
+    std::string describe() const { return ""; }
+    Held* hold(const int8_t*, const uint16_t*, uint64_t, uint64_t) { return nullptr; }
+    void free(Held*) {}
+    // out[t, o] = the sum * step[t] * scale[o], as glint_gemm says; or the bare sums
+    template <class Codes> bool gemm(const Held*, const Codes*, const float* /*scale*/, uint64_t /*rows of w*/, int /*threads*/, float*) { return false; }
+    template <class Codes> bool gemm_i32(const Held*, const Codes*, uint64_t, int, int32_t*) { return false; }
+};
+#endif
 
 namespace {
 
@@ -53,6 +73,7 @@ struct glint_device {
     int threads = 1;
     glint_cpu::Choice int8; // the integer GEMM kernel (int8_kernels.hpp)
     int report = 0;         // what glint_get_features lists: 0 everything, 1 no branches, 2 level 1 only, 3 level 2 only, 4 no encoder section
+    mutable glint_offload unit;
 };
 struct glint_tensor {
     uint64_t rows = 0, cols = 0;
@@ -64,6 +85,7 @@ struct glint_weight {
     std::vector<int8_t> codes; // [rows, cols], one code per byte
     std::vector<float> scale;  // [rows]
     std::vector<uint16_t> half; // a float weight instead: fp16 [rows, cols]; bits is GLINT_CODES_E4M3
+    glint_offload::Held* held = nullptr; // the offload unit's copy, if it took one
 };
 struct glint_quant {
     uint64_t cols = 0;
@@ -227,7 +249,7 @@ std::pair<uint64_t, uint64_t> near_range(const glint_mask* m, uint64_t T, uint64
 extern "C" {
 
 uint32_t glint_abi_version(void) { return GLINT_ABI_VERSION; }
-const char* glint_backend_name(void) { return "cpu"; }
+const char* glint_backend_name(void) { return GLINT_BACKEND_NAME; }
 
 int glint_open(const char* options, glint_device** out) {
     if (!out) return fail(nullptr, "glint_open: out is NULL");
@@ -252,22 +274,26 @@ int glint_open(const char* options, glint_device** out) {
             int n = std::atoi(val.c_str());
             if (n < 1) {
                 delete dev;
-                return fail(nullptr, "cpu backend: threads must be at least 1");
+                return fail(nullptr, GLINT_BACKEND_NAME " backend: threads must be at least 1");
             }
             dev->threads = n;
         } else if (key == "kernel") {
             kernel = val;
         } else if (key == "report" && (val == "all" || val == "chains" || val == "level1" || val == "level2" || val == "level3")) {
             dev->report = val == "all" ? 0 : val == "chains" ? 1 : val == "level1" ? 2 : val == "level2" ? 3 : 4;
-        } else {
+        } else if (!dev->unit.option(key, val)) {
             delete dev;
-            return fail(nullptr, "cpu backend: unknown option '" + kv + "' (known: threads=N, kernel=NAME, report=all|chains|level1|level2|level3)");
+            return fail(nullptr, GLINT_BACKEND_NAME " backend: unknown option '" + kv + "' (known: threads=N, kernel=NAME, report=all|chains|level1|level2|level3" + glint_offload().options() + ")");
         }
     }
     std::string why;
     if (!glint_cpu::choose(kernel, &dev->int8, &why)) {
         delete dev;
-        return fail(nullptr, "cpu backend: " + why);
+        return fail(nullptr, GLINT_BACKEND_NAME " backend: " + why);
+    }
+    if (!dev->unit.open(&why)) {
+        delete dev;
+        return fail(nullptr, GLINT_BACKEND_NAME " backend: " + why);
     }
     *out = dev;
     return 0;
@@ -284,7 +310,7 @@ int glint_get_caps(glint_device* dev, glint_caps* caps) {
     std::memset(caps, 0, sizeof(*caps));
     caps->struct_size = sizeof(glint_caps);
     caps->abi_version = GLINT_ABI_VERSION;
-    caps->flags = GLINT_CAP_STAGES | GLINT_CAP_BLOCKS | GLINT_CAP_WHOLE_FORWARD | GLINT_CAP_REFERENCE;
+    caps->flags = GLINT_CAP_STAGES | GLINT_CAP_BLOCKS | GLINT_CAP_WHOLE_FORWARD | GLINT_BACKEND_FLAGS;
     caps->preferred_level = GLINT_LEVEL_STAGES;
     caps->float_bits = 32;
     const uint8_t pairs[4][2] = {{8, 8}, {4, 8}, {8, 4}, {4, 4}};
@@ -305,9 +331,9 @@ int glint_get_caps(glint_device* dev, glint_caps* caps) {
     // The report says which integer kernel runs and whether it has ever been
     // run on real hardware by its authors; one that has not is trusted only
     // as far as its self-check at open.
-    std::snprintf(caps->device_name, sizeof(caps->device_name), "CPU %s, int8 kernel %s (%s), %d threads%s%s", arch, dev->int8.kernel.name,
+    std::snprintf(caps->device_name, sizeof(caps->device_name), "CPU %s, int8 kernel %s (%s), %d threads%s%s%s", arch, dev->int8.kernel.name,
                   dev->int8.kernel.run_by_authors ? "tested" : "UNTESTED by its authors; self-check passed", dev->threads,
-                  dev->int8.note.empty() ? "" : "; ", dev->int8.note.c_str());
+                  dev->int8.note.empty() ? "" : "; ", dev->int8.note.c_str(), dev->unit.describe().c_str());
     return 0;
 }
 
@@ -365,11 +391,15 @@ int glint_weight_upload(glint_device* dev, uint32_t bits, const void* codes, uin
                 w->codes[r * cols + c] = static_cast<int8_t>(nib > 7 ? static_cast<int>(nib) - 16 : nib);
             }
     }
+    w->held = dev->unit.hold(w->codes.data(), nullptr, rows, cols);
     *out = w;
     return 0;
     GUARD_END(dev)
 }
-void glint_weight_free(glint_device*, glint_weight* w) { delete w; }
+void glint_weight_free(glint_device* dev, glint_weight* w) {
+    if (w && w->held) dev->unit.free(w->held);
+    delete w;
+}
 
 // Held as fp16, which every named format fits; the products are float32.
 int glint_weight_upload_float(glint_device* dev, const glint_float_format* format, const void* codes, const void* block_scales, uint64_t rows,
@@ -382,6 +412,7 @@ int glint_weight_upload_float(glint_device* dev, const glint_float_format* forma
     w->bits = GLINT_CODES_E4M3;
     const std::string bad = glf::widen(*format, codes, block_scales, rows, cols, scale, &w->half, &w->scale);
     if (!bad.empty()) return fail(dev, "glint_weight_upload_float: " + bad);
+    w->held = dev->unit.hold(nullptr, w->half.data(), rows, cols);
     *out = w.release();
     return 0;
     GUARD_END(dev)
@@ -612,6 +643,9 @@ int glint_gemm(glint_device* dev, const glint_codes* a, const glint_weight* w, g
     const float* step = a->step.data();
     const float* scale = w->scale.data();
     if (float_codes(a->bits) != float_codes(w->bits)) return fail(dev, "glint_gemm: float codes need a float weight, integer codes an integer one");
+    GUARD_BEGIN
+    if (w->held && dev->unit.gemm(w->held, a, scale, O, dev->threads, o)) return 0;
+    GUARD_END(dev)
     if (float_codes(w->bits)) {
         GUARD_BEGIN
         gemm_float(a, w, dev, [=](uint64_t t, uint64_t r, float sum) {
@@ -631,6 +665,9 @@ int glint_gemm_i32(glint_device* dev, const glint_codes* a, const glint_weight* 
     if (a->cols != w->cols) return fail(dev, "glint_gemm_i32: activation width does not match the weight");
     if (float_codes(a->bits) || float_codes(w->bits)) return fail(dev, "glint_gemm_i32: float codes have no integer sums");
     const uint64_t O = w->rows;
+    GUARD_BEGIN
+    if (w->held && dev->unit.gemm_i32(w->held, a, O, dev->threads, out)) return 0;
+    GUARD_END(dev)
     gemm_blocks(a, w, dev, [=](uint64_t t, uint64_t r, int32_t acc) { out[t * O + r] = acc; });
     return 0;
 }
@@ -1502,7 +1539,7 @@ int glint_graph_create_pointer_layernorm(glint_device* dev, const glint_block* c
 }
 int glint_graph_load(glint_device* dev, const char*, glint_graph** out) {
     if (out) *out = nullptr;
-    return fail(dev, "cpu backend: no compiled-graph loader (it takes the model as blocks)");
+    return fail(dev, GLINT_BACKEND_NAME " backend: no compiled-graph loader (it takes the model as blocks)");
 }
 void glint_graph_free(glint_device* dev, glint_graph* g) {
     if (g) glenc::scorer_free(dev, &g->score);

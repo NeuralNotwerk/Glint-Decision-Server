@@ -39,7 +39,7 @@ fn library() -> PathBuf {
     static BUILT: OnceLock<PathBuf> = OnceLock::new();
     BUILT
         .get_or_init(|| {
-            let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            let root = common::root();
             let out = root.join("target/backends-test-qwen35");
             let status = std::process::Command::new("make").arg("-C").arg(root.join("kernels/cpu")).arg(format!("OUT={}", out.display())).status().expect("running make");
             assert!(status.success(), "building the CPU backend failed");
@@ -157,7 +157,7 @@ fn write_model(name: &str, arch: &Value, read: ReadOut) -> SafeTensors {
 }
 
 fn model_path(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/test-models");
+    let dir = common::root().join("target/test-models");
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(format!("tiny-{name}.d1q.safetensors"))
 }
