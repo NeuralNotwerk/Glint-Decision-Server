@@ -86,6 +86,35 @@
      "file": 0.4097
     }
    }
+  },
+  "int4": {
+   "source": "docs/sensenova.md",
+   "fails": true,
+   "file": "sensenova-decision-4b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 5343446704,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.5566,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L8 L31",
+      "ffn_mid": "L0-L7 L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.3714
+    },
+    "int4 x int4": {
+     "work": 0.4434,
+     "inputs": {
+      "ffn_mid": "L8-L30",
+      "ffn_in": "L9-L30"
+     },
+     "file": 0.1479
+    }
+   }
   }
  },
  "runs": [
@@ -240,6 +269,27 @@
    "p99": 0.198,
    "max": 0.646,
    "changed": 18,
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0473,
+   "p99": 0.288,
+   "max": 0.333,
+   "changed": 23,
    "source": "docs/sensenova.md"
   }
  ]
