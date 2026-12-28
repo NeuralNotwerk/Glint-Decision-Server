@@ -74,6 +74,11 @@
      "file": 0.3265
     }
    }
+  },
+  "int4-all": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "what": "4-bit x 4-bit integers in every matrix"
   }
  },
  "evaluation": "87 held-out real requests, 264 answers",
@@ -154,6 +159,27 @@
    "p99": 0.135,
    "max": 0.204,
    "changed": 20,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.119,
+   "p99": 0.32,
+   "max": 0.36,
+   "changed": 83,
    "source": "docs/intern.md"
   }
  ]
