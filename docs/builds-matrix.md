@@ -146,6 +146,9 @@ The answers, simulated, FP8 weights, the same 160 answers (a few answers more or
 | Inputs | Mean distance / 99th percentile | Changed |
 |---|---|---|
 | FP8 as shipped | 0.0192 / 0.080 | 8 |
+| the row's largest value times a stored factor per matrix | 0.0202 / 0.079 | 12 |
+| the row's rms times a stored factor per matrix | 0.0205 / 0.064 | 6 |
+| one stored step per matrix: by output error, from the largest value seen | 0.0198 / 0.064, 0.0223 / 0.071 | 4, 8 |
 | 1/16, 1/8, 1/4 of the channels in two codes | 0.0152 / 0.046, 0.0133 / 0.036, 0.0137 / 0.056 | 4, 3, 4 |
 | 1/8, 1/4, 1/2 in two codes, means taken out | 0.0138 / 0.042, 0.0122 / 0.044, 0.0114 / 0.038 | 6, 4, 5 |
 | not rounded | 0.0077 | 4 |
