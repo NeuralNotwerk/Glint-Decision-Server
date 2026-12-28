@@ -373,6 +373,8 @@ for wide inputs are large.
    the expected-answers file for every backend. The simulation is slow. Where it cannot run the
    whole set, simulate a sample chosen by a written rule and, once golden is exact on the CPU
    backend, judge the whole set with `gds check` against the float32 answers.
+   It runs at a few tokens a second on a CPU (131 answers of a 4.5B model: 1 h 50 min on 16 threads). For a model of 2B or
+   more, about 60 answers from the shorter requests are enough.
 
 Judge the build against float32 on the evaluation set: mean, 99th percentile and largest
 difference, decisions changed, and decisions changed among the answers production acts on.
