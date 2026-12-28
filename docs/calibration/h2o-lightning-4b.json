@@ -1,0 +1,50 @@
+{
+ "bytes": 4854724632,
+ "sha256": "0d70dd4b713c6356763d8d3d42c49297d9a6232eede7cd7c9126de3f9b637a68",
+ "commit": "31456fe",
+ "cal_requests": 115,
+ "cal_questions": "293",
+ "cal_tokens": 238174,
+ "cal_time": "1,089 s on two cards",
+ "solve_time": "459 s on one card",
+ "heldout": "78 real requests (292 answers: 242 `noul`, 50 `choice`; 51,003 tokens)",
+ "heldout_short": "78 requests, 292 answers, 51,003 tokens",
+ "accuracy": [
+  [
+   "HIP (Radeon AI PRO R9700), `w8a8`",
+   "0.0066",
+   "0.039",
+   "0.602",
+   "1 (0.3%), **outside limits**"
+  ],
+  [
+   "Exact integer simulation (42 of the requests, 130 answers), `w8a8`",
+   "0.0094",
+   "0.039",
+   "0.602",
+   "2 (1.5%), **outside limits**"
+  ],
+  [
+   "HIP (Radeon AI PRO R9700), `w8a8e`",
+   "0.0051",
+   "0.026",
+   "0.602",
+   "2 (0.7%), **outside limits**"
+  ],
+  [
+   "Exact integer simulation (42 of the requests, 130 answers), `w8a8e`",
+   "0.0032",
+   "0.021",
+   "0.026",
+   "1 (0.8%)"
+  ]
+ ],
+ "accuracy_note": "**`w8a8`.** **Outside limits: largest** (mean 0.0066, 99th percentile 0.039, largest 0.602, 0.3% changed, on HIP). The largest difference is a rule of the original, not an error of the conversion: it moves every `noul` answer that is less than 0.801 sure to 0.801 or 0.199, so a near tie that lands on the other side of 0.5 shows as a jump of 0.602. The rule also hides small differences: 72 of the 242 `noul` answers here sit on it, and two of those on the same side compare as equal, so the mean looks better than the numbers under it. The margins in the table below are after that rule: a `noul` near tie counts as 0.10 or more. Do not read 0.801 or 0.199 as confidence; it means undecided. The limits are the default ones of `gds check` for a float32 backend: mean 0.01, 99th percentile 0.06, largest 0.15, 1.5% of decisions changed. (For a card that computes in float16 `gds check` allows 0.012, 0.07, 0.2 and 2%; the stricter set is used here for every run.)\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 4 | 0 |\n| 0.03 to 0.05 | 1 | 0 |\n| 0.05 to 0.10 | 7 | 0 |\n| 0.10 or more | 280 | 1 |\n\nAgreement with the original: `noul` 99.6% (242 answers), `choice` 100.0% (50 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (208 of 208 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.010 (130 answers, 2 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0109, the largest 0.088, and 2 changed.\n\n**`w8a8e`, the equalised build**: before the solve, each integer matrix's input channels are scaled against its weights so that small channels lose less to the 8-bit step (chosen from the same statistics by `eq.py`); the model computes the same function. **Outside limits: largest** (mean 0.0051, 99th percentile 0.026, largest 0.602, 0.7% changed, on HIP). The largest difference is a rule of the original, not an error of the conversion: it moves every `noul` answer that is less than 0.801 sure to 0.801 or 0.199, so a near tie that lands on the other side of 0.5 shows as a jump of 0.602. The rule also hides small differences: 72 of the 242 `noul` answers here sit on it, and two of those on the same side compare as equal, so the mean looks better than the numbers under it. The margins in the table below are after that rule: a `noul` near tie counts as 0.10 or more. Do not read 0.801 or 0.199 as confidence; it means undecided.\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 4 | 1 |\n| 0.03 to 0.05 | 1 | 0 |\n| 0.05 to 0.10 | 7 | 0 |\n| 0.10 or more | 280 | 1 |\n\nAgreement with the original: `noul` 99.6% (242 answers), `choice` 98.0% (50 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (208 of 208 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.008 (130 answers, 1 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0126, the largest 0.068, and 1 changed.",
+ "gpu": "The statistics, the solve, the float32 answers and the simulation ran on two Radeon AI PRO R9700 (gfx1201) through `calib/gpu.py`, which runs these same scripts unchanged: PyTorch 2.14.1+rocm7.2, Hessians and factorisations in float64. A run on a CPU gives codes that differ in about 0.7% of places (by at most 4 steps of 256) at the same error: measured on Strands Decider 2B, CPU build against GPU build. Without `calib/gpu.py` the scripts run on the CPU.",
+ "not_measured": "What was not measured: these backends: SYCL (Arc Pro B70), CUDA (RTX 4090), Vulkan (B70), Vulkan (R9700), Vulkan (RTX 4090), Metal; accuracy on questions with a known right answer; contexts over 2,292 tokens; the original's own published benchmarks; requests outside our own traffic.",
+ "not_included": "- Pictures: the vision tower, where the original has one, is not here.\n- Golden-vector files and the calibration and evaluation requests: they come from real traffic and are private.\n- Other number formats.\n- It has been checked with `gds check` only; it has not been served over HTTP or used in production.",
+ "speed": "## Speed\n\nOne request at a time, on cards doing nothing else.\n\n| Run | 78 requests, one at a time | Tokens a second | Median request under 1,500 tokens | Longest request (2,292 tokens) |\n| --- | --- | --- | --- | --- |\n| HIP (Radeon AI PRO R9700) | 29.5 s | 1,727 | 346 ms | 585 ms |\n\nThe table is the `w8a8` file's; the equalised file does the same work.\n",
+ "more_files": "| `h2o-lightning-4b-w8a8e.d1q.safetensors` | the same, from an equalised model (below) | 4.9 GB |\n",
+ "more_recipe": "\n    # 7. the equalised build: choose the channel scales, then steps 2 to 5 again with DQ_EQ set and \"w8a8e\" for \"w8a8\" (620 s on one card)\n    python3 calib/gpu.py calib/h2o/run.py eq 20 8 $DQ_WORK/builds/eq.pt\n    export DQ_EQ=$DQ_WORK/builds/eq.pt\n",
+ "more_sha": "\nFile: `h2o-lightning-4b-w8a8e.d1q.safetensors`, 4,862,589,272 bytes,\nsha256 `000bcb548d3b8e3cc38c8b79d0f4346baf9211b0d81aea1c762e8272be09f48c`.\n"
+}

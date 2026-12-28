@@ -191,11 +191,19 @@ else calls what you are about to change. For a narrower question, run cgg yourse
   bit for bit: Hessians differ by at most 2e-6 (relative), 0.4% of the codes by a few steps, and the two builds judge
   alike. So golden data must come from the very container it proves, and RECIPE.md names the card, driver and PyTorch.
   This pass does not resume: a stopped one starts over.
+- **Or run the unchanged scripts through `calib/gpu.py`** (the Qwen3.5 families, ROCm or CUDA; it needs the whole
+  float32 model in GPU memory, so one 32 GB card up to 4.5B). On an R9700 the pass of a 2B went from 4,566 to
+  913 seconds, its solve from 1,100 to 237; all steps of a 4.5B take about 50 minutes, a 0.8B's about 15. The first time a family runs
+  there, compare its float32 answers with the CPU's on the same requests: they differed by at most 2e-4 and no decision
+  changed. A new container, driver or PyTorch is a new first time.
+- **Without a container, a ROCm process attaches to every AMD card of the host**, the busy ones too. Give it only its
+  own cards: a sandbox with just their device nodes, and check what it opened (`/proc/PID/maps`, `/proc/PID/fd`).
 - **Drive a layer-by-layer pass through the release's own entry point**, and hold its last hidden
   states to the whole forward's, bit for bit. Calling the backbone directly skipped one release's
   own encoder and ran it causally; the statistics would have looked normal.
 - **Never edit a script a job is running.** The shell reads it as it goes. Write a new file and
   rename it over the old one, and wrap long scripts in a function that ends in `exit`.
+  This holds for the small wrapper scripts too: editing one while a step ran turned a finished step into a failed one.
 - **A refused command is final.** If a command is denied, or a tool or library is missing, write
   down what is missing and carry on with what you have. Never reach the same end another way (a
   different installer, a download, a wrapper). If the release pins a library version that is not
@@ -437,6 +445,10 @@ twice it. Do not inherit another family's holds, and do not loosen holds to make
 Once the cards have run, check the figure against the distances between backends on the same
 requests: if two correct backends sit further apart than the CPU and the simulation do, the
 family's distance is the larger one, and the holds follow it.
+
+Look for rules in the release that jump. `h2o` moves every yes/no answer less than 0.801 sure to 0.801 or 0.199: a
+near tie that crosses 0.5 shows as a difference of 0.602 between two correct runs, and all the smaller differences
+under the rule vanish from the mean. Say so beside the figures, and count how many answers sit on the rule.
 
 Look at the release's temperatures before reading these figures. A very cold one (`decider` ships
 0.05 for yes/no) turns any near-tie into 0 or 1, so the 99th percentile and the largest difference

@@ -6,10 +6,9 @@ its request server `h2o_lightning_shim.py`, `calhead_head.py`,
 `serve_config.json`) and from HF transformers' `modeling_qwen3_5.py`, and how
 `gds` runs it.
 
-**State: code, no build.** The prompt, the graph and the read-out are written
-and checked on the CPU backend against the release's own code. For the graph a
-small random model stands in; it also passes on every card. No calibrated file
-of the real model exists yet. The list at the end says what is open.
+**State:** two calibrated 8-bit files (`w8a8`, `w8a8e`), published, exact on the
+CPU and HIP; the other cards have run only a small random model. Figures and
+what they mean: "Results". The list at the end says what is open.
 
 Licence: Apache-2.0 (H2O.ai), on Qwen/Qwen3.5-4B, Apache-2.0 (Alibaba Cloud).
 Quantizing and redistributing are allowed. A redistributed file has to say it
@@ -207,13 +206,35 @@ bit-exact at every level, and 253 answers within 0.0095 (mean 0.0006) of the
 Python simulation. A random four-layer model says that the parts fit
 together, and nothing about the accuracy of a real build.
 
+## Results: the calibrated 8-bit files
+
+2026-12-28: 115 real requests (293 questions, 238,174 tokens) for the statistics,
+every matrix solved, for `w8a8` and again for the equalised `w8a8e`, on two Radeon
+AI PRO R9700. The golden request's 208 products are bit-exact on the CPU at the
+three levels and on HIP at both of its levels, for both files. Held out: 78 real
+requests, 292 answers, 51,003 tokens.
+
+| Compared with float32 | Mean | 99th percentile | Largest | Changed |
+|---|---|---|---|---|
+| `w8a8`, HIP | 0.0066 | 0.039 | 0.602 | 1 (0.3%) |
+| `w8a8`, exact simulation, 130 answers | 0.0094 | 0.039 | 0.602 | 2 (1.5%) |
+| `w8a8e`, HIP | 0.0051 | 0.026 | 0.602 | 2 (0.7%) |
+| `w8a8e`, exact simulation, 130 answers | 0.0032 | 0.021 | 0.026 | 1 (0.8%) |
+
+**The largest difference is the release's floor, not the conversion.** A yes/no
+answer less than 0.801 sure is moved to 0.801 or 0.199, so a near tie that crosses
+0.5 jumps by 0.602. The floor also hides small differences: 72 of the 242 yes/no
+answers here sit on it, so the mean looks better than the numbers under it.
+Two correct runs of one file (HIP and the simulation) differ by 0.602 on an answer
+too, which is why `gds check` prints FAIL here against Decider-4B's limit of 0.3.
+
+Recipe and all figures: `docs/calibration/h2o-lightning-4b.md` and `.json`.
+
 ## Not yet done
 
-- The real calibration, any build of the real model, and its accuracy.
 - This family's own answer holds. `Family::answer_holds` returns
   Decider-4B's until two correct runs of a real file are compared.
-- The real model on any card. The small model passes on every one (`docs/qwen35.md`).
-- Speed: nothing is measured.
+- The real model on SYCL, CUDA and Vulkan. The small model passes on every one (`docs/qwen35.md`).
 - Pictures on a real 8-bit file: the tower and prompts are checked against the
   release, the whole path on a small model.
 
@@ -226,8 +247,8 @@ Evaluated on 78 held-out real requests, 292 answers. Differences of a cell are a
 
 | Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **w8a8** | built, not run here | built, not run here | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
-| **w8a8e (equalised)** | built, not run here | built, not run here | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0066 / 0.039 / 0.602, 1 changed; 1,772 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0051 / 0.026 / 0.602, 2 changed; 1,805 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
 | w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
 | int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |

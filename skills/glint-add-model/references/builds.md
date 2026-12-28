@@ -27,7 +27,8 @@ calibration pass.
 **Every format of a release is built, and every calibrated file is staged and published**, one `.safetensors` file per format in
 the model's one repository. A build outside the accuracy limits says so with its figures ("outside limits: mean ..., ... %
 changed"), in the card and in the matrix, and a better mix goes beside it. What is never published: an uncalibrated file, or one
-whose products a backend gets wrong. One script does them all from the kept statistics, and can be stopped and started again:
+whose products a backend gets wrong. Before staging, search the card, the recipe and the file's manifest for the path of the machine that
+made it (`calib/no_local_path.py` takes one out of a packed file; no tensor byte changes). One script does them all from the kept statistics, and can be stopped and started again:
 
     calib/every_format.py FAMILY settings.json [BUILD ...]
 

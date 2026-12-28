@@ -15,17 +15,76 @@
    "published": "NeuralNotwerk/Intern-Decision-2B-Glint-d1q",
    "file": "intern-decision-2b-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
-   "bytes": 2395001096
+   "bytes": 2395001096,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.5727
+    }
+   },
+   "fails": true
   },
   "w8a8e": {
    "source": "docs/intern.md",
    "published": "NeuralNotwerk/Intern-Decision-2B-Glint-d1q",
    "file": "intern-decision-2b-w8a8e.d1q.safetensors",
-   "what": "8-bit integers after channel equalisation",
-   "bytes": 2397359904
+   "what": "8-bit integer weights and activations, from an equalised model",
+   "bytes": 2397359904,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.5721
+    }
+   },
+   "fails": true
   }
  },
  "evaluation": "87 held-out real requests, 264 answers",
  "reference": "the release in float32",
- "runs": []
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0098,
+   "p99": 0.04,
+   "max": 0.052,
+   "changed": 9,
+   "speed": "12,825 tokens/s",
+   "source": "docs/calibration/intern-decision-2b.json",
+   "note": "outside on decisions changed"
+  },
+  {
+   "build": "w8a8e",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0077,
+   "p99": 0.034,
+   "max": 0.043,
+   "changed": 4,
+   "speed": "12,820 tokens/s",
+   "source": "docs/calibration/intern-decision-2b.json",
+   "note": "outside on decisions changed"
+  }
+ ]
 }

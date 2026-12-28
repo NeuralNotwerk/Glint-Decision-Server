@@ -15,17 +15,104 @@
    "published": "NeuralNotwerk/decider-0.8b-Glint-d1q",
    "file": "decider-0.8b-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
-   "bytes": 1009744768
+   "bytes": 1009744768,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4922
+    }
+   },
+   "fails": true
   },
   "w8a8e": {
    "source": "docs/decider.md",
    "published": "NeuralNotwerk/decider-0.8b-Glint-d1q",
    "file": "decider-0.8b-w8a8e.d1q.safetensors",
-   "what": "8-bit integers after channel equalisation",
-   "bytes": 1010929024
+   "what": "8-bit integer weights and activations, from an equalised model",
+   "bytes": 1010929024,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4917
+    }
+   },
+   "fails": true
   }
  },
  "evaluation": "82 held-out real requests, 251 answers",
  "reference": "the release in float32",
- "runs": []
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0139,
+   "p99": 0.07,
+   "max": 0.082,
+   "changed": 4,
+   "speed": "15,167 tokens/s",
+   "source": "docs/calibration/decider-0.8b.json",
+   "note": "outside on mean, 99th percentile, decisions changed"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0129,
+   "p99": 0.059,
+   "max": 0.092,
+   "changed": 5,
+   "speed": "6,229 tokens/s",
+   "source": "docs/calibration/decider-0.8b.json",
+   "note": "outside on mean, decisions changed"
+  },
+  {
+   "build": "w8a8e",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0111,
+   "p99": 0.076,
+   "max": 0.123,
+   "changed": 5,
+   "speed": "15,132 tokens/s",
+   "source": "docs/calibration/decider-0.8b.json",
+   "note": "outside on mean, 99th percentile, decisions changed"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0116,
+   "p99": 0.064,
+   "max": 0.066,
+   "changed": 3,
+   "speed": "6,230 tokens/s",
+   "source": "docs/calibration/decider-0.8b.json",
+   "note": "outside on mean, 99th percentile"
+  }
+ ]
 }

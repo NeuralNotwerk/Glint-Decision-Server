@@ -224,9 +224,10 @@ at 3.185 for that.
 
 ## Not done yet
 
-- `w8a8e` of the real model: only built for the random small one.
+- `w8a8e` of the 2B: only the 0.8B has one.
 - Served over HTTP from a card: the cards have run it through `gds check`.
-- The 4B and 0.8B: neither loaded nor their tokens checked.
+- The 4B: its 8-bit files are being made. The 0.8B is built, equalised too, and published: its table is below, its recipe in
+  `docs/calibration/decider-0.8b.md`. The token comparison above was run on the 2B only.
 - `independent: false`, the chat and schema-first layouts.
 
 ## Builds: decider
@@ -264,8 +265,8 @@ Evaluated on 82 held-out real requests, 251 answers. Differences of a cell are a
 
 | Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **w8a8** | built, not run here | built, not run here | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
-| **w8a8e (equalised)** | built, not run here | built, not run here | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0139 / 0.070 / 0.082, 4 changed; 15,167 tokens/s; outside on mean, 99th percentile, decisions changed | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0129 / 0.059 / 0.092, 5 changed; 6,229 tokens/s; outside on mean, decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0111 / 0.076 / 0.123, 5 changed; 15,132 tokens/s; outside on mean, 99th percentile, decisions changed | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0116 / 0.064 / 0.066, 3 changed; 6,230 tokens/s; outside on mean, 99th percentile | built, not run here | built; no real model has run on Metal yet | built, not run here |
 | w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
 | int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |

@@ -317,11 +317,14 @@ through calibration, both 8-bit builds and `gds check --golden` (26 of 26 sums b
 and both ways of running a request identical). On the real kev-4b in float32, the merge is
 bit-identical to the release's loader (426 tensors) and the answers agree to 6e-7 (24 short synthetic requests).
 
-Not yet done: a calibrated file of a kev model (only the small random fixture has been through the integer build);
-its answers against the float model on real requests, and so whether the family's `answer_holds`, measured on
-Decider-4B, suit it; the real model on any device (the small fixture passes on every card,
-`docs/qwen35.md`); states longer than Decider-4B's 8,192 tokens on a real model; kev-0.8b beyond the
-graph test on its shape. TokenRhythm/NeoHorse-Jev-4B, Decider-4B's parent, uses Decider-4B's rendering with its own
+**Results.** kev-4b and kev-0.8b each have two calibrated 8-bit files, `w8a8` and the equalised `w8a8e`, published. The golden
+request is bit-exact for all four, on the CPU at the three levels and on HIP at both of its levels (kev-0.8b on Vulkan too). Held out:
+86 real requests, 261 answers. kev-4b on HIP: `w8a8` mean 0.0117, 5 changed; `w8a8e` mean 0.0102, 4 changed, with the worse
+tail (largest 0.127 against 0.115). kev-0.8b on HIP: 0.0086 with 3 and 0.0069 with 1. All are inside Decider-4B's `answer_holds`;
+kev-4b is outside the default limits. Tables: below. Recipes: `docs/calibration/kev-4b.md`, `kev-0.8b.md`.
+
+Not yet done: whether the family's `answer_holds`, measured on Decider-4B, suit kev; the real models on SYCL, CUDA and (kev-4b)
+Vulkan; states longer than Decider-4B's 8,192 tokens on a real model. TokenRhythm/NeoHorse-Jev-4B, Decider-4B's parent, uses Decider-4B's rendering with its own
 limits (2,048, 8,192, 32,768 tokens, 16 questions) and a package laid out differently: `dq.py` would need its
 loader pointed there; it also takes pictures, which this family does not. kev-0.5b, kev-0.6b and kev-8b have other
 trunks (Qwen2.5, Qwen3), and full-weight kev checkpoints are refused by `kev_release.py`.
@@ -403,8 +406,8 @@ Evaluated on 86 held-out real requests, 261 answers. Differences of a cell are a
 
 | Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **w8a8** | built, not run here | built, not run here | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
-| **w8a8e (equalised)** | built, not run here | built, not run here | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8** | **outside limits** (EPYC 7532, 20 threads); 0.0120 / 0.057 / 0.082, 4 changed; 86 tokens/s; outside on mean, decisions changed | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0117 / 0.073 / 0.115, 5 changed; 7,036 tokens/s; outside on mean, 99th percentile, decisions changed | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0102 / 0.085 / 0.127, 4 changed; 7,054 tokens/s; outside on mean, 99th percentile, decisions changed | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
 | w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
 | int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
@@ -423,8 +426,8 @@ Evaluated on 86 held-out real requests, 261 answers. Differences of a cell are a
 
 | Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **w8a8** | built, not run here | built, not run here | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
-| **w8a8e (equalised)** | built, not run here | built, not run here | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8** | built, not run here | built, not run here | **runs cleanly** (Radeon AI PRO R9700); 0.0086 / 0.034 / 0.035, 3 changed; 15,052 tokens/s | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0095 / 0.036 / 0.047, 7 changed; 6,245 tokens/s; outside on decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | built, not run here | built, not run here | **runs cleanly** (Radeon AI PRO R9700); 0.0069 / 0.030 / 0.035, 1 changed; 14,979 tokens/s | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0077 / 0.028 / 0.029, 4 changed; 6,237 tokens/s; outside on decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
 | w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
 | int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
