@@ -135,6 +135,35 @@ __global__ __launch_bounds__(256) void quantize_e4m3_kernel(const _Float16* __re
     }
 }
 
+// ---- option inputs=float16: the inputs of float codes as fp16 values, x / step, without the step to E4M3 or NVFP4 ----
+// step = max(max|x|, 1e-12) / 448. codes: [T][a_ld bytes] of fp16, what the fp16 product reads.
+__global__ __launch_bounds__(256) void quantize_half_kernel(const _Float16* __restrict__ X, uint8_t* __restrict__ codes, float* __restrict__ step,
+                                                            uint32_t d, uint32_t a_ld) {
+    __shared__ float s_mx[256];
+    const uint32_t row = blockIdx.x, tid = threadIdx.x;
+    const _Float16* const xr = X + (size_t) row * d;
+    float m = 0.0f;
+    for (uint32_t k = tid * 4u; k < d; k += 1024u) {
+        h4v x;
+        __builtin_memcpy(&x, xr + k, 8);
+        m = max(m, max(max(fabsf((float) x[0]), fabsf((float) x[1])), max(fabsf((float) x[2]), fabsf((float) x[3]))));
+    }
+    s_mx[tid] = m;
+    __syncthreads();
+    m = 0.0f;
+    for (uint32_t i = 0; i < 256u; i += 4u) m = max(m, max(max(s_mx[i], s_mx[i + 1]), max(s_mx[i + 2], s_mx[i + 3])));
+    const float st = max(m, 1e-12f) / glf::E4M3_MAX;
+    if (tid == 0) step[row] = st;
+    _Float16* const cr = (_Float16*) (codes + (size_t) row * a_ld);
+    for (uint32_t k = tid * 4u; k < d; k += 1024u) {
+        h4v x;
+        __builtin_memcpy(&x, xr + k, 8);
+#pragma unroll
+        for (uint32_t i = 0; i < 4; ++i) x[i] = (_Float16) ((float) x[i] / st);
+        __builtin_memcpy(cr + k, &x, 8);
+    }
+}
+
 // ---- quantizer to NVFP4 (glint_backend.h, "Float codes") -----------------------------------------
 // One block a row, one block of 16 inputs a thread and pass. codes: the fp16 values the codes stand for, [T][a_ld bytes];
 // scales: the block scale bytes [T][d / 16], from which the codes themselves can be read back. d is a multiple of 16.

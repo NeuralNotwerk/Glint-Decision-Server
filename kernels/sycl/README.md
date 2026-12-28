@@ -20,7 +20,7 @@ Build and run inside a oneAPI container (no host toolchain needed):
 
 Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `w4a4=0` (hide the 4 x 4 pair) or `w4a4=1` (list it first; the default lists it after 8 x 8),
 `w4a8=packed|wide` (4-bit weights under 8-bit activations multiplied as they are, the default, or widened to bytes at upload),
-`gemm_cols=<n>`, `pool_mb=<n>`, `profile=1` (per-stage times on stderr, one line per request).
+`inputs=codes|float16` (below), `gemm_cols=<n>`, `pool_mb=<n>`, `profile=1` (per-stage times on stderr, one line per request).
 
 ## Measured on an Arc Pro B50 (shared with another server during every run)
 
@@ -231,6 +231,19 @@ Compiled just in
 time as shipped, and ahead of time for bmg-g21 as a check: the float product compiles without spilling registers.
 Run on an Arc Pro B70, 2026-12-27: every format's products agree with an exact sum (`backend_conformance`). No float build of a
 model has run, and the rate is not measured. The width must be a multiple of 128, as the header says of every quantized one.
+
+**`inputs=float16`** (an option, off by default) leaves the inputs of a float build unrounded: `x / step` stays float16 instead of becoming
+FP8 or NVFP4 codes. The files are the same. `glint_codes_read` and `glint_codes_write` then refuse, so golden checks need the default.
+The product multiplies float16 either way, so it costs nothing measurable here. Arc Pro B70, 2026-12-28, answers changed against float32,
+as shipped / with `inputs=float16`:
+
+| Build | Intern-Decision-0.8B, of 264 | Strands Decider 2B, of 699 |
+|---|---|---|
+| fp8 | 16 / 4 | 10 / 2 |
+| nvfp4 | 19 / 4 | 12 / 2 |
+| mxfp4 | 17 / 5 | 11 / 4 |
+| nvfp4-ffn | 51 / 13 | 26 / 7 |
+| mxfp4-ffn | 15 / 12 | 22 / 18 |
 
 ## Pictures and video (ABI feature level 3)
 

@@ -173,6 +173,46 @@ inline sycl::event quantize_e4m3(sycl::queue & q, const sycl::half * x, uint32_t
     });
 }
 
+// Option "inputs=float16": the activations of float codes as fp16 values, x / step, without the step to E4M3 or NVFP4. The product
+// multiplies fp16 either way, so this only leaves a rounding out. step[t] = max(max|x[t]|, 1e-12) / 448.
+inline sycl::event quantize_half(sycl::queue & q, const sycl::half * x, uint32_t T, uint32_t K, uint32_t tiles, uint8_t * ap, float * step) {
+    using namespace sycl;
+    constexpr int  W = 64;
+    const uint32_t ks = K / 16;
+    return q.parallel_for(range<1>((size_t) tiles * RC), [=](id<1> idx) SYCL_ESIMD_KERNEL {
+        const uint32_t t  = (uint32_t) idx[0];
+        uint8_t *      op = ap + (size_t) (t / RC) * ks * AB + (t % RC) * (AB / RC);
+        if (t >= T) {
+            es::simd<uint8_t, 32> z(0);
+            for (uint32_t d = 0; d < ks; ++d) z.copy_to(op + (size_t) d * AB, es::overaligned_tag<32>{});
+            step[t] = 0.0f;
+            return;
+        }
+        const half * xr = x + (size_t) t * K;
+        es::simd<float, W> top(1e-12f);
+        for (uint32_t k = 0; k < K; k += W) {
+            es::simd<half, W> h;
+            h.copy_from(xr + k, es::overaligned_tag<64>{});
+            es::simd<float, W> v = es::convert<float>(h);
+            top = es::max<float, W>(top, es::abs<float, W>(v));
+        }
+        const float st = (float) es::div_ieee<float, 1>(es::simd<float, 1>(es::hmax<float, float, W>(top)), es::simd<float, 1>(448.0f))[0];
+        step[t]        = st;
+        const es::simd<float, W> stv(st);
+        for (uint32_t k = 0; k < K; k += W) {
+            es::simd<half, W> h;
+            h.copy_from(xr + k, es::overaligned_tag<64>{});
+            es::simd<float, W> v  = es::div_ieee<float, W>(es::convert<float>(h), stv);
+            es::simd<half, W>  oh = es::convert<half>(v);
+#pragma unroll
+            for (int p = 0; p < W / 16; ++p) {
+                es::simd<half, 16> piece = oh.template select<16, 1>(p * 16);
+                piece.copy_to((half *) (op + (size_t) (k / 16 + p) * AB), es::overaligned_tag<32>{});
+            }
+        }
+    });
+}
+
 // NVFP4 activations (glint_backend.h, "Float codes"): step[t] = max(max|x[t]|, 1e-12) / 2688; a block of 16 takes the
 // E4M3 scale S nearest to its largest magnitude / step / 6 (at least 2^-9), and each value the E2M1 value v nearest to
 // x / (step * S), ties to the even code. v * S is written as fp16, exactly, and S as a byte to scales[T][K / 16].

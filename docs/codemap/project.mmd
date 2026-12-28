@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 658 node(s) standing for 3946 callable(s).
+%% cgg: ROLLED UP to `type` — 658 node(s) standing for 3952 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -387,9 +387,9 @@ flowchart LR
   N378["bench ⟨1 fn⟩"]
   N379["glenc ⟨11 fns, 39 internal⟩"]
   N380["glenc::Temps ⟨6 fns⟩"]
-  N381["glf ⟨20 fns, 36 internal⟩"]
+  N381["glf ⟨21 fns, 38 internal⟩"]
   N382["glv ⟨24 fns, 96 internal⟩"]
-  N383["ghk ⟨39 fns, 30 internal⟩"]
+  N383["ghk ⟨40 fns, 30 internal⟩"]
   N384["GUARD ⟨2 fns⟩"]
   N385["NO_F32 ⟨2 fns⟩"]
   N386["kind_of ⟨2 fns⟩"]
@@ -511,11 +511,11 @@ flowchart LR
   N502["fail ⟨1 fn⟩"]
   N503["NOT_YET ⟨1 fn⟩"]
   N504["wide ⟨1 fn⟩"]
-  N505["handler_at_564 ⟨1 fn⟩"]
-  N506["handler_at_593 ⟨1 fn⟩"]
-  N507["handler_at_665 ⟨1 fn⟩"]
-  N508["handler_at_699 ⟨1 fn⟩"]
-  N509["gsk ⟨107 fns, 8 internal⟩"]
+  N505["handler_at_569 ⟨1 fn⟩"]
+  N506["handler_at_598 ⟨1 fn⟩"]
+  N507["handler_at_671 ⟨1 fn⟩"]
+  N508["handler_at_705 ⟨1 fn⟩"]
+  N509["gsk ⟨109 fns, 8 internal⟩"]
   N510["VARIANTS ⟨1 fn⟩"]
   N511["launch_int ⟨1 fn⟩"]
   N512["X ⟨2 fns⟩"]
@@ -661,8 +661,8 @@ flowchart LR
   N652["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 224 cases — INFERRED⟩"]
   N653["&lt;framework-entry&gt;::network::axum ⟨7 framework entries — INFERRED⟩"]
   N654["&lt;framework-entry&gt;::lifecycle::cuda ⟨51 framework entries — INFERRED⟩"]
-  N655["&lt;framework-entry&gt;::lifecycle::hip ⟨28 framework entries — INFERRED⟩"]
-  N656["&lt;framework-entry&gt;::lifecycle::sycl ⟨61 framework entries — INFERRED⟩"]
+  N655["&lt;framework-entry&gt;::lifecycle::hip ⟨29 framework entries — INFERRED⟩"]
+  N656["&lt;framework-entry&gt;::lifecycle::sycl ⟨62 framework entries — INFERRED⟩"]
   N657["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨1 framework entry — INFERRED⟩"]
   N5 -->|2x| N4
   N5 --> N6
@@ -869,11 +869,11 @@ flowchart LR
   N273 -->|35x| N259
   N275 -->|11x| N259
   N277 -->|2x| N275
-  N278 -->|28x| N259
+  N278 -->|30x| N259
   N280 -->|16x| N259
   N281 -->|11x| N259
-  N282 -->|13x| N259
-  N283 -->|27x| N259
+  N282 -->|15x| N259
+  N283 -->|29x| N259
   N284 -->|24x| N259
   N285 -->|39x| N259
   N286 -->|34x| N259
@@ -1398,8 +1398,8 @@ flowchart LR
   N278 -->|2x| N502
   N280 -->|2x| N502
   N281 --> N502
-  N282 --> N502
-  N283 -->|3x| N502
+  N282 -->|2x| N502
+  N283 -->|4x| N502
   N284 -->|4x| N502
   N284 --> N384
   N284 -->|3x| N337
@@ -2085,11 +2085,11 @@ flowchart LR
   N256 -->|2x| N19
   N256 -->|?3x| N28
   N256 -->|?| N98
-  N259 -->|3x| N381
+  N259 -->|4x| N381
   N262 --> N332
   N271 -->|8x| N381
   N272 -->|7x| N381
-  N286 -->|5x| N381
+  N286 -->|6x| N381
   N307 -->|4x| N379
   N308 -->|6x| N379
   N309 -->|10x| N379
@@ -2241,10 +2241,10 @@ flowchart LR
   N271 -->|2x| N509
   N273 -->|3x| N509
   N278 -->|2x| N509
-  N282 --> N509
-  N283 -->|4x| N509
+  N282 -->|2x| N509
+  N283 -->|5x| N509
   N285 -->|2x| N509
-  N286 -->|4x| N509
+  N286 -->|6x| N509
   N390 -->|6x| N509
   N287 --> N509
   N288 --> N509
@@ -2610,7 +2610,7 @@ flowchart LR
   N654 -->|entry 28x| N333
   N654 -->|entry| N353
   N654 -->|entry 20x| N382
-  N655 -->|entry 26x| N383
+  N655 -->|entry 27x| N383
   N654 -->|entry| N427
   N654 -->|entry| N428
   N655 -->|entry| N427
@@ -2626,7 +2626,7 @@ flowchart LR
   N656 -->|entry| N506
   N656 -->|entry| N507
   N656 -->|entry| N508
-  N656 -->|entry 51x| N509
+  N656 -->|entry 52x| N509
   N656 -->|entry| N516
   N652 -->|entry 5x| N631
   N652 -->|entry 33x| N632
@@ -2665,7 +2665,7 @@ flowchart LR
   N388 -->|?dispatch 2x| N383
   N389 -->|?dispatch| N383
   N285 -->|?dispatch 2x| N383
-  N286 -->|?dispatch 4x| N383
+  N286 -->|?dispatch 5x| N383
   N390 -->|?dispatch 7x| N383
   N290 -->|?dispatch| N383
   N289 -->|?dispatch| N383

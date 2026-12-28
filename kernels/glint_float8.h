@@ -126,6 +126,15 @@ inline bool to_fp16(float v, uint16_t* h) {
     return true;
 }
 
+// The fp16 nearest to v, ties to even; |v| must be below 65520.
+inline uint16_t fp16_nearest(float v) {
+    const float a = std::fabs(v);
+    const uint32_t sign = (bits_of(v) >> 16) & 0x8000u;
+    if (a < 0x1p-14f) return static_cast<uint16_t>(sign | static_cast<uint32_t>(std::nearbyint(a * 0x1p24f)));
+    const uint32_t u = bits_of(a) - (112u << 23), low = u & 0x1FFFu, r = u >> 13;
+    return static_cast<uint16_t>(sign | (r + (low > 0x1000u || (low == 0x1000u && (r & 1u)))));
+}
+
 // What is wrong with a format, or empty.
 inline std::string format_error(const glint_float_format& f) {
     if (f.element < GLINT_ELEMENT_E4M3 || f.element > GLINT_ELEMENT_E2M1) return "unknown element grid";

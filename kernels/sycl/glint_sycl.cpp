@@ -112,6 +112,7 @@ struct glint_device {
     // option "profile=1": every stage waits for the device and its time is summed, printed per request
     uint32_t gemm_tiles = 480;  // most 16-output tiles per product launch (option "gemm_cols=<outputs>")
     bool profile = false;
+    bool act_half = false;      // option "inputs=float16": float codes' activations stay fp16
     bool vision_plain = false;  // option "vision=plain": the float32 linear product as one work item per value (a reference for the register kernel)
     std::map<std::string, std::pair<double, uint64_t>> times;
     explicit glint_device(const sycl::device & d) : q(d, sycl::property::queue::in_order()) {}
@@ -210,6 +211,7 @@ const char * glint_last_error(glint_device * dev) { return dev ? dev->err.c_str(
 // "w4a8=wide" widens 4-bit weights to bytes at upload (default "packed": multiplied as they are; hides the 4x4 pair);
 // "gemm_cols=<n>" sets the most outputs one product launch covers (default 7680);
 // "pool_mb=<n>" caps the idle request memory kept for reuse (default 192); "profile=1" times every stage;
+// "inputs=float16" keeps the activations of fp8, mxfp8, mxfp4 and nvfp4 files as fp16 values instead of FP8 or NVFP4 codes;
 // "vision=plain" runs the float32 linear products one work item a value, without the register kernel.
 int glint_open(const char * options, glint_device ** out) {
     if (!out) return fail(nullptr, "glint_open: NULL out");
@@ -229,6 +231,7 @@ int glint_open(const char * options, glint_device ** out) {
                     (*out)->w4a8_wide = o.find("w4a8=wide") != std::string::npos;
                     if ((*out)->w4a8_wide) (*out)->w4a4 = 0;
                     (*out)->profile = o.find("profile=1") != std::string::npos;
+                    (*out)->act_half = o.find("inputs=float16") != std::string::npos;
                     (*out)->vision_plain = o.find("vision=plain") != std::string::npos;
                     const size_t gc = o.find("gemm_cols=");
                     if (gc != std::string::npos) (*out)->gemm_tiles = (uint32_t) std::max(atoi(o.c_str() + gc + 10) / NW, NB);
@@ -480,6 +483,7 @@ int glint_buffer_write(glint_device * dev, glint_buffer * b, const float * data)
 }
 int glint_codes_read(glint_device * dev, const glint_codes * c, int8_t * codes, float * step) {
     if (!dev || !c || !codes || !step) return fail(dev, "glint_codes_read: NULL argument");
+    if (dev->act_half && float_codes(c->bits)) return fail(dev, "glint_codes_read: with inputs=float16 the inputs are not codes");
     GUARD(dev, {
         const size_t kp = kstep((int) c->bits), ks = c->cols / kp;
         std::vector<uint8_t> pa((size_t) c->tiles * ks * AB);
@@ -518,6 +522,7 @@ int glint_codes_read(glint_device * dev, const glint_codes * c, int8_t * codes, 
 }
 int glint_codes_write(glint_device * dev, glint_codes * c, const int8_t * codes, const float * step) {
     if (!dev || !c || !codes || !step) return fail(dev, "glint_codes_write: NULL argument");
+    if (dev->act_half && float_codes(c->bits)) return fail(dev, "glint_codes_write: with inputs=float16 the inputs are not codes");
     GUARD(dev, {
         std::vector<uint8_t> pa((size_t) c->tiles * (c->cols / kstep((int) c->bits)) * AB);
         if (c->bits == NVFP4) {
@@ -610,7 +615,8 @@ int glint_quantize(glint_device * dev, const glint_buffer * x, const glint_quant
     if (x->cols != qn->cols || out->cols != x->cols || out->rows != x->rows || out->bits != qn->bits) return fail(dev, "glint_quantize: shape or width mismatch");
     GUARD(dev, {
         prof PF(dev, "quantize");
-        if (qn->bits == NVFP4) quantize_nvfp4(dev->q, x->p, (uint32_t) x->rows, (uint32_t) x->cols, out->tiles, out->a, out->scales, out->step);
+        if (dev->act_half && float_codes(qn->bits)) quantize_half(dev->q, x->p, (uint32_t) x->rows, (uint32_t) x->cols, out->tiles, out->a, out->step);
+        else if (qn->bits == NVFP4) quantize_nvfp4(dev->q, x->p, (uint32_t) x->rows, (uint32_t) x->cols, out->tiles, out->a, out->scales, out->step);
         else if (qn->bits == E4M3) quantize_e4m3(dev->q, x->p, (uint32_t) x->rows, (uint32_t) x->cols, out->tiles, out->a, out->step);
         else if (qn->bits == 8) quantize<8>(dev->q, x->p, (uint32_t) x->rows, (uint32_t) x->cols, qn->masks, qn->alpha, out->tiles, out->a, out->step);
         else quantize<4>(dev->q, x->p, (uint32_t) x->rows, (uint32_t) x->cols, qn->masks, qn->alpha, out->tiles, out->a, out->step);

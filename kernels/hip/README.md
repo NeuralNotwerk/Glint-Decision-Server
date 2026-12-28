@@ -57,7 +57,7 @@ What differs is the arithmetic: no scale varies along K here, so nothing is fold
 (read-only) and stops the run if the junction passes `GDS_TMAX` (85 C).
 
 Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `pci=<text>`, `w4a4=0` (do not list the
-4 x 4 pair), `pool_mb=<n>` (idle request memory kept for reuse, default 4096), `profile=1`
+4 x 4 pair), `inputs=codes|float16` (see Float codes), `pool_mb=<n>` (idle request memory kept for reuse, default 4096), `profile=1`
 (per-stage times on stderr, one line per request; every stage then waits for the device).
 
 **`TMPDIR` must be writable.** With one that is not, the runtime fails the first copy with
@@ -255,6 +255,18 @@ is held as float16 and multiplied with `v_wmma_f32_16x16x16_f16` (`Op::f16`). Th
 vLLM plugin for this card (vllm_r9700_mod, Apache-2.0) was read for the approach; no code was copied.
 Run on an R9700, 2026-12-27: every format's products agree with an exact sum, to float32's precision (`backend_conformance`), and
 laya's fp8, mxfp4 and nvfp4 builds agree with the CPU reference in all 148 products (`docs/results/laya.json`).
+
+**`inputs=float16`** (an option, off by default) leaves the inputs of a float build unrounded: `x / step` stays float16 instead of becoming
+FP8 or NVFP4 codes. The files are the same. `glint_codes_read` and `glint_codes_write` then refuse, so golden checks need the default.
+Every product is then the float16 one and the weights are held as float16, so the native FP8 product is not used. One R9700, 2026-12-28, about
+220,000 tokens, two runs each, as shipped / with `inputs=float16`:
+
+| Model and build | Device time | Card memory at peak | Answers changed against float32 |
+|---|---|---|---|
+| Intern-Decision-0.8B fp8 | 14.1 / 14.9 s | 2,656 / 3,358 MiB | 17 / 4 of 264 |
+| Intern-Decision-0.8B nvfp4 | 14.2 / 14.9 s | 2,870 / 3,358 MiB | 17 / 4 of 264 |
+| Strands Decider 2B fp8 | 16.7 / 19.2 s | 3,104 / 4,643 MiB | 8 / 2 of 699 |
+| Strands Decider 2B nvfp4 | 17.4 / 19.3 s | 3,651 / 4,643 MiB | 11 / 2 of 699 |
 
 ## Pictures and video (ABI feature level 3)
 
