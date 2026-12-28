@@ -179,7 +179,31 @@
    }
   },
   "nvfp4-ffn": {
-   "source": "docs/strands.md"
+   "source": "docs/strands.md",
+   "fails": true,
+   "file": "strands-decider-2b-hobson-v21-nvfp4-ffn.d1q.safetensors",
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "bytes": 2004921968,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3394,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.2322
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.6606,
+     "inputs": {
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23"
+     },
+     "file": 0.2542
+    }
+   }
   }
  },
  "runs": [
@@ -424,10 +448,22 @@
   {
    "build": "nvfp4-ffn",
    "column": "cpu",
-   "card": "EPYC 7532",
+   "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "runs",
    "against": "golden",
-   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "note": "every product of a golden request right; 144 answers of the 52 shortest requests against float32: 0.0290 mean, 0.091 largest, 10 changed (the Arc Pro B60 on the same answers: 0.0307 mean, 0.111 largest, 13 changed; CPU against card: 0.0376 mean, 0.159 largest, 13 changed)",
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0236,
+   "p99": 0.102,
+   "max": 0.121,
+   "changed": 26,
    "source": "docs/strands.md"
   }
  ]
