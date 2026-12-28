@@ -169,6 +169,35 @@
    }
   },
   "nvfp4": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-edge-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 1251227544,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.9232,
+     "inputs": {
+      "gdn_out": "L0-L1 L3-L4 L6-L7",
+      "gdn_in": "L0-L1 L3-L4 L6-L7",
+      "ffn_in": "L0-L9",
+      "ffn_mid": "L0-L10",
+      "attn_in": "L2 L5 L8-L11",
+      "attn_out": "L2 L5 L8-L11"
+     },
+     "file": 0.1764
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.0768,
+     "inputs": {
+      "ffn_in": "L10-L11",
+      "ffn_mid": "L11"
+     },
+     "file": 0.0082
+    }
+   }
+  },
+  "mxfp4": {
    "source": "docs/d3.md"
   }
  },
@@ -393,15 +422,6 @@
    "source": "docs/d3.md"
   },
   {
-   "build": "nvfp4",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "84 of 84 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/d3.md"
-  },
-  {
    "build": "mxfp8",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
@@ -420,6 +440,36 @@
    "p99": 0.112,
    "max": 0.143,
    "changed": 2,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0172 mean, 0.124 largest, 2 changed (the Arc Pro B70 on the same answers: 0.0149 mean, 0.118 largest, 0 changed; CPU against card: 0.0188 mean, 0.131 largest, 2 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0192,
+   "p99": 0.122,
+   "max": 0.262,
+   "changed": 0,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "84 of 84 products of a golden request right, stage by stage, in whole blocks and as a graph",
    "source": "docs/d3.md"
   }
  ],
