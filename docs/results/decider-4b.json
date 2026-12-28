@@ -45,7 +45,25 @@
    "bytes": 4865040488
   },
   "fp8": {
-   "source": "docs/decider4b.md"
+   "source": "docs/decider4b.md",
+   "fails": true,
+   "file": "decider-4b-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 4864448704,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7329
+    }
+   }
   },
   "int4-all": {
    "source": "docs/decider4b.md",
@@ -218,15 +236,6 @@
    "source": "kernels/vulkan/README.md"
   },
   {
-   "build": "fp8",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/decider4b.md"
-  },
-  {
    "build": "int4-all",
    "column": "cpu",
    "card": "EPYC 7532",
@@ -245,6 +254,27 @@
    "p99": 0.551,
    "max": 0.705,
    "changed": 152,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 144 answers of the 52 shortest requests against float32: 0.0318 mean, 0.222 largest, 9 changed (the Arc Pro B70 on the same answers: 0.0307 mean, 0.140 largest, 9 changed; CPU against card: 0.0373 mean, 0.282 largest, 11 changed)",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0272,
+   "p99": 0.123,
+   "max": 0.351,
+   "changed": 41,
    "source": "docs/decider4b.md"
   }
  ]
