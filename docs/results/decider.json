@@ -168,6 +168,32 @@
      "file": 0.255
     }
    }
+  },
+  "mxfp8": {
+   "source": "docs/decider.md",
+   "file": "decider-2b-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 2437583960,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.5803
+    }
+   }
+  },
+  "mxfp4": {
+   "source": "docs/decider.md"
+  },
+  "mxfp4-ffn": {
+   "source": "docs/decider.md"
   }
  },
  "runs": [
@@ -386,6 +412,45 @@
    "p99": 0.181,
    "max": 0.272,
    "changed": 15,
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0128 mean, 0.092 largest, 4 changed (the Arc Pro B70 on the same answers: 0.0136 mean, 0.061 largest, 3 changed; CPU against card: 0.0186 mean, 0.153 largest, 5 changed)",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0136,
+   "p99": 0.058,
+   "max": 0.095,
+   "changed": 4,
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
    "source": "docs/decider.md"
   }
  ]
