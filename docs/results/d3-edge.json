@@ -11,7 +11,16 @@
  "doc": "docs/d3.md",
  "builds": {
   "w8a8": {
-   "source": "docs/d3.md"
+   "source": "docs/d3.md",
+   "published": "NeuralNotwerk/d3-edge-Glint-d1q",
+   "file": "d3-edge-w8a8.d1q.safetensors",
+   "what": "8-bit integer weights and activations",
+   "bytes": 1259347144
+  },
+  "int4-all": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "what": "4-bit x 4-bit integers in every matrix"
   }
  },
  "runs": [
@@ -106,6 +115,27 @@
    "max": 0.062,
    "changed": 2,
    "speed": "19,969 tokens/s",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "84 of 84 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.1845,
+   "p99": 0.792,
+   "max": 0.812,
+   "changed": 37,
    "source": "docs/d3.md"
   }
  ],

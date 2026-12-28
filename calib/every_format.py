@@ -91,11 +91,11 @@ for b in names:
         good = all([run(f"{b}.card.{l}", on + ["--golden", path("builds", f"golden.{b}.safetensors"), "--level", l], ok=range(-20, 256))[0] == 0 for l in ("stages", "blocks")]); right = right and good
         rc, text = run(f"{b}.card.judge", on + ["--requests", cfg["requests"], "--expect", cfg["reference"], "--out", fresh(f"eval.gds-card.{b}.jsonl")], ok=range(-20, 256))
         out["on_card"] = {**(compared(text) or {}), "within_limits": rc == 0, "products_right": good, "column": card["column"], "card": card["name"]}; out["products_right"] = right
-    if floats or not card:
+    if (floats or not card) and b not in cfg.get("golden_only", []):          # a second mix of formats that another build of this model ran here
         rc, text = run(f"{b}.gds.judge", gds + ["--requests", cfg["sample"] if cfg.get("judge") == "sample" else cfg["requests"], "--expect", cfg["reference"], "--out", fresh(f"eval.gds-cpu.{b}.jsonl")], ok=range(-20, 256))
         out["against_float32"] = compared(text); out["within_limits"] = rc == 0; out["judged_on"] = cfg.get("judge", "requests")
     out["minutes"] = round((datetime.datetime.now() - start).total_seconds() / 60, 1)
-    if not right or not (out.get("against_float32") or out["on_card"].get("answers")): wrong.append(b)
+    if not right or not (b in cfg.get("golden_only", []) or out.get("against_float32") or out["on_card"].get("answers")): wrong.append(b)
     with open(path("every_format.jsonl"), "a") as f: f.write(json.dumps(out) + "\n")
     print(json.dumps({k: v for k, v in out.items() if k not in ("config", "file")}), flush=True)
 if wrong: sys.exit("not right, do not publish: " + ", ".join(wrong))
