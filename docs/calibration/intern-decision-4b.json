@@ -1,0 +1,79 @@
+{
+ "bytes": 4851931128,
+ "sha256": "5aa67f2574596277fb10f55aaad06de4a4a2dbb4588bcfaf652b44dd453fec52",
+ "commit": "754c5ce",
+ "cal_requests": 226,
+ "cal_questions": "639",
+ "cal_tokens": 253769,
+ "cal_time": "about 5,800 s on 20 CPU threads in two parts, 49 GB",
+ "solve_time": "1,699 s on 20 CPU threads",
+ "heldout": "87 real requests (264 answers: 205 `noul`, 59 `choice`; 219,943 tokens)",
+ "heldout_short": "87 requests, 264 answers, 219,943 tokens",
+ "accuracy": [
+  [
+   "CPU (EPYC 7532, 20 threads, not idle), `w8a8`",
+   "0.0143",
+   "0.061",
+   "0.085",
+   "8 (3.0%), **outside limits**"
+  ],
+  [
+   "HIP (Radeon AI PRO R9700), `w8a8`",
+   "0.0138",
+   "0.067",
+   "0.078",
+   "7 (2.7%), **outside limits**"
+  ],
+  [
+   "Vulkan (R9700), `w8a8`",
+   "0.0128",
+   "0.057",
+   "0.073",
+   "6 (2.3%), **outside limits**"
+  ],
+  [
+   "Exact integer simulation (38 of the requests, 135 answers), `w8a8`",
+   "0.0113",
+   "0.051",
+   "0.080",
+   "0 (0.0%), **outside limits**"
+  ],
+  [
+   "CPU (EPYC 7532, 20 threads, not idle), `w8a8e`",
+   "0.0104",
+   "0.047",
+   "0.062",
+   "3 (1.1%), **outside limits**"
+  ],
+  [
+   "HIP (Radeon AI PRO R9700), `w8a8e`",
+   "0.0104",
+   "0.040",
+   "0.050",
+   "3 (1.1%), **outside limits**"
+  ],
+  [
+   "Vulkan (R9700), `w8a8e`",
+   "0.0102",
+   "0.044",
+   "0.045",
+   "4 (1.5%), **outside limits**"
+  ],
+  [
+   "Exact integer simulation (38 of the requests, 135 answers), `w8a8e`",
+   "0.0089",
+   "0.033",
+   "0.034",
+   "1 (0.7%)"
+  ]
+ ],
+ "accuracy_note": "**`w8a8`.** **Outside limits: mean, 99th percentile, decisions changed** (mean 0.0138, 99th percentile 0.067, largest 0.078, 2.7% changed, on HIP). Other runs of this file outside them: CPU (EPYC 7532, 20 threads, not idle) (mean, 99th percentile, decisions changed); Vulkan (R9700) (mean, decisions changed). Usable for `noul` and `choice`; of the two files prefer `w8a8e`, and treat an answer within about 0.05 of a tie as undecided. The limits are the default ones of `gds check` for a float32 backend: mean 0.01, 99th percentile 0.06, largest 0.15, 1.5% of decisions changed. (For a card that computes in float16 `gds check` allows 0.012, 0.07, 0.2 and 2%; the stricter set is used here for every run.)\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 12 | 5 |\n| 0.03 to 0.05 | 11 | 1 |\n| 0.05 to 0.10 | 23 | 1 |\n| 0.10 or more | 218 | 0 |\n\nAgreement with the original: `noul` 97.6% (205 answers), `choice` 96.6% (59 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (208 of 208 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.014 (135 answers, 1 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0165, the largest 0.058, and 4 changed.\n\nA known right answer: on 400 MMLU questions the original in float32 gets 285 right and this file 284 (10 answers differ), on HIP.\n\n**`w8a8e`, the equalised build**: before the solve, each integer matrix's input channels are scaled against its weights so that small channels lose less to the 8-bit step (chosen from the same statistics by `eq.py`); the model computes the same function. **Outside limits: mean** (mean 0.0104, 99th percentile 0.040, largest 0.050, 1.1% changed, on HIP). Other runs of this file outside them: CPU (EPYC 7532, 20 threads, not idle) (mean); Vulkan (R9700) (mean, decisions changed). Usable for `noul` and `choice`; of the two files prefer `w8a8e`, and treat an answer within about 0.05 of a tie as undecided.\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 12 | 2 |\n| 0.03 to 0.05 | 11 | 1 |\n| 0.05 to 0.10 | 23 | 0 |\n| 0.10 or more | 218 | 0 |\n\nAgreement with the original: `noul` 98.5% (205 answers), `choice` 100.0% (59 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (208 of 208 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.009 (135 answers, 2 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0130, the largest 0.047, and 3 changed.\n\nOn the same 400 MMLU questions this file gets 284 right against the original's 285 (7 answers differ).",
+ "gpu": null,
+ "not_measured": "What was not measured: these backends: SYCL (Arc Pro B70), CUDA (RTX 4090), Vulkan (B70), Vulkan (RTX 4090), Metal; contexts over 7,903 tokens; the original's own published benchmarks; requests outside our own traffic.",
+ "not_included": "- Pictures: the vision tower, where the original has one, is not here.\n- Golden-vector files and the calibration and evaluation requests: they come from real traffic and are private.\n- Other number formats.\n- It has been checked with `gds check` only; it has not been served over HTTP or used in production.",
+ "speed": "## Speed\n\nOne request at a time, on cards doing nothing else.\n\n| Run | 87 requests, one at a time | Tokens a second | Median request under 1,500 tokens | Longest request (7,903 tokens) |\n| --- | --- | --- | --- | --- |\n| CPU (EPYC 7532, 20 threads, not idle) | 2,607.4 s | 84 | 7,153 ms | 110,086 ms |\n| HIP (Radeon AI PRO R9700) | 30.7 s | 7,163 | 97 ms | 1,131 ms |\n| Vulkan (R9700) | 77.7 s | 2,831 | 263 ms | 2,801 ms |\n\nThe table is the `w8a8` file's; the equalised file does the same work.\n",
+ "where": "Statistics and both solves ran on the CPU (EPYC 7532).",
+ "more_files": "| `intern-decision-4b-w8a8e.d1q.safetensors` | the same, from an equalised model (below) | 4.9 GB |\n",
+ "more_recipe": "\n    # 7. the equalised build: choose the channel scales, then steps 2 to 5 again with DQ_EQ set and \"w8a8e\" for \"w8a8\" (2,017 s on 20 CPU threads)\n    python3 calib/intern/run.py eq 20 8 $DQ_WORK/builds/eq.pt\n    export DQ_EQ=$DQ_WORK/builds/eq.pt\n",
+ "more_sha": "\nFile: `intern-decision-4b-w8a8e.d1q.safetensors`, 4,859,795,776 bytes,\nsha256 `99690e13d98f84a079c73261464c44b0c48fb908910e8d6abf687fb7c916dc58`.\n"
+}

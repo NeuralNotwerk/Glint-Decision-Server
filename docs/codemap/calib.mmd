@@ -103,396 +103,428 @@ flowchart LR
   N101["dq.equalize.norm_times"]
   N102["dq.eq_stats"]
   N103["eq.shared"]
-  N104["golden.fwd @ decider4b/golden.py"]
-  N105["gptq_check.expected"]
-  N106["kev_ref.hashes"]
-  N107["kev_release.runtime"]
-  N108["kev_release.meta"]
-  N109["kev_release.tokenizer"]
-  N110["kev_release.prepare"]
-  N111["kev_release.merge"]
-  N112["kev_release.load"]
-  N113["kev_release.decider"]
-  N114["sample.spaced"]
-  N115["selftest.flat @ decider4b/selftest.py"]
-  N116["selftest.md @ decider4b/selftest.py"]
-  N117["tricky.add @ decider4b/tricky.py"]
-  N118["tricky.noul @ decider4b/tricky.py"]
-  N119["tricky.nest"]
-  N120["edge_requests.noul"]
-  N121["evalq.choose"]
-  N122["every_format.path"]
-  N123["every_format.free"]
-  N124["every_format.run"]
-  N125["every_format.script"]
-  N126["every_format.fresh"]
-  N127["every_format.compared"]
-  N128["formats._grid"]
-  N129["formats._tables"]
-  N130["formats.nearest"]
-  N131["formats.decode"]
-  N132["formats.arg"]
-  N133["formats.is_float"]
-  N134["formats.unrotate"]
-  N135["formats.prepare"]
-  N136["formats.solve"]
-  N137["formats._blocks"]
-  N138["formats.gptq_float"]
-  N139["formats.gptq_float.rel"]
-  N140["formats.weight"]
-  N141["formats.quant_rows"]
-  N142["formats.encode"]
-  N143["formats.setup"]
-  N144["formats.install"]
-  N145["formats.golden"]
-  N146["formats.rows_of"]
-  N147["formats.pack4"]
-  N148["formats.unpack4"]
-  N149["formats.store"]
-  N150["formats.verify"]
-  N151["formats.widths"]
-  N152["formats.widths.runs"]
-  N153["formats.describe"]
-  N154["golden.fwd @ calib/golden.py"]
-  N155["answer_cases.r6"]
-  N156["answer_cases.md5"]
-  N157["answer_cases.read"]
-  N158["answer_cases.order @ answer_cases.py:35"]
-  N159["answer_cases.order @ answer_cases.py:37"]
-  N160["dq.shim_module"]
-  N161["dq.tokenizer @ h2o/dq.py"]
-  N162["dq.Inline.submit"]
-  N163["dq.refused_by_gds"]
-  N164["dq.Engine.__init__"]
-  N165["dq.Engine.tokenize"]
-  N166["dq.Engine.detokenize"]
-  N167["dq.Engine._run"]
-  N168["dq.Engine.read"]
-  N169["dq.Engine.read_wide"]
-  N170["dq.gds_answer @ h2o/dq.py"]
-  N171["dq.Server.__init__"]
-  N172["dq.Server.__init__.check_images"]
-  N173["dq.Server.decide"]
-  N174["dq.Group.collect @ h2o/dq.py"]
-  N175["dq.load_trunk"]
-  N176["dq.Decider.__init__ @ h2o/dq.py"]
-  N177["dq.Decider.read"]
-  N178["dq.Decider.decide"]
-  N179["dq.Decider.probabilities @ h2o/dq.py"]
-  N180["dq.Decider.answer @ h2o/dq.py"]
-  N181["dq.answer_all @ h2o/dq.py"]
-  N182["tiny.md5"]
-  N183["tricky.add @ h2o/tricky.py"]
-  N184["tricky.noul @ h2o/tricky.py"]
-  N185["tricky.choice @ h2o/tricky.py"]
-  N186["calibrate.save @ intern/calibrate.py"]
-  N187["dq.Group.collect @ intern/dq.py"]
-  N188["dq.release @ intern/dq.py"]
-  N189["dq.tokenizer @ intern/dq.py"]
-  N190["dq.gds_refuses"]
-  N191["dq.Text.__init__"]
-  N192["dq.Text.encode"]
-  N193["dq.gds_answer @ intern/dq.py"]
-  N194["dq.Decider.__init__ @ intern/dq.py"]
-  N195["dq.Decider.answer @ intern/dq.py"]
-  N196["dq.arch"]
-  N197["tricky.add @ intern/tricky.py"]
-  N198["tricky.noul @ intern/tricky.py"]
-  N199["tricky.choice @ intern/tricky.py"]
-  N200["tricky.score @ intern/tricky.py"]
-  N201["calibrate.save @ laya/calibrate.py"]
-  N202["golden.fwd @ laya/golden.py"]
-  N203["lq.runtime"]
-  N204["lq.config"]
-  N205["lq.tokenizer @ laya/lq.py"]
-  N206["lq.contract"]
-  N207["lq.contract.need"]
-  N208["lq.prepare"]
-  N209["lq.temperature"]
-  N210["lq.gds_answer @ laya/lq.py"]
-  N211["lq.HeadLayer.__init__"]
-  N212["lq.HeadLayer.__init__.lin"]
-  N213["lq.HeadLayer.forward"]
-  N214["lq.Laya.__init__"]
-  N215["lq.Laya.logits"]
-  N216["lq.Laya.release_logits"]
-  N217["lq.Laya.answer"]
-  N218["lq.answer_all @ laya/lq.py"]
-  N219["lq.read_rows @ laya/lq.py"]
-  N220["lq.pad128"]
-  N221["lq.Group.__init__"]
-  N222["lq.Group.pad"]
-  N223["lq.Group.collect @ laya/lq.py"]
-  N224["lq.QLinear.__init__"]
-  N225["lq.QLinear.weight"]
-  N226["lq.QLinear.rotated"]
-  N227["lq.QLinear.forward"]
-  N228["lq.wrap @ laya/lq.py"]
-  N229["lq.cache_path @ laya/lq.py"]
-  N230["lq.choose @ laya/lq.py"]
-  N231["lq.install @ laya/lq.py"]
-  N232["lq.container_linears"]
-  N233["lq.container_linears.grow"]
-  N234["lq.best_alpha"]
-  N235["selftest.cat"]
-  N236["selftest.run @ laya/selftest.py"]
-  N237["selftest.dist"]
-  N238["tricky.add @ laya/tricky.py"]
-  N239["tricky.noul @ laya/tricky.py"]
-  N240["tricky.choice @ laya/tricky.py"]
-  N241["tricky.score @ laya/tricky.py"]
-  N242["golden.fwd @ lfm2/golden.py"]
-  N243["lq.release"]
-  N244["lq.tokenizer @ lfm2/lq.py"]
-  N245["lq.questions_of"]
-  N246["lq.Recorder.__init__"]
-  N247["lq.Recorder.forward"]
-  N248["lq.Recorder.answer"]
-  N249["lq.sequence"]
-  N250["lq.gds_answer @ lfm2/lq.py"]
-  N251["lq.Decider.__init__"]
-  N252["lq.Decider.probabilities"]
-  N253["lq.Decider.probabilities.n"]
-  N254["lq.Decider.answer"]
-  N255["lq.answer_all @ lfm2/lq.py"]
-  N256["lq.read_rows @ lfm2/lq.py"]
-  N257["lq.Group.collect @ lfm2/lq.py"]
-  N258["lq.wrap @ lfm2/lq.py"]
-  N259["lq.cache_path @ lfm2/lq.py"]
-  N260["lq.choose @ lfm2/lq.py"]
-  N261["lq.install @ lfm2/lq.py"]
-  N262["lq.versions"]
-  N263["media_ref.picture @ lfm2/media_ref.py"]
-  N264["media_ref.Recorder.forward"]
-  N265["media_ref.Recorder.answer"]
-  N266["media_ref.tower"]
-  N267["media_ref.main"]
-  N268["selftest.flat @ lfm2/selftest.py"]
-  N269["selftest.md @ lfm2/selftest.py"]
-  N270["d3.open_release"]
-  N271["d3.open_release.video"]
-  N272["d3.open_release.encode"]
-  N273["d3.answerer"]
-  N274["d3.answerer.answer"]
-  N275["decider.open_release"]
-  N276["decider.open_release.Reader.__init__"]
-  N277["decider.open_release.Reader.image_inputs"]
-  N278["decider.open_release.encode"]
-  N279["decider.answerer"]
-  N280["decider.answerer.answer"]
-  N281["h2o.opened"]
-  N282["h2o.pictured"]
-  N283["h2o.pictured.pictures"]
-  N284["h2o.open_release"]
-  N285["h2o.open_release.encode"]
-  N286["h2o.open_release.encode.ends"]
-  N287["h2o.answerer"]
-  N288["h2o.answerer.read"]
-  N289["h2o.answerer.read.Embedded.__call__"]
-  N290["h2o.answerer.answer"]
-  N291["intern.opened"]
-  N292["intern.opened.Opened.__init__"]
-  N293["intern.opened.Opened.__enter__"]
-  N294["intern.opened.Opened.__exit__"]
-  N295["intern.opened.placed"]
-  N296["intern.adapter"]
-  N297["intern.open_release"]
-  N298["intern.open_release.encode"]
-  N299["intern.answerer"]
-  N300["intern.answerer.answer"]
-  N301["pplx.open_release"]
-  N302["pplx.open_release.encode"]
-  N303["pplx.answerer"]
-  N304["pplx.answerer.answer"]
-  N305["sensenova.processor"]
-  N306["sensenova.native"]
-  N307["sensenova.native.url"]
-  N308["sensenova.open_release"]
-  N309["sensenova.open_release.encode"]
-  N310["sensenova.answerer"]
-  N311["sensenova.answerer.answer"]
-  N312["strands.open_release"]
-  N313["strands.open_release.encode"]
-  N314["strands.answerer"]
-  N315["strands.answerer.answer"]
-  N316["media_ref.Reader.__init__"]
-  N317["media_ref.picture @ calib/media_ref.py"]
-  N318["media_ref.item"]
-  N319["media_ref.slot_ids"]
-  N320["mix.head"]
-  N321["mix.mix"]
-  N322["mix.f"]
-  N323["calibrate.save_meta"]
-  N324["calibrate.keep"]
-  N325["calibrate.wrap"]
-  N326["calibrate.wrap.after"]
-  N327["calibrate.wrap.before"]
-  N328["dq.release @ nemotron/dq.py"]
-  N329["dq.tokenizer @ nemotron/dq.py"]
-  N330["dq.settings @ nemotron/dq.py"]
-  N331["dq.prepare @ nemotron/dq.py"]
-  N332["dq.gds_answer @ nemotron/dq.py"]
-  N333["dq.Weights.__init__"]
-  N334["dq.Weights.__call__"]
-  N335["dq.Weights.rows"]
-  N336["dq.Decider.__init__ @ nemotron/dq.py"]
-  N337["dq.Decider.layer"]
-  N338["dq.Decider.layer.forward"]
-  N339["dq.Decider.run"]
-  N340["dq.Decider.mapped"]
-  N341["dq.Decider.answers"]
-  N342["dq.batches_of"]
-  N343["dq.tokens_of"]
-  N344["dq.tokens_of.f"]
-  N345["dq.answer_all @ nemotron/dq.py"]
-  N346["dq.read_rows @ nemotron/dq.py"]
-  N347["dq.wrap_layer"]
-  N348["dq.fresh"]
-  N349["dq.cache_path @ nemotron/dq.py"]
-  N350["dq.choose @ nemotron/dq.py"]
-  N351["dq.integer"]
-  N352["dq.integer.wrap"]
-  N353["golden.keep"]
-  N354["golden.keep.fwd"]
-  N355["ranges.see"]
-  N356["ranges.wrap"]
-  N357["ranges.wrap.sdpa"]
-  N358["ranges.wrap.after"]
-  N359["ranges.watch"]
-  N360["tricky.add @ nemotron/tricky.py"]
-  N361["tricky.raw @ nemotron/tricky.py"]
-  N362["tricky.noul @ nemotron/tricky.py"]
-  N363["pack.choose"]
-  N364["dq.read"]
-  N365["dq.lemon"]
-  N366["dq.release @ pplx/dq.py"]
-  N367["dq.config @ pplx/dq.py"]
-  N368["dq.lemon_module"]
-  N369["dq.encoder"]
-  N370["dq.encoder.plan"]
-  N371["dq.Deciding.__init__"]
-  N372["dq.Deciding.probabilities"]
-  N373["dq.Deciding.passes"]
-  N374["dq.Deciding.answer"]
-  N375["dq.Lemon.__init__"]
-  N376["dq.Lemon.plan"]
-  N377["dq.Lemon.probabilities"]
-  N378["dq.Lemon.passes"]
-  N379["dq.Lemon.answer"]
-  N380["selftest.flat @ pplx/selftest.py"]
-  N381["selftest.worst"]
-  N382["tiny.read"]
-  N383["tricky.add @ pplx/tricky.py"]
-  N384["tricky.raw @ pplx/tricky.py"]
-  N385["tricky.noul @ pplx/tricky.py"]
-  N386["tricky.choice @ pplx/tricky.py"]
-  N387["tricky.score @ pplx/tricky.py"]
-  N388["qwen35_media_ref.picture"]
-  N389["qwen35_media_ref.parted"]
-  N390["qwen35_media_ref.parted.is_video"]
-  N391["qwen35_media_ref.tower"]
-  N392["qwen35_media_ref.main"]
-  N393["qwen35_pack.keep"]
-  N394["qwen35_pack.write"]
-  N395["qwen35_pack.same_rows"]
-  N396["qwen35_pack.same_rows.check"]
-  N397["ref_audio.is_audio"]
-  N398["ref_audio.clip"]
-  N399["ref_audio.questions"]
-  N400["selftest.run @ calib/selftest.py"]
-  N401["selftest.f"]
-  N402["build.solved @ sensenova/build.py"]
-  N403["calibrate.save @ sensenova/calibrate.py"]
-  N404["calibrate_layers.mapped"]
-  N405["calibrate_layers.only"]
-  N406["calibrate_layers.only.forward"]
-  N407["dq.release @ sensenova/dq.py"]
-  N408["dq.tokenizer @ sensenova/dq.py"]
-  N409["dq.config @ sensenova/dq.py"]
-  N410["dq.processor"]
-  N411["dq.prepare @ sensenova/dq.py"]
-  N412["dq.gds_answer @ sensenova/dq.py"]
-  N413["dq.SenseNova.__init__"]
-  N414["dq.SenseNova.probabilities"]
-  N415["dq.SenseNova.passes"]
-  N416["dq.SenseNova.passes.run"]
-  N417["dq.SenseNova.answer"]
-  N418["dq.answer_all @ sensenova/dq.py"]
-  N419["dq.read_rows @ sensenova/dq.py"]
-  N420["dq.Group.__init__"]
-  N421["dq.Group.collect @ sensenova/dq.py"]
-  N422["dq.Group.__call__"]
-  N423["dq.QLinear.__init__"]
-  N424["dq.QLinear.forward"]
-  N425["dq.wrap @ sensenova/dq.py"]
-  N426["dq.lean"]
-  N427["dq.stream"]
-  N428["dq.stream.widen"]
-  N429["dq.stream.drop"]
-  N430["dq.cache_path @ sensenova/dq.py"]
-  N431["dq.choose @ sensenova/dq.py"]
-  N432["dq.install @ sensenova/dq.py"]
-  N433["dq.split_q @ sensenova/dq.py"]
-  N434["dq.container_linears @ sensenova/dq.py"]
-  N435["dq.gptq @ sensenova/dq.py"]
-  N436["dq.gptq.rel @ sensenova/dq.py"]
-  N437["dq.best_alpha @ sensenova/dq.py"]
-  N438["dq.calibration_id @ sensenova/dq.py"]
-  N439["golden.fwd @ sensenova/golden.py"]
-  N440["pack.check @ sensenova/pack.py"]
-  N441["spans.spans"]
-  N442["spans.entity_missing"]
-  N443["build.solved @ strands/build.py"]
-  N444["calibrate.write"]
-  N445["calibrate.save @ strands/calibrate.py"]
-  N446["dq.release_config"]
-  N447["dq.tokenizer @ strands/dq.py"]
-  N448["dq.prepare @ strands/dq.py"]
-  N449["dq.answer_meta"]
-  N450["dq.passes"]
-  N451["dq.load_release"]
-  N452["dq.Decider.__init__ @ strands/dq.py"]
-  N453["dq.Decider.temperature"]
-  N454["dq.Decider.probabilities @ strands/dq.py"]
-  N455["dq.stats_meta"]
-  N456["dq.stats_path @ strands/dq.py"]
-  N457["dq.calibration_id @ strands/dq.py"]
-  N458["pack.check @ strands/pack.py"]
-  N459["ref.to_answer"]
-  N460["selftest.run @ strands/selftest.py"]
-  N461["selftest.far"]
-  N462["tricky.add @ strands/tricky.py"]
-  N463["tricky.q"]
-  N464["tricky.noul @ strands/tricky.py"]
-  N465["tricky.used"]
-  N466["tiny.shape"]
-  N467["tiny_requests.text"]
-  N468["tiny_requests.request"]
-  N469["tokens_ref.Reader.__init__"]
-  N470["typed_stats.note"]
-  N471["v2score.request"]
-  N472["v2score.score"]
-  N473["v2score.score.L"]
-  N474["v2score.score.n"]
-  N475["v2score.requests"]
-  N476["vision_pack.header"]
-  N477["vision_pack.read"]
-  N478["vision_pack.named"]
-  N479["vision_pack.with_vision"]
-  N480["vision_pack.with_vision.find"]
-  N481["vision_pack.main"]
-  N482["vision_pack.main.option"]
-  N483["vision_ref.picture"]
-  N484["vision_ref.item"]
-  N485["vision_ref.heard"]
-  N486["vision_ref.once"]
-  N487["widths.cache"]
-  N488["widths.put"]
-  N489["widths.answers"]
-  N490["widths.odds"]
-  N491["widths.against"]
-  N492["widths.save"]
-  N493["widths.attention"]
+  N104["floor.timed"]
+  N105["floor.cast"]
+  N106["golden.fwd @ decider4b/golden.py"]
+  N107["gptq_check.expected"]
+  N108["kev_ref.hashes"]
+  N109["kev_release.runtime"]
+  N110["kev_release.meta"]
+  N111["kev_release.tokenizer"]
+  N112["kev_release.prepare"]
+  N113["kev_release.merge"]
+  N114["kev_release.load"]
+  N115["kev_release.decider"]
+  N116["sample.spaced"]
+  N117["selftest.flat @ decider4b/selftest.py"]
+  N118["selftest.md @ decider4b/selftest.py"]
+  N119["tricky.add @ decider4b/tricky.py"]
+  N120["tricky.noul @ decider4b/tricky.py"]
+  N121["tricky.nest"]
+  N122["edge_requests.noul"]
+  N123["evalq.choose"]
+  N124["every_format.path"]
+  N125["every_format.free"]
+  N126["every_format.run"]
+  N127["every_format.script"]
+  N128["every_format.fresh"]
+  N129["every_format.compared"]
+  N130["formats._grid"]
+  N131["formats._tables"]
+  N132["formats.nearest"]
+  N133["formats.decode"]
+  N134["formats.arg"]
+  N135["formats.is_float"]
+  N136["formats.unrotate"]
+  N137["formats.prepare"]
+  N138["formats.solve"]
+  N139["formats._blocks"]
+  N140["formats.gptq_float"]
+  N141["formats.gptq_float.rel"]
+  N142["formats.weight"]
+  N143["formats.quant_rows"]
+  N144["formats.encode"]
+  N145["formats.setup"]
+  N146["formats.install"]
+  N147["formats.golden"]
+  N148["formats.rows_of"]
+  N149["formats.pack4"]
+  N150["formats.unpack4"]
+  N151["formats.store"]
+  N152["formats.verify"]
+  N153["formats.widths"]
+  N154["formats.widths.runs"]
+  N155["formats.describe"]
+  N156["golden.fwd @ calib/golden.py"]
+  N157["gpu.draw"]
+  N158["gpu.load"]
+  N159["gpu.host"]
+  N160["gpu.save"]
+  N161["gpu.conv1d"]
+  N162["gpu.conv1d.one"]
+  N163["gpu.solve_triangular"]
+  N164["gpu.solve_triangular.blocks"]
+  N165["gpu.matmul"]
+  N166["gpu.sdpa"]
+  N167["gpu.OnGPU.__init__"]
+  N168["gpu._signs_cpu"]
+  N169["gpu.flush"]
+  N170["gpu.gptq"]
+  N171["answer_cases.r6"]
+  N172["answer_cases.md5"]
+  N173["answer_cases.read"]
+  N174["answer_cases.order @ answer_cases.py:35"]
+  N175["answer_cases.order @ answer_cases.py:37"]
+  N176["dq.shim_module"]
+  N177["dq.tokenizer @ h2o/dq.py"]
+  N178["dq.Inline.submit"]
+  N179["dq.refused_by_gds"]
+  N180["dq.Engine.__init__"]
+  N181["dq.Engine.tokenize"]
+  N182["dq.Engine.detokenize"]
+  N183["dq.Engine._run"]
+  N184["dq.Engine.read"]
+  N185["dq.Engine.read_wide"]
+  N186["dq.gds_answer @ h2o/dq.py"]
+  N187["dq.Server.__init__"]
+  N188["dq.Server.__init__.check_images"]
+  N189["dq.Server.decide"]
+  N190["dq.Group.collect @ h2o/dq.py"]
+  N191["dq.load_trunk"]
+  N192["dq.Decider.__init__ @ h2o/dq.py"]
+  N193["dq.Decider.read"]
+  N194["dq.Decider.decide"]
+  N195["dq.Decider.probabilities @ h2o/dq.py"]
+  N196["dq.Decider.answer @ h2o/dq.py"]
+  N197["dq.answer_all @ h2o/dq.py"]
+  N198["tiny.md5"]
+  N199["tricky.add @ h2o/tricky.py"]
+  N200["tricky.noul @ h2o/tricky.py"]
+  N201["tricky.choice @ h2o/tricky.py"]
+  N202["calibrate.save @ intern/calibrate.py"]
+  N203["dq.Group.collect @ intern/dq.py"]
+  N204["dq.release @ intern/dq.py"]
+  N205["dq.tokenizer @ intern/dq.py"]
+  N206["dq.gds_refuses"]
+  N207["dq.Text.__init__"]
+  N208["dq.Text.encode"]
+  N209["dq.gds_answer @ intern/dq.py"]
+  N210["dq.Decider.__init__ @ intern/dq.py"]
+  N211["dq.Decider.answer @ intern/dq.py"]
+  N212["dq.arch"]
+  N213["tricky.add @ intern/tricky.py"]
+  N214["tricky.noul @ intern/tricky.py"]
+  N215["tricky.choice @ intern/tricky.py"]
+  N216["tricky.score @ intern/tricky.py"]
+  N217["calibrate.save @ laya/calibrate.py"]
+  N218["golden.fwd @ laya/golden.py"]
+  N219["lq.runtime"]
+  N220["lq.config"]
+  N221["lq.tokenizer @ laya/lq.py"]
+  N222["lq.contract"]
+  N223["lq.contract.need"]
+  N224["lq.prepare"]
+  N225["lq.temperature"]
+  N226["lq.gds_answer @ laya/lq.py"]
+  N227["lq.HeadLayer.__init__"]
+  N228["lq.HeadLayer.__init__.lin"]
+  N229["lq.HeadLayer.forward"]
+  N230["lq.Laya.__init__"]
+  N231["lq.Laya.logits"]
+  N232["lq.Laya.release_logits"]
+  N233["lq.Laya.answer"]
+  N234["lq.answer_all @ laya/lq.py"]
+  N235["lq.read_rows @ laya/lq.py"]
+  N236["lq.pad128"]
+  N237["lq.Group.__init__"]
+  N238["lq.Group.pad"]
+  N239["lq.Group.collect @ laya/lq.py"]
+  N240["lq.QLinear.__init__"]
+  N241["lq.QLinear.weight"]
+  N242["lq.QLinear.rotated"]
+  N243["lq.QLinear.forward"]
+  N244["lq.wrap @ laya/lq.py"]
+  N245["lq.cache_path @ laya/lq.py"]
+  N246["lq.choose @ laya/lq.py"]
+  N247["lq.install @ laya/lq.py"]
+  N248["lq.container_linears"]
+  N249["lq.container_linears.grow"]
+  N250["lq.best_alpha"]
+  N251["selftest.cat"]
+  N252["selftest.run @ laya/selftest.py"]
+  N253["selftest.dist"]
+  N254["tricky.add @ laya/tricky.py"]
+  N255["tricky.noul @ laya/tricky.py"]
+  N256["tricky.choice @ laya/tricky.py"]
+  N257["tricky.score @ laya/tricky.py"]
+  N258["golden.fwd @ lfm2/golden.py"]
+  N259["lq.release"]
+  N260["lq.tokenizer @ lfm2/lq.py"]
+  N261["lq.questions_of"]
+  N262["lq.Recorder.__init__"]
+  N263["lq.Recorder.forward"]
+  N264["lq.Recorder.answer"]
+  N265["lq.sequence"]
+  N266["lq.gds_answer @ lfm2/lq.py"]
+  N267["lq.Decider.__init__"]
+  N268["lq.Decider.probabilities"]
+  N269["lq.Decider.probabilities.n"]
+  N270["lq.Decider.answer"]
+  N271["lq.answer_all @ lfm2/lq.py"]
+  N272["lq.read_rows @ lfm2/lq.py"]
+  N273["lq.Group.collect @ lfm2/lq.py"]
+  N274["lq.wrap @ lfm2/lq.py"]
+  N275["lq.cache_path @ lfm2/lq.py"]
+  N276["lq.choose @ lfm2/lq.py"]
+  N277["lq.install @ lfm2/lq.py"]
+  N278["lq.versions"]
+  N279["media_ref.picture @ lfm2/media_ref.py"]
+  N280["media_ref.Recorder.forward"]
+  N281["media_ref.Recorder.answer"]
+  N282["media_ref.tower"]
+  N283["media_ref.main"]
+  N284["selftest.flat @ lfm2/selftest.py"]
+  N285["selftest.md @ lfm2/selftest.py"]
+  N286["d3.open_release"]
+  N287["d3.open_release.video"]
+  N288["d3.open_release.encode"]
+  N289["d3.answerer"]
+  N290["d3.answerer.answer"]
+  N291["decider.open_release"]
+  N292["decider.open_release.Reader.__init__"]
+  N293["decider.open_release.Reader.image_inputs"]
+  N294["decider.open_release.encode"]
+  N295["decider.answerer"]
+  N296["decider.answerer.answer"]
+  N297["h2o.opened"]
+  N298["h2o.pictured"]
+  N299["h2o.pictured.pictures"]
+  N300["h2o.open_release"]
+  N301["h2o.open_release.encode"]
+  N302["h2o.open_release.encode.ends"]
+  N303["h2o.answerer"]
+  N304["h2o.answerer.read"]
+  N305["h2o.answerer.read.Embedded.__call__"]
+  N306["h2o.answerer.answer"]
+  N307["intern.opened"]
+  N308["intern.opened.Opened.__init__"]
+  N309["intern.opened.Opened.__enter__"]
+  N310["intern.opened.Opened.__exit__"]
+  N311["intern.opened.placed"]
+  N312["intern.adapter"]
+  N313["intern.open_release"]
+  N314["intern.open_release.encode"]
+  N315["intern.answerer"]
+  N316["intern.answerer.answer"]
+  N317["pplx.open_release"]
+  N318["pplx.open_release.encode"]
+  N319["pplx.answerer"]
+  N320["pplx.answerer.answer"]
+  N321["sensenova.processor"]
+  N322["sensenova.native"]
+  N323["sensenova.native.url"]
+  N324["sensenova.open_release"]
+  N325["sensenova.open_release.encode"]
+  N326["sensenova.answerer"]
+  N327["sensenova.answerer.answer"]
+  N328["strands.open_release"]
+  N329["strands.open_release.encode"]
+  N330["strands.answerer"]
+  N331["strands.answerer.answer"]
+  N332["media_ref.Reader.__init__"]
+  N333["media_ref.picture @ calib/media_ref.py"]
+  N334["media_ref.item"]
+  N335["media_ref.slot_ids"]
+  N336["mix.head"]
+  N337["mix.mix"]
+  N338["mix.f"]
+  N339["calibrate.save_meta"]
+  N340["calibrate.keep"]
+  N341["calibrate.wrap"]
+  N342["calibrate.wrap.after"]
+  N343["calibrate.wrap.before"]
+  N344["dq.release @ nemotron/dq.py"]
+  N345["dq.tokenizer @ nemotron/dq.py"]
+  N346["dq.settings @ nemotron/dq.py"]
+  N347["dq.prepare @ nemotron/dq.py"]
+  N348["dq.gds_answer @ nemotron/dq.py"]
+  N349["dq.Weights.__init__"]
+  N350["dq.Weights.__call__"]
+  N351["dq.Weights.rows"]
+  N352["dq.expanded"]
+  N353["dq.Decider.__init__ @ nemotron/dq.py"]
+  N354["dq.Decider.layer"]
+  N355["dq.Decider.layer.forward"]
+  N356["dq.Decider.run"]
+  N357["dq.Decider.mapped"]
+  N358["dq.Decider.answers"]
+  N359["dq.batches_of"]
+  N360["dq.tokens_of"]
+  N361["dq.tokens_of.f"]
+  N362["dq.answer_all @ nemotron/dq.py"]
+  N363["dq.read_rows @ nemotron/dq.py"]
+  N364["dq.wrap_layer"]
+  N365["dq.fresh"]
+  N366["dq.cache_path @ nemotron/dq.py"]
+  N367["dq.choose @ nemotron/dq.py"]
+  N368["dq.integer"]
+  N369["dq.integer.wrap"]
+  N370["golden.keep"]
+  N371["golden.keep.fwd"]
+  N372["ranges.see"]
+  N373["ranges.wrap"]
+  N374["ranges.wrap.sdpa"]
+  N375["ranges.wrap.after"]
+  N376["ranges.watch"]
+  N377["tricky.add @ nemotron/tricky.py"]
+  N378["tricky.raw @ nemotron/tricky.py"]
+  N379["tricky.noul @ nemotron/tricky.py"]
+  N380["no_local_path.digest"]
+  N381["pack.choose"]
+  N382["dq.read"]
+  N383["dq.lemon"]
+  N384["dq.release @ pplx/dq.py"]
+  N385["dq.config @ pplx/dq.py"]
+  N386["dq.lemon_module"]
+  N387["dq.encoder"]
+  N388["dq.encoder.plan"]
+  N389["dq.Deciding.__init__"]
+  N390["dq.Deciding.mapped"]
+  N391["dq.Deciding.probabilities"]
+  N392["dq.Deciding.passes"]
+  N393["dq.Deciding.answer"]
+  N394["dq.Lemon.__init__"]
+  N395["dq.Lemon.plan"]
+  N396["dq.Lemon.probabilities"]
+  N397["dq.Lemon.passes"]
+  N398["dq.Lemon.answer"]
+  N399["selftest.flat @ pplx/selftest.py"]
+  N400["selftest.worst"]
+  N401["tiny.read"]
+  N402["tricky.add @ pplx/tricky.py"]
+  N403["tricky.raw @ pplx/tricky.py"]
+  N404["tricky.noul @ pplx/tricky.py"]
+  N405["tricky.choice @ pplx/tricky.py"]
+  N406["tricky.score @ pplx/tricky.py"]
+  N407["qwen35_media_answers.place"]
+  N408["qwen35_media_answers.place.there"]
+  N409["qwen35_media_answers.place.back"]
+  N410["qwen35_media_answers.place.on"]
+  N411["qwen35_media_answers.place.on.forward"]
+  N412["qwen35_media_ref.picture"]
+  N413["qwen35_media_ref.parted"]
+  N414["qwen35_media_ref.parted.is_video"]
+  N415["qwen35_media_ref.tower"]
+  N416["qwen35_media_ref.main"]
+  N417["qwen35_pack.keep"]
+  N418["qwen35_pack.write"]
+  N419["qwen35_pack.same_rows"]
+  N420["qwen35_pack.same_rows.check"]
+  N421["ref_audio.is_audio"]
+  N422["ref_audio.clip"]
+  N423["ref_audio.questions"]
+  N424["selftest.run @ calib/selftest.py"]
+  N425["selftest.f"]
+  N426["build.solved @ sensenova/build.py"]
+  N427["calibrate.save @ sensenova/calibrate.py"]
+  N428["calibrate_layers.mapped"]
+  N429["calibrate_layers.only"]
+  N430["calibrate_layers.only.forward"]
+  N431["calibrate_layers.to"]
+  N432["calibrate_layers.drawing"]
+  N433["calibrate_layers.drawing.collect"]
+  N434["calibrate_layers.drawing.flush"]
+  N435["dq.release @ sensenova/dq.py"]
+  N436["dq.tokenizer @ sensenova/dq.py"]
+  N437["dq.config @ sensenova/dq.py"]
+  N438["dq.processor"]
+  N439["dq.prepare @ sensenova/dq.py"]
+  N440["dq.gds_answer @ sensenova/dq.py"]
+  N441["dq.SenseNova.__init__"]
+  N442["dq.SenseNova.probabilities"]
+  N443["dq.SenseNova.passes"]
+  N444["dq.SenseNova.passes.run"]
+  N445["dq.SenseNova.answer"]
+  N446["dq.answer_all @ sensenova/dq.py"]
+  N447["dq.read_rows @ sensenova/dq.py"]
+  N448["dq.Group.__init__"]
+  N449["dq.Group.collect @ sensenova/dq.py"]
+  N450["dq.Group.__call__"]
+  N451["dq.QLinear.__init__"]
+  N452["dq.QLinear.forward"]
+  N453["dq.wrap @ sensenova/dq.py"]
+  N454["dq.place"]
+  N455["dq.place.to"]
+  N456["dq.place.on"]
+  N457["dq.place.on.forward"]
+  N458["dq.lean"]
+  N459["dq.stream"]
+  N460["dq.stream.widen"]
+  N461["dq.stream.drop"]
+  N462["dq.cache_path @ sensenova/dq.py"]
+  N463["dq.choose @ sensenova/dq.py"]
+  N464["dq.install @ sensenova/dq.py"]
+  N465["dq.split_q @ sensenova/dq.py"]
+  N466["dq.container_linears @ sensenova/dq.py"]
+  N467["dq.gptq @ sensenova/dq.py"]
+  N468["dq.gptq.rel @ sensenova/dq.py"]
+  N469["dq.best_alpha @ sensenova/dq.py"]
+  N470["dq.calibration_id @ sensenova/dq.py"]
+  N471["golden.fwd @ sensenova/golden.py"]
+  N472["pack.check @ sensenova/pack.py"]
+  N473["spans.spans"]
+  N474["spans.entity_missing"]
+  N475["build.solved @ strands/build.py"]
+  N476["calibrate.write"]
+  N477["calibrate.save @ strands/calibrate.py"]
+  N478["dq.release_config"]
+  N479["dq.tokenizer @ strands/dq.py"]
+  N480["dq.prepare @ strands/dq.py"]
+  N481["dq.answer_meta"]
+  N482["dq.passes"]
+  N483["dq.load_release"]
+  N484["dq.Decider.__init__ @ strands/dq.py"]
+  N485["dq.Decider.temperature"]
+  N486["dq.Decider.probabilities @ strands/dq.py"]
+  N487["dq.stats_meta"]
+  N488["dq.stats_path @ strands/dq.py"]
+  N489["dq.calibration_id @ strands/dq.py"]
+  N490["pack.check @ strands/pack.py"]
+  N491["ref.to_answer"]
+  N492["selftest.run @ strands/selftest.py"]
+  N493["selftest.far"]
+  N494["tricky.add @ strands/tricky.py"]
+  N495["tricky.q"]
+  N496["tricky.noul @ strands/tricky.py"]
+  N497["tricky.used"]
+  N498["tiny.shape"]
+  N499["tiny_requests.text"]
+  N500["tiny_requests.request"]
+  N501["tokens_ref.Reader.__init__"]
+  N502["typed_stats.note"]
+  N503["v2score.request"]
+  N504["v2score.score"]
+  N505["v2score.score.L"]
+  N506["v2score.score.n"]
+  N507["v2score.requests"]
+  N508["vision_pack.header"]
+  N509["vision_pack.read"]
+  N510["vision_pack.named"]
+  N511["vision_pack.with_vision"]
+  N512["vision_pack.with_vision.find"]
+  N513["vision_pack.main"]
+  N514["vision_pack.main.option"]
+  N515["vision_ref.picture"]
+  N516["vision_ref.item"]
+  N517["vision_ref.heard"]
+  N518["vision_ref.once"]
+  N519["widths.cache"]
+  N520["widths.put"]
+  N521["widths.answers"]
+  N522["widths.odds"]
+  N523["widths.against"]
+  N524["widths.save"]
+  N525["widths.attention"]
   N3 --> N2
   N4 -->|2x| N2
   N5 --> N3
@@ -546,336 +578,415 @@ flowchart LR
   N100 -->|3x| N101
   N100 -->|2x| N96
   N102 --> N96
-  N110 --> N107
-  N112 --> N107
-  N112 --> N108
-  N112 --> N111
-  N113 --> N108
-  N113 --> N107
-  N119 --> N119
-  N124 -->|2x| N122
-  N125 --> N124
-  N126 --> N122
-  N130 --> N129
-  N135 --> N133
-  N135 --> N141
-  N135 --> N134
-  N136 -->|3x| N133
-  N136 --> N138
-  N137 --> N129
-  N137 -->|2x| N130
-  N138 -->|4x| N130
-  N138 -->|3x| N137
-  N138 -->|2x| N139
+  N112 --> N109
+  N114 --> N109
+  N114 --> N110
+  N114 --> N113
+  N115 --> N110
+  N115 --> N109
+  N121 --> N121
+  N126 -->|2x| N124
+  N127 --> N126
+  N128 --> N124
+  N132 --> N131
+  N137 --> N135
+  N137 --> N143
+  N137 --> N136
+  N138 -->|3x| N135
   N138 --> N140
-  N140 -->|2x| N131
-  N141 -->|3x| N130
-  N142 --> N133
-  N142 --> N141
-  N143 -->|2x| N133
+  N139 --> N131
+  N139 -->|2x| N132
+  N140 -->|4x| N132
+  N140 -->|3x| N139
+  N140 -->|2x| N141
+  N140 --> N142
+  N142 -->|2x| N133
+  N143 -->|3x| N132
+  N144 --> N135
   N144 --> N143
-  N144 --> N140
-  N145 --> N142
-  N145 -->|2x| N133
-  N145 --> N140
-  N149 -->|2x| N133
-  N149 --> N147
-  N150 -->|2x| N133
-  N150 --> N148
-  N151 --> N152
-  N153 --> N151
-  N157 --> N155
-  N167 --> N160
-  N167 --> N165
-  N168 --> N160
-  N168 --> N165
-  N168 --> N167
-  N169 --> N160
-  N169 --> N167
-  N171 --> N160
-  N171 --> N161
-  N173 --> N160
-  N173 --> N163
-  N176 --> N175
-  N178 --> N173
-  N179 --> N178
-  N180 --> N178
-  N180 --> N170
-  N191 --> N188
-  N191 --> N189
-  N192 --> N190
-  N195 --> N192
-  N195 --> N193
-  N196 --> N188
-  N206 -->|10x| N207
-  N208 --> N203
+  N145 -->|2x| N135
+  N146 --> N145
+  N146 --> N142
+  N147 --> N144
+  N147 -->|2x| N135
+  N147 --> N142
+  N151 -->|2x| N135
+  N151 --> N149
+  N152 -->|2x| N135
+  N152 --> N150
+  N153 --> N154
+  N155 --> N153
+  N159 -->|2x| N159
+  N160 --> N159
+  N161 -->|3x| N162
+  N163 --> N163
+  N163 -->|2x| N164
+  N173 --> N171
+  N183 --> N176
+  N183 --> N181
+  N184 --> N176
+  N184 --> N181
+  N184 --> N183
+  N185 --> N176
+  N185 --> N183
+  N187 --> N176
+  N187 --> N177
+  N189 --> N176
+  N189 --> N179
+  N192 --> N191
+  N194 --> N189
+  N195 --> N194
+  N196 --> N194
+  N196 --> N186
+  N207 --> N204
+  N207 --> N205
   N208 --> N206
-  N209 --> N203
-  N211 --> N212
-  N214 --> N203
-  N214 --> N204
-  N214 --> N205
-  N215 --> N203
-  N216 --> N203
-  N217 --> N208
-  N217 --> N216
-  N217 --> N215
-  N217 --> N210
-  N217 --> N209
-  N221 --> N220
-  N223 --> N222
-  N226 --> N225
-  N227 --> N225
-  N227 --> N226
-  N231 --> N230
-  N231 --> N229
-  N233 --> N220
-  N232 -->|2x| N233
-  N236 --> N235
-  N245 --> N243
-  N251 -->|2x| N243
-  N251 --> N244
-  N252 --> N245
-  N252 --> N243
-  N252 --> N253
-  N254 --> N252
-  N254 --> N250
-  N254 --> N245
-  N261 --> N260
+  N211 --> N208
+  N211 --> N209
+  N212 --> N204
+  N222 -->|10x| N223
+  N224 --> N219
+  N224 --> N222
+  N225 --> N219
+  N227 --> N228
+  N230 --> N219
+  N230 --> N220
+  N230 --> N221
+  N231 --> N219
+  N232 --> N219
+  N233 --> N224
+  N233 --> N232
+  N233 --> N231
+  N233 --> N226
+  N233 --> N225
+  N237 --> N236
+  N239 --> N238
+  N242 --> N241
+  N243 --> N241
+  N243 --> N242
+  N247 --> N246
+  N247 --> N245
+  N249 --> N236
+  N248 -->|2x| N249
+  N252 --> N251
   N261 --> N259
-  N267 --> N266
-  N267 --> N263
-  N272 --> N271
-  N279 --> N275
-  N280 -->|?| N278
-  N283 --> N281
-  N284 --> N282
-  N285 --> N286
-  N287 --> N282
-  N297 --> N296
-  N297 --> N291
-  N298 -->|?| N295
-  N299 --> N296
-  N299 --> N291
-  N300 -->|?| N295
-  N306 -->|2x| N307
-  N308 --> N305
-  N309 --> N306
-  N310 --> N305
-  N311 --> N306
-  N318 -->|2x| N317
-  N321 -->|2x| N320
-  N326 --> N323
-  N330 --> N328
-  N331 --> N328
-  N336 --> N329
-  N336 --> N330
-  N339 --> N340
-  N339 --> N337
-  N341 --> N331
-  N341 --> N339
-  N341 --> N332
-  N344 --> N331
-  N345 --> N342
-  N345 --> N343
-  N352 --> N347
-  N352 --> N350
-  N352 --> N349
-  N352 --> N348
-  N356 -->|2x| N355
-  N357 --> N355
-  N359 --> N355
-  N365 --> N364
-  N367 -->|3x| N364
-  N367 -->|2x| N365
-  N369 --> N367
-  N369 --> N365
-  N369 --> N366
-  N369 --> N368
+  N267 -->|2x| N259
+  N267 --> N260
+  N268 --> N261
+  N268 --> N259
+  N268 --> N269
+  N270 --> N268
+  N270 --> N266
+  N270 --> N261
+  N277 --> N276
+  N277 --> N275
+  N283 --> N282
+  N283 --> N279
+  N288 --> N287
+  N295 --> N291
+  N296 -->|?| N294
+  N299 --> N297
+  N300 --> N298
+  N301 --> N302
+  N303 --> N298
+  N313 --> N312
+  N313 --> N307
+  N314 -->|?| N311
+  N315 --> N312
+  N315 --> N307
+  N316 -->|?| N311
+  N322 -->|2x| N323
+  N324 --> N321
+  N325 --> N322
+  N326 --> N321
+  N327 --> N322
+  N334 -->|2x| N333
+  N337 -->|2x| N336
+  N342 --> N339
+  N346 --> N344
+  N347 --> N344
+  N353 --> N352
+  N353 --> N345
+  N353 --> N346
+  N356 --> N357
+  N356 --> N354
+  N358 --> N347
+  N358 --> N356
+  N358 --> N348
+  N361 --> N347
+  N362 --> N359
+  N362 --> N360
   N369 --> N364
-  N371 --> N366
-  N371 --> N367
+  N369 --> N367
+  N369 --> N366
+  N369 --> N365
+  N373 -->|2x| N372
   N374 --> N372
-  N375 --> N368
-  N375 --> N376
-  N377 --> N376
-  N378 --> N376
-  N379 --> N377
-  N389 -->|2x| N388
-  N389 -->|2x| N390
-  N392 --> N391
-  N392 --> N389
-  N394 -->|3x| N393
-  N399 --> N398
-  N410 --> N407
-  N410 --> N409
-  N410 --> N408
-  N413 --> N407
-  N413 --> N408
-  N413 --> N410
-  N413 --> N409
-  N415 --> N416
-  N417 --> N414
-  N417 --> N412
-  N432 --> N431
-  N432 --> N430
-  N434 --> N433
-  N435 -->|2x| N436
-  N445 --> N444
-  N448 --> N449
-  N452 --> N451
-  N452 --> N447
-  N454 --> N448
-  N454 --> N453
-  N454 --> N450
-  N456 --> N455
+  N376 --> N372
+  N383 --> N382
+  N385 -->|3x| N382
+  N385 -->|2x| N383
+  N387 --> N385
+  N387 --> N383
+  N387 --> N384
+  N387 --> N386
+  N387 --> N382
+  N389 --> N384
+  N389 --> N390
+  N389 --> N385
+  N393 --> N391
+  N394 --> N386
+  N394 --> N395
+  N396 --> N395
+  N397 --> N395
+  N398 --> N396
+  N407 --> N410
+  N413 -->|2x| N412
+  N413 -->|2x| N414
+  N416 --> N415
+  N416 --> N413
+  N418 -->|3x| N417
+  N423 --> N422
+  N433 --> N434
+  N432 --> N433
+  N432 --> N434
+  N438 --> N435
+  N438 --> N437
+  N438 --> N436
+  N441 --> N435
+  N441 --> N436
+  N441 --> N438
+  N441 --> N437
+  N443 --> N444
+  N445 --> N442
+  N445 --> N440
+  N454 --> N456
+  N459 --> N454
   N464 --> N463
-  N468 -->|7x| N467
-  N472 -->|8x| N474
-  N472 -->|13x| N473
-  N479 --> N480
-  N481 -->|4x| N482
-  N481 -->|3x| N476
-  N481 --> N479
-  N481 -->|3x| N478
-  N481 -->|3x| N477
-  N484 -->|2x| N483
+  N464 --> N462
+  N466 --> N465
+  N467 -->|2x| N468
+  N477 --> N476
+  N480 --> N481
+  N484 --> N483
+  N484 --> N479
+  N486 --> N480
+  N486 --> N485
+  N486 --> N482
   N488 --> N487
-  N491 -->|2x| N490
-  N7 -->|?2x| N318
-  N7 -->|?2x| N484
+  N496 --> N495
+  N500 -->|7x| N499
+  N504 -->|8x| N506
+  N504 -->|13x| N505
+  N511 --> N512
+  N513 -->|4x| N514
+  N513 -->|3x| N508
+  N513 --> N511
+  N513 -->|3x| N510
+  N513 -->|3x| N509
+  N516 -->|2x| N515
+  N520 --> N519
+  N523 -->|2x| N522
+  N7 -->|?| N431
+  N7 -->|?| N455
+  N7 -->|?2x| N334
+  N7 -->|?2x| N516
   N28 -->|?| N22
-  N28 -->|?| N221
-  N28 -->|?| N420
+  N28 -->|?| N237
+  N28 -->|?| N448
   N28 -->|?| N26
-  N28 -->|?| N224
-  N28 -->|?| N423
-  N25 --> N142
+  N28 -->|?| N240
+  N28 -->|?| N451
+  N25 --> N144
   N46 -->|?| N41
-  N46 -->|?| N426
-  N48 -->|?| N215
+  N46 -->|?| N458
+  N48 -->|?| N231
   N44 -->|?| N41
   N60 -->|?| N100
   N83 --> N19
   N84 -->|?| N22
-  N84 -->|?| N221
-  N84 -->|?| N420
-  N90 --> N144
+  N84 -->|?| N237
+  N84 -->|?| N448
+  N90 --> N146
+  N93 -->|?| N431
+  N93 -->|?| N455
   N95 --> N21
   N100 -->|?| N98
-  N73 --> N107
-  N74 --> N109
-  N75 --> N110
-  N75 -->|?| N146
-  N77 --> N112
-  N77 --> N113
+  N73 --> N109
+  N74 --> N111
+  N75 --> N112
+  N75 -->|?| N148
+  N77 --> N114
+  N77 --> N115
   N103 --> N97
-  N104 --> N145
-  N104 --> N92
-  N110 -->|?| N146
-  N135 --> N19
-  N136 --> N20
-  N142 --> N21
-  N142 --> N19
-  N154 --> N145
-  N171 -->|?| N164
-  N174 -->|?| N19
-  N176 -->|?| N100
-  N176 -->|?| N171
-  N187 --> N19
-  N194 -->|?| N191
-  N194 -->|?| N100
-  N202 -->|?| N222
-  N202 -->|2x| N145
-  N215 -->|?| N369
-  N223 --> N19
-  N225 -->|?| N222
-  N226 --> N20
-  N227 -->|?| N222
-  N227 --> N142
-  N227 --> N19
-  N228 -->|?| N22
-  N228 -->|?| N221
-  N228 -->|?| N420
-  N228 -->|?| N26
-  N228 -->|?| N224
-  N228 -->|?| N423
-  N232 --> N146
-  N234 --> N21
-  N214 -->|?| N211
-  N231 --> N143
-  N231 --> N144
-  N236 -->|?| N215
-  N242 --> N145
-  N257 --> N19
-  N258 -->|?| N22
-  N258 -->|?| N221
-  N258 -->|?| N420
-  N261 --> N144
-  N267 -->|?| N246
-  N267 -->|2x| N243
-  N267 --> N244
-  N267 --> N256
-  N267 --> N245
-  N267 --> N249
-  N267 --> N262
-  N270 --> N44
-  N275 -->|?| N276
-  N275 -->|?| N316
-  N275 -->|?| N469
-  N280 --> N59
-  N285 -->|?| N173
-  N290 -->|?| N64
-  N290 -->|?| N80
-  N290 -->|?| N180
-  N290 -->|?| N195
-  N304 -->|?| N376
-  N312 --> N446
-  N313 --> N450
-  N318 --> N397
-  N318 --> N398
-  N321 --> N151
-  N325 --> N347
-  N327 --> N348
-  N345 -->|?| N341
-  N352 --> N144
-  N336 -->|?| N333
-  N336 -->|?| N335
-  N354 --> N145
-  N355 -->|?| N318
-  N355 -->|?| N484
-  N371 -->|?| N426
-  N371 -->|?| N376
-  N372 -->|?| N376
-  N373 -->|?| N376
-  N375 -->|?| N426
-  N394 --> N146
-  N394 --> N149
-  N394 --> N153
-  N394 --> N150
-  N421 --> N19
-  N422 --> N142
-  N422 --> N19
-  N425 -->|?| N22
-  N425 -->|?| N221
-  N425 -->|?| N420
-  N425 -->|?| N26
-  N425 -->|?| N224
-  N425 -->|?| N423
-  N432 --> N144
-  N432 --> N133
-  N437 --> N21
-  N439 --> N145
-  N439 --> N434
-  N452 -->|?| N100
-  N459 -->|?| N466
-  N460 -->|?| N63
-  N460 -->|?| N79
-  N460 -->|?| N179
-  N460 -->|?| N454
-  N465 --> N448
-  N471 --> N441
-  N475 --> N441
-  N484 --> N397
-  N484 --> N398
-  N488 --> N144
+  N104 -->|?| N64
+  N104 -->|?| N80
+  N104 -->|?| N196
+  N104 -->|?| N211
+  N105 -->|?| N431
+  N105 -->|?| N455
+  N106 --> N147
+  N106 --> N92
+  N112 -->|?| N148
+  N137 --> N19
+  N138 --> N20
+  N142 -->|?2x| N431
+  N142 -->|?2x| N455
+  N144 --> N21
+  N144 --> N19
+  N147 -->|?2x| N431
+  N147 -->|?2x| N455
+  N149 -->|?| N431
+  N149 -->|?| N455
+  N150 -->|?2x| N431
+  N150 -->|?2x| N455
+  N151 -->|?| N431
+  N151 -->|?| N455
+  N156 --> N147
+  N167 -->|?| N60
+  N167 -->|?| N77
+  N167 -->|?| N192
+  N167 -->|?| N210
+  N167 -->|?| N267
+  N167 -->|?| N353
+  N167 -->|?| N484
+  N167 -->|?2x| N431
+  N167 -->|?2x| N455
+  N168 -->|?| N431
+  N168 -->|?| N455
+  N169 -->|?| N431
+  N169 -->|?| N455
+  N187 -->|?| N180
+  N190 -->|?| N19
+  N192 -->|?| N100
+  N192 -->|?| N187
+  N203 --> N19
+  N210 -->|?| N207
+  N210 -->|?| N100
+  N218 -->|?| N238
+  N218 -->|2x| N147
+  N231 -->|?| N387
+  N239 --> N19
+  N241 -->|?| N238
+  N242 --> N20
+  N243 -->|?| N238
+  N243 --> N144
+  N243 --> N19
+  N244 -->|?| N22
+  N244 -->|?| N237
+  N244 -->|?| N448
+  N244 -->|?| N26
+  N244 -->|?| N240
+  N244 -->|?| N451
+  N248 --> N148
+  N250 --> N21
+  N230 -->|?| N227
+  N247 --> N145
+  N247 --> N146
+  N252 -->|?| N231
+  N258 --> N147
+  N273 --> N19
+  N274 -->|?| N22
+  N274 -->|?| N237
+  N274 -->|?| N448
+  N277 --> N146
+  N283 -->|?| N262
+  N283 -->|2x| N259
+  N283 --> N260
+  N283 --> N272
+  N283 --> N261
+  N283 --> N265
+  N283 --> N278
+  N286 --> N44
+  N291 -->|?| N292
+  N291 -->|?| N332
+  N291 -->|?| N501
+  N296 --> N59
+  N301 -->|?| N189
+  N305 -->|?| N431
+  N305 -->|?| N455
+  N306 -->|?| N64
+  N306 -->|?| N80
+  N306 -->|?| N196
+  N306 -->|?| N211
+  N320 -->|?| N395
+  N328 --> N478
+  N329 --> N482
+  N334 --> N421
+  N334 --> N422
+  N337 --> N153
+  N341 --> N364
+  N343 --> N365
+  N350 -->|?| N431
+  N350 -->|?| N455
+  N356 -->|?3x| N431
+  N356 -->|?3x| N455
+  N362 -->|?| N358
+  N364 -->|?| N431
+  N364 -->|?| N455
+  N369 --> N146
+  N369 -->|?| N431
+  N369 -->|?| N455
+  N353 -->|?| N349
+  N353 -->|?| N351
+  N371 --> N147
+  N372 -->|?| N334
+  N372 -->|?| N516
+  N389 -->|?| N458
+  N389 -->|?| N395
+  N391 -->|?| N395
+  N392 -->|?| N395
+  N394 -->|?| N458
+  N408 -->|?| N431
+  N408 -->|?| N455
+  N407 -->|?| N431
+  N407 -->|?| N455
+  N417 -->|?| N431
+  N417 -->|?| N455
+  N418 --> N148
+  N418 --> N151
+  N418 --> N155
+  N418 --> N152
+  N430 -->|?| N431
+  N430 -->|?| N455
+  N431 -->|?| N455
+  N433 -->|?| N19
+  N433 -->|?2x| N431
+  N433 -->|?2x| N455
+  N432 -->|?| N431
+  N432 -->|?| N455
+  N449 --> N19
+  N450 --> N144
+  N450 --> N19
+  N453 -->|?| N22
+  N453 -->|?| N237
+  N453 -->|?| N448
+  N453 -->|?| N26
+  N453 -->|?| N240
+  N453 -->|?| N451
+  N459 -->|?2x| N431
+  N459 -->|?2x| N455
+  N460 -->|?| N431
+  N460 -->|?| N455
+  N464 --> N146
+  N464 --> N135
+  N467 -->|?| N431
+  N467 -->|?| N455
+  N469 --> N21
+  N455 -->|?| N431
+  N454 -->|?| N431
+  N454 -->|?| N455
+  N471 --> N147
+  N471 --> N466
+  N484 -->|?| N100
+  N491 -->|?| N498
+  N492 -->|?| N63
+  N492 -->|?| N79
+  N492 -->|?| N195
+  N492 -->|?| N486
+  N497 --> N480
+  N503 --> N473
+  N507 --> N473
+  N516 --> N421
+  N516 --> N422
+  N520 --> N146
