@@ -335,6 +335,42 @@ Neither says anything about the accuracy of a calibrated model.
 | convaiinnovations/laya-multilingual | expected (tokens checked, weights not converted) | mmBERT-base: width 768, 12 heads, 22 layers, feed-forward 1,152 (no padding needed), vocabulary 256,000, theta 160,000 in every layer, temperatures 1.0, limit 1,024 |
 | SupersonicLabs/Julia-1, doofz/THX-01 | not checked | encoder decision models with their own request code |
 
+## The calibrated 8-bit builds
+
+<!-- measured:laya-multilingual -->
+### Laya Multilingual in 8 bits
+
+Made 2026-12-27 from revision `d271d562`: 237 real requests, 329,542 tokens in this layout, chosen by the rule in the build's RECIPE.md; 96 matrices solved by GPTQ, none rounded. 0.91 GB. The pass took 13 min and the solve 88 s, on 12 threads.
+
+| CPU backend against float32 | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| held-out real requests | 314 | 0.0124 | 0.069 | 0.112 | 4 (1.3%) |
+| `score`, 40 invented requests | 120 | 0.0106 | 0.037 | 0.045 | 1 (0.8%) |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0159 | 0.087 | 0.087 | 0 (0.0%) |
+| the exact simulation, a sample of the held-out ones | 131 | 0.0145 | 0.054 | 0.060 | 5 (3.8%) |
+| the CPU backend against the simulation, the same sample | 131 | 0.0169 | 0.070 | 0.073 | 4 (3.1%) |
+
+Golden: 118 of 118 products bit-exact at the stages, blocks and graph levels. The limits we hold these builds to: mean 0.018, 99th percentile 0.08, largest 0.28, 4% of decisions. Inside them: the 40 invented `score` requests (7 runs). **Outside our limits on held-out real requests in 1 of 7 runs**: SYCL on the Arc B70, 99th percentile 0.083 (limit 0.08). **Outside our limits on the 30 invented `choice` requests of 11 to 23 options in 7 of 7 runs**: the worst figure of each kind: mean 0.0203 (limit 0.018), 99th percentile 0.214 (limit 0.08), 3 of 60 decisions changed, 5.0% (limit 4%). The worst run of all changed 3 of 60 answers (5.0%: `choice` of 11 to 23 options, Vulkan on the R9700). CPU speed: 933 tokens a second.
+
+On the cards, 2026-12-28, one request at a time, float16 between the integer products; the same golden request bit-exact on each,
+at every level the backend has:
+
+| Held-out requests (314 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0132 | 0.083 | 0.148 | 7 (2.2%) | 47,790 |
+| Arc Pro B70, Vulkan | 0.0122 | 0.077 | 0.151 | 4 (1.3%) | 42,276 |
+| Radeon R9700, HIP | 0.0117 | 0.065 | 0.095 | 7 (2.2%) | 78,512 |
+| Radeon R9700, Vulkan | 0.0124 | 0.064 | 0.100 | 7 (2.2%) | 53,618 |
+| RTX 4090, CUDA | 0.0136 | 0.068 | 0.089 | 7 (2.2%) | 70,914 |
+| RTX 4090, Vulkan | 0.0128 | 0.073 | 0.088 | 5 (1.6%) | 44,864 |
+
+| Over the six runs | Answers | Mean | Largest | Decisions changed |
+|---|---|---|---|---|
+| `score`, 40 invented requests | 120 | 0.0100 to 0.0115 | 0.032 to 0.056 | 1 to 2 |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0172 to 0.0203 | 0.109 to 0.214 | 1 to 3 |
+| the held-out answers against the CPU backend's | 314 | 0.0135 to 0.0158 | 0.099 to 0.135 | 5 to 7 |
+<!-- /measured:laya-multilingual -->
+
 ## Not yet done
 
 - No equalised build, and none in 4-bit integers. The small-float builds have not run on a card (the products alone have: `docs/builds-matrix.md`).
@@ -366,3 +402,25 @@ Evaluated on 175 held-out real requests, 545 answers. Differences of a cell are 
 | **nvfp4 in every feed-forward matrix, attention fp8** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0499 / 0.273 / 0.349, 58 changed | **outside limits** (Arc Pro B70); 0.0508 / 0.252 / 0.771, 54 changed | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
 | **nvfp4-all, weights and activations (native on NVIDIA Blackwell only)** | **outside limits** (EPYC 7532, 8 threads of a busy host); 0.0655 / 0.301 / 0.468, 74 changed; 95 tokens/s | **outside limits** (Arc Pro B70); 0.0601 / 0.286 / 0.397, 69 changed | **outside limits** (Radeon AI PRO R9700); 0.0679 / 0.294 / 0.423, 71 changed; 33,330 tokens/s | **outside limits** (RTX 4090); 0.0616 / 0.258 / 0.506, 76 changed; 20,182 tokens/s | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
 <!-- /builds:laya -->
+
+## Builds: laya-multilingual
+
+Written by `scripts/builds_matrix.py` from `docs/results/laya-multilingual.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:laya-multilingual -->
+Evaluated on 102 held-out real requests, 314 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **correct, slow** (EPYC 7532, 12 threads); 0.0124 / 0.069 / 0.112, 4 changed; 933 tokens/s | **outside limits** (Arc Pro B70); 0.0132 / 0.083 / 0.148, 7 changed; 47,790 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0117 / 0.065 / 0.095, 7 changed; 78,512 tokens/s | **runs cleanly** (RTX 4090); 0.0136 / 0.068 / 0.089, 7 changed; 70,914 tokens/s | native, untested by us | **runs cleanly** (Arc Pro B70); 0.0122 / 0.077 / 0.151, 4 changed; 42,276 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0124 / 0.064 / 0.100, 7 changed; 53,618 tokens/s | **runs cleanly** (RTX 4090); 0.0128 / 0.073 / 0.088, 5 changed; 44,864 tokens/s | built; no real model has run on Metal yet | built, not run here |
+| w8a8e (equalised) | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| w4a8 | not built | not built | not built | not built (kernel runs stage by stage; whole blocks not proven on a card yet) | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+<!-- /builds:laya-multilingual -->
