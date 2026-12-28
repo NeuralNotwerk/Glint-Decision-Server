@@ -27,6 +27,9 @@ use std::time::Instant;
 /// step, 2% and 2e-3.
 pub const QUANT_MAX_CODE_DIFF: i32 = 1;
 pub const QUANT_MAX_MISMATCH: f64 = 0.02;
+/// An E4M3 code more than one step away must stand for a value this close, as a share of the row's largest: one unit of
+/// float16's 11 bits there.
+pub const QUANT_SMALL_VALUE: f64 = 1.0 / 1024.0;
 pub const QUANT_STEP_REL: f64 = 2e-3;
 /// A float build's GEMM output against the golden one: |difference| at most this times (|y| + rms of the row's outputs).
 /// The golden is a float64 sum; a backend sums in float32 and may write float16. Measured on the CPU reference: under 3e-7.
@@ -98,6 +101,8 @@ pub struct GoldenReport {
     pub quant_max_diff: i32,
     pub quant_worst_fraction: f64,
     pub quant_step_rel: f64,
+    /// Of E4M3 codes more than one step away: the largest difference in value, as a share of the largest in its row.
+    pub quant_small_off: f64,
     pub answer_diff: Option<f64>,
     pub passed: bool,
 }
@@ -249,6 +254,13 @@ fn golden_codes<'a>(g: &'a SafeTensors, name: &str, float: bool) -> Result<&'a [
     Ok(unsafe { std::slice::from_raw_parts(b.as_ptr().cast(), b.len()) })
 }
 
+/// The value of an E4M3 code.
+fn e4m3(code: i8) -> f64 {
+    let (m, e) = ((code & 7) as f64, (code as u8 >> 3 & 15) as i32);
+    let v = if e == 0 { m * 2f64.powi(-9) } else { (8.0 + m) * 2f64.powi(e - 10) };
+    if code < 0 { -v } else { v }
+}
+
 /// `scale`: the byte is an NVFP4 block scale, not a code.
 fn ordinal(code: i8, bits: u32, scale: bool) -> i32 {
     use crate::backend::{CODES_E4M3, CODES_NVFP4};
@@ -266,7 +278,7 @@ pub fn golden(engine: &Engine, path: &Path) -> Result<GoldenReport> {
     let caps = dev.caps()?;
     let stages = caps.flags & crate::backend::CAP_STAGES != 0;
     let names = model.linear_names();
-    let mut report = GoldenReport { gemms: 0, gemm_mismatches: 0, float_worst: None, quant_max_diff: 0, quant_worst_fraction: 0.0, quant_step_rel: 0.0, answer_diff: None, passed: true };
+    let mut report = GoldenReport { gemms: 0, gemm_mismatches: 0, float_worst: None, quant_max_diff: 0, quant_worst_fraction: 0.0, quant_step_rel: 0.0, quant_small_off: 0.0, answer_diff: None, passed: true };
 
     // (a) integer sums from the golden codes; (b) codes from the golden input
     let mut done: HashSet<usize> = HashSet::new();
@@ -341,6 +353,17 @@ pub fn golden(engine: &Engine, path: &Path) -> Result<GoldenReport> {
                 let d = (ordinal(*a, quant.bits, scale) - ordinal(*b, quant.bits, scale)).abs();
                 if d != 0 {
                     diff += 1;
+                    // a small E4M3 value takes several codes across what float16 left out of the row's large inputs, which
+                    // the quantizer's rotation spreads over the row: such a code is held to that error, in value
+                    let row = &codes[i / width * width..][..width];
+                    if d > QUANT_MAX_CODE_DIFF && quant.bits == crate::backend::CODES_E4M3 {
+                        let largest = row.iter().map(|c| e4m3(*c).abs()).fold(0.0, f64::max);
+                        let off = (e4m3(*a) - e4m3(*b)).abs() / largest;
+                        report.quant_small_off = report.quant_small_off.max(off);
+                        if off <= QUANT_SMALL_VALUE {
+                            continue;
+                        }
+                    }
                     worst = worst.max(d);
                 }
             }
@@ -374,6 +397,12 @@ pub fn golden(engine: &Engine, path: &Path) -> Result<GoldenReport> {
         QUANT_MAX_CODE_DIFF,
         QUANT_STEP_REL
     );
+    if report.quant_small_off > 0.0 {
+        println!(
+            "golden (b) small E4M3 values further than a step away: within {:.1e} of the row's largest (held to {QUANT_SMALL_VALUE:.1e})",
+            report.quant_small_off
+        );
+    }
 
     // (c) the request itself, end to end
     let (Some(req), Some(want)) = (g.metadata.get("request"), g.metadata.get("answers")) else {
