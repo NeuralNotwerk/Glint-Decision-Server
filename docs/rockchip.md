@@ -20,8 +20,10 @@ One int8 product, 128 rows x 1024 inputs, exact sums; the CPU and the GPU on the
 | **NPU, three cores**, bare products back to back | **722** | yes | the `rocket` driver and access to its node |
 | NPU, fp16 x fp16 -> float32 (64 rows) | 294 | within 2e-6 | the same |
 
-Four A76 cores are not in the table: the board measured passes 70 C within seconds under four busy cores. Two is
-what it holds, and long runs bring even two to 73 C. The NPU's and the GPU's product tests stayed under 60 C.
+Four A76 cores are not in the table: the board measured passes 70 C within seconds under four busy cores. Two are held for about a
+minute; kept busy for several, they reach 75 C as well, and our guard paused them there again and again. So the CPU alone is no way to serve
+steady load on this board. With the NPU taking the products, the longest runs (under a minute) peaked at 67 C. How it behaves under steady load for
+many minutes has not been measured. The CPU's clock stayed at its full 2.4 GHz in every timed run.
 
 ## What the NPU is
 
