@@ -120,7 +120,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged; int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged; int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged; int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
