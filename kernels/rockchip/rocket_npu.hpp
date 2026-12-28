@@ -37,8 +37,6 @@ constexpr uint32_t MAX_ROWS = 256, MAX_KERNELS = 512; // of one program: the ran
 constexpr uint32_t MAX_TASKS = 64;                    // of one job, far inside the driver's 500 ms limit
 constexpr uint32_t MARK = 0x7fdeadbeu;                // as int32 above any sum, as float32 a NaN
 
-inline uint32_t group(int type) { return type == I8 ? 32 : 16; }
-inline uint32_t width(int type) { return type == I8 ? 1 : 2; }
 
 struct Buffer {
     uint32_t handle = 0, size = 0, dma = 0;
@@ -109,6 +107,10 @@ struct Held {
     uint32_t first[CORES + 1] = {0};
     Buffer part[CORES];
     mutable bool only = false; // the caller keeps no copy of its own
+    // int4 only: the next piece of a weight cut along K, so that no int16 sum can wrap; and 8 x the sum of each kernel's codes over all pieces
+    std::unique_ptr<Held> next;
+    std::vector<int32_t> eight;
+    uint64_t bytes() const { return static_cast<uint64_t>(O) * span(type, K) + (next ? next->bytes() : 0); }
 };
 
 class Npu {
@@ -131,7 +133,7 @@ public:
                     return nullptr;
                 }
             if (!n->is_rocket()) continue;
-            for (int type : {I8, F16})
+            for (int type : {I8, F16, I4})
                 if (!n->self_check(type)) return *why = "the NPU failed its self-check", nullptr;
             return n;
         }
@@ -167,14 +169,60 @@ public:
     }
     void free(Held* h) {
         if (!h) return;
-        for (int c = 0; c < CORES; c++) cores[c].drop(&h->part[c]);
+        for (Held* p = h; p; p = p->next.get())
+            for (int c = 0; c < CORES; c++) cores[c].drop(&p->part[c]);
         delete h;
+    }
+
+    // 4-bit codes, one a byte, as int4. nullptr: they do not fit, or would take more pieces than they save time; int8 does it then.
+    Held* hold4(const int8_t* codes, uint64_t O, uint64_t K) {
+        if (bad || !O || !K || K > 65536) return nullptr;
+        const uint64_t Kp = (K + 31) / 32 * 32;
+        for (uint64_t pieces = 1; pieces <= (K + 1023) / 1024; pieces++) {
+            const uint64_t step = (Kp / 32 + pieces - 1) / pieces * 32;
+            bool fits = true;
+            for (uint64_t o = 0; o < O && fits; o++)
+                for (uint64_t k0 = 0; k0 < K && fits; k0 += step) {
+                    uint32_t size = 0;
+                    for (uint64_t k = k0; k < std::min(K, k0 + step); k++) size += static_cast<uint32_t>(std::abs(codes[o * K + k]));
+                    fits = size * 8 <= 32000; // no code of the other side is larger than 8; MARK's upper half is above this
+                }
+            if (!fits) continue;
+            std::unique_ptr<Held> first, *to = &first;
+            for (uint64_t k0 = 0; k0 < K; k0 += step, to = &(*to)->next)
+                if (!((*to).reset(lay4(codes + k0, O, std::min(K, k0 + step) - k0, K)), *to)) return free(first.release()), nullptr;
+            first->eight.assign(O, 0);
+            for (uint64_t o = 0; o < O; o++)
+                for (uint64_t k = 0; k < K; k++) first->eight[o] += 8 * codes[o * K + k];
+            return first.release();
+        }
+        return nullptr;
     }
 
     // What `hold` was given, back again; a lost core changes nothing about its memory.
     template <class T>
     bool read(const Held* h, uint64_t O, uint64_t K, T* codes) {
         const uint32_t G = group(h->type);
+        if (h->type == I4) {
+            uint64_t k0 = 0;
+            for (const Held* p = h; p; k0 += p->K, p = p->next.get())
+                for (int c = 0; c < CORES; c++) {
+                    Buffer b = p->part[c];
+                    if (!b.handle) continue;
+                    if (!cores[c].to_cpu(b) || !cores[c].map(&b)) return false;
+                    for (uint64_t o = p->first[c]; o < std::min<uint64_t>(O, p->first[c + 1]); o++) {
+                        const uint64_t i = o - p->first[c];
+                        for (uint64_t k = 0; k < std::min<uint64_t>(p->K, K - k0); k++) {
+                            const uint8_t two = b.p[i / G * 32 * p->K + k / 32 * 1024 + i % G * 16 + k % 32 / 2];
+                            codes[o * K + k0 + k] = static_cast<T>(static_cast<int8_t>(static_cast<uint8_t>((k % 2 ? two >> 4 : two & 15) << 4)) >> 4);
+                        }
+                    }
+                    const bool back = cores[c].to_npu(b);
+                    cores[c].unmap(&b);
+                    if (!back) return false;
+                }
+            return true;
+        }
         for (int c = 0; c < CORES; c++) {
             Buffer b = h->part[c];
             if (!b.handle) continue;
@@ -192,39 +240,41 @@ public:
         return true;
     }
 
-    // sink(t, o, sums, n) for every row and every real kernel, n = 1..4 sums from kernel o on. false: nothing was handed out, compute it elsewhere.
-    // `row(t, to)` writes row t's K elements (Kp with zeros behind) to `to`.
+    // sink(t, o, sums, n) for every row and every real kernel, n = 1..16 / sizeof(Sum) sums from kernel o on. false: nothing was handed out,
+    // compute it elsewhere. `row(t, to)` writes row t's K elements (Kp with zeros behind) to `to`.
+    // together = 2: the rows come in pairs, and sink gets the first of each; the second one's sums lie 16 bytes on.
     template <class T, class Sum, class Row, class Sink>
-    bool run(const Held* h, uint64_t rows, uint64_t O, int threads, Row row, Sink sink) {
+    bool run(const Held* h, uint64_t rows, uint64_t O, int threads, Row row, Sink sink, uint32_t together = 1) {
         std::lock_guard<std::mutex> one(lock);
         if (bad || rows > (1u << 20)) return false;
-        const uint32_t K = h->K, C = 16 / sizeof(T), R = static_cast<uint32_t>(rows);
+        const uint32_t K = h->K, line_bytes = span(h->type, K), R = static_cast<uint32_t>(rows);
+        constexpr uint32_t E = 16 / sizeof(Sum);
         uint32_t most = 0;
         for (int c = 0; c < CORES; c++) most = std::max(most, h->first[c + 1] - h->first[c]);
-        const Tile best = tile(h->type, R, K, most);
+        const Tile best = tile(h->type, R, K, most, together);
         const uint32_t M = best.M, N = best.N, tiles = up(R, M);
-        const uint64_t in_bytes = static_cast<uint64_t>(R) * K * sizeof(T);
+        const uint64_t in_bytes = static_cast<uint64_t>(R) * line_bytes;
         if (in_bytes > (1u << 30) || static_cast<uint64_t>(R) * most * 4 > (1u << 30)) return false;
         for (int c = 0; c < CORES; c++) {
             const uint32_t n = h->first[c + 1] - h->first[c];
             if (!n) continue;
-            if (!cores[c].fit(in_bytes, 0, &cores[c].in) || !cores[c].fit(static_cast<uint64_t>(R) * n * 4, 1, &cores[c].out) ||
+            if (!cores[c].fit(in_bytes, 0, &cores[c].in) || !cores[c].fit(static_cast<uint64_t>(R) * n * sizeof(Sum), 1, &cores[c].out) ||
                 !cores[c].fit(static_cast<uint64_t>(tiles) * up(n, N) * ROCKET_REGS * 8, 2, &cores[c].regs))
                 return lost("no buffer");
         }
-        // the activations, a tile of rows after another, each [K / C][M][C]
+        // the activations, a tile of rows after another, in each 16 bytes of every row, then the next 16
 #pragma omp parallel num_threads(threads)
         {
-            std::vector<T> line(K);
+            std::vector<T> line(line_bytes / sizeof(T));
 #pragma omp for schedule(static)
             for (int64_t t = 0; t < static_cast<int64_t>(R); t++) {
                 const uint32_t i = static_cast<uint32_t>(t) / M, t0 = i * M, m = std::min(M, R - t0), at = static_cast<uint32_t>(t) - t0;
                 row(static_cast<uint64_t>(t), line.data());
                 for (int c = 0; c < CORES; c++) {
                     if (h->first[c + 1] == h->first[c]) continue;
-                    uint8_t* to = cores[c].in.p + static_cast<uint64_t>(t0) * K * sizeof(T) + at * 16;
+                    uint8_t* to = cores[c].in.p + static_cast<uint64_t>(t0) * line_bytes + at * 16;
                     const uint8_t* from = reinterpret_cast<const uint8_t*>(line.data());
-                    for (uint32_t k = 0; k < K / C; k++) vst1q_u8(to + static_cast<uint64_t>(k) * m * 16, vld1q_u8(from + k * 16));
+                    for (uint32_t k = 0; k < line_bytes / 16; k++) vst1q_u8(to + static_cast<uint64_t>(k) * m * 16, vld1q_u8(from + k * 16));
                 }
             }
         }
@@ -240,10 +290,10 @@ public:
             if (!n) continue;
             ok &= cores[c].to_cpu(cores[c].out);
             for (uint32_t t0 = 0; t0 < R; t0 += M)
-                for (uint32_t n0 = 0; n0 < n; n0 += N) ok &= *mark(cores[c], R, M, N, n, t0, n0) != MARK;
+                for (uint32_t n0 = 0; n0 < n; n0 += N) ok &= *mark(cores[c], h->type, R, M, N, n, t0, n0) != MARK;
         }
         if (!ok) return lost("a job did not finish");
-        // sixteen rows at a time: a cache line of the output holds four rows of one block of four kernels
+        // sixteen rows at a time: a cache line of the output holds four rows of one block of E kernels
         std::vector<std::pair<uint32_t, uint32_t>> strips;
         for (uint32_t t0 = 0; t0 < R; t0 += M)
             for (uint32_t t = t0; t < std::min(R, t0 + M); t += 16) strips.push_back({t0, t});
@@ -253,9 +303,9 @@ public:
             for (int c = 0; c < CORES; c++) {
                 const uint32_t f = h->first[c], n = h->first[c + 1] - f;
                 const Sum* s = reinterpret_cast<const Sum*>(cores[c].out.p) + static_cast<uint64_t>(t0) * n;
-                for (uint64_t o = f; o < f + n && o < O; o += 4, s += m * 4) {
-                    for (uint32_t l = 0; l < (last - first) * 4; l += 16) __builtin_prefetch(s + m * 4 * 8 + (first - t0) * 4 + l); // eight blocks on: the jumps defeat the hardware's
-                    for (uint32_t t = first; t < last; t++) sink(static_cast<uint64_t>(t), o, s + (t - t0) * 4, std::min<uint64_t>(4, O - o));
+                for (uint64_t o = f; o < f + n && o < O; o += E, s += m * E) {
+                    for (uint32_t l = 0; l < (last - first) * E; l += E * 4) __builtin_prefetch(s + m * E * 8 + (first - t0) * E + l); // eight blocks on: the jumps defeat the hardware's
+                    for (uint32_t t = first; t < last; t += together) sink(static_cast<uint64_t>(t / together), o, s + (t - t0) * E, std::min<uint64_t>(E, O - o));
                 }
             }
         }
@@ -263,6 +313,30 @@ public:
     }
 
 private:
+    // one piece: K codes of every row of [O, stride]
+    Held* lay4(const int8_t* codes, uint64_t O, uint64_t K, uint64_t stride) {
+        const uint32_t G = group(I4), Kp = static_cast<uint32_t>((K + 31) / 32 * 32);
+        if (O > (1u << 24) || !tile(I4, 2, Kp, G, 2).N) return nullptr;
+        std::unique_ptr<Held> h(new Held());
+        h->type = I4, h->K = Kp, h->O = static_cast<uint32_t>((O + G - 1) / G * G);
+        for (int c = 0; c <= CORES; c++) h->first[c] = h->O / G * c / CORES * G;
+        for (int c = 0; c < CORES; c++) {
+            const uint32_t n = h->first[c + 1] - h->first[c];
+            if (!n) continue;
+            if (!cores[c].make(static_cast<uint64_t>(n) * Kp / 2, &h->part[c])) return free(h.release()), nullptr;
+            uint8_t* to = h->part[c].p;
+            std::memset(to, 0, static_cast<size_t>(n) * Kp / 2);
+            for (uint64_t o = h->first[c]; o < std::min<uint64_t>(O, h->first[c + 1]); o++) {
+                const uint64_t i = o - h->first[c];
+                for (uint64_t k = 0; k < K; k++)
+                    to[i / G * 32 * Kp + k / 32 * 1024 + i % G * 16 + k % 32 / 2] |= static_cast<uint8_t>((codes[o * stride + k] & 15) << k % 2 * 4);
+            }
+            if (!cores[c].to_npu(h->part[c])) return free(h.release()), nullptr;
+            cores[c].unmap(&h->part[c]);
+        }
+        return h.release();
+    }
+
     Core cores[CORES];
     std::mutex lock;
     bool bad = false;
@@ -270,39 +344,39 @@ private:
     struct Tile { uint32_t M, N; };
     // The split of the convolution buffer that moves the least. The tiles are walked down the rows with the first kernels, up
     // again with the next, and so on: the kernels are read once, and the rows at each turn stay in the buffer.
-    static Tile tile(int type, uint32_t R, uint32_t K, uint32_t most) {
-        const uint32_t row = K * width(type), G = group(type);
+    static Tile tile(int type, uint32_t R, uint32_t K, uint32_t most, uint32_t together = 1) {
+        const uint32_t row = span(type, K), G = group(type);
         Tile best{0, 0};
         double least = 1e30;
         for (uint32_t data = 1; data < BANKS; data++) {
-            const uint32_t M = std::min({R, MAX_ROWS, data * BANK / row}), N = std::min({most, MAX_KERNELS, (BANKS - data) * BANK / row / G * G});
+            const uint32_t M = std::min({R, MAX_ROWS, data * BANK / entry_bytes(type, K)}) / together * together, N = std::min({most, MAX_KERNELS, (BANKS - data) * BANK / row / G * G});
             if (!M || !N) continue;
             const double a = up(R, M), b = up(most, N);
-            const double cost = a * b * 20e-6 + ((b * R - (b - 1) * M) * row + 1.0 * most * row + 4.0 * R * most) / 1.5e9; // seconds, as measured with all three cores at work
+            const double cost = a * b * 20e-6 + ((b * R - (b - 1) * M) * row + 1.0 * most * row + static_cast<double>(sum_bytes(type)) * R * most) / 1.5e9; // seconds, as measured with all three cores at work
             if (cost < least) least = cost, best = Tile{M, N};
         }
         return best;
     }
 
     // Output of a core: tiles of rows one after another, in each the blocks of kernels one after another.
-    static uint32_t* mark(const Core& c, uint32_t R, uint32_t M, uint32_t N, uint32_t n, uint32_t t0, uint32_t n0) {
+    static uint32_t* mark(const Core& c, int type, uint32_t R, uint32_t M, uint32_t N, uint32_t n, uint32_t t0, uint32_t n0) {
         const uint64_t m = std::min(M, R - t0), w = std::min(N, n - n0);
-        return reinterpret_cast<uint32_t*>(c.out.p) + static_cast<uint64_t>(t0) * n + m * n0 + m * w - 1;
+        return reinterpret_cast<uint32_t*>(c.out.p + (static_cast<uint64_t>(t0) * n + m * n0 + m * w) * sum_bytes(type)) - 1;
     }
 
     bool submit(Core& c, const Held* h, int which, uint32_t R, uint32_t M, uint32_t N) {
-        const uint32_t n = h->first[which + 1] - h->first[which], b = width(h->type);
-        const uint32_t data = up(M * h->K * b, BANK);
+        const uint32_t n = h->first[which + 1] - h->first[which], row = span(h->type, h->K);
+        const uint32_t data = up(M * entry_bytes(h->type, h->K), BANK);
         std::vector<rocket_task> tasks;
         const uint32_t down = up(R, M);
         for (uint32_t n0 = 0; n0 < n; n0 += N)
             for (uint32_t i = 0; i < down; i++) {
                 const uint32_t t0 = (n0 / N % 2 ? down - 1 - i : i) * M;
                 const uint32_t m = std::min(M, R - t0), w = std::min(N, n - n0), at = static_cast<uint32_t>(tasks.size()) * ROCKET_REGS * 8;
-                *mark(c, R, M, N, n, t0, n0) = MARK;
+                *mark(c, h->type, R, M, N, n, t0, n0) = MARK;
                 const int keep = !(tasks.size() % MAX_TASKS) ? 0 : i ? KEEP_KERNELS : KEEP_ROWS; // nothing across jobs: another process may run in between
-                const int regs = program(reinterpret_cast<uint64_t*>(c.regs.p + at), h->type, m, h->K, w, data, keep, c.in.dma + t0 * h->K * b,
-                                         h->part[which].dma + n0 * h->K * b, c.out.dma + (t0 * n + m * n0) * 4);
+                const int regs = program(reinterpret_cast<uint64_t*>(c.regs.p + at), h->type, m, h->K, w, data, keep, c.in.dma + t0 * row,
+                                         h->part[which].dma + n0 * row, c.out.dma + (t0 * n + m * n0) * sum_bytes(h->type));
                 if (regs < 0) return false;
                 tasks.push_back({c.regs.dma + at, static_cast<uint32_t>(regs)});
             }
@@ -347,9 +421,12 @@ private:
         for (auto& v : a) v = next();
         for (auto& v : w) v = next();
         a[0] = w[0] = -128;
+        if (type == I4)
+            for (auto* side : {&a, &w})
+                for (auto& v : *side) v = static_cast<int8_t>(v >> 4);
         const auto to_half = [](int8_t v) { uint16_t h; vst1_lane_u16(&h, vreinterpret_u16_f16(vcvt_f16_f32(vdupq_n_f32(v))), 0); return h; };
         for (size_t i = 0; i < w.size(); i++) half[i] = to_half(w[i]);
-        Held* h = type == I8 ? hold(type, w.data(), O, K) : hold(type, half.data(), O, K);
+        Held* h = type == I4 ? hold4(w.data(), O, K) : type == I8 ? hold(type, w.data(), O, K) : hold(type, half.data(), O, K);
         bool right = h != nullptr;
         const auto see = [&](uint64_t t, uint64_t o, const auto* got, uint64_t n) { // whole numbers small enough to be exact in either type
             for (uint64_t i = 0; i < n; i++) {
@@ -359,7 +436,9 @@ private:
             }
         };
         if (right) {
-            const bool ran = type == I8 ? run<int8_t, int32_t>(h, R, O, 1, [&](uint64_t t, int8_t* to) { std::memcpy(to, &a[t * K], K); }, see)
+            const auto nibbles = [&](uint64_t t, uint8_t* to) { for (uint32_t k = 0; k < K; k += 2) to[k / 2] = static_cast<uint8_t>((a[t * K + k] & 15) | (a[t * K + k + 1] & 15) << 4); };
+            const bool ran = type == I4 ? run<uint8_t, int16_t>(h, R, O, 1, nibbles, see)
+                           : type == I8 ? run<int8_t, int32_t>(h, R, O, 1, [&](uint64_t t, int8_t* to) { std::memcpy(to, &a[t * K], K); }, see)
                                         : run<uint16_t, float>(h, R, O, 1, [&](uint64_t t, uint16_t* to) { for (uint32_t k = 0; k < K; k++) to[k] = to_half(a[t * K + k]); }, see);
             right = right && ran;
         }

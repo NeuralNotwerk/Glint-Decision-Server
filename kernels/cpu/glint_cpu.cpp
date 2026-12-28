@@ -52,7 +52,7 @@ struct glint_offload { // no unit: the CPU computes everything
     const char* options() const { return ""; }
     bool open(std::string*) { return true; }
     std::string describe() const { return ""; }
-    Held* hold(const int8_t*, const uint16_t*, uint64_t, uint64_t) { return nullptr; }
+    Held* hold(const int8_t*, const uint16_t*, uint64_t, uint64_t, uint32_t /*bits*/) { return nullptr; }
     void free(Held*) {}
     bool alone(const Held*) const { return false; } // true: its copy is enough, the CPU's is dropped, and read back when it is needed
     bool read(const Held*, uint64_t, uint64_t, int8_t*, uint16_t*) { return false; }
@@ -414,7 +414,7 @@ int glint_weight_upload(glint_device* dev, uint32_t bits, const void* codes, uin
                 w->codes[r * cols + c] = static_cast<int8_t>(nib > 7 ? static_cast<int>(nib) - 16 : nib);
             }
     }
-    w->held = dev->unit.hold(w->codes.data(), nullptr, rows, cols);
+    w->held = dev->unit.hold(w->codes.data(), nullptr, rows, cols, bits);
     if (w->held && dev->unit.alone(w->held)) std::vector<int8_t>().swap(w->codes);
     *out = w;
     return 0;
@@ -436,7 +436,7 @@ int glint_weight_upload_float(glint_device* dev, const glint_float_format* forma
     w->bits = GLINT_CODES_E4M3;
     const std::string bad = glf::widen(*format, codes, block_scales, rows, cols, scale, &w->half, &w->scale);
     if (!bad.empty()) return fail(dev, "glint_weight_upload_float: " + bad);
-    w->held = dev->unit.hold(nullptr, w->half.data(), rows, cols);
+    w->held = dev->unit.hold(nullptr, w->half.data(), rows, cols, 0);
     if (w->held && dev->unit.alone(w->held)) std::vector<uint16_t>().swap(w->half);
     *out = w.release();
     return 0;

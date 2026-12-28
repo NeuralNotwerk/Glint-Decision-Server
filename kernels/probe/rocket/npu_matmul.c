@@ -3,7 +3,7 @@
 //
 //   aarch64-linux-gnu-gcc -O2 -march=armv8.2-a+dotprod+fp16 -o npu_matmul npu_matmul.c -lpthread -lm
 //   npu_matmul first                       one 4 x 64 x 32 product, then stop
-//   npu_matmul exact TYPE                  shapes and extreme codes; TYPE: i8 (int8 x int8 -> int32), f16 (-> float32)
+//   npu_matmul exact TYPE                  shapes and extreme codes; TYPE: i8 (int8 x int8 -> int32), i4 (int4 -> int16), f16 (-> float32)
 //   npu_matmul reuse TYPE                  the same for four sets of rows in one job that loads the kernels once
 //   npu_matmul snake TYPE [first]          two sets of rows by three of kernels: a task keeps the kernels or the rows of the one before
 //   npu_matmul rate TYPE M K N CORES S [T]   time for S seconds, T products a job (default 1)
@@ -52,14 +52,13 @@ static int npu_own(Job* j) { struct rocket_fini_bo f = {j->handle, 0}; return io
 static int open_job(Job* j, int type, uint32_t M, uint32_t K, uint32_t N) {
     memset(j, 0, sizeof *j);
     j->type = type, j->M = M, j->K = K, j->N = N;
-    const uint32_t b = type == I8 ? 1 : 2;
     uint32_t data;
-    if (K % 32 || N % (type == I8 ? 32 : 16)) return printf("K must be a multiple of 32, N of 32 (int8) or 16 (float16): other counts of kernels stall the block until the driver resets it\n"), -1;
+    if (K % 32 || N % group(type)) return printf("K must be a multiple of 32, N of 32 (int8), 64 (int4) or 16 (float16): other counts of kernels stall the block until the driver resets it\n"), -1;
     if (!banks_for(type, M, K, N, &data)) return printf("%u x %u x %u does not fit the convolution buffer\n", M, K, N), -1;
     j->in = MARGIN;
-    j->w = j->in + up(sets * M * K * b, 4096) * 4096 + MARGIN;
-    j->out = j->w + up(ksets * K * N * b, 4096) * 4096 + MARGIN;
-    j->out_bytes = sets * ksets * M * N * 4;
+    j->w = j->in + up(sets * M * span(type, K), 4096) * 4096 + MARGIN;
+    j->out = j->w + up(ksets * N * span(type, K), 4096) * 4096 + MARGIN;
+    j->out_bytes = sets * ksets * M * N * sum_bytes(type);
     j->size = j->out + up(j->out_bytes, 4096) * 4096 + 8 * j->out_bytes + MARGIN;
     j->size = up(j->size, 4096) * 4096;
     if ((j->fd = open("/dev/accel/accel0", O_RDWR | O_CLOEXEC)) < 0) return perror("/dev/accel/accel0"), -1;
@@ -89,7 +88,15 @@ static int fill(Job* j, int pattern) {
     if (cpu_own(j)) return -1;
     memset(j->p, FILL, j->size);
     const uint32_t M = j->M, K = j->K, Nt = j->N, N = Nt * ksets; // kernel sets lie one after another: Nt is a multiple of the group
-    if (j->type == I8) {
+    if (j->type == I4) { // patterns as below at -8 and 7; the largest of them fit int16 only for K under 512
+        const int lo = -8, hi = 7;
+        for (uint32_t i = 0; i < sets * M * K; i++) j->a[i] = (int8_t)(pattern == 0 ? (int)(rnd() % 16) - 8 : pattern <= 2 ? lo : pattern == 3 ? hi : (rnd() & 1 ? hi : lo));
+        for (uint32_t i = 0; i < N * K; i++) j->b[i] = (int8_t)(pattern == 0 ? (int)(rnd() % 16) - 8 : pattern == 1 ? lo : pattern <= 3 ? hi : (rnd() & 1 ? hi : lo));
+        uint8_t *in = j->p + j->in, *w = j->p + j->w;
+        memset(in, 0, sets * M * K / 2), memset(w, 0, N * K / 2);
+        for (uint32_t s = 0; s < sets; s++) for (uint32_t m = 0; m < M; m++) for (uint32_t k = 0; k < K; k++) in[s * M * K / 2 + (k / 32) * M * 16 + m * 16 + k % 32 / 2] |= (uint8_t)((j->a[(s * M + m) * K + k] & 15) << k % 2 * 4);
+        for (uint32_t n = 0; n < N; n++) for (uint32_t k = 0; k < K; k++) w[(n / 64) * 32 * K + (k / 32) * 1024 + n % 64 * 16 + k % 32 / 2] |= (uint8_t)((j->b[n * K + k] & 15) << k % 2 * 4);
+    } else if (j->type == I8) {
         for (uint32_t i = 0; i < sets * M * K; i++) j->a[i] = pattern == 0 ? (int8_t)rnd() : pattern <= 2 ? -128 : pattern == 3 ? 127 : (rnd() & 1 ? 127 : -128);
         for (uint32_t i = 0; i < N * K; i++) j->b[i] = pattern == 0 ? (int8_t)rnd() : pattern == 1 ? -128 : pattern <= 3 ? 127 : (rnd() & 1 ? 127 : -128);
         int8_t* in = (int8_t*)j->p + j->in; // 16 channels, then the next row; then the next 16 channels
@@ -110,9 +117,9 @@ static int fill(Job* j, int pattern) {
     // down the rows with the first kernels, up again with the next: every task but the first finds one of the two in the buffer
     for (uint32_t q = 0; q < ksets; q++)
         for (uint32_t i = 0; i < sets; i++, n++) {
-            const uint32_t s = q % 2 ? sets - 1 - i : i, b = j->type == I8 ? 1 : 2;
-            j->regs = program((uint64_t*)j->p + n * ROCKET_REGS, j->type, M, K, Nt, data, i ? KEEP_KERNELS : q ? KEEP_ROWS : 0, (uint32_t)j->dma + j->in + s * M * K * b,
-                              (uint32_t)j->dma + j->w + q * Nt * K * b, (uint32_t)j->dma + j->out + (q * sets + s) * M * Nt * 4);
+            const uint32_t s = q % 2 ? sets - 1 - i : i, row = span(j->type, K);
+            j->regs = program((uint64_t*)j->p + n * ROCKET_REGS, j->type, M, K, Nt, data, i ? KEEP_KERNELS : q ? KEEP_ROWS : 0, (uint32_t)j->dma + j->in + s * M * row,
+                              (uint32_t)j->dma + j->w + q * Nt * row, (uint32_t)j->dma + j->out + (q * sets + s) * M * Nt * sum_bytes(j->type));
         }
     return j->regs < 0 ? -1 : npu_own(j);
 }
@@ -126,6 +133,7 @@ static int go(Job* j) {
     return ioctl(j->fd, SUBMIT, &s) ? -errno : 0;
 }
 
+#define AT8(m, n) (((n) / Nt * sets + (m) / M) * M * Nt + ((n) % Nt / 8) * M * 8 + (m) % M * 8 + (n) % 8)
 #define AT(m, n) (((n) / Nt * sets + (m) / M) * M * Nt + ((n) % Nt / 4) * M * 4 + (m) % M * 4 + (n) % 4)
 // 0: every sum right and every margin untouched
 static int check(Job* j, const char* what) {
@@ -133,12 +141,12 @@ static int check(Job* j, const char* what) {
     uint64_t wrong = 0, dirty = 0;
     double worst = 0;
     int shown = 0;
-    if (j->type == I8) {
+    if (j->type != F16) {
         const int32_t* o = (const int32_t*)(j->p + j->out);
         for (uint32_t m = 0; m < sets * M; m++) for (uint32_t n = 0; n < N; n++) {
             int32_t s = 0;
             for (uint32_t k = 0; k < K; k++) s += (int32_t)j->a[m * K + k] * j->b[n * K + k];
-            const int32_t g = o[AT(m, n)];
+            const int32_t g = j->type == I4 ? ((const int16_t*)o)[AT8(m, n)] : o[AT(m, n)];
             if (g != s) { wrong++; if (shown++ < 4) printf("   m %u n %u: %d, should be %d\n", m, n, g, s); }
         }
     } else {
@@ -207,7 +215,7 @@ static void* rate(void* v) {
 
 int main(int n, char** v) {
     const char* mode = n > 1 ? v[1] : "";
-    const int type = n > 2 && !strcmp(v[2], "f16") ? F16 : I8;
+    const int type = n > 2 && !strcmp(v[2], "f16") ? F16 : n > 2 && !strcmp(v[2], "i4") ? I4 : I8;
     if (!strcmp(mode, "first")) return one(type, 4, 64, 32, 0, "random");
     const int snake = !strcmp(mode, "snake");
     if (snake) sets = 2, ksets = 3;
@@ -215,13 +223,16 @@ int main(int n, char** v) {
     if (!strcmp(mode, "exact") || !strcmp(mode, "reuse") || snake) {
         if (*mode == 'r') sets = 4;
         const uint32_t s[][3] = {{4, 64, 32}, {1, 64, 32}, {2, 64, 32}, {3, 128, 64}, {5, 128, 64}, {6, 640, 96}, {7, 1024, 32}, {33, 1024, 256}, {4, 64, 96}, {4, 64, 160}, {1, 1024, 352}, {4, 8192, 32}, {8, 9728, 32}, {1, 2624, 128}, {4, 32, 32}, {8, 256, 64}, {16, 1024, 32}, {4, 2048, 32}, {4, 4096, 32}, {64, 1024, 128}, {128, 1024, 224}, {32, 2048, 96},
-                                {256, 128, 512}, {200, 384, 512}, {256, 640, 256}, {1, 64, 512}, {9, 256, 512}, {250, 1024, 128}, {37, 4096, 64}};
+                                {256, 128, 512}, {200, 384, 512}, {256, 640, 256}, {1, 64, 512}, {9, 256, 512}, {250, 1024, 128}, {37, 4096, 64}, {4, 480, 64}, {330, 1024, 192}, {256, 480, 512}, {1, 32, 64}, {165, 448, 320},
+                                // rows that end inside a 64-byte entry of the buffer, as many as fill their banks
+                                {31, 1056, 64}, {248, 1056, 64}, {47, 1376, 64}, {163, 352, 64}};
         const char* p[] = {"random", "-128 x -128", "-128 x 127", "127 x 127", "random ends"}, *f[] = {"random", "any size", "subnormal weights"};
         int bad = 0;
-        for (unsigned i = 0; i < sizeof s / sizeof *s; i++) for (int q = 0; q < (type == I8 ? 5 : 3); q++) {
+        for (unsigned i = 0; i < sizeof s / sizeof *s; i++) for (int q = 0; q < (type == F16 ? 3 : 5); q++) {
             uint32_t d;
+            if (type == I4 && (s[i][2] % 64 || (q && s[i][1] >= 512))) continue; // whole groups; sums that fit int16
             if (!banks_for(type, s[i][0], s[i][1], s[i][2], &d)) continue;
-            const int r = one(type, s[i][0], s[i][1], s[i][2], q, (type == I8 ? p : f)[q]);
+            const int r = one(type, s[i][0], s[i][1], s[i][2], q, (type == F16 ? f : p)[q]);
             bad += r != 0;
             if (r && r != 1) return printf("stopped\n"), 2;
         }
@@ -245,7 +256,7 @@ int main(int n, char** v) {
             pthread_join(t[i], NULL), bad |= r[i].bad;
             if (r[i].took > 0) macs += (double)r[i].M * r[i].K * r[i].N * r[i].jobs * batch / r[i].took;
         }
-        printf("%s %u x %u x %u, %d at once, %d a job: %.1f x10^9 products a second, %.0f us a job%s\n", type == I8 ? "int8" : "float16", r[0].M, r[0].K, r[0].N, cores, batch,
+        printf("%s %u x %u x %u, %d at once, %d a job: %.1f x10^9 products a second, %.0f us a job%s\n", type == I8 ? "int8" : type == I4 ? "int4" : "float16", r[0].M, r[0].K, r[0].N, cores, batch,
                macs * 1e-9, r[0].jobs ? r[0].took / r[0].jobs * 1e6 : 0, bad ? "  FAILED" : "");
         return bad;
     }
