@@ -220,6 +220,31 @@
     }
    },
    "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "mxfp4-ffn": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 469785836,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3366,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27"
+     },
+     "file": 0.2679
+    },
+    "mxfp4 x fp8": {
+     "work": 0.6634,
+     "inputs": {
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.2805
+    }
+   }
   }
  },
  "runs": [
@@ -668,6 +693,30 @@
    "p99": 0.114,
    "max": 0.175,
    "changed": 30,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0432,
+   "p99": 0.218,
+   "max": 0.904,
+   "changed": 55,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0413,
+   "p99": 0.209,
+   "max": 0.755,
+   "changed": 47,
    "source": "docs/laya.md"
   }
  ]
