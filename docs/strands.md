@@ -224,10 +224,11 @@ integer sums and the graph test are what judge a backend here.
 
 ## Not yet done
 
-- Any build but the plain 8-bit one of the real weights.
+- MXFP8, and the builds with every feed-forward matrix in MXFP4 or NVFP4, as finished files. The others are built (`docs/builds-matrix.md`).
 - The release's published evaluation, on the float model or on the build.
 - States near the 4,096-token limit: the longest real request has 2,457.
-- Served over HTTP from a card: the cards have run it through `gds check`.
+- Served over HTTP from a card: the cards have run it through `gds check`. On the CPU the finished `nvfp4`, `mxfp4` and `int4` files were
+  served over HTTP on 2026-12-28: ten requests each, every number equal to `gds check` on the same backend.
 - The sibling releases: read, not converted or run.
 - The number of questions in a request has no limit of its own, only the
   server's limit on the body.
