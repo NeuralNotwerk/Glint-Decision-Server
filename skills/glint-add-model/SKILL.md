@@ -184,6 +184,13 @@ else calls what you are about to change. For a narrower question, run cgg yourse
   `gds` itself takes its model file's size plus about 0.5 GB of private memory, in any mode.
   Judge a job by its private memory (`Anonymous` in `/proc/PID/smaps_rollup`): resident memory
   counts the mapped files, which the host can take back.
+- **Calibrate on a GPU when one is free.** `DQ_DEVICE=cuda` with `DQ_STREAM=1` runs the float pass, the solver, the
+  reference and the exact simulation on a CUDA card (Qwen3.5 families and Nemotron; integer builds only, the float
+  solver refuses). On d3-mini (4.5B, RTX 4090) the pass took 8 minutes against 3 h 36 min on 16 CPU threads, the
+  solve 11 against 33, the reference 4 against 115 and the simulation 14 against 110. The statistics are not equal
+  bit for bit: Hessians differ by at most 2e-6 (relative), 0.4% of the codes by a few steps, and the two builds judge
+  alike. So golden data must come from the very container it proves, and RECIPE.md names the card, driver and PyTorch.
+  This pass does not resume: a stopped one starts over.
 - **Drive a layer-by-layer pass through the release's own entry point**, and hold its last hidden
   states to the whole forward's, bit for bit. Calling the backbone directly skipped one release's
   own encoder and ran it causally; the statistics would have looked normal.
