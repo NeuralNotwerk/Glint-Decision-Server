@@ -126,6 +126,27 @@
      "file": 0.174
     }
    }
+  },
+  "fp8": {
+   "source": "docs/d1-omni.md",
+   "fails": true,
+   "file": "d1-omni-2b-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 1994110640,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.7352
+    }
+   }
   }
  },
  "runs": [
@@ -301,6 +322,27 @@
    "mean": 0.0171,
    "p99": 0.103,
    "max": 0.173,
+   "changed": 5,
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 124 answers of the 33 shortest requests against float32: 0.0153 mean, 0.162 largest, 4 changed (the Arc Pro B60 on the same answers: 0.0193 mean, 0.096 largest, 4 changed; CPU against card: 0.0231 mean, 0.105 largest, 4 changed)",
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.016,
+   "p99": 0.087,
+   "max": 0.102,
    "changed": 5,
    "source": "docs/d1-omni.md"
   }
