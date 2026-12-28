@@ -184,7 +184,33 @@
    }
   },
   "nvfp4": {
-   "source": "docs/intern.md"
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-0.8b-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 975849096,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.8449,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L15 L23",
+      "ffn_mid": "L0-L15 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4304
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.1551,
+     "inputs": {
+      "ffn_in": "L16-L22",
+      "ffn_mid": "L16-L22"
+     },
+     "file": 0.0444
+    }
+   }
   },
   "mxfp4": {
    "source": "docs/intern.md"
@@ -355,15 +381,6 @@
    "source": "docs/intern.md"
   },
   {
-   "build": "nvfp4",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/intern.md"
-  },
-  {
    "build": "mxfp4",
    "column": "cpu",
    "card": "EPYC 7532",
@@ -412,6 +429,27 @@
    "p99": 0.092,
    "max": 0.113,
    "changed": 15,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0214 mean, 0.110 largest, 6 changed (the Arc Pro B70 on the same answers: 0.0231 mean, 0.074 largest, 7 changed; CPU against card: 0.0304 mean, 0.106 largest, 11 changed)",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0231,
+   "p99": 0.079,
+   "max": 0.088,
+   "changed": 19,
    "source": "docs/intern.md"
   }
  ]
