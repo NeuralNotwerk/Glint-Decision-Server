@@ -93,6 +93,34 @@
      "file": 0.4012
     }
    }
+  },
+  "int4": {
+   "source": "docs/decider.md",
+   "file": "decider-2b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 2080424904,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.5413,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L5 L23",
+      "ffn_mid": "L0-L6 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.3569
+    },
+    "int4 x int4": {
+     "work": 0.4587,
+     "inputs": {
+      "ffn_in": "L6-L22",
+      "ffn_mid": "L7-L22"
+     },
+     "file": 0.1512
+    }
+   }
   }
  },
  "runs": [
@@ -248,6 +276,27 @@
    "p99": 0.151,
    "max": 0.258,
    "changed": 7,
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0282,
+   "p99": 0.17,
+   "max": 0.255,
+   "changed": 9,
    "source": "docs/decider.md"
   }
  ]
