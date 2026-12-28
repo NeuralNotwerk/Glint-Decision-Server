@@ -112,32 +112,6 @@
    "fails": true,
    "what": "4-bit x 4-bit integers in every matrix"
   },
-  "w8a4-mix": {
-   "source": "docs/laya.md",
-   "fails": true,
-   "file": "laya-w8a4-mix.d1q.safetensors",
-   "what": "4-bit x 4-bit integers in the feed-forward output matrices, 8-bit in the others",
-   "bytes": 543468476,
-   "widths": {
-    "int8 x int8": {
-     "work": 0.7714,
-     "inputs": {
-      "attn_in": "H0-H1 L0-L27",
-      "attn_out": "H0-H1 L0-L27",
-      "ffn_in": "H0-H1 L0-L27"
-     },
-     "file": 0.5307
-    },
-    "int4 x int4": {
-     "work": 0.2286,
-     "inputs": {
-      "ffn_mid": "H0-H1 L0-L27"
-     },
-     "file": 0.0786
-    }
-   },
-   "published": "NeuralNotwerk/laya-Glint-d1q"
-  },
   "nvfp4": {
    "source": "docs/laya.md",
    "fails": true,
@@ -160,6 +134,32 @@
       "ffn_mid": "H0-H1 L0-L27"
      },
      "file": 0.2922
+    }
+   }
+  },
+  "int4": {
+   "source": "docs/laya.md",
+   "file": "laya-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 537898572,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.7416,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "L0-L17",
+      "ffn_mid": "L0-L18"
+     },
+     "file": 0.5155
+    },
+    "int4 x int4": {
+     "work": 0.2584,
+     "inputs": {
+      "ffn_in": "H0-H1 L18-L27",
+      "ffn_mid": "H0-H1 L19-L27"
+     },
+     "file": 0.0898
     }
    }
   }
@@ -456,18 +456,6 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "w8a4-mix",
-   "column": "cpu",
-   "card": "EPYC 7532, 8 threads of a busy host",
-   "verdict": "fails",
-   "against": "float32",
-   "mean": 0.0502,
-   "p99": 0.253,
-   "max": 0.903,
-   "changed": 51,
-   "source": "docs/laya.md"
-  },
-  {
    "build": "nvfp4",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
@@ -516,18 +504,6 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "w8a4-mix",
-   "column": "sycl",
-   "card": "Arc Pro B70",
-   "verdict": "fails",
-   "against": "float32",
-   "mean": 0.0485,
-   "p99": 0.22,
-   "max": 0.683,
-   "changed": 46,
-   "source": "docs/laya.md"
-  },
-  {
    "build": "int4-all",
    "column": "sycl",
    "card": "Arc Pro B70",
@@ -537,6 +513,18 @@
    "p99": 0.417,
    "max": 0.509,
    "changed": 98,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0143,
+   "p99": 0.057,
+   "max": 0.111,
+   "changed": 17,
    "source": "docs/laya.md"
   }
  ]

@@ -31,6 +31,15 @@ whose products a backend gets wrong. One script does them all from the kept stat
 
     calib/every_format.py FAMILY settings.json [BUILD ...]
 
+**On a card.** `DQ_DEVICE=xpu` or `cuda` sends the solve of every format there (needs native float64). Two checks come first:
+
+1. For every new PyTorch build, before anything else: `calib/batch_check.py xpu|cuda`. It must report no wrong matrix. PyTorch 2.14.1
+   for ROCm silently returned wrong products when one batched product held more than 65,536 matrices.
+2. For every kind of card: solve one model that already has CPU solves, compare codes and scales matrix by matrix, and judge both
+   files. laya on the Arc cards: every integer code and scale the same; FP8 differs in at most 0.005% of a matrix's codes.
+
+Judge with `every_format.py`'s `card` setting. A float build also keeps one CPU run as the reference.
+
 `gds` can be given several `--model` files; it serves the one whose pairs the device lists first.
 A backend lists (8,8) before (4,4) unless told otherwise, so the 8-bit build stays preferred.
 
@@ -71,7 +80,8 @@ measure). Equalisation does nothing for a weight problem.
 - 4-bit codes are two's-complement nibbles, element 2i in the low nibble of byte i, rows padded
   to a whole byte.
 - A 4-bit matrix needs 4-bit activations on its input, so a whole GEMM input moves together.
-- Choose which inputs to narrow by measuring each one's cost alone, then combine the cheapest.
+- Choose which inputs to narrow by measuring each one's cost alone (`calib/widths.py ... alone`), then combine the cheapest
+  (`calib/curve.py`; no solve or pack for each mix). Choose on the calibration set, then judge the choice once on the evaluation set.
   Judge every combination on the whole evaluation set; the errors add up faster than the
   per-input figures suggest.
 - The kernel being exact says nothing about the build. Check both: every product against a CPU

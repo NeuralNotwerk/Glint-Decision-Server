@@ -26,11 +26,11 @@ ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "docs/results"
 
 ROWS = {
-    "w8a8": "w8a8", "w8a8e": "w8a8e (equalised)", "w4a8": "w4a8", "int4": "int4, critical sections int8", "int4-late": "int4 in the last layers only", "w8a4-mix": "int4 in some matrices, int8 in the others",
+    "w8a8": "w8a8", "w8a8e": "w8a8e (equalised)", "w4a8": "w4a8", "int4": "int4, critical sections int8", "int4-late": "int4 in the last layers only",
     "int4-all": "int4-all", "fp8": "fp8", "mxfp8": "mxfp8", "mxfp4": "mxfp4, critical sections fp8", "mxfp4-all": "mxfp4-all",
     "nvfp4": "nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only)", "nvfp4-all": "nvfp4-all, weights and activations (native on NVIDIA Blackwell only)",
 }
-ONE_MODEL = ("int4-late", "w8a4-mix")       # no row in the tables of the models without it
+ONE_MODEL = ("int4-late",)       # no row in the tables of the models without it
 COLUMNS = {
     "cpu": "CPU", "sycl": "SYCL (Intel)", "hip": "HIP (AMD)", "cuda": "CUDA (NVIDIA, to Ada)", "cuda-blackwell": "CUDA, Blackwell",
     "vulkan-intel": "Vulkan, Intel",
@@ -39,7 +39,7 @@ COLUMNS = {
 
 # The support matrix. A format of it and the builds that count, the one to use first.
 FORMATS = {
-    "int8": ("w8a8e", "w8a8"), "int4 x int8": ("w4a8",), "int4 x int4": ("int4", "int4-late", "w8a4-mix", "int4-all"), "FP8": ("fp8",), "MXFP8": ("mxfp8",),
+    "int8": ("w8a8e", "w8a8"), "int4 x int8": ("w4a8",), "int4 x int4": ("int4", "int4-late", "int4-all"), "FP8": ("fp8",), "MXFP8": ("mxfp8",),
     "MXFP4": ("mxfp4", "mxfp4-all"), "NVFP4": ("nvfp4", "nvfp4-all"),
 }
 # Per hardware, per format: (what the hardware does with it, how far Glint's kernel is). "native": a matrix instruction takes
