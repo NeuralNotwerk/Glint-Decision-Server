@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 658 node(s) standing for 3941 callable(s).
+%% cgg: ROLLED UP to `type` — 658 node(s) standing for 3942 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -611,7 +611,7 @@ flowchart LR
   N602["h2o.answerer.read::Embedded ⟨1 fn⟩"]
   N603["intern ⟨7 fns, 6 internal⟩"]
   N604["intern.opened::Opened ⟨3 fns⟩"]
-  N605["pplx ⟨4 fns⟩"]
+  N605["pplx ⟨5 fns⟩"]
   N606["sensenova ⟨7 fns, 6 internal⟩"]
   N607["strands ⟨4 fns⟩"]
   N608["media_ref::Reader ⟨1 fn⟩"]
@@ -2411,6 +2411,7 @@ flowchart LR
   N602 -->|?| N620
   N602 -->|?| N558
   N601 -->|?4x| N563
+  N605 -->|2x| N558
   N605 -->|?| N614
   N607 -->|2x| N558
   N596 -->|2x| N618

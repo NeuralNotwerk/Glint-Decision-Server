@@ -1,0 +1,114 @@
+{
+ "model": "pplx-v1.2",
+ "family": "pplx",
+ "releases": [
+  {
+   "name": "pplx-decider-flash-v1.2",
+   "repo": "perplexity-ai/pplx-decider-flash-v1.2",
+   "parameters": 4539918336
+  }
+ ],
+ "doc": "docs/pplx.md",
+ "builds": {
+  "w8a8": {
+   "source": "docs/pplx.md"
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 12 threads",
+   "verdict": "runs",
+   "answers": 60,
+   "against": "float32",
+   "mean": 0.0073,
+   "p99": 0.054,
+   "max": 0.054,
+   "changed": 0,
+   "speed": "59 tokens/s",
+   "source": "docs/pplx.md",
+   "note": "a sample of 60 answers"
+  },
+  {
+   "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0085,
+   "p99": 0.067,
+   "max": 0.074,
+   "changed": 2,
+   "speed": "3,804 tokens/s",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0079,
+   "p99": 0.044,
+   "max": 0.061,
+   "changed": 2,
+   "speed": "2,516 tokens/s",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.007,
+   "p99": 0.037,
+   "max": 0.051,
+   "changed": 0,
+   "speed": "6,602 tokens/s",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0077,
+   "p99": 0.046,
+   "max": 0.059,
+   "changed": 1,
+   "speed": "2,636 tokens/s",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.008,
+   "p99": 0.051,
+   "max": 0.074,
+   "changed": 1,
+   "speed": "8,266 tokens/s",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0079,
+   "p99": 0.045,
+   "max": 0.072,
+   "changed": 0,
+   "speed": "2,790 tokens/s",
+   "source": "docs/pplx.md"
+  }
+ ],
+ "evaluation": "79 held-out real requests, 236 answers",
+ "reference": "the release in float32"
+}

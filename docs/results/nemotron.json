@@ -9,7 +9,106 @@
   }
  ],
  "doc": "docs/nemotron.md",
- "why": "its real model is not calibrated yet",
- "builds": {},
- "runs": []
+ "builds": {
+  "w8a8": {
+   "source": "docs/nemotron.md"
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 12 threads",
+   "verdict": "runs",
+   "answers": 61,
+   "against": "float32",
+   "mean": 0.0068,
+   "p99": 0.084,
+   "max": 0.084,
+   "changed": 0,
+   "speed": "46 tokens/s",
+   "source": "docs/nemotron.md",
+   "note": "a sample of 61 answers"
+  },
+  {
+   "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0048,
+   "p99": 0.097,
+   "max": 0.098,
+   "changed": 0,
+   "speed": "3,938 tokens/s",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0058,
+   "p99": 0.076,
+   "max": 0.123,
+   "changed": 0,
+   "speed": "2,034 tokens/s",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0045,
+   "p99": 0.051,
+   "max": 0.089,
+   "changed": 0,
+   "speed": "7,649 tokens/s",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0044,
+   "p99": 0.071,
+   "max": 0.079,
+   "changed": 0,
+   "speed": "2,386 tokens/s",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0054,
+   "p99": 0.077,
+   "max": 0.094,
+   "changed": 0,
+   "speed": "6,056 tokens/s",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0045,
+   "p99": 0.056,
+   "max": 0.111,
+   "changed": 0,
+   "speed": "2,230 tokens/s",
+   "source": "docs/nemotron.md"
+  }
+ ],
+ "evaluation": "58 held-out real requests, 172 answers",
+ "reference": "the release in float32"
 }
