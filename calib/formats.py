@@ -130,6 +130,7 @@ def gptq_float(W, H, kind, damp=0.01, step=128, sample=256):
     # On the CPU: PyTorch has no Cholesky for Arc cards and would copy to the CPU and back for each of the three steps.
     U = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(H.cpu())), upper=True).to(H.device); U32 = U.float()
     loss = 1 / torch.diag(U) ** 2                       # what an error in a column costs once the later columns have made up for it
+    void = W.abs().amax(1) < 1e-12; W[void] = 0             # rows a release left at practically nothing (1e-37 seen): zeros in every format
     mx = W.abs().amax(1).clamp_min(1e-12); B = k.block; nb = -(-n // B) if B else 0; none = torch.zeros(m, dtype=torch.float64, device=W.device)
     P = torch.nn.functional.pad(W, (0, nb * B - n)) if B else W; Lp = torch.nn.functional.pad(loss, (0, P.shape[1] - n)); best = scale = K = None
     if not B:                                           # a wide grid: where the row's top sits in its octave. A narrow one: how much to clip
@@ -149,6 +150,7 @@ def gptq_float(W, H, kind, damp=0.01, step=128, sample=256):
         if whole: e = e.sum().expand(m)
         if best is None: best, scale, K = e, sc, top
         else: hit = e < best; best = torch.minimum(e, best); scale = torch.where(hit, sc, scale); K = torch.where(hit, top, K)
+    K = None if K is None else torch.where(void, none, K)     # and an ordinary scale: the search has no top block to find in them
     if k.block_scale == "e8m0": scale = scale * torch.exp2(K); assert torch.equal(scale.float().double(), scale)       # the row's largest block scale is 1
     rows = torch.randperm(m, generator=torch.Generator().manual_seed(0))[:sample].to(W.device); W0 = W[rows]; base = max(((W0 @ H) * W0).sum().item(), 1e-300)
     def rel(A): D = A - W0; return ((D @ H) * D).sum().item() / base
