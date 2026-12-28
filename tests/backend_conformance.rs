@@ -9,6 +9,8 @@
 
 #![allow(clippy::type_complexity)]
 
+mod common;
+
 use glint::backend::*;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -19,7 +21,7 @@ fn library() -> PathBuf {
         if let Some(p) = std::env::var_os("GLINT_TEST_BACKEND") {
             return PathBuf::from(p);
         }
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let root = common::root();
         let out = root.join("target/backends-test");
         let status = std::process::Command::new("make")
             .arg("-C")
@@ -111,7 +113,7 @@ impl Pair {
             Pair::Int(4, _) => dev.weight(4, &pack4(&rng.codes(o * i, 4), o, i), o, i, scale).unwrap(),
             Pair::Int(..) => dev.weight(8, as_bytes(&rng.codes(o * i, 8)), o, i, scale).unwrap(),
             Pair::Float(f, _) => {
-                let (codes, blocks) = float_codes(rng, f, o, i);
+                let (codes, blocks) = float_codes(rng, f, o, i, true);
                 // about the magnitude of random 8-bit integers
                 let up = if f.element == ELEMENT_E2M1 { 8.0 } else { 1.0 };
                 dev.weight_float(f, &codes, &blocks, o, i, &scale.iter().map(|s| s * up).collect::<Vec<_>>()).unwrap()
@@ -128,12 +130,13 @@ impl Pair {
 
 /// Random codes and block scales of a format, in its packing: no NaN or infinity, block exponents within 7 octaves and,
 /// for 8-bit elements under a block scale, elements that stay inside E4M3's range (all a backend that holds E4M3 takes).
-fn float_codes(rng: &mut Rng, f: &FloatFormat, o: usize, d: usize) -> (Vec<u8>, Vec<u8>) {
+/// `together`: a row's block scales fold into its E4M3 codes exactly; otherwise any code under any scale, as a real mxfp8 file has.
+fn float_codes(rng: &mut Rng, f: &FloatFormat, o: usize, d: usize, together: bool) -> (Vec<u8>, Vec<u8>) {
     let codes = (0..o * f.stride(d))
         .map(|_| {
             let c = (rng.next() % 256) as u8;
             match f.element {
-                ELEMENT_E4M3 if f.block != 0 => (c & 0x87) | ((4 + (rng.next() % 7) as u8) << 3),
+                ELEMENT_E4M3 if f.block != 0 && together => (c & 0x87) | ((4 + (rng.next() % 7) as u8) << 3),
                 ELEMENT_E4M3 if c & 0x7f == 0x7f => c - 1,
                 ELEMENT_E5M2 if c & 0x7f >= 0x7c => c & 0x83,
                 _ => c,
@@ -296,6 +299,45 @@ fn capabilities_are_coherent() {
     }
 }
 
+/// Hardware limits are the only gaps a card may have; the CPU has none. Every number format a build can be in runs on
+/// the CPU backend, however slowly.
+#[test]
+fn the_cpu_backend_runs_every_number_format() {
+    if std::env::var_os("GLINT_TEST_BACKEND").is_some() {
+        return;
+    }
+    let caps = device().caps().unwrap();
+    for (w, a) in [(8, 8), (4, 8), (4, 4), (8, 4)] {
+        assert!(caps.runs(w, a), "{w}-bit weights x {a}-bit activations");
+    }
+    let names: Vec<String> = caps.floats.iter().map(|s| s.name().to_string()).collect();
+    for f in ["fp8", "mxfp8", "mxfp4", "nvfp4", "nvfp4 x nvfp4"] {
+        assert!(names.iter().any(|n| n == f), "{f} is not among {names:?}");
+    }
+}
+
+/// A backend may keep packed 4-bit weights in an order that suits the activations they meet: the same weight under
+/// 8-bit, then 4-bit, then 8-bit activations gives the exact sums each time.
+#[test]
+fn a_4_bit_weight_serves_both_activation_widths() {
+    let dev = device();
+    let caps = dev.caps().unwrap();
+    if !caps.runs(4, 8) || !caps.runs(4, 4) {
+        return;
+    }
+    for (t, o, d) in [(9, 37, 256), (130, 300, 384), (33, 512, 128)] {
+        let mut rng = Rng(d as u64);
+        let wc = rng.codes(o * d, 4);
+        let w = dev.weight(4, &pack4(&wc, o, d), o, d, &vec![1.0; o]).unwrap();
+        for bits in [8, 4, 8, 8, 4] {
+            let ac = rng.codes(t * d, bits);
+            let a = dev.codes(t, d, bits).unwrap();
+            a.write(&ac, &vec![1.0; t]).unwrap();
+            assert!(dev.gemm_i32(&a, &w).unwrap() == ref_gemm(&ac, &wc, t, o, d), "[{t}, {o}, {d}] under {bits}-bit activations");
+        }
+    }
+}
+
 #[test]
 fn integer_sums_are_exact_at_every_native_precision() {
     let dev = device();
@@ -343,6 +385,9 @@ fn float_formats_are_reported_with_their_feature_flag() {
         println!("{} native {} held in {} bits, rate {}", s.name(), s.native, s.weight_bits, s.relative_rate);
     }
     if std::env::var_os("GLINT_TEST_BACKEND").is_none() {
+        // the CPU backend runs every number format there is, however slowly
+        let pairs: Vec<_> = caps.precisions.iter().map(|p| (p.weight_bits, p.activation_bits)).collect();
+        assert!([(8, 8), (4, 8), (8, 4), (4, 4)].iter().all(|p| pairs.contains(p)), "{pairs:?}");
         assert_eq!(caps.floats.iter().map(|s| s.name()).collect::<Vec<_>>(), ["fp8", "e5m2", "fp4", "mxfp8", "mxfp4", "nvfp4", "nvfp4 x nvfp4"]);
     }
 }
@@ -405,7 +450,7 @@ fn float_sums_match_exact_arithmetic_in_every_format() {
         let mut rng = Rng(17 + d as u64);
         for s in &caps.floats {
             let f = &s.format;
-            let (codes, blocks) = float_codes(&mut rng, f, o, d);
+            let (codes, blocks) = float_codes(&mut rng, f, o, d, d == 256);
             let scale: Vec<f32> = (0..o).map(|i| (0.001 + i as f32 * 1e-4) * if i % 2 == 0 { 1.0 } else { -0.5 }).collect();
             let step: Vec<f32> = (0..t).map(|i| 1e-4 + i as f32 * 1e-6).collect();
             let (ac, av) = activation_codes(&mut rng, s.activation, t, d);
@@ -539,8 +584,8 @@ fn float_codes_are_refused_where_they_do_not_belong() {
     assert!(refused(&mx, &[0x11; 64], &[0xff; 4]).unwrap().contains("block scale"));
     assert!(refused(&FloatFormat { block: 32, ..fp8 }, &[1; 128], &[127; 4]).is_some(), "a block without a scale type");
     assert!(refused(&FloatFormat { element: 9, ..fp8 }, &[1; 128], &[]).is_some());
-    // block scales 80 octaves apart fit nothing these cards multiply, and are refused rather than rounded
-    assert!(refused(&mx, &[0x11; 64], &[127, 47, 127, 127]).unwrap().contains("exactly"));
+    // block scales 80 octaves apart fit neither E4M3 nor float16: refused rather than rounded, unless the product applies the scales itself
+    assert!(refused(&mx, &[0x11; 64], &[127, 47, 127, 127]).is_none_or(|e| e.contains("exactly")));
     let fw = dev.weight_float(&mx, &[0x11; 64], &[127, 126, 125, 127], 1, 128, &[1.0]).unwrap();
     let iw = dev.weight(8, &[1; 128], 1, 128, &[1.0]).unwrap();
     let (fa, ia) = (dev.codes(1, 128, CODES_E4M3).unwrap(), dev.codes(1, 128, 8).unwrap());
@@ -2552,5 +2597,42 @@ fn axes_stages_match_plain_arithmetic() {
     let two = Features { level: 2, ops: (1 << 8) - 1, block_kinds: 0, flags: 0 };
     for (ops, what) in [(OP_GELU_TANH, "glint_gelu_tanh"), (OP_ATTENTION_AXES, "glint_attention_prepare_axes")] {
         assert!(two.missing(&Features { level: 2, ops, block_kinds: 0, flags: 0 }).unwrap().contains(what));
+    }
+}
+
+/// Not a test: how fast each pair the backend lists is multiplied, on the shape of a feed-forward layer. The products are
+/// timed together (the device works through them without waiting), after one run that is not counted.
+/// `cargo test --release --test backend_conformance -- --ignored --nocapture product_rates`
+#[test]
+#[ignore]
+fn product_rates() {
+    let dev = device();
+    let caps = dev.caps().unwrap();
+    let mut rng = Rng(3);
+    let (o, d) = (7680, 2048);
+    let ints = caps.precisions.iter().map(|p| (format!("w{}a{}", p.weight_bits, p.activation_bits), Pair::Int(p.weight_bits as u32, p.activation_bits as u32)));
+    let list: Vec<_> = ints.chain(caps.floats.iter().map(|f| (f.name().to_string(), Pair::Float(f.format, f.activation)))).collect();
+    println!("{}: weight [{o}, {d}], x10^12 multiply-accumulates a second", caps.device_name);
+    for (name, pair) in &list {
+        let (w, q) = (pair.weight(&dev, &mut rng, o, d, &vec![1e-4; o]), pair.quant(&dev, &mut rng, d));
+        let kind = match pair { Pair::Int(_, a) => *a, Pair::Float(_, a) => *a };
+        print!("  {name:<14}");
+        for t in [128, 1024, 4096] {
+            let x = dev.buffer(t, d).unwrap();
+            x.write(&rng.floats(t * d, 1.0)).unwrap();
+            let (a, y) = (dev.codes(t, d, kind).unwrap(), dev.buffer(t, o).unwrap());
+            dev.quantize(&x, &q, &a).unwrap();
+            dev.gemm(&a, &w, &y).unwrap();
+            dev.sync().unwrap();
+            let (mut n, mut each, start) = (0, 1, std::time::Instant::now());
+            while start.elapsed().as_secs_f64() < 0.4 {
+                (0..each).for_each(|_| dev.gemm(&a, &w, &y).unwrap());
+                dev.sync().unwrap();
+                n += each;
+                each = (each * 2).min(16);
+            }
+            print!("  T={t}: {:6.2}", n as f64 * (t * o * d) as f64 / start.elapsed().as_secs_f64() / 1e12);
+        }
+        println!();
     }
 }

@@ -1,8 +1,8 @@
 # Glint Metal backend (Apple silicon GPUs)
 
 `libglint_metal.dylib` implements `../glint_backend.h` on the GPU of a Mac with Apple silicon: the stage, block and
-whole-forward levels, every operation and feature flag the CPU backend reports except float codes (`glint_weight_upload_float`:
-the `fp8`, `mxfp4` and related builds, which the host refuses here). `glint_graph_load`, which no backend has, returns an error. Written and tested on one M4, with tiny random models only: **no real model has run on it**. It is meant to
+whole-forward levels, every operation and feature flag the CPU backend reports. Small-float builds (`fp8`, `mxfp8`, `mxfp4`,
+`nvfp4`) are written and **have never run on a Mac**: see "Small floats". `glint_graph_load`, which no backend has, returns an error. Written and tested on one M4, with tiny random models only: **no real model has run on it**. It is meant to
 open on M1 and later (never tried) and refuses other GPUs.
 
 | File | What |
@@ -14,6 +14,8 @@ open on M1 and later (never tried) and refuses other GPUs.
 | `shaders/attention.metal` | rotary embedding and query/key norms, softmax, attention without tensor operations |
 | `shaders/gdn.metal` | gated delta net |
 | `shaders/tensor.metal` | what runs on Metal 4 tensor operations: the integer products, attention's two products, the linears |
+| `shaders/float8.metal` | small-float products decoded in the shader, and the quantizers of small-float rows |
+| `shaders/float8_native.metal` | the same products on Metal 4.1's FP8 and MX operand types (macOS 27) |
 | `tests/bench_stack.cpp` | times whole forwards of random models at real widths, through the ABI, on any backend |
 | `../probe/metal/` | the measurements behind the choices below: integer products, float weight formats |
 
@@ -51,13 +53,13 @@ device is opened (1.5 s the first time, 0.15 s from its cache). It works over ss
 tools have a stale `usr/include/c++`; `build.sh` names the SDK's own headers, and for other builds set
 `CPLUS_INCLUDE_PATH=$(xcrun --show-sdk-path)/usr/include/c++/v1`.
 
-Options (`--backend-opt "k=v;k=v"`): `device=N`, `float=16|32`, `gemm=auto|tensor|simd`, `a4=1` (also list 4-bit
+Options (`--backend-opt "k=v;k=v"`): `device=N`, `float=16|32`, `gemm=auto|tensor|simd`, `fp8=auto|native|decode`, `a4=0` (do not list 4-bit
 activations, see below), `attn_mb=N` (256), `pool_mb=N` (2048), `copy=1` (copy uploads), `profile=1` (time of every kernel,
 on stderr at close; every kernel then waits), `level=stages|blocks|graph`.
 
-**Precisions listed:** 8 x 8, and 4-bit weights x 8-bit activations where tensor operations run. There is no int4 x int4
-product (`matmul2d` takes 4-bit integers on the weight side only), so 4-bit activations would only be widened to a byte;
-`a4=1` lists them for tests. A 4-bit weight saves memory and bandwidth, not arithmetic: its measured rate is the same within
+**Precisions listed:** 8 x 8; 4-bit weights x 8-bit activations, packed, where tensor operations run; and 4-bit activations
+with either. There is no int4 x int4 product (`matmul2d` takes 4-bit integers on the weight side only), so 4-bit activations
+are widened to a byte: exact, and no faster. A 4-bit weight saves memory and bandwidth, not arithmetic: its measured rate is the same within
 noise, so both are listed at rate 1.
 
 ## Proven so far (M4, macOS 26.6.2, 2026-12-27)
@@ -129,9 +131,34 @@ after, 413 at the end; macOS recorded no thermal warning. So no throttling was s
 Tiny models through `gds serve` on the same machine, 12 synthetic requests, best of four each: d1 11 ms at 395 tokens and 50 ms
 at 3,183 (CPU backend 34 and 439); decider 4 ms at 504 and 17 at 2,022 (33 and 104); laya 15 ms at 466 and 359 at 8,611 (51 and 921).
 
+## Small floats
+
+**State: written on Linux, type-checked against stand-in declarations of Apple's headers, NEVER RUN on a Mac.** The shaders have
+not met Apple's compiler. If one does not compile, or fails the check below, only the small-float formats go away.
+
+- Listed in `glint_get_float_formats`: fp8, fp8 with E5M2 elements, mxfp8, mxfp4, nvfp4 and fp4 weights with E4M3 activations,
+  and nvfp4 with nvfp4 activations. They need Metal 4 tensor operations (macOS 26).
+- **Decoded** (`shaders/float8.metal`): the weight stays on the GPU as uploaded, one byte or half a byte a code. A simdgroup
+  decodes its 32 rows, 64 columns at a time, to float16 in threadgroup memory and `matmul2d` multiplies there. Rows of
+  activations are held as float16 values of their codes. Every value is exact; the sums are float32.
+- **Native types** (`shaders/float8_native.metal`): from macOS 27 the weight can be the operand itself, with E8M0 scales as the
+  tensor's second plane. Used when it compiles and passes the check. NVFP4 stays decoded: Metal has no E4M3 scales.
+- `fp8=decode` keeps to the first, `fp8=native` refuses to open without the second; `auto` prefers the native types. On an M4
+  they may be no faster ("Whether the hardware computes in them", below): time both before trusting `auto`.
+- **Checked at open**: a small random product in each format against float64 arithmetic, to 1e-5 of its size.
+
+To test on a Mac, in this order:
+
+    kernels/metal/build.sh && gds backend --backend metal --backend-dir target/backends      # lists the formats, or says why not
+    export GLINT_TEST_BACKEND=$PWD/target/backends/libglint_metal.dylib
+    cargo test --release --test backend_conformance
+    GLINT_TEST_BACKEND_OPT=fp8=decode cargo test --release --test backend_conformance
+    GLINT_TEST_BACKEND_OPT=fp8=native cargo test --release --test backend_conformance       # macOS 27
+    cargo test --release --test backend_conformance -- --ignored --nocapture product_rates  # and with each option
+
 ## Float weight formats
 
-Not implemented here; this is what there is. "The formats": FP8 (E4M3) with a scale a row; MXFP8 and MXFP4 (E4M3 and
+What the system and the chip offer. "The formats": FP8 (E4M3) with a scale a row; MXFP8 and MXFP4 (E4M3 and
 E2M1 values, one power-of-two E8M0 scale for every 32); NVFP4 (E2M1, one E4M3 scale for every 16).
 
 **What Metal has as operand types**
@@ -190,7 +217,7 @@ Sources: [1] https://developer.apple.com/metal/Metal-Shading-Language-Specificat
 
 - No real model has run: tiny random models and random stacks only, so no answers over an evaluation set.
 - Only an M4 with macOS 26.6 was used. M1 to M3 (simdgroup path likely), M5 (its neural accelerators) and macOS 27 are untested.
-- 4-bit activations have no product of their own (above). E4M3 weights and the other float formats, in the ABI since, are not written here.
+- 4-bit activations have no product of their own (above). Small-float products are written and have not run.
 - The tanh GELU and the multi-axis rotary embedding (pictures on the Qwen3.5 trunks) pass their conformance case; no picture
   request of those families has run here.
 - Blocks and the graph run the stages in order, encoded together; there is no fused kernel.

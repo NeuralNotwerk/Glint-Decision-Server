@@ -300,12 +300,12 @@ value exactly (`../glint_float8.h`); a weight that no type holds is refused. Thr
 
 | Route | Where | Operands | Weight formats |
 |---|---|---|---|
-| `native` | a driver that lists E4M3 x E4M3 -> float32 cooperative matrices (`VK_EXT_shader_float8`: AMD's and NVIDIA's) | bytes on both sides, `gemm_cm.comp -DE4M3` | fp8, mxfp8, mxfp4, fp4 |
-| `half` | float16 cooperative matrices (Intel) | float16 on both sides, `gemm_cm.comp -DHALF` | all six, nvfp4 and E5M2 too |
+| `native` | a driver that lists E4M3 x E4M3 -> float32 cooperative matrices (`VK_EXT_shader_float8`: AMD's; NVIDIA's on request, its instruction being less exact) | bytes on both sides, `gemm_cm.comp -DE4M3` | fp8, mxfp8, mxfp4, fp4; a weight that does not fit E4M3 (mxfp8 blocks far apart, E5M2) is held as float16 and the activations widened for it (`e4m3_half.comp`; run on a software device only) |
+| `half` | float16 cooperative matrices (Intel, NVIDIA) | float16 on both sides, `gemm_cm.comp -DHALF` | all six, nvfp4 and E5M2 too |
 | `plain` | any device | float16 storage, float32 arithmetic, `gemm_dot.comp -DHALF` | all six |
 
 **State.** Run on the B70 (`half`), the R9700 and the RTX 4090 (`native`), 2026-12-27: every format's products agree with an exact sum, on the
-4090 as closely as its instruction allows (`docs/builds-matrix.md`). No float build of a model has run on a card. On Mesa's software
+4090 as closely as its instruction allows (`docs/builds-matrix.md`). On all three cards the tiny models' float goldens pass too. No float build of a real model has run on Vulkan. On Mesa's software
 device (llvmpipe) `backend_conformance` passes on `half`, on `plain` and with `float=32`.
 
 An earlier form multiplied E4M3 weights by *float16 activations*, decoding the bytes in the shader. Its rates, x10^12

@@ -26,7 +26,7 @@ for gname, g in groups.items():
     Hn, alpha, relerr = formats.prepare(st, g.s, abits, dq.best_alpha)
     shrink = torch.linalg.solve(Hn, st["H"].double()).T.float() if os.environ.get("WIENER") == "1" and not formats.is_float(wbits) else None           # H (H+N)^-1  (both symmetric)
     for ql in todo:
-        c = formats.solve(ql.lin.weight.detach(), g.s, Hn, wbits, lambda W, *a: dq.gptq(W if shrink is None else W @ shrink, *a)); e0, e1 = c["err_start"], c["err_gptq"]
+        c = formats.solve(ql.lin.weight.detach(), g.s, Hn, wbits, lambda W, *a: dq.gptq(W if shrink is None else W @ shrink.to(W.device), *a)); e0, e1 = c["err_start"], c["err_gptq"]
         tmp = dq.cache_path(ql.name, wbits, abits) + ".tmp"
         torch.save({**c, "alpha": alpha, "act_relerr": relerr, "hessian_rows": st["n"], "wiener": shrink is not None}, tmp)
         os.replace(tmp, dq.cache_path(ql.name, wbits, abits)); n += 1

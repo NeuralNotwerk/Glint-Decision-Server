@@ -231,6 +231,12 @@ pub trait Text: Send + Sync {
     /// weights, the backend lacks an operation). A family that reads text
     /// only ignores this and refuses media itself.
     fn media(&mut self, _limits: crate::media::Limits) {}
+    /// Several requests as one, when nothing one of them holds can reach another's answers (each question a sequence of
+    /// its own): their questions in order, packed into as few passes as `prepare` would. None: this family runs them one
+    /// at a time. A device does the same work faster over more rows, a request alone may have too few.
+    fn join(&self, _requests: &[&Prepared]) -> Option<Prepared> {
+        None
+    }
     /// One question's answer object from its probabilities.
     fn answer(&self, q: &Question, p: &[f64]) -> serde_json::Value {
         crate::readout::answer(q, p)

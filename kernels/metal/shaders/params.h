@@ -1,5 +1,8 @@
 // The constants a kernel takes, one struct each: read by the shaders and by glint_metal.mm.
 struct GemmP { uint T, O, K; };
+// Float products: K is `cols` rounded up to 64; `stride`, `per_row`: bytes of a weight row's codes and block scales.
+// For a quantizer O is the row's own width.
+struct FloatP { uint T, O, K, cols, stride, per_row; };
 struct QuantP { uint cols; float alpha, lo, hi; };
 struct NormP { uint cols; float eps; uint has_res; };
 struct RowsP { uint cols; };

@@ -62,13 +62,13 @@ One shared library each, behind one C interface. Speeds and proofs are in each R
 
 | Backend | Hardware | State |
 |---|---|---|
-| [SYCL](kernels/sycl/README.md) | Intel Arc (Xe2); run on Arc Pro B50 and B70 | Every published model proven. 8-bit, and 4-bit x 4-bit. |
-| [HIP](kernels/hip/README.md) | AMD RDNA 4; run on a Radeon AI PRO R9700. Other generations are refused. | The same. |
-| [CUDA](kernels/cuda/README.md) | NVIDIA, compute capability 8.0 to 8.9; run on an RTX 4090 only. Blackwell is compiled for and has never run | The same. Whole forward pass in one call. |
-| [Vulkan](kernels/vulkan/README.md) | Any card whose driver has Vulkan 1.3 and 8-bit integers; run on the three cards above | Every published model proven, 8-bit only. Mostly 1.4 to 3 times slower than the vendor's own backend. |
+| [SYCL](kernels/sycl/README.md) | Intel Arc (Xe2); run on Arc Pro B50 and B70 | Every published model proven. 4-bit and 8-bit integers natively in every pairing; small floats as float16. |
+| [HIP](kernels/hip/README.md) | AMD RDNA 4; run on a Radeon AI PRO R9700. Other generations are refused. | The same. 4-bit weights under 8-bit activations stay packed on the card; FP8 natively, MXFP8 and MXFP4 on the FP8 hardware, NVFP4 as float16. |
+| [CUDA](kernels/cuda/README.md) | NVIDIA, compute capability 8.0 to 8.9; run on an RTX 4090 only. Blackwell is compiled for and has never run | The same as HIP, and the whole forward pass in one call. |
+| [Vulkan](kernels/vulkan/README.md) | Any card whose driver has Vulkan 1.3 and 8-bit integers; run on the three cards above | Every published model proven in 8 bits; every other format on small models. Mostly 1.4 to 3 times slower than the vendor's own backend. |
 | [Metal](kernels/metal/README.md) | Apple silicon; run on one M4 | **Small random models only; no real model yet.** 8-bit, and 4-bit weights under 8-bit activations. Random stacks of a 2B model's size run at about 850 tokens a second. |
 | CPU (`kernels/cpu`) | x86-64 and ARM64, Linux and macOS | The reference. Runs every number format. AVX2 and NEON kernels are tested; AVX-512 and VNNI ones have never run on such hardware and are checked against plain code when the device opens. About 250 tokens a second on 16 threads of an EPYC 7532. |
-| Rockchip NPU | RK35xx | Planned, not started. |
+| [Rockchip](kernels/rockchip/README.md) | RK3588 and RK3588S, through the mainline kernel's `rocket` driver; run on one RK3588S board | Matrix products on the NPU, the rest on the CPU in NEON. Every number format; the small floats as float16. Real files run: laya at about 500 tokens a second and d1-2B at about 230, 5 to 7 times what two of its CPU cores do alone in 8 bits. [What the chip can do](docs/rockchip.md). |
 
 ## Number formats
 
@@ -78,14 +78,14 @@ in hardware, and every result.
 | Format | Where it runs | State |
 |---|---|---|
 | int8 (`w8a8`, equalised `w8a8e`) | natively on every backend | **Proven** with eight models; the build to use. |
-| int4 x int4 (`w4a4`, and mixed with int8) | natively on Xe2, RDNA 4 and Ada; widened on the CPU | **Proven**: a mixed d1-2B is published. All-4-bit d1-2B is far from its float model. No kernel in Vulkan; Blackwell has no such instruction. |
-| int4 weights x int8 (`w4a8`) | the CPU and Metal | Works on small models; d1-2B was judged in simulation. No kernel on the other backends yet. |
-| FP8, MXFP8 | FP8 natively on RDNA 4 and Ada; elsewhere widened | Products right on every card but Metal's, on test data. **No model has run on a card.** laya's FP8 build was judged on the CPU: outside our limits. |
+| int4 x int4 (`int4`: critical sections at int8; `int4-all`: every matrix) | natively on Xe2, RDNA 4 and Ada; as 8-bit products on Blackwell, in Vulkan and on the CPU | **Proven**: a mixed d1-2B is published. All-4-bit d1-2B is far from its float model. |
+| int4 weights x int8 (`w4a8`) | natively on Xe2; elsewhere widened in registers | Every sum exact on every card, on small models. The weights stay packed, at half the memory of int8. d1-2B was judged in simulation: outside our limits. |
+| FP8, MXFP8 | FP8 natively on RDNA 4 and Ada; elsewhere widened | laya's FP8 build has run on the CPU, SYCL, HIP and CUDA: right products, answers outside our limits. Not run on Metal. |
 | MXFP4 | nowhere natively here. RDNA 4 and Ada run it exactly on their FP8 hardware; elsewhere widened | The same; laya's MXFP4 build is further outside. |
-| NVFP4 | natively on NVIDIA Blackwell only | **The native kernel is written and compiled, and has never run: we have no Blackwell card** ([can you test it?](docs/testing-nvfp4-blackwell.md)). Decoded on the RTX 4090 and the CPU. No model built. |
+| NVFP4 | natively on NVIDIA Blackwell only | **The native kernel is written and compiled, and has never run: we have no Blackwell card** ([can you test it?](docs/testing-nvfp4-blackwell.md)). Decoded everywhere else but on a Mac, where it is written and has not run. laya's NVFP4 build is outside our limits. |
 
-One limit of the hardware to know about: the RTX 4090 adds FP8 products with less precision than float32, so its sums differ from other cards'
-in the last bits. What that does to answers has not been measured
+One limit of the hardware to know about: the RTX 4090's FP8 instruction adds with less precision than float32. On laya a few products came out up
+to 0.6% off, so Glint multiplies FP8 as float16 there by default, for about a tenth more time
 ([details](docs/builds-matrix.md#the-rtx-4090-adds-fp8-products-with-less-than-float32s-precision)). Integer builds are not affected.
 
 ## When a model counts as supported
@@ -102,149 +102,331 @@ By this rule **no model here is accepted yet**. In this document "proven" speaks
 
 ## Support matrix
 
-Generated from `docs/results/`. Open a table; what the words mean is below.
+Generated from `docs/results/`. First what each kind of hardware does with a format and how far our kernel is; then, one table to open for
+each, every model. What the words mean is below.
 
-<details><summary><b>AMD RDNA4 (R9700, HIP) and Intel Xe2 (Arc Pro B50 and B70, SYCL)</b></summary>
+<!-- builds:support -->
+| Hardware | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
+|---|---|---|---|---|---|---|---|
+| CPU (x86-64, arm64) | native<br>*proven* | widened to int8<br>*proven* | widened to int8<br>*proven* | to float32<br>*proven* | to float32<br>*proven* | to float32<br>*proven* | to float32<br>*proven* |
+| AMD RDNA4 (R9700), HIP | native<br>*proven* | widened to int8<br>*proven* | native<br>*proven* | native<br>*proven* | native FP8, scales in software<br>*runs; files with far-apart block scales need a kernel that has not run on a card* | to native FP8<br>*proven* | to float16<br>*proven* |
+| Intel Xe2 (Arc Pro B50, B70), SYCL | native<br>*proven* | native<br>*proven* | native<br>*proven* | to float16<br>*proven* | to float16<br>*proven* | to float16<br>*proven* | to float16<br>*proven* |
+| NVIDIA Ada (RTX 4090), CUDA | native<br>*proven* | widened to int8<br>*runs stage by stage; whole blocks not proven on a card yet* | native<br>*proven* | to float16; native as an option, less exact<br>*proven* | to float16, scales in software<br>*runs; files with far-apart block scales need a kernel that has not run on a card* | to float16; native FP8 as an option<br>*proven* | to float16<br>*proven* |
+| NVIDIA Blackwell (RTX 50), CUDA | native<br>*untested by us* | widened to int8<br>*untested by us* | no instruction: two int8 products<br>*untested by us* | native<br>*untested by us* | native; ours folds the scales into FP8<br>*untested by us* | native; ours goes to native FP8<br>*untested by us* | **native**<br>***native, untested by us*** |
+| Vulkan (Xe2, RDNA4, Ada) | native<br>*proven* | widened to int8<br>*proven* | no driver has it: as int8<br>*proven* | native on RDNA4; Xe2 and Ada: to float16<br>*proven* | native FP8 on RDNA4, or to float16<br>*runs; files with far-apart block scales need a kernel that has not run on a card* | native FP8 on RDNA4, or to float16<br>*proven* | to float16<br>*proven* |
+| Apple M4, Metal | shader arithmetic<br>*proven on tiny models* | shader arithmetic<br>*proven on tiny models* | widened to int8<br>*written, never run on a Mac* | to float16; FP8 and MX types from macOS 27<br>*written, never run on a Mac* | to float16; FP8 and MX types from macOS 27<br>*written, never run on a Mac* | to float16; FP8 and MX types from macOS 27<br>*written, never run on a Mac* | to float16<br>*written, never run on a Mac* |
+| Rockchip RK3588, NPU and CPU | native<br>*proven* | widened to int8; to int4 as an option, slower<br>*proven* | widened to int8; native as an option<br>*proven* | to float16<br>*proven* | to float16<br>*proven* | to float16<br>*proven* | to float16<br>*proven* |
 
-<!-- builds:support-amd-intel -->
-| Model (parameters) | int8 RDNA4 | int4 RDNA4 | FP8 RDNA4 | MXFP4 RDNA4 | MXFP8 RDNA4 | int8 Xe2 | int4 Xe2 | FP8, MXFP8, MXFP4 Xe2 |
-|---|---|---|---|---|---|---|---|---|
-| *the hardware's math* | native | native | native | decoded, exactly, to native FP8 | FP8 native, block scales folded in | native | native | decoded to float16 |
-| *Glint's kernel* | proven | proven | right on test data, no model run yet | right on test data, no model run yet | right on test data, no model run yet | proven | proven | right on test data, no model run yet |
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4 fails eval | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4 fails eval | not built |
-| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built |
-| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built |
-| d3-mini (4.54B) | proven | not built | not built | not built | not built | proven | not built | not built |
-| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built |
-| decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built |
-| Intern-Decision-4B (4.54B) | fails eval | not built | not built | not built | not built | fails eval | not built | not built |
-| Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | not built | fails eval | fails eval | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | not built | fails eval |
-| laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built |
-| h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-<!-- /builds:support-amd-intel -->
+<details><summary><b>CPU (x86-64, arm64)</b></summary>
 
-</details>
-
-<details><summary><b>NVIDIA (CUDA): Ada is the RTX 4090; we have no Blackwell card</b></summary>
-
-<!-- builds:support-nvidia -->
-| Model (parameters) | int8 Ada | int4 Ada | FP8 Ada | MXFP4 Ada | NVFP4 Ada | NVFP4 Blackwell | int8 Blackwell | FP8 Blackwell |
-|---|---|---|---|---|---|---|---|---|
-| *the hardware's math* | native | native | native | decoded, exactly, to native FP8 | decoded to float16 | **native** | native | native |
-| *Glint's kernel* | proven | proven | right on test data, no model run yet | right on test data, no model run yet | right on test data, no model run yet | **native, untested by us** | untested by us | untested by us |
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4 fails eval | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not built |
-| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built |
-| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built |
-| d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not run here | not built |
-| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built |
-| decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), not run here | not built |
-| Intern-Decision-4B (4.54B) | fails eval | not built | not built | not built | not built | not built | fails eval | not built |
-| Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | not built | fails eval | fails eval | not built | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here | fails eval |
-| laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built |
-| h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-<!-- /builds:support-nvidia -->
+| Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
+|---|---|---|---|---|---|---|---|
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged; int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged; int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | not built | not built | not built | not built |
+| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not built |
+| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
+| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-4B (4.54B) | outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.041, 9.0% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); runs here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.022, 4.6% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.052, 10.1% changed) | nvfp4-ffn: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.050, 10.6% changed); nvfp4: outside limits (mean 0.024, 4.2% changed); nvfp4-all: not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); runs here |
+| laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
+| laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
+| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
+| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 
 </details>
 
-<details><summary><b>Apple M4 (Metal), Vulkan, and CPUs</b></summary>
+<details><summary><b>AMD RDNA4 (R9700), HIP</b></summary>
 
-<!-- builds:support-others -->
-| Model (parameters) | int8 Metal (M4) | int4 Metal (M4) | MXFP4, MXFP8, FP8 Metal | NVFP4 Metal | int8 Vulkan | FP8, MXFP8, MXFP4 Vulkan | int8 CPU | FP8, MXFP8, MXFP4, NVFP4 CPU |
-|---|---|---|---|---|---|---|---|---|
-| *the hardware's math* | native type, no matrix unit | native type for weights only, no faster than int8 | decoded; native types from macOS 27 | decoded, never native | native | FP8 native on RDNA4 and Ada; Xe2: float16 | native (AVX2, NEON; VNNI unrun) | decoded to float32 |
-| *Glint's kernel* | proven on tiny models | weights only, tiny models | none | none | proven on Xe2, RDNA4, Ada | right on test data, no model run yet | proven, slow | proven, the reference |
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not offered | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not built |
-| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built |
-| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built |
-| d3-mini (4.54B) | not run here | not built | not offered | not offered | proven | not built | proven | not built |
-| d3-nano (2.21B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| d3-lite (0.85B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| d3-edge (0.59B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| gavel-1-nano (2.21B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built |
-| decider-4b (4.54B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| decider-0.8b (0.75B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built |
-| Intern-Decision-4B (4.54B) | fails eval | not built | not offered | not offered | fails eval | not built | fails eval | not built |
-| Intern-Decision-2B (2.21B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| Intern-Decision-0.8B (0.85B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | fails eval | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | fails eval |
-| laya-typed-decisions (0.42B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| laya-multilingual (0.32B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built |
-| h2o-lightning-4b (4.66B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| kev-4b (4.69B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| kev-0.8b (0.88B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| gavel-1-flash (4.54B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| THX-02 (4.54B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| LemonDecider (4.54B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-<!-- /builds:support-others -->
+| Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
+|---|---|---|---|---|---|---|---|
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.026, 2.3% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
+| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not built |
+| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
+| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.041, 9.0% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.022, 5.7% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.054, 9.2% changed) | nvfp4-ffn: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 10.6% changed); nvfp4: not run here; outside limits (mean 0.024, 4.2% changed); nvfp4-all: not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); runs here |
+| laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
+| laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
+| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
+| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 
 </details>
+
+<details><summary><b>Intel Xe2 (Arc Pro B50, B70), SYCL</b></summary>
+
+| Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
+|---|---|---|---|---|---|---|---|
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.026, 2.3% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
+| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not built |
+| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
+| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.041, 7.9% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven; int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); runs here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.023, 5.1% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.053, 9.9% changed) | nvfp4-ffn: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.051, 9.9% changed); nvfp4: outside limits (mean 0.024, 4.4% changed); nvfp4-all: not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); runs here |
+| laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
+| laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
+| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
+| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+
+</details>
+
+<details><summary><b>NVIDIA Ada (RTX 4090), CUDA</b></summary>
+
+| Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
+|---|---|---|---|---|---|---|---|
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.026, 2.3% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
+| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not built |
+| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
+| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.041, 9.0% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.022, 4.0% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.054, 11.4% changed) | nvfp4-ffn: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 10.6% changed); nvfp4: not run here; outside limits (mean 0.024, 4.2% changed); nvfp4-all: not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); runs here |
+| laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
+| laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
+| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
+| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+
+</details>
+
+<details><summary><b>NVIDIA Blackwell (RTX 50), CUDA</b></summary>
+
+| Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
+|---|---|---|---|---|---|---|---|
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.022, 0.1% changed); int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| d3-mini (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
+| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
+| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.041, 9.0% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.022, 4.6% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.052, 10.1% changed) | nvfp4-ffn: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 10.6% changed); nvfp4: not run here; outside limits (mean 0.024, 4.2% changed); nvfp4-all: not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
+| laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
+| laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
+| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
+| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+
+</details>
+
+<details><summary><b>Vulkan (Xe2, RDNA4, Ada)</b></summary>
+
+| Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
+|---|---|---|---|---|---|---|---|
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.022, 0.1% changed); int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not built |
+| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
+| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.041, 9.0% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.022, 4.6% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.052, 10.1% changed) | nvfp4-ffn: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 10.6% changed); nvfp4: not run here; outside limits (mean 0.024, 4.2% changed); nvfp4-all: not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
+| laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
+| laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
+| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
+| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+
+</details>
+
+<details><summary><b>Apple M4, Metal</b></summary>
+
+| Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
+|---|---|---|---|---|---|---|---|
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.022, 0.1% changed); int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| d3-mini (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
+| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
+| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.041, 9.0% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.022, 4.6% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.052, 10.1% changed) | nvfp4-ffn: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 10.6% changed); nvfp4: not run here; outside limits (mean 0.024, 4.2% changed); nvfp4-all: not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
+| laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
+| laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
+| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
+| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+
+</details>
+
+<details><summary><b>Rockchip RK3588, NPU and CPU</b></summary>
+
+| Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
+|---|---|---|---|---|---|---|---|
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged; int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| d3-mini (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
+| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
+| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), runs, not judged | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), runs, not judged | int4: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), runs, not judged | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), runs, not judged | nvfp4-ffn: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 10.6% changed); nvfp4: not run here; outside limits (mean 0.024, 4.2% changed); nvfp4-all: not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
+| laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
+| laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
+| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
+| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+
+</details>
+<!-- /builds:support -->
 
 **The hardware's math**
 
 - *native*: a matrix instruction takes this format as it is. NVFP4 is native on NVIDIA Blackwell only.
-- *decoded*: turned into a wider type first, exactly. The file is smaller; the product is no faster than the wider type's.
+- *to ...*, *widened*: turned into a wider type first, exactly. The file is smaller; the product is no faster than the wider type's.
 - On the M4, Metal's `matmul2d` takes 8-bit integers, and 4-bit ones as weights, but the GPU has no matrix unit behind it.
 
 **The state of our build**
 
-- *published*: the calibrated file is on Hugging Face (the link).
+- *published*: the calibrated file is on Hugging Face (the link). *not published (licence)*: the model's licence does not let us.
 - *proven*: it ran on this hardware, and the answers to held-out real requests stay within the limits, against the float32
   model or its exact simulation. Integer products are bit-exact.
-- *not run here*: calibrated and proven on other hardware, not run on this one. *CPU only*: judged on the CPU reference only.
-- *fails eval*: calibrated, and further from float32 than our limits allow. *runs, not judged*: right products, answers not compared.
-- *not built*: no calibrated build of this model in this format. *not offered*: the backend has no kernel for it, which is
-  work not done, not a limit of the hardware.
+- *outside limits*: calibrated, and its products are right, but its answers are further from float32 than our limits allow: the
+  mean difference in probability, and the share of decisions that change. It is offered for whoever accepts that.
+- *not run here*: calibrated, not run on this hardware. *runs, not judged*: right products, answers not compared.
+- *not built*: no calibrated build of this model in this format. *no kernel yet*: the backend cannot run it.
 
-"int4" is 4-bit weights with 4-bit activations in some layers and int8 in the others, except where a cell names `w4a4`
-(all layers). Blackwell has no int4 matrix instruction, and the Vulkan backend has no int4 product. Rockchip NPUs are planned.
+"int4 x int8" is 4-bit weights under 8-bit activations. "int4 x int4" has 4-bit activations too.
+A plain 4-bit name (`int4`, `mxfp4`, `nvfp4`) keeps attention and whatever else the model cannot lose at 8 bits; `-all` is 4-bit in every
+matrix. Each file's manifest lists which matrices are at which width.
 Parameters are counted from the release's files, vision and audio parts included (kev and strands: base plus adapter).
 Speeds, accuracy figures and sources: [docs/builds-matrix.md](docs/builds-matrix.md).
-
 
 ## Converted models
 
@@ -252,7 +434,7 @@ Calibrated `d1q` files, with the small release files `gds` reads beside them and
 
 | Model | Repository | Builds | Also in it |
 |---|---|---|---|
-| LiquidAI/d1-2B | [d1-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q) | 8-bit (`w8a8`), mixed 4-bit (`mixB`) | vision |
+| LiquidAI/d1-2B | [d1-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q) | 8-bit (`w8a8`), mixed 4-bit (`int4-late`) | vision |
 | LiquidAI/d1-3B | [d1-3B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q) | 8-bit (`w8a8`) | vision |
 | LiquidAI/d1-Omni-2B | [d1-Omni-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q) | 8-bit (`w8a8`) | vision, audio. Sound changes more decisions than our limit ([docs](docs/d1-omni.md)) |
 | Mapika/decider-2b | [decider-2b-Glint-d1q](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q) | 8-bit (`w8a8`) | vision. Yes/no temperature 0.05 as in the release ([docs](docs/decider.md)) |
@@ -288,15 +470,17 @@ All but `d1`, `lfm2`, `nemotron` and `laya` share one [Qwen3.5 trunk](docs/qwen3
 
 ## Open work
 
-1. Every number format for every model on every backend: the acceptance rule above. Kernels still missing: 4-bit x 4-bit in Vulkan, 4-bit
-   weights under 8-bit activations outside the CPU and Metal, small floats in Metal, NVFP4 outside CUDA and the CPU.
+1. Every number format for every model on every backend: the acceptance rule above. The kernels exist; what is missing is
+   the calibrated files, and runs: Metal's small floats and 4-bit x 4-bit have never run on a Mac, and nothing has run on Blackwell.
 2. Calibrated files for `kev`, `h2o`, `pplx`, `d3` and `nemotron`, and a better one for `intern`.
-3. Float builds of a real model on a card; the RTX 4090's FP8 sums and what they do to answers.
+3. Float builds closer to their float models: layers kept wider, other activation formats.
 4. Real models on Metal; the AVX-512 and VNNI kernels on such CPUs; a Blackwell tester.
 5. Scheduling short requests against long ones. The whole forward pass in one call on SYCL and HIP.
 6. The reads from the state (`text`, `date`, open `number`), and accuracy on real speech and real photographs.
-7. A fully 4-bit integer build that stays close to its float model. That needs training with the quantizers in the loop.
-8. Rockchip NPUs.
+7. A fully 4-bit build, integer or NVFP4, that stays close to its float model. That needs training against the float model with the
+   quantizers in the loop (NVIDIA calls it QAD). It needs a GPU training script, and it changes the weights, so the card must say so. Not started.
+   Neither is collecting each layer's statistics on the outputs of the quantized layers before it.
+8. On Rockchip: the NPU's clock stays low while serving, and reading its sums back is 30% of the CPU's work ([docs/rockchip.md](docs/rockchip.md)).
 9. Quantized vision and audio towers. They stay float for now; what is missing is calibration material:
    [docs/backlog-tower-quantization.md](docs/backlog-tower-quantization.md).
 

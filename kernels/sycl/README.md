@@ -19,6 +19,7 @@ Build and run inside a oneAPI container (no host toolchain needed):
     GDS_PCI=... GDS_GDS=<gds> GDS_MODEL=<model> GDS_RELEASE=<release dir> GDS_PORT=<port> ./serve.sh poc
 
 Backend options (`--backend-opt "k=v;k=v"`): `device=<n>`, `w4a4=0` (hide the 4 x 4 pair) or `w4a4=1` (list it first; the default lists it after 8 x 8),
+`w4a8=packed|wide` (4-bit weights under 8-bit activations multiplied as they are, the default, or widened to bytes at upload),
 `gemm_cols=<n>`, `pool_mb=<n>`, `profile=1` (per-stage times on stderr, one line per request).
 
 ## Measured on an Arc Pro B50 (shared with another server during every run)
@@ -208,12 +209,25 @@ Run on an Arc Pro B70, 2026-12-26: `backend_conformance` 21 of 21, `plain_attent
 `nemotron_graph` at stages and blocks, and the small calibrated 8-bit nemotron model bit-exact on 21 of 21
 products. No file of the real model exists yet, so its accuracy and speed here are unknown.
 
+## 4-bit weights under 8-bit activations
+
+Xe2's `dpas` takes an s4 operand beside an s8 one, at the s8 x s8 shape. The weight stays as uploaded, in the 4 x 4 product's
+layout: the card reads the same dword of 8 codes a column in both (`tests/probe_s4s8.cpp` asks it nibble by nibble).
+
 ## Float codes (fp8, mxfp8, mxfp4, nvfp4)
 
 `GLINT_FEATURE_FLOAT_CODES`. Xe2's `dpas` takes no 8-bit or 4-bit float, so both operands are held as float16, where every value
 of every format is exact: the weight is widened once at upload (`../glint_float8.h`), the activations by the E4M3 quantizer
 (`quantize_e4m3`, `gsk_quant.hpp`). The product is the integer kernel's tiling with `PT::fp16` and float32 sums. It loads all six
-formats, at 16 bits a weight on the card. Expect the float16 rate, 1/1.7 to 1/1.9 of int8 on this hardware. Compiled just in
+formats, at 16 bits a weight on the card. Arc Pro B70, 7,680 x 2,048, x10^12 multiply-accumulates a second, 2026-12-27:
+
+| Tokens | w8a8 | w4a4 | fp8 | mxfp4 | nvfp4 x nvfp4 |
+|---|---|---|---|---|---|
+| 128 | 89.9 | 121.7 | 19.8 | 23.1 | 23.8 |
+| 1,024 | 68.4 | 142.3 | 32.0 | 33.9 | 32.9 |
+| 4,096 | 72.7 | 130.1 | 32.5 | 34.9 | 33.2 |
+
+Compiled just in
 time as shipped, and ahead of time for bmg-g21 as a check: the float product compiles without spilling registers.
 Run on an Arc Pro B70, 2026-12-27: every format's products agree with an exact sum (`backend_conformance`). No float build of a
 model has run, and the rate is not measured. The width must be a multiple of 128, as the header says of every quantized one.

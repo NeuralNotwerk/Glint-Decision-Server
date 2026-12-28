@@ -182,10 +182,10 @@ def gptq(W, H, bits, damp, blocksize=128):
     Returns (codes int8 [out, in], scale [out], relative output error before/after correction)."""
     W = W.double().clone(); H = H.double().clone(); n = W.shape[1]
     dead = torch.diag(H) == 0; H[dead, dead] = 1; W[:, dead] = 0
-    H += torch.eye(n, dtype=torch.float64) * damp * torch.diag(H).mean()
+    H += torch.eye(n, dtype=torch.float64, device=W.device) * damp * torch.diag(H).mean()
     lo, hi = -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
     hd = torch.diag(H); mx = W.abs().amax(1, keepdim=True).clamp_min(1e-12)
-    best_err = torch.full((W.shape[0], 1), float("inf"), dtype=torch.float64); scale = mx / hi
+    best_err = torch.full((W.shape[0], 1), float("inf"), dtype=torch.float64, device=W.device); scale = mx / hi
     for f in ([1.0] if bits >= 8 else [1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4]):
         sc = mx * f / hi
         e = (((torch.clamp(torch.round(W / sc), lo, hi) * sc - W) ** 2) * hd).sum(1, keepdim=True)

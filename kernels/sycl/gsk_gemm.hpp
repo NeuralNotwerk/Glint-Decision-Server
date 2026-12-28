@@ -14,6 +14,10 @@
 // fp16 values of their codes, which every format fits exactly (../glint_float8.h). K' is 16, the
 // operand bytes are the same, and the accumulators are float32.
 //
+// Packed 4-bit weights under 8-bit activations (W4): the instruction takes an s4 "B" beside an s8 "A" at the
+// s8 x s8 shape (K' = 32), so the weight operand is 256 bytes, in the layout it has under s4 x s4 (dword (k / 8) * 16 + n
+// holds elements k..k+7 of column n; asked of the card, tests/probe_s4s8.cpp). One upload serves both products.
+//
 // Layouts the kernel reads (both written once: weights at load, activations by the quantize kernel):
 //   packed activations  Ap[tile ti][K-step d][256 bytes]      ti = t / 8,  d = k / K'
 //   packed weights      Wp[tile tj][K-step d][512 bytes]      tj = o / 16
@@ -53,8 +57,9 @@ inline constexpr int BB = 512;  // bytes of one weight operand
 inline constexpr int NR = RC * NW;
 
 // reduction elements per instruction
-inline constexpr int E4M3 = 0x108;  // the `bits` of float codes (GLINT_CODES_E4M3), held as fp16
-constexpr int kstep(int bits) { return bits == 8 ? 32 : bits == 4 ? 64 : bits == 16 || bits == E4M3 ? 16 : 0; }
+inline constexpr int E4M3 = 0x108, NVFP4 = 0x204;  // the `bits` of float codes (GLINT_CODES_*), both held as fp16
+constexpr bool float_codes(uint32_t bits) { return bits == E4M3 || bits == NVFP4; }
+constexpr int kstep(int bits) { return bits == 8 ? 32 : bits == 4 ? 64 : bits == 16 || bits == E4M3 || bits == NVFP4 ? 16 : 0; }
 
 template <PT OP> struct acc_of { using type = int; using operand = uint8_t; };
 template <> struct acc_of<PT::fp16> { using type = float; using operand = sycl::half; };
@@ -84,8 +89,9 @@ template <int BYTES> ESIMD_INLINE void prefetch_op(const uint8_t * p) SYCL_ESIMD
 }
 
 // One 8 x 16 tile step: acc += A * B.
-template <PT OP, class T> ESIMD_INLINE es::simd<T, NR> tile_step(es::simd<T, NR> acc, es::simd<uint8_t, BB> b, es::simd<uint8_t, AB> a) SYCL_ESIMD_FUNCTION {
-    if constexpr (OP == PT::fp16) {
+template <PT OP, class T, bool W4 = false, int BW> ESIMD_INLINE es::simd<T, NR> tile_step(es::simd<T, NR> acc, es::simd<uint8_t, BW> b, es::simd<uint8_t, AB> a) SYCL_ESIMD_FUNCTION {
+    if constexpr (W4) return xmx::dpas<SD, RC, int, int, uint8_t, uint8_t, PT::s4, PT::s8>(acc, b, a);
+    else if constexpr (OP == PT::fp16) {
         es::simd<sycl::half, BB / 2> bh = b.template bit_cast_view<sycl::half>();
         es::simd<sycl::half, AB / 2> ah = a.template bit_cast_view<sycl::half>();
         return xmx::dpas<SD, RC, float, float, sycl::half, sycl::half>(acc, bh, ah);
@@ -98,10 +104,11 @@ template <PT OP, class T> ESIMD_INLINE es::simd<T, NR> tile_step(es::simd<T, NR>
 // GRF: registers per hardware thread, 128 or 256 (256 halves the threads per execution unit).
 // OUT i32: y is the sums as they are, int32 (float32 with fp16 operands) [Tpad x O]. OUT f16: y is fp16 [Tpad x O] = float(sum) * (scale[o] * step[t]).
 // Nothing in the kernel may touch the stack: one spilled accumulator costs 4-5x (measured).
-template <PT OP, int MA, int NB, bool LIVE_A, out_kind OUT, int GRF = 128>
+template <PT OP, int MA, int NB, bool LIVE_A, out_kind OUT, int GRF = 128, bool W4 = false>
 sycl::event gemm_int(sycl::queue & q, gemm_shape s, gemm_sched sc, const uint8_t * a, const uint8_t * w, void * y,
                      const float * step, const float * scale, const std::vector<sycl::event> & deps = {}) {
     using namespace sycl;
+    constexpr int  BB = W4 ? gsk::BB / 2 : gsk::BB;  // a K-step of one weight tile
     const uint32_t na = (s.ti + MA - 1) / MA, nbk = (s.nb + NB - 1) / NB;
     const uint32_t band = sc.swap ? 1 : std::max<uint32_t>(sc.band, 1);
     const uint32_t g0 = sc.swap ? nbk : (na + band - 1) / band, g1 = sc.swap ? na : nbk * band;
@@ -143,7 +150,7 @@ sycl::event gemm_int(sycl::queue & q, gemm_shape s, gemm_sched sc, const uint8_t
                     B.copy_from(wp + j * wstr + (size_t) d * BB, es::overaligned_tag<64>{});
 #pragma unroll
                     for (int i = 0; i < MA; ++i)
-                        acc[i][j] = tile_step<OP, acc_t>(acc[i][j], B, A[i]);
+                        acc[i][j] = tile_step<OP, acc_t, W4>(acc[i][j], B, A[i]);
                 }
             } else {
                 es::simd<uint8_t, BB> B[NB];
@@ -155,7 +162,7 @@ sycl::event gemm_int(sycl::queue & q, gemm_shape s, gemm_sched sc, const uint8_t
                     A.copy_from(ap + i * astr + (size_t) d * AB, es::overaligned_tag<64>{});
 #pragma unroll
                     for (int j = 0; j < NB; ++j)
-                        acc[i][j] = tile_step<OP, acc_t>(acc[i][j], B[j], A);
+                        acc[i][j] = tile_step<OP, acc_t, W4>(acc[i][j], B[j], A);
                 }
             }
         }

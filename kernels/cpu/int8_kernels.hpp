@@ -17,7 +17,7 @@
 //   neon-dotprod  sdot (ARMv8.2 dot product)
 //
 // Status. Run by the authors: scalar, avx2 (Zen 2), neon, neon-dotprod
-// (Apple M4). Compiled but never run on hardware that has them: avx512bw,
+// (Apple M4, Cortex-A76 and A55). Compiled but never run on hardware that has them: avx512bw,
 // avx-vnni, avx512-vnni. A kernel is therefore checked
 // against the scalar one when the device is opened (`self_check`), on the
 // machine that will use it, and is not used if it disagrees.

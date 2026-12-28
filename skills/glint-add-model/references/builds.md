@@ -15,13 +15,30 @@ calibration pass.
 |---|---|---|---|
 | `w8a8` | 8-bit x 8-bit integer everywhere | the baseline; accepted for both families | every backend |
 | `w8a8e` | the same, after channel equalisation | accepted for `decider4b` (drift down a third) | every backend (same format) |
-| `mixB` | 4-bit x 4-bit on the matrices that tolerate it, 8-bit elsewhere | passes for `d1` (32 of 142 matrices: feed-forward and convolution of the last layers); a few percent faster overall | CPU, SYCL, HIP, CUDA. Not Vulkan |
-| `mixA` | 4-bit on more matrices | fails accuracy for `d1` on every backend | as `mixB` |
-| `w4a4` | 4-bit x 4-bit everywhere | fails accuracy for `d1`; needs training with the quantizer in the loop, which is not built | as `mixB` |
+| `int4-late` | 4-bit x 4-bit on the matrices that tolerate it, 8-bit elsewhere | passes for `d1` (32 of 142 matrices: feed-forward and convolution of the last layers); a few percent faster overall | every backend but Metal |
+| `int4` | 4-bit on more matrices | outside limits for `d1` on every backend | as `int4-late` |
+| `int4-all` | 4-bit x 4-bit everywhere | outside limits for `d1` (mean 0.077, 8% changed); published with its figures | as `int4-late` |
+| `w4a8` | 4-bit weights under 8-bit activations | packed on the card; half the weight memory of `w8a8` | every backend |
 | `fp8`, `mxfp8`, `mxfp4`, `nvfp4` | small-float weights with E4M3 activations (`nvfp4`: with NVFP4 activations): one format, by element grid and block scale | solver, container and kernels exist; see the listing for which builds exist and pass | `docs/builds-matrix.md` |
 
 `docs/builds-matrix.md` is the listing of every build on every backend. It is written by
 `scripts/builds_matrix.py` from `docs/results/<model>.json`: add a run there, never to a table.
+
+**Every format of a release is built, and every calibrated file is staged and published**, one `.safetensors` file per format in
+the model's one repository. A build outside the accuracy limits says so with its figures ("outside limits: mean ..., ... %
+changed"), in the card and in the matrix, and a better mix goes beside it. What is never published: an uncalibrated file, or one
+whose products a backend gets wrong. One script does them all from the kept statistics, and can be stopped and started again:
+
+    calib/every_format.py FAMILY settings.json [BUILD ...]
+
+**On a card.** `DQ_DEVICE=xpu` or `cuda` sends the solve of every format there (needs native float64). Two checks come first:
+
+1. For every new PyTorch build, before anything else: `calib/batch_check.py xpu|cuda`. It must report no wrong matrix. PyTorch 2.14.1
+   for ROCm silently returned wrong products when one batched product held more than 65,536 matrices.
+2. For every kind of card: solve one model that already has CPU solves, compare codes and scales matrix by matrix, and judge both
+   files. laya on the Arc cards: every integer code and scale the same; FP8 differs in at most 0.005% of a matrix's codes.
+
+Judge with `every_format.py`'s `card` setting. A float build also keeps one CPU run as the reference.
 
 `gds` can be given several `--model` files; it serves the one whose pairs the device lists first.
 A backend lists (8,8) before (4,4) unless told otherwise, so the 8-bit build stays preferred.
@@ -63,7 +80,8 @@ measure). Equalisation does nothing for a weight problem.
 - 4-bit codes are two's-complement nibbles, element 2i in the low nibble of byte i, rows padded
   to a whole byte.
 - A 4-bit matrix needs 4-bit activations on its input, so a whole GEMM input moves together.
-- Choose which inputs to narrow by measuring each one's cost alone, then combine the cheapest.
+- Choose which inputs to narrow by measuring each one's cost alone (`calib/widths.py ... alone`), then combine the cheapest
+  (`calib/curve.py`; no solve or pack for each mix). Choose on the calibration set, then judge the choice once on the evaluation set.
   Judge every combination on the whole evaluation set; the errors add up faster than the
   per-input figures suggest.
 - The kernel being exact says nothing about the build. Check both: every product against a CPU

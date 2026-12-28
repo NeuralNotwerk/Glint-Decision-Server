@@ -5,14 +5,14 @@
 #                              (default: lib and every test)
 #   GDS_IMAGE     container image with the CUDA toolkit (default: nvidia/cuda:13.2.0-devel-ubuntu24.04)
 #   GDS_ARCH      the cards to build for, one or more of sm_80 .. (default sm_89, an RTX 40; the integer 4-bit forms
-#                 exist on sm_75 .. sm_89 only). "blackwell" is "sm_100 sm_120a sm_121a": data centre, GeForce RTX 50 and
-#                 DGX Spark. The native NVFP4 product needs the "a" targets (gck_nvfp4.cuh); each adds its compile time.
+#                 exist on sm_75 .. sm_89 only). "blackwell" is "sm_100f sm_120a sm_121a": data centre, GeForce RTX 50 and
+#                 DGX Spark. The native NVFP4 product needs these "a" and "f" targets (gck_nvfp4.cuh); each adds its compile time.
 #   GDS_NVCCFLAGS extra compiler flags
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 IMAGE=${GDS_IMAGE:-nvidia/cuda:13.2.0-devel-ubuntu24.04}
 ARCH=${GDS_ARCH:-sm_89}
-ARCH=${ARCH/blackwell/sm_100 sm_120a sm_121a}
+ARCH=${ARCH/blackwell/sm_100f sm_120a sm_121a}
 GEN=""
 for a in $ARCH; do GEN="$GEN -gencode arch=compute_${a#sm_},code=$a"; done
 mkdir -p "$HERE/build"
