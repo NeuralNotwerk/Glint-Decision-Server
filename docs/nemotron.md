@@ -188,27 +188,71 @@ float32, 147 answers are equal to the last digit.
 Peak resident memory was 16.4 GB for the streamed path (the mapped weight files
 count in it) and 16.6 GB for the release's class.
 
+## The calibrated 8-bit builds
+
+<!-- measured:nemotron -->
+### Nemotron-3.5-Decision-8B in 8 bits
+
+Made 2026-12-27 from revision `cb83b363`: 157 real requests, 381,891 tokens in this layout, chosen by the rule in the build's RECIPE.md; 238 matrices solved by GPTQ, none rounded. 8.50 GB. The pass took 23 min and the solve 29 min, on an RTX 4090.
+
+| CPU backend against float32 | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| held-out real requests, a sample | 61 | 0.0068 | 0.084 | 0.084 | 0 (0.0%) |
+| the exact simulation, a sample of the held-out ones | 61 | 0.0059 | 0.054 | 0.054 | 0 (0.0%) |
+| the CPU backend against the simulation, the same sample | 61 | 0.0061 | 0.124 | 0.124 | 0 (0.0%) |
+
+Golden: 238 of 238 products bit-exact at the stages, blocks and graph levels. The limits we hold these builds to: mean 0.012, 99th percentile 0.07, largest 0.20, 2% of decisions on the cards; mean 0.01, 99th percentile 0.06, largest 0.15, 1.5% of decisions on the CPU. Inside them: the 5 joined requests past 16,384 tokens (6 runs). **Outside our limits on held-out real requests in 5 of 7 runs**: the worst figure of each kind: 99th percentile 0.097 (limit 0.07). **Outside our limits on the 40 invented `score` requests in 1 of 6 runs**: Vulkan on the Arc B70, 99th percentile 0.071 (limit 0.07). **Outside our limits on the 30 invented `choice` requests of 11 to 23 options in 5 of 6 runs**: the worst figure of each kind: 99th percentile 0.105 (limit 0.07). The CPU backend answered a sample of the held-out requests; the cards answered all. The worst run of all changed 2 of 120 answers (1.7%: `score`, Vulkan on the RTX 4090). CPU speed: 46 tokens a second.
+
+On the cards, 2026-12-28, one request at a time, float16 between the integer products; the same golden request bit-exact on each,
+at every level the backend has:
+
+| Held-out requests (172 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0048 | 0.097 | 0.098 | 0 (0.0%) | 3,938 |
+| Arc Pro B70, Vulkan | 0.0058 | 0.076 | 0.123 | 0 (0.0%) | 2,034 |
+| Radeon R9700, HIP | 0.0045 | 0.051 | 0.089 | 0 (0.0%) | 7,649 |
+| Radeon R9700, Vulkan | 0.0044 | 0.071 | 0.079 | 0 (0.0%) | 2,386 |
+| RTX 4090, CUDA | 0.0054 | 0.077 | 0.094 | 0 (0.0%) | 6,056 |
+| RTX 4090, Vulkan | 0.0045 | 0.056 | 0.111 | 0 (0.0%) | 2,230 |
+
+| Over the six runs | Answers | Mean | Largest | Decisions changed |
+|---|---|---|---|---|
+| `score`, 40 invented requests | 120 | 0.0097 to 0.0107 | 0.075 to 0.149 | 0 to 2 |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0085 to 0.0110 | 0.070 to 0.105 | 0 to 0 |
+| 5 joined requests of 20,540 to 29,186 tokens | 5 | 0.0022 to 0.0051 | 0.007 to 0.022 | 0 to 0 |
+| the held-out answers against the CPU backend's | 61 | 0.0053 to 0.0089 | 0.047 to 0.115 | 0 to 0 |
+<!-- /measured:nemotron -->
+
 ## Not done yet
 
-- No calibration of the real model, so no 8-bit or 4-bit file, no golden check
-  of it, and no accuracy figure.
+- No 4-bit integer file.
 - No self-test script (`calib/decider4b/selftest.py` has no counterpart here).
-- The real model has run on no card. No timing on any backend. Of the two builds
-  above only `w8a8` has run on cards.
-- `Family::answer_holds` has no value measured for this model; d1's apply.
+- `Family::answer_holds` has no value measured for this model; d1's apply, and the 99th percentile is over them on most cards.
 - No channel equalisation (`calib/decider4b/eq.py` has no counterpart here).
 - Attention costs the square of the length, and the state is run once per
   question: a two-way trunk cannot share it between questions. Long states with
   many questions will be slow.
 - The release's two one-pass layouts are refused.
-- Inputs beyond 16,384 tokens, where the query scale starts, are covered by
-  the prompt check, by the operation's test and by the small model (which
-  starts at 16), not by a run of the real model.
+- Inputs beyond 16,384 tokens, where the query scale starts, were judged on 5 joined requests only, up to 29,186 tokens.
 
 ## Builds: Nemotron-3.5-Decision-8B
 
 Written by `scripts/builds_matrix.py` from `docs/results/nemotron.json`; what the words mean: `docs/builds-matrix.md`.
 
 <!-- builds:nemotron -->
-No build yet: its real model is not calibrated yet.
+Evaluated on 58 held-out real requests, 172 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | **outside limits** (EPYC 7532, 12 threads); 0.0068 / 0.084 / 0.084, 0 changed; 46 tokens/s; a sample of 61 answers | **outside limits** (Arc Pro B70); 0.0048 / 0.097 / 0.098, 0 changed; 3,938 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0045 / 0.051 / 0.089, 0 changed; 7,649 tokens/s | **outside limits** (RTX 4090); 0.0054 / 0.077 / 0.094, 0 changed; 6,056 tokens/s | native, untested by us | **outside limits** (Arc Pro B70); 0.0058 / 0.076 / 0.123, 0 changed; 2,034 tokens/s | **outside limits** (Radeon AI PRO R9700); 0.0044 / 0.071 / 0.079, 0 changed; 2,386 tokens/s | **runs cleanly** (RTX 4090); 0.0045 / 0.056 / 0.111, 0 changed; 2,230 tokens/s | built; no real model has run on Metal yet | built, not run here |
+| w8a8e (equalised) | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| w4a8 | not built | not built | not built | not built (kernel runs stage by stage; whole blocks not proven on a card yet) | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 <!-- /builds:nemotron -->

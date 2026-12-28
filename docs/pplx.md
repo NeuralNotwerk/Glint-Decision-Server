@@ -27,7 +27,7 @@ model file's `arch` (`decision`), or from the release folder in any of these
 layouts. Another version, marker, pooling or attention mode is refused.
 
 LemonDecider's answers carry no `confidence` in its own code; `gds` sends one.
-Its weights are not read by the conversion scripts (its tokens are checked).
+Its weights load through the release's own `DecisionModel` in `calib/pplx/dq.py`.
 
 **Licences and checksums**, read 2026-12-26. v1.3, v1.2, THX-02 and gavel are
 Apache-2.0. **LemonDecider's licence is unclear**: its model card names none.
@@ -150,8 +150,7 @@ answers, equal to the last digits).
 
 **Float reference.** The real v1.3 in float32 under the release's own code
 answered 8 synthetic requests (15 questions, one state each in Hindi and Thai) with
-sensible answers. There is nothing of `gds` to compare them with until the
-model is converted.
+sensible answers. The comparison with `gds` is under "The calibrated 8-bit builds".
 
 ## The calibrated 8-bit builds
 
@@ -190,16 +189,8 @@ at every level the backend has:
 
 ## Not yet done
 
-- **The conversion of the real model**, and with it every figure of accuracy,
-  speed and memory. The first four layers went through every step. The
-  calibration pass of `sensenova`, the same shapes, peaked at 50.7 GiB, more
-  than this port was allowed.
-- **A card run of the real model.** Two small random ones (both prompt
-  versions) ran on every backend on 2026-12-26: 26 of 26 products exact each,
-  answers mean 0.0052 to 0.0077 from the simulation.
-- **`Family::answer_holds`** is `sensenova`'s, not measured here.
-- **The relatives' weights.** Their prompts and configurations load; none of
-  their weights was run. LemonDecider needs its own loader in `dq.py`.
+- **`Family::answer_holds`** is d1's default. It holds v1.3's held-out requests on all six backend and card pairs.
+- **No 4-bit integer file**, and the calibration used text requests only.
 - **torch and torchvision** were 2.11.0 and 0.26.0, not the pinned 2.14.0 and
   0.29.0. transformers was the pinned 5.17.0.
 - `locate`, and version 4's isolated mode. A list in the state

@@ -104,3 +104,20 @@ B70: beside the production decider. Cards at their usual power caps.
 | RTX 4090, CUDA | 25.1 s, 8,751 tokens/s |
 | RTX 4090, Vulkan | 69.3 s, 3,170 tokens/s |
 | CPU, 16 threads, host busy | 3,650 s, 60 tokens/s |
+
+## The models calibrated on 2026-12-28, w8a8, six backend and card pairs (early morning EST)
+
+`gds check --requests`, one request at a time, default options, held-out real requests; tokens a second of device time. B70: beside
+the production decider. Cards at their usual power caps; runs on the B70 and R9700 were not watched for throttling. CPU: 12 threads, host busy, the first two on the
+whole set, the others on a sample of about 60 answers.
+
+| Model | Tokens | Arc Pro B70, SYCL | Arc Pro B70, Vulkan | R9700, HIP | R9700, Vulkan | RTX 4090, CUDA | RTX 4090, Vulkan | CPU |
+|---|---|---|---|---|---|---|---|---|
+| laya-multilingual | 219,834 | 47,790 | 42,276 | 78,512 | 53,618 | 70,914 | 44,864 | 933 |
+| laya-typed-decisions | 219,797 | 26,482 | 23,137 | 45,791 | 29,702 | 42,269 | 25,264 | 369 |
+| d3-edge | 219,654 | 24,138 | 18,304 | 36,609 | 16,271 | 53,574 | 19,969 | 670 |
+| d3-lite | 219,654 | 14,644 | 7,522 | 15,469 | 6,367 | 23,619 | 8,416 | 341 |
+| d3-nano | 219,654 | 11,561 | 5,780 | 12,410 | 5,267 | 18,774 | 6,423 | 194 |
+| gavel-1-nano | 219,654 | 11,561 | 5,765 | 12,480 | 5,242 | 18,774 | 6,460 | 189 |
+| pplx v1.3 | 219,746 | 5,347 | 2,843 | 7,158 | 2,799 | 9,006 | 3,185 | 74 |
+| Nemotron-3.5-Decision-8B | 159,866 | 3,938 | 2,034 | 7,649 | 2,386 | 6,056 | 2,230 | 46 |

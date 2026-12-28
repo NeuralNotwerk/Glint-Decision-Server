@@ -331,8 +331,8 @@ Neither says anything about the accuracy of a calibrated model.
 
 | Repository | Loads as is? | Differs in |
 |---|---|---|
-| convaiinnovations/laya-typed-decisions | expected (tokens checked, weights not converted) | limit 1,024 tokens, 256 for question and options, its own temperatures. The copy bundled in the root repository differs from the root checkpoint in some tensor's type, shape or name; not looked into. |
-| convaiinnovations/laya-multilingual | expected (tokens checked, weights not converted) | mmBERT-base: width 768, 12 heads, 22 layers, feed-forward 1,152 (no padding needed), vocabulary 256,000, theta 160,000 in every layer, temperatures 1.0, limit 1,024 |
+| convaiinnovations/laya-typed-decisions | yes: converted, run on every backend (below) | limit 1,024 tokens, 256 for question and options, its own temperatures. The copy bundled in the root repository differs from the root checkpoint in some tensor's type, shape or name; not looked into. |
+| convaiinnovations/laya-multilingual | yes: converted, run on every backend (below) | mmBERT-base: width 768, 12 heads, 22 layers, feed-forward 1,152 (no padding needed), vocabulary 256,000, theta 160,000 in every layer, temperatures 1.0, limit 1,024 |
 | SupersonicLabs/Julia-1, doofz/THX-01 | not checked | encoder decision models with their own request code |
 
 ## The calibrated 8-bit builds
@@ -409,8 +409,8 @@ at every level the backend has:
 
 - No equalised build, and none in 4-bit integers. The small-float builds have not run on a card (the products alone have: `docs/builds-matrix.md`).
 - SYCL and HIP have no whole-forward level.
-- The siblings have not been converted or run.
-- `answer_holds` rests on the CPU and six card runs of one set of 545 answers.
+- `answer_holds` was set from the CPU and six card runs of one set of 545 answers of laya itself. laya-multilingual sits near it: SYCL's 99th percentile is over (0.083 against 0.08).
+- A `choice` of 11 or more options is answered at a low temperature in both siblings, which multiplies small errors: largest differences of 0.21 and 0.29, few picks changed.
 - Real requests with `score` questions or more than ten options: our traffic
   has none.
 
