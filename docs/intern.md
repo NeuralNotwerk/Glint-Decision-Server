@@ -218,7 +218,7 @@ The worst of all correct runs, the CPU's and the exact simulation's included:
 Two correct runs differ from each other as much as either does from float32, because a last-bit
 difference in a float step moves some codes by one. `Family::answer_holds` is therefore mean 0.03,
 99th percentile 0.165, largest 0.22 (twice the worst run against float32) and 8% of decisions; twice
-the worst there would be 9.8%, nearly the 10% at which we do not publish a file. All 168 pairs fit
+the worst there would be 9.8%, nearly the 10% at which we advise against a file. All 168 pairs fit
 too. Passing these holds says that a backend computes the file correctly. It does not say
 that the file is as good as float32: by the stricter default limits, which the tables of the builds
 use, most of these runs are outside.
