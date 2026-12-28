@@ -21,6 +21,31 @@
    "source": "docs/d3.md",
    "fails": true,
    "what": "4-bit x 4-bit integers in every matrix"
+  },
+  "w4a8": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-lite-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 1272025872,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.1954
+    }
+   }
+  },
+  "int4": {
+   "source": "docs/d3.md",
+   "fails": true
   }
  },
  "runs": [
@@ -136,6 +161,48 @@
    "p99": 0.714,
    "max": 0.744,
    "changed": 38,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0544,
+   "p99": 0.261,
+   "max": 0.315,
+   "changed": 12,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0135,
+   "p99": 0.062,
+   "max": 0.062,
+   "changed": 3,
    "source": "docs/d3.md"
   }
  ],
