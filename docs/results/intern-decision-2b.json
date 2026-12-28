@@ -59,6 +59,31 @@
     }
    },
    "fails": true
+  },
+  "int4-all": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 1709232624,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4012
+    }
+   }
+  },
+  "w4a8": {
+   "source": "docs/intern.md",
+   "fails": true
   }
  },
  "evaluation": "87 held-out real requests, 264 answers",
@@ -259,6 +284,48 @@
    "speed": "6,414 tokens/s",
    "source": "docs/calibration/intern-decision-2b.json",
    "note": "outside on decisions changed"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0939,
+   "p99": 0.275,
+   "max": 0.396,
+   "changed": 55,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0382,
+   "p99": 0.146,
+   "max": 0.174,
+   "changed": 29,
+   "source": "docs/intern.md"
   }
  ]
 }
