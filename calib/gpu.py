@@ -40,11 +40,19 @@ def solve_triangular(A, B, *, upper, left=True, unitriangular=False, out=None):
     """The delta rule's many small unit lower triangular systems by block inversion: ROCm's batched solver takes 60 times as long, at the same error."""
     n = A.shape[-1]
     if not (A.is_cuda and A.ndim > 2 and unitriangular and left and not upper and out is None and n & (n - 1) == 0): return _solve(A, B, upper=upper, left=left, unitriangular=unitriangular, out=out)
+    if A.shape[:-2].numel() * n > 1 << 16 and A.shape[-3] > 1:      # a part of the chunks at a time, to stay under the batch limit below
+        m = max(1, (1 << 16) // (A.shape[:-3].numel() * n)); return torch.cat([solve_triangular(a, b, upper=False, unitriangular=True) for a, b in zip(A.split(m, -3), B.split(m, -3))], -3)
     X = torch.eye(n, dtype=A.dtype, device=A.device).expand(A.shape).clone(); s = 1
     blocks = lambda M: M.reshape(*M.shape[:-2], n // (2 * s), 2 * s, n // (2 * s), 2 * s).diagonal(dim1=-4, dim2=-2).movedim(-1, -3)     # the 2s x 2s blocks on the diagonal
     while s < n: R = blocks(X); R[..., s:, :s] = -(R[..., s:, s:] @ blocks(A)[..., s:, :s] @ R[..., :s, :s]); s *= 2
     return X @ B
 torch.linalg.solve_triangular = solve_triangular
+_matmul = torch.Tensor.__matmul__
+def matmul(a, b):
+    """PyTorch 2.14.1+rocm7.2 gives wrong products, without an error, when a batched product has more than 65,536 matrices."""
+    assert not a.is_cuda or a.ndim < 3 or b.ndim < 3 or max(a.shape[:-2].numel(), b.shape[:-2].numel()) <= 1 << 16, f"batched product of {tuple(a.shape)} and {tuple(b.shape)}"
+    return _matmul(a, b)
+torch.Tensor.__matmul__ = matmul
 _sdpa = torch.nn.functional.scaled_dot_product_attention
 def sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scale=None, **k):
     """The same attention, some rows of queries at a time: the scores of a 25,000-token prompt are 40 GB in one piece."""
@@ -59,6 +67,8 @@ def sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scal
         out.append(a.softmax(-1) @ value)
     return torch.cat(out, -2)
 torch.nn.functional.scaled_dot_product_attention = sdpa
+_numpy = torch.Tensor.numpy
+torch.Tensor.numpy = lambda t, **k: _numpy(t.detach().cpu(), **k)
 import dq, d1q  # noqa: E402  the family's own adapter
 
 class OnGPU(dq.Decider):
