@@ -9,13 +9,20 @@
   }
  ],
  "doc": "docs/pplx.md",
+ "limits": {
+  "mean": 0.012,
+  "p99": 0.07,
+  "max": 0.2,
+  "changed": 2
+ },
  "builds": {
   "w8a8": {
    "source": "docs/pplx.md",
    "published": "NeuralNotwerk/THX-02-Glint-d1q",
    "file": "thx-02-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
-   "bytes": 6133808024
+   "bytes": 6133808024,
+   "fails": true
   }
  },
  "runs": [
@@ -103,7 +110,7 @@
    "build": "w8a8",
    "column": "vulkan-nvidia",
    "card": "RTX 4090",
-   "verdict": "clean",
+   "verdict": "fails",
    "against": "float32",
    "mean": 0.0084,
    "p99": 0.093,

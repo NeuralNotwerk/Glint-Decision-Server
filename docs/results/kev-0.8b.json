@@ -9,6 +9,12 @@
   }
  ],
  "doc": "docs/decider4b.md",
+ "limits": {
+  "mean": 0.01,
+  "p99": 0.06,
+  "max": 0.15,
+  "changed": 1.5
+ },
  "builds": {
   "w8a8": {
    "source": "docs/decider4b.md",
@@ -240,6 +246,20 @@
  "runs": [
   {
    "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0098,
+   "p99": 0.035,
+   "max": 0.044,
+   "changed": 6,
+   "speed": "14,155 tokens/s",
+   "source": "docs/calibration/kev-0.8b.json",
+   "note": "outside on decisions changed"
+  },
+  {
+   "build": "w8a8",
    "column": "hip",
    "card": "Radeon AI PRO R9700",
    "verdict": "clean",
@@ -253,6 +273,34 @@
   },
   {
    "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.009,
+   "p99": 0.037,
+   "max": 0.051,
+   "changed": 5,
+   "speed": "23,133 tokens/s",
+   "source": "docs/calibration/kev-0.8b.json",
+   "note": "outside on decisions changed"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0098,
+   "p99": 0.04,
+   "max": 0.041,
+   "changed": 4,
+   "speed": "7,281 tokens/s",
+   "source": "docs/calibration/kev-0.8b.json",
+   "note": "outside on decisions changed"
+  },
+  {
+   "build": "w8a8",
    "column": "vulkan-amd",
    "card": "Radeon AI PRO R9700",
    "verdict": "fails",
@@ -262,6 +310,34 @@
    "max": 0.047,
    "changed": 7,
    "speed": "6,245 tokens/s",
+   "source": "docs/calibration/kev-0.8b.json",
+   "note": "outside on decisions changed"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0092,
+   "p99": 0.028,
+   "max": 0.04,
+   "changed": 7,
+   "speed": "8,053 tokens/s",
+   "source": "docs/calibration/kev-0.8b.json",
+   "note": "outside on decisions changed"
+  },
+  {
+   "build": "w8a8e",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0081,
+   "p99": 0.033,
+   "max": 0.043,
+   "changed": 4,
+   "speed": "14,168 tokens/s",
    "source": "docs/calibration/kev-0.8b.json",
    "note": "outside on decisions changed"
   },
@@ -280,6 +356,32 @@
   },
   {
    "build": "w8a8e",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0076,
+   "p99": 0.028,
+   "max": 0.046,
+   "changed": 2,
+   "speed": "22,684 tokens/s",
+   "source": "docs/calibration/kev-0.8b.json"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0075,
+   "p99": 0.024,
+   "max": 0.035,
+   "changed": 2,
+   "speed": "7,255 tokens/s",
+   "source": "docs/calibration/kev-0.8b.json"
+  },
+  {
+   "build": "w8a8e",
    "column": "vulkan-amd",
    "card": "Radeon AI PRO R9700",
    "verdict": "fails",
@@ -291,6 +393,19 @@
    "speed": "6,237 tokens/s",
    "source": "docs/calibration/kev-0.8b.json",
    "note": "outside on decisions changed"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0078,
+   "p99": 0.04,
+   "max": 0.051,
+   "changed": 3,
+   "speed": "8,016 tokens/s",
+   "source": "docs/calibration/kev-0.8b.json"
   },
   {
    "build": "int4-all",

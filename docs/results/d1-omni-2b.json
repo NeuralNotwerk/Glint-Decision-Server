@@ -9,6 +9,12 @@
   }
  ],
  "doc": "docs/d1-omni.md",
+ "limits": {
+  "mean": 0.012,
+  "p99": 0.07,
+  "max": 0.2,
+  "changed": 2
+ },
  "evaluation": "86 held-out real requests, 262 answers",
  "reference": "the release in float32",
  "builds": {
@@ -17,7 +23,8 @@
    "published": "NeuralNotwerk/d1-Omni-2B-Glint-d1q",
    "file": "d1-omni-2b-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
-   "bytes": 1994444512
+   "bytes": 1994444512,
+   "fails": true
   },
   "nvfp4": {
    "source": "docs/d1-omni.md",
@@ -272,7 +279,7 @@
    "build": "w8a8",
    "column": "vulkan-amd",
    "card": "Radeon AI PRO R9700",
-   "verdict": "clean",
+   "verdict": "fails",
    "against": "float32",
    "mean": 0.0062,
    "p99": 0.044,

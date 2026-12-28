@@ -101,9 +101,13 @@ impl Family for Intern {
     fn text(&self, src: &Source, max_tokens: usize) -> Result<Box<dyn Text>> {
         Ok(Box::new(InternText::load(src, max_tokens)?))
     }
-    // `answer_holds`: not measured yet (no whole build has been evaluated).
-    // The trait's default, d1's, is stricter than this 32-layer trunk is
-    // likely to need; docs/intern.md lists it as open.
+    /// Measured on the release's three sizes in 8 bits, plain and equalised: 44 correct runs of six files (sums bit-exact on
+    /// SYCL, HIP, CUDA, Vulkan on three makes of card, the CPU, and the exact simulation) are at worst 0.0149 from float32 in
+    /// the mean, 0.082 at the 99th percentile, 0.110 at the largest, with 4.9% of decisions changed; two runs of one file are
+    /// at worst 0.0186, 0.129, 0.169 and 5.3% apart. The holds are twice the first line, but 8% of decisions, not 10%.
+    fn answer_holds(&self, _float_bits: u32) -> crate::check::Tolerance {
+        crate::check::Tolerance { mean: 0.03, p99: 0.165, max: 0.22, flips: 0.08 }
+    }
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let s = settings(src)?;
         let model = Model::load(dev, file, Spec::from_config(&s.arch)?, level, uses())?;

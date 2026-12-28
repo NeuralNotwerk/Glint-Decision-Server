@@ -9,6 +9,8 @@ hardware) and one detailed table per model.
 
 A results file holds what was measured and nothing else:
     model, family, doc (the file its table goes into), evaluation, reference, why (no build at all: the reason)
+    limits: {mean, p99, max, changed (%)}     how far from float32 a build of this model may be and still "run cleanly" on a card. The
+              model's own: `gds check` applies its family's, which say whether a backend computes right, not whether a file is close enough
     releases: [{name, repo, parameters}]      what the family loads; the first is the one the builds are of. `parameters`
               is the sum over the headers of the release's safetensors files (an adapter's with its base)
     builds: {row: {label, simulation: {mean, p99, max, changed}, fails (outside the limits), published (Hugging Face
@@ -75,6 +77,12 @@ def measured(d, row):
     """Every distance of a build from float32 over the whole evaluation set: its runs on any backend, and the integer simulation."""
     runs = [r for r in d["runs"] if r["build"] == row and r["against"] == "float32" and r.get("mean") is not None]
     return runs + ([d["builds"][row]["simulation"]] if d["builds"][row].get("simulation") else [])
+
+
+def over(d, r):
+    """Which of its model's limits a run is over."""
+    share = {**r, "changed": 100 * (r.get("changed") or 0) / answers(d)}
+    return [k for k, most in d["limits"].items() if (share.get(k) or 0) > most + 1e-9]
 
 
 def worst(d, row):
@@ -250,12 +258,16 @@ def files(d):
 def check(d, path):
     if not d.get("releases") or any(set(m) != {"name", "repo", "parameters"} for m in d["releases"]):
         sys.exit(f"{path.name}: `releases` is missing or malformed")
+    if set(d.get("limits", {})) != {"mean", "p99", "max", "changed"}:
+        sys.exit(f"{path.name}: `limits` is missing or malformed; a model does not fall back to its family's")
     for r in d["runs"]:
         bad = [k for k in ("build", "column", "card", "verdict", "against", "source") if k not in r]
         if bad or r["build"] not in ROWS or r["column"] not in COLUMNS or r["build"] not in d["builds"]:
             sys.exit(f"{path.name}: a run is malformed or names an unknown build or column: {r}")
         if r["verdict"] != "runs" and r.get("mean") is None:
             sys.exit(f"{path.name}: a verdict needs figures: {r}")
+        if r["verdict"] == "clean" and r["against"] == "float32" and over(d, r):
+            sys.exit(f"{path.name}: {r['build']} on {r['column']} is called clean, but is over the model's limits in {', '.join(over(d, r))}")
 
 
 def replace(path, name, text, stale, write):

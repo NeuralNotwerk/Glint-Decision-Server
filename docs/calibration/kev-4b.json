@@ -1,7 +1,7 @@
 {
  "bytes": 4865039616,
  "sha256": "2de7de64f3222d3258bb61bad40fb632aab9e81304b52159decbb93cb59239ad",
- "commit": "6bf9652",
+ "commit": "98ef8f6",
  "cal_requests": 250,
  "cal_questions": "724",
  "cal_tokens": 328240,
@@ -18,11 +18,46 @@
    "4 (1.5%), **outside limits**"
   ],
   [
+   "SYCL (Arc Pro B70), `w8a8`",
+   "0.0128",
+   "0.067",
+   "0.085",
+   "6 (2.3%), **outside limits**"
+  ],
+  [
    "HIP (Radeon AI PRO R9700), `w8a8`",
    "0.0117",
    "0.073",
    "0.115",
    "5 (1.9%), **outside limits**"
+  ],
+  [
+   "CUDA (RTX 4090), `w8a8`",
+   "0.0125",
+   "0.116",
+   "0.121",
+   "4 (1.5%), **outside limits**"
+  ],
+  [
+   "Vulkan (B70), `w8a8`",
+   "0.0125",
+   "0.074",
+   "0.115",
+   "5 (1.9%), **outside limits**"
+  ],
+  [
+   "Vulkan (R9700), `w8a8`",
+   "0.0117",
+   "0.064",
+   "0.070",
+   "6 (2.3%), **outside limits**"
+  ],
+  [
+   "Vulkan (RTX 4090), `w8a8`",
+   "0.0116",
+   "0.048",
+   "0.064",
+   "6 (2.3%), **outside limits**"
   ],
   [
    "Exact integer simulation (40 of the requests, 132 answers), `w8a8`",
@@ -32,11 +67,46 @@
    "1 (0.8%), **outside limits**"
   ],
   [
+   "SYCL (Arc Pro B70), `w8a8e`",
+   "0.0091",
+   "0.040",
+   "0.063",
+   "5 (1.9%), **outside limits**"
+  ],
+  [
    "HIP (Radeon AI PRO R9700), `w8a8e`",
    "0.0102",
    "0.085",
    "0.127",
    "4 (1.5%), **outside limits**"
+  ],
+  [
+   "CUDA (RTX 4090), `w8a8e`",
+   "0.0100",
+   "0.046",
+   "0.064",
+   "5 (1.9%), **outside limits**"
+  ],
+  [
+   "Vulkan (B70), `w8a8e`",
+   "0.0094",
+   "0.048",
+   "0.078",
+   "4 (1.5%), **outside limits**"
+  ],
+  [
+   "Vulkan (R9700), `w8a8e`",
+   "0.0092",
+   "0.076",
+   "0.121",
+   "3 (1.1%), **outside limits**"
+  ],
+  [
+   "Vulkan (RTX 4090), `w8a8e`",
+   "0.0090",
+   "0.043",
+   "0.065",
+   "2 (0.8%)"
   ],
   [
    "Exact integer simulation (40 of the requests, 132 answers), `w8a8e`",
@@ -46,11 +116,11 @@
    "0 (0.0%)"
   ]
  ],
- "accuracy_note": "**`w8a8`.** **Outside limits: mean, 99th percentile, decisions changed** (mean 0.0117, 99th percentile 0.073, largest 0.115, 1.9% changed, on HIP). Other runs of this file outside them: CPU (EPYC 7532, 20 threads, not idle) (mean, decisions changed). The limits are the default ones of `gds check` for a float32 backend: mean 0.01, 99th percentile 0.06, largest 0.15, 1.5% of decisions changed. (For a card that computes in float16 `gds check` allows 0.012, 0.07, 0.2 and 2%; the stricter set is used here for every run.)\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 6 | 3 |\n| 0.03 to 0.05 | 1 | 0 |\n| 0.05 to 0.10 | 17 | 2 |\n| 0.10 or more | 237 | 0 |\n\nAgreement with the original: `noul` 98.0% (203 answers), `choice` 98.3% (58 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (208 of 208 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.013 (132 answers, 3 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0094, the largest 0.037, and 2 changed.\n\n**`w8a8e`, the equalised build**: before the solve, each integer matrix's input channels are scaled against its weights so that small channels lose less to the 8-bit step (chosen from the same statistics by `eq.py`); the model computes the same function. **Outside limits: mean, 99th percentile, decisions changed** (mean 0.0102, 99th percentile 0.085, largest 0.127, 1.5% changed, on HIP).\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 6 | 3 |\n| 0.03 to 0.05 | 1 | 0 |\n| 0.05 to 0.10 | 17 | 1 |\n| 0.10 or more | 237 | 0 |\n\nAgreement with the original: `noul` 98.5% (203 answers), `choice` 98.3% (58 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (208 of 208 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.008 (132 answers, 1 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0082, the largest 0.028, and 2 changed.",
+ "accuracy_note": "**`w8a8`.** **Outside limits: mean, 99th percentile, decisions changed** (mean 0.0117, 99th percentile 0.073, largest 0.115, 1.9% changed, on HIP). Other runs of this file outside them: CPU (EPYC 7532, 20 threads, not idle) (mean, decisions changed); SYCL (Arc Pro B70) (mean, 99th percentile, decisions changed); CUDA (RTX 4090) (mean, 99th percentile, decisions changed); Vulkan (B70) (mean, 99th percentile, decisions changed); Vulkan (R9700) (mean, 99th percentile, decisions changed); Vulkan (RTX 4090) (mean, decisions changed). The limits are the default ones of `gds check` for a float32 backend: mean 0.01, 99th percentile 0.06, largest 0.15, 1.5% of decisions changed. (For a card that computes in float16 `gds check` allows 0.012, 0.07, 0.2 and 2%; the stricter set is used here for every run.)\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 6 | 3 |\n| 0.03 to 0.05 | 1 | 0 |\n| 0.05 to 0.10 | 17 | 2 |\n| 0.10 or more | 237 | 0 |\n\nAgreement with the original: `noul` 98.0% (203 answers), `choice` 98.3% (58 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (208 of 208 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.013 (132 answers, 3 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0094, the largest 0.037, and 2 changed.\n\n**`w8a8e`, the equalised build**: before the solve, each integer matrix's input channels are scaled against its weights so that small channels lose less to the 8-bit step (chosen from the same statistics by `eq.py`); the model computes the same function. **Outside limits: mean, 99th percentile, decisions changed** (mean 0.0102, 99th percentile 0.085, largest 0.127, 1.5% changed, on HIP). Other runs of this file outside them: SYCL (Arc Pro B70) (decisions changed); CUDA (RTX 4090) (decisions changed); Vulkan (B70) (decisions changed); Vulkan (R9700) (99th percentile).\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 6 | 3 |\n| 0.03 to 0.05 | 1 | 0 |\n| 0.05 to 0.10 | 17 | 1 |\n| 0.10 or more | 237 | 0 |\n\nAgreement with the original: `noul` 98.5% (203 answers), `choice` 98.3% (58 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (208 of 208 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.008 (132 answers, 1 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0082, the largest 0.028, and 2 changed.",
  "gpu": null,
- "not_measured": "What was not measured: these backends: SYCL (Arc Pro B70), CUDA (RTX 4090), Vulkan (B70), Vulkan (R9700), Vulkan (RTX 4090), Metal; accuracy on questions with a known right answer; contexts over 9,554 tokens; the original's own published benchmarks; requests outside our own traffic.",
+ "not_measured": "What was not measured: Metal; accuracy on questions with a known right answer; contexts over 9,554 tokens; the original's own published benchmarks; requests outside our own traffic.",
  "not_included": "- Pictures: the vision tower, where the original has one, is not here.\n- Golden-vector files and the calibration and evaluation requests: they come from real traffic and are private.\n- Other number formats.\n- It has been checked with `gds check` only; it has not been served over HTTP or used in production.",
- "speed": "## Speed\n\nOne request at a time, on cards doing nothing else.\n\n| Run | 86 requests, one at a time | Tokens a second | Median request under 1,500 tokens | Longest request (9,554 tokens) |\n| --- | --- | --- | --- | --- |\n| CPU (EPYC 7532, 20 threads, not idle) | 2,546.7 s | 86 | 5,948 ms | 104,216 ms |\n| HIP (Radeon AI PRO R9700) | 31.2 s | 7,036 | 82 ms | 1,392 ms |\n\nThe table is the `w8a8` file's; the equalised file does the same work.\n",
+ "speed": "## Speed\n\nOne request at a time, on cards doing nothing else.\n\n| Run | 86 requests, one at a time | Tokens a second | Median request under 1,500 tokens | Longest request (9,554 tokens) |\n| --- | --- | --- | --- | --- |\n| CPU (EPYC 7532, 20 threads, not idle) | 2,546.7 s | 86 | 5,948 ms | 104,216 ms |\n| SYCL (Arc Pro B70) | 43.5 s | 5,055 | 90 ms | 2,323 ms |\n| HIP (Radeon AI PRO R9700) | 31.2 s | 7,036 | 82 ms | 1,392 ms |\n| CUDA (RTX 4090) | 25.4 s | 8,641 | 74 ms | 1,239 ms |\n| Vulkan (B70) | 80.3 s | 2,739 | 204 ms | 3,710 ms |\n| Vulkan (R9700) | 79.0 s | 2,784 | 204 ms | 3,558 ms |\n| Vulkan (RTX 4090) | 72.5 s | 3,031 | 185 ms | 3,410 ms |\n\nThe table is the `w8a8` file's; the equalised file does the same work.\n",
  "where": "The statistics and the solve of `w8a8` ran on the CPU (EPYC 7532). The channel scales, the solve and the simulation of `w8a8e` ran on a Radeon AI PRO R9700 through `calib/gpu.py` (PyTorch 2.14.1+rocm7.2, factorisations in float64); the float32 reference on this GPU and on the CPU differ by at most 1.5e-5 in any answer.",
  "more_files": "| `kev-4b-w8a8e.d1q.safetensors` | the same, from an equalised model (below) | 4.9 GB |\n",
  "more_recipe": "\n    # 7. the equalised build: choose the channel scales, then steps 2 to 5 again with DQ_EQ set and \"w8a8e\" for \"w8a8\" (620 s on one card)\n    python3 calib/gpu.py calib/decider4b/eq.py 20 8 $DQ_WORK/builds/eq.pt\n    export DQ_EQ=$DQ_WORK/builds/eq.pt\n",

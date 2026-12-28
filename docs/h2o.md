@@ -211,7 +211,7 @@ together, and nothing about the accuracy of a real build.
 2026-12-28: 115 real requests (293 questions, 238,174 tokens) for the statistics,
 every matrix solved, for `w8a8` and again for the equalised `w8a8e`, on two Radeon
 AI PRO R9700. The golden request's 208 products are bit-exact on the CPU at the
-three levels and on HIP at both of its levels, for both files. Held out: 78 real
+three levels, on SYCL and HIP at both of theirs, and on CUDA and Vulkan (three cards) at all three, for both files. Held out: 78 real
 requests, 292 answers, 51,003 tokens.
 
 | Compared with float32 | Mean | 99th percentile | Largest | Changed |
@@ -225,16 +225,19 @@ requests, 292 answers, 51,003 tokens.
 answer less than 0.801 sure is moved to 0.801 or 0.199, so a near tie that crosses
 0.5 jumps by 0.602. The floor also hides small differences: 72 of the 242 yes/no
 answers here sit on it, so the mean looks better than the numbers under it.
-Two correct runs of one file (HIP and the simulation) differ by 0.602 on an answer
-too, which is why `gds check` prints FAIL here against Decider-4B's limit of 0.3.
+Two correct runs of one file (HIP and the simulation) differ by 0.602 on an answer too.
+
+**The family's own holds.** Over the six card runs and the simulation of both files (14 runs), the worst against
+float32 is a mean of 0.0105, 4 of 292 answers changed on a card and 2 of 130 (1.5%) in the simulation. The worst two runs of one
+file are a mean of 0.0147 and 2.3% of decisions apart. Up to 4 answers in a pair jump by 0.602, which puts the 99th percentile
+there too; without the jumps it is 0.039, and the largest 0.054. So `Family::answer_holds` is mean 0.03 and 4.6% of
+decisions, twice the distance between two runs, with the other two at 0.61: they cannot judge a backend under this
+floor. Until 2026-12-28 the family used Decider-4B's holds (0.045, 0.18, 0.30, 7%), and correct runs failed them.
 
 Recipe and all figures: `docs/calibration/h2o-lightning-4b.md` and `.json`.
 
 ## Not yet done
 
-- This family's own answer holds. `Family::answer_holds` returns
-  Decider-4B's until two correct runs of a real file are compared.
-- The real model on SYCL, CUDA and Vulkan. The small model passes on every one (`docs/qwen35.md`).
 - Pictures on a real 8-bit file: the tower and prompts are checked against the
   release, the whole path on a small model.
 
@@ -247,8 +250,8 @@ Evaluated on 78 held-out real requests, 292 answers. Differences of a cell are a
 
 | Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **w8a8** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0066 / 0.039 / 0.602, 1 changed; 1,772 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
-| **w8a8e (equalised)** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0051 / 0.026 / 0.602, 2 changed; 1,805 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8** | built, not run here | **outside limits** (Arc Pro B70); 0.0060 / 0.026 / 0.602, 2 changed; 1,454 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | **outside limits** (Radeon AI PRO R9700); 0.0066 / 0.039 / 0.602, 1 changed; 1,772 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | **outside limits** (RTX 4090); 0.0087 / 0.029 / 0.602, 4 changed; 1,987 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | native, untested by us | **outside limits** (Arc Pro B70); 0.0105 / 0.602 / 0.602, 3 changed; 736 tokens/s; outside on mean, 99th percentile, largest | **runs cleanly** (Radeon AI PRO R9700); 0.0047 / 0.029 / 0.034, 2 changed; 707 tokens/s | **outside limits** (RTX 4090); 0.0084 / 0.039 / 0.602, 2 changed; 753 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | built, not run here | **outside limits** (Arc Pro B70); 0.0048 / 0.026 / 0.602, 2 changed; 1,469 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | **outside limits** (Radeon AI PRO R9700); 0.0051 / 0.026 / 0.602, 2 changed; 1,805 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | **outside limits** (RTX 4090); 0.0050 / 0.028 / 0.602, 2 changed; 2,044 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | native, untested by us | **outside limits** (Arc Pro B70); 0.0046 / 0.026 / 0.602, 2 changed; 758 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | **outside limits** (Radeon AI PRO R9700); 0.0050 / 0.021 / 0.602, 2 changed; 723 tokens/s; outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602 | **outside limits** (RTX 4090); 0.0090 / 0.602 / 0.602, 4 changed; 778 tokens/s; outside on 99th percentile, largest | built; no real model has run on Metal yet | built, not run here |
 | w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
 | int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |

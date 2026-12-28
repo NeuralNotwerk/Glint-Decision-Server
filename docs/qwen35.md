@@ -71,8 +71,8 @@ that day: `docs/builds-matrix.md`, and `kernels/*/README.md`. The small models
 of every family here run in both, 26 of 26 products exact.
 `docs/builds-matrix.md` keeps which backend takes which format.
 The accuracy and speed of `strands` and `decider` on every card are in their
-documents. Calibrated files of kev, `intern` (4B, 2B, 0.8B), `h2o` and decider-0.8b
-have run since, on HIP and some on Vulkan: `docs/calibration/` has a recipe and the
+documents. Calibrated files of kev, `intern` (4B, 2B, 0.8B), `h2o`, decider-4b and decider-0.8b
+have run since, on SYCL, HIP, CUDA and Vulkan (three cards), golden bit-exact on each: `docs/calibration/` has a recipe and the
 figures of each, `docs/builds-matrix.md` the tables.
 
 ## Which tokenizer

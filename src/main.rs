@@ -307,6 +307,9 @@ fn run() -> Result<bool> {
             }
             if let Some(r) = requests {
                 let hold = engine.family.answer_holds(engine.device.caps()?.float_bits).with(&tolerance)?;
+                if tolerance.is_empty() {
+                    println!("answers: held to what two correct runs of the {} family's files may differ by: is the backend right? How close a file must be to float32 is its model's own (docs/results, `limits`)", engine.family.name());
+                }
                 ok &= glint::check::requests(&engine, &r, expect.as_deref(), out.as_deref(), sample, hold)?;
             }
             Ok(ok)

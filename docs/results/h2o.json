@@ -9,6 +9,12 @@
   }
  ],
  "doc": "docs/h2o.md",
+ "limits": {
+  "mean": 0.01,
+  "p99": 0.06,
+  "max": 0.15,
+  "changed": 1.5
+ },
  "builds": {
   "w8a8": {
    "source": "docs/h2o.md",
@@ -58,6 +64,20 @@
  "runs": [
   {
    "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.006,
+   "p99": 0.026,
+   "max": 0.602,
+   "changed": 2,
+   "speed": "1,454 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json",
+   "note": "outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602"
+  },
+  {
+   "build": "w8a8",
    "column": "hip",
    "card": "Radeon AI PRO R9700",
    "verdict": "fails",
@@ -67,6 +87,75 @@
    "max": 0.602,
    "changed": 1,
    "speed": "1,772 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json",
+   "note": "outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0087,
+   "p99": 0.029,
+   "max": 0.602,
+   "changed": 4,
+   "speed": "1,987 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json",
+   "note": "outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0105,
+   "p99": 0.602,
+   "max": 0.602,
+   "changed": 3,
+   "speed": "736 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json",
+   "note": "outside on mean, 99th percentile, largest"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0047,
+   "p99": 0.029,
+   "max": 0.034,
+   "changed": 2,
+   "speed": "707 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0084,
+   "p99": 0.039,
+   "max": 0.602,
+   "changed": 2,
+   "speed": "753 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json",
+   "note": "outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602"
+  },
+  {
+   "build": "w8a8e",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0048,
+   "p99": 0.026,
+   "max": 0.602,
+   "changed": 2,
+   "speed": "1,469 tokens/s",
    "source": "docs/calibration/h2o-lightning-4b.json",
    "note": "outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602"
   },
@@ -83,6 +172,62 @@
    "speed": "1,805 tokens/s",
    "source": "docs/calibration/h2o-lightning-4b.json",
    "note": "outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602"
+  },
+  {
+   "build": "w8a8e",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.005,
+   "p99": 0.028,
+   "max": 0.602,
+   "changed": 2,
+   "speed": "2,044 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json",
+   "note": "outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0046,
+   "p99": 0.026,
+   "max": 0.602,
+   "changed": 2,
+   "speed": "758 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json",
+   "note": "outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.005,
+   "p99": 0.021,
+   "max": 0.602,
+   "changed": 2,
+   "speed": "723 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json",
+   "note": "outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.009,
+   "p99": 0.602,
+   "max": 0.602,
+   "changed": 4,
+   "speed": "778 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json",
+   "note": "outside on 99th percentile, largest"
   }
  ],
  "evaluation": "78 held-out real requests, 292 answers",

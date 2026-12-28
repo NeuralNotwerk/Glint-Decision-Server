@@ -183,8 +183,7 @@ CPU backend. Answers on requests the calibration never saw:
 | CPU backend against that simulation | 135 | 0.0140 | 0.096 | 0.110 | 1 |
 
 In all 8 changed decisions the float model's best two options were less than
-0.1 apart. The limits here are d1's (mean 0.01, 1.5% of decisions), because
-this family has none of its own yet; by those the build is outside.
+0.1 apart. By the default limits (mean 0.01, 1.5% of decisions) the build is outside.
 
 **Both files of all three sizes, on HIP**, 87 requests, 264 answers, against float32:
 
@@ -198,10 +197,31 @@ this family has none of its own yet; by those the build is outside.
 | 0.8B `w8a8e` | 0.0096 | 0.030 | 0.031 | 8 (3.0%) |
 
 On 400 MMLU questions the 4B gets 285 right in float32 and 284 with either file.
-Two correct runs of the 4B's `w8a8`, HIP and the CPU, differ by a mean of 0.0166
-with 9 answers changed: as far from each other as from float32. Use these files
+Use these files
 for `noul` and `choice`, prefer `w8a8e` for the 4B and 2B, and treat an answer within
 about 0.05 of a tie as undecided. Recipes: `docs/calibration/intern-decision-*.md`.
+
+**On every card, and this family's own holds.** 2026-12-28: the golden request is bit-exact for all six
+files on SYCL (B70), HIP (R9700), CUDA (RTX 4090) and Vulkan on the three cards, at every level each has.
+The worst of all correct runs, the CPU's and the exact simulation's included where they exist:
+
+| | Runs or pairs | Mean | 99th percentile | Largest | Changed |
+|---|---|---|---|---|---|
+| a run against float32, 4B `w8a8` | 8 | 0.0149 | 0.082 | 0.110 | 12 of 264 (4.5%) |
+| the same, 4B `w8a8e` | 8 | 0.0104 | 0.047 | 0.075 | 6 (2.3%) |
+| 2B `w8a8` | 7 | 0.0106 | 0.040 | 0.052 | 13 (4.9%) |
+| 2B `w8a8e` | 7 | 0.0083 | 0.037 | 0.044 | 7 (2.7%) |
+| 0.8B `w8a8` | 7 | 0.0125 | 0.045 | 0.064 | 8 (3.0%) |
+| 0.8B `w8a8e` | 7 | 0.0096 | 0.036 | 0.042 | 8 (3.0%) |
+| two runs of one file, any of the six | 140 pairs | 0.0186 | 0.129 | 0.169 | 5.3% |
+
+Two correct runs differ from each other as much as either does from float32, because a last-bit
+difference in a float step moves some codes by one. `Family::answer_holds` is therefore mean 0.03,
+99th percentile 0.165, largest 0.22 (twice the worst run against float32) and 8% of decisions; twice
+the worst there would be 9.8%, nearly the 10% at which we do not publish a file. All 140 pairs fit
+too. Passing these holds says that a backend computes the file correctly. It does not say
+that the file is as good as float32: by the stricter default limits, which the tables of the builds
+use, most of these runs are outside.
 
 `tests/qwen35_graph.rs` runs the graph on synthetic models of the 4B's and of
 the siblings' shape without any file.
@@ -209,10 +229,6 @@ the siblings' shape without any file.
 ## Not yet done
 
 - Every other number format.
-- `Family::answer_holds`: the trait's default applies, which is d1's. Expect
-  this trunk to need wider ones (`decider4b`'s are about four times wider),
-  from its own measurements.
-- SYCL, CUDA and Vulkan on Intel and NVIDIA, for every size; Vulkan on AMD for the 2B.
 - Pictures with a real model on a card (the tower and a small random model have
   run on each). On the CPU the first calibrated file answers 23 picture
   requests at mean 0.0088 from float32 with 3 of 117 decisions changed (2.6%): over
@@ -228,8 +244,8 @@ Evaluated on 87 held-out real requests, 264 answers. Differences of a cell are a
 
 | Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **w8a8** | **outside limits** (EPYC 7532, 20 threads); 0.0143 / 0.061 / 0.085, 8 changed; 84 tokens/s; outside on mean, 99th percentile, decisions changed | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0138 / 0.067 / 0.078, 7 changed; 7,163 tokens/s; outside on mean, 99th percentile, decisions changed | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0128 / 0.057 / 0.073, 6 changed; 2,831 tokens/s; outside on mean, decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
-| **w8a8e (equalised)** | **outside limits** (EPYC 7532, 20 threads); 0.0104 / 0.047 / 0.062, 3 changed; 84 tokens/s; outside on mean | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0104 / 0.040 / 0.050, 3 changed; 7,174 tokens/s; outside on mean | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0102 / 0.044 / 0.045, 4 changed; 2,830 tokens/s; outside on mean, decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8** | **outside limits** (EPYC 7532, 20 threads); 0.0143 / 0.061 / 0.085, 8 changed; 84 tokens/s; outside on mean, 99th percentile, decisions changed | **outside limits** (Arc Pro B70); 0.0147 / 0.082 / 0.089, 7 changed; 5,476 tokens/s; outside on mean, 99th percentile, decisions changed | **outside limits** (Radeon AI PRO R9700); 0.0138 / 0.067 / 0.078, 7 changed; 7,163 tokens/s; outside on mean, 99th percentile, decisions changed | **outside limits** (RTX 4090); 0.0144 / 0.060 / 0.081, 12 changed; 9,107 tokens/s; outside on mean, 99th percentile, decisions changed | native, untested by us | **outside limits** (Arc Pro B70); 0.0136 / 0.056 / 0.069, 9 changed; 2,846 tokens/s; outside on mean, decisions changed | **outside limits** (Radeon AI PRO R9700); 0.0128 / 0.057 / 0.073, 6 changed; 2,831 tokens/s; outside on mean, decisions changed | **outside limits** (RTX 4090); 0.0149 / 0.057 / 0.110, 7 changed; 3,121 tokens/s; outside on mean, decisions changed | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | **outside limits** (EPYC 7532, 20 threads); 0.0104 / 0.047 / 0.062, 3 changed; 84 tokens/s; outside on mean | **runs cleanly** (Arc Pro B70); 0.0096 / 0.038 / 0.040, 2 changed; 5,439 tokens/s | **outside limits** (Radeon AI PRO R9700); 0.0104 / 0.040 / 0.050, 3 changed; 7,174 tokens/s; outside on mean | **runs cleanly** (RTX 4090); 0.0097 / 0.043 / 0.056, 1 changed; 9,093 tokens/s | native, untested by us | **runs cleanly** (Arc Pro B70); 0.0095 / 0.037 / 0.040, 3 changed; 2,840 tokens/s | **outside limits** (Radeon AI PRO R9700); 0.0102 / 0.044 / 0.045, 4 changed; 2,830 tokens/s; outside on mean, decisions changed | **outside limits** (RTX 4090); 0.0100 / 0.043 / 0.075, 6 changed; 3,104 tokens/s; outside on mean, decisions changed | built; no real model has run on Metal yet | built, not run here |
 | w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
 | int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
@@ -248,8 +264,8 @@ Evaluated on 87 held-out real requests, 264 answers. Differences of a cell are a
 
 | Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **w8a8** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0098 / 0.040 / 0.052, 9 changed; 12,825 tokens/s; outside on decisions changed | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
-| **w8a8e (equalised)** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0077 / 0.034 / 0.043, 4 changed; 12,820 tokens/s; outside on decisions changed | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8** | built, not run here | **outside limits** (Arc Pro B70); 0.0094 / 0.040 / 0.048, 9 changed; 11,929 tokens/s; outside on decisions changed | **outside limits** (Radeon AI PRO R9700); 0.0098 / 0.040 / 0.052, 9 changed; 12,825 tokens/s; outside on decisions changed | **outside limits** (RTX 4090); 0.0101 / 0.037 / 0.051, 9 changed; 19,025 tokens/s; outside on mean, decisions changed | native, untested by us | **outside limits** (Arc Pro B70); 0.0106 / 0.037 / 0.040, 13 changed; 5,691 tokens/s; outside on mean, decisions changed | **outside limits** (Radeon AI PRO R9700); 0.0091 / 0.034 / 0.036, 9 changed; 5,288 tokens/s; outside on decisions changed | **outside limits** (RTX 4090); 0.0099 / 0.035 / 0.046, 13 changed; 6,370 tokens/s; outside on decisions changed | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | built, not run here | **outside limits** (Arc Pro B70); 0.0081 / 0.027 / 0.035, 7 changed; 11,852 tokens/s; outside on decisions changed | **outside limits** (Radeon AI PRO R9700); 0.0077 / 0.034 / 0.043, 4 changed; 12,820 tokens/s; outside on decisions changed | **outside limits** (RTX 4090); 0.0081 / 0.030 / 0.038, 6 changed; 19,051 tokens/s; outside on decisions changed | native, untested by us | **outside limits** (Arc Pro B70); 0.0083 / 0.035 / 0.038, 7 changed; 5,707 tokens/s; outside on decisions changed | **outside limits** (Radeon AI PRO R9700); 0.0081 / 0.033 / 0.043, 6 changed; 5,280 tokens/s; outside on decisions changed | **outside limits** (RTX 4090); 0.0081 / 0.037 / 0.044, 6 changed; 6,414 tokens/s; outside on decisions changed | built; no real model has run on Metal yet | built, not run here |
 | w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
 | int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
@@ -268,8 +284,8 @@ Evaluated on 87 held-out real requests, 264 answers. Differences of a cell are a
 
 | Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **w8a8** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0113 / 0.040 / 0.044, 6 changed; 15,350 tokens/s; outside on mean, decisions changed | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0110 / 0.038 / 0.064, 5 changed; 6,336 tokens/s; outside on mean, decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
-| **w8a8e (equalised)** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0096 / 0.030 / 0.031, 8 changed; 15,346 tokens/s; outside on decisions changed | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0094 / 0.034 / 0.042, 4 changed; 6,331 tokens/s; outside on decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8** | built, not run here | **outside limits** (Arc Pro B70); 0.0120 / 0.039 / 0.039, 6 changed; 15,295 tokens/s; outside on mean, decisions changed | **outside limits** (Radeon AI PRO R9700); 0.0113 / 0.040 / 0.044, 6 changed; 15,350 tokens/s; outside on mean, decisions changed | **outside limits** (RTX 4090); 0.0115 / 0.039 / 0.042, 5 changed; 23,373 tokens/s; outside on mean, decisions changed | native, untested by us | **outside limits** (Arc Pro B70); 0.0118 / 0.045 / 0.050, 7 changed; 7,614 tokens/s; outside on mean, decisions changed | **outside limits** (Radeon AI PRO R9700); 0.0110 / 0.038 / 0.064, 5 changed; 6,336 tokens/s; outside on mean, decisions changed | **outside limits** (RTX 4090); 0.0125 / 0.044 / 0.051, 8 changed; 8,341 tokens/s; outside on mean, decisions changed | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | built, not run here | **outside limits** (Arc Pro B70); 0.0096 / 0.036 / 0.040, 8 changed; 15,292 tokens/s; outside on decisions changed | **outside limits** (Radeon AI PRO R9700); 0.0096 / 0.030 / 0.031, 8 changed; 15,346 tokens/s; outside on decisions changed | **outside limits** (RTX 4090); 0.0082 / 0.031 / 0.042, 5 changed; 23,737 tokens/s; outside on decisions changed | native, untested by us | **outside limits** (Arc Pro B70); 0.0081 / 0.033 / 0.040, 6 changed; 7,580 tokens/s; outside on decisions changed | **outside limits** (Radeon AI PRO R9700); 0.0094 / 0.034 / 0.042, 4 changed; 6,331 tokens/s; outside on decisions changed | **outside limits** (RTX 4090); 0.0093 / 0.032 / 0.037, 5 changed; 8,345 tokens/s; outside on decisions changed | built; no real model has run on Metal yet | built, not run here |
 | **w4a8** | runs, accuracy not judged (EPYC 7532); 156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph | **outside limits** (Arc Pro B70); 0.0431 / 0.135 / 0.204, 20 changed | built, not run here | built, not run here | widened to int8, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
 | **int4, critical sections int8** | runs, accuracy not judged (EPYC 7532); 156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph | **outside limits** (Arc Pro B70); 0.0155 / 0.048 / 0.063, 7 changed | built, not run here | built, not run here | no instruction: two int8 products, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
 | **int4-all** | runs, accuracy not judged (EPYC 7532); 156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph | **outside limits** (Arc Pro B70); 0.1190 / 0.320 / 0.360, 83 changed | built, not run here | built, not run here | no instruction: two int8 products, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
