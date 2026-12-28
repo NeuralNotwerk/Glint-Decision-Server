@@ -21,7 +21,8 @@
    "published": "NeuralNotwerk/d3-lite-Glint-d1q",
    "file": "d3-lite-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
-   "bytes": 1520538288
+   "bytes": 1520538288,
+   "fails": true
   },
   "int4-all": {
    "source": "docs/d3.md",
@@ -75,6 +76,27 @@
       "ffn_mid": "L16-L22"
      },
      "file": 0.026
+    }
+   }
+  },
+  "fp8": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-lite-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 1520352712,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.3269
     }
    }
   }
@@ -234,6 +256,27 @@
    "p99": 0.062,
    "max": 0.062,
    "changed": 3,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0235 mean, 0.241 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0203 mean, 0.110 largest, 4 changed; CPU against card: 0.0233 mean, 0.213 largest, 3 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0223,
+   "p99": 0.114,
+   "max": 0.137,
+   "changed": 6,
    "source": "docs/d3.md"
   }
  ],
