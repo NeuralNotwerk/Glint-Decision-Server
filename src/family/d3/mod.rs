@@ -150,11 +150,8 @@ impl Family for D3 {
         let sight = Sight::load(dev, file, src, model.spec.hidden)?;
         Ok(Box::new(D3Model { model, sight }))
     }
-    /// Not measured for this family yet: SenseNova's, which runs the same
-    /// trunk and attention at the same size (`docs/d3.md`, "Not done").
-    fn answer_holds(&self, float_bits: u32) -> crate::check::Tolerance {
-        super::sensenova::SenseNova.answer_holds(float_bits)
-    }
+    // `answer_holds`: the default, d1's. The real d3-mini in 8 bits is inside it, against float32 (180 held-out answers, mean
+    // 0.0054, 99th percentile 0.035, largest 0.037, 1.1% changed) and against the exact simulation (0.0062, 0.039, 0.044, 0.8%).
 }
 
 pub struct D3Text {
