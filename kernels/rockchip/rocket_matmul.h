@@ -46,10 +46,12 @@ static inline int banks_for(int type, uint32_t M, uint32_t K, uint32_t N, uint32
 }
 
 // A[M, K] as an image of width 1, height M and K channels; W[N, K] as N kernels of 1x1xK. `data`: the banks given to the
-// rows, at least those M rows need; the kernels get the others. `reuse`: the kernels already lie in the buffer, left there by
-// the task before in the same job, which must have had the same kernels and the same `data` (as Mesa's driver does it).
+// rows, at least those M rows need; the kernels get the others. `keep`: what already lies in the buffer,
+// left there by the task before in the same job, which must have had the same `data` and the same M and K: KEEP_KERNELS (as
+// Mesa's driver does it) or KEEP_ROWS (Mesa names the bit, DATA_REUSE, and does not use it; the probe's `snake` proves it).
 // Returns the count of register words, or -1 for a shape that is not to be run.
-static inline int program(uint64_t* at, int type, uint32_t M, uint32_t K, uint32_t N, uint32_t data, int reuse, uint32_t in, uint32_t weights, uint32_t out) {
+enum { KEEP_ROWS = 1, KEEP_KERNELS = 2 }; // bits 12 and 13 of CBUF_CON0
+static inline int program(uint64_t* at, int type, uint32_t M, uint32_t K, uint32_t N, uint32_t data, int keep, uint32_t in, uint32_t weights, uint32_t out) {
     Cmd c = {at, 0};
     const uint32_t b = type == I8 ? 1 : 2, sums = type == I8 ? I32 : F32, w = type == I8 ? 7 : 3;
     uint32_t least;
@@ -65,7 +67,7 @@ static inline int program(uint64_t* at, int type, uint32_t M, uint32_t K, uint32
     put(&c, CNA, 0x1030, K * N * b);                                // WEIGHT_SIZE0..2
     put(&c, CNA, 0x1034, K * b);
     put(&c, CNA, 0x1038, 1 << 24 | 1 << 16 | N);
-    put(&c, CNA, 0x1040, (reuse ? 1u << 13 : 0) | (BANKS - data) << 4 | data); // CBUF_CON0
+    put(&c, CNA, 0x1040, (uint32_t)keep << 12 | (BANKS - data) << 4 | data); // CBUF_CON0
     put(&c, CNA, 0x1044, up(K * b, 64));                            // CBUF_CON1: 64-byte entries a row
     put(&c, CNA, 0x104c, 1 << 3 | 1 << 1 | 1);                      // CVT_CON0: signed, no conversion
     for (uint32_t r = 0x1050; r <= 0x105c; r += 4) put(&c, CNA, r, 1 << 16);

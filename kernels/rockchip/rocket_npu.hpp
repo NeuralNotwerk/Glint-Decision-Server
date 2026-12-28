@@ -243,8 +243,8 @@ private:
     bool bad = false;
 
     struct Tile { uint32_t M, N; };
-    // The split of the convolution buffer that moves the least. The kernels are read once, and stay in the buffer while the
-    // rows go by; every tile of rows is read anew for every tile of kernels.
+    // The split of the convolution buffer that moves the least. The tiles are walked down the rows with the first kernels, up
+    // again with the next, and so on: the kernels are read once, and the rows at each turn stay in the buffer.
     static Tile tile(int type, uint32_t R, uint32_t K, uint32_t most) {
         const uint32_t row = K * width(type), G = group(type);
         Tile best{0, 0};
@@ -253,7 +253,7 @@ private:
             const uint32_t M = std::min({R, MAX_ROWS, data * BANK / row}), N = std::min({most, MAX_KERNELS, (BANKS - data) * BANK / row / G * G});
             if (!M || !N) continue;
             const double a = up(R, M), b = up(most, N);
-            const double cost = a * b * 20e-6 + (b * R * row + 1.0 * most * row + 4.0 * R * most) / 4.5e9; // seconds, as measured
+            const double cost = a * b * 20e-6 + ((b * R - (b - 1) * M) * row + 1.0 * most * row + 4.0 * R * most) / 1.5e9; // seconds, as measured with all three cores at work
             if (cost < least) least = cost, best = Tile{M, N};
         }
         return best;
@@ -269,12 +269,14 @@ private:
         const uint32_t n = h->first[which + 1] - h->first[which], b = width(h->type);
         const uint32_t data = up(M * h->K * b, BANK);
         std::vector<rocket_task> tasks;
+        const uint32_t down = up(R, M);
         for (uint32_t n0 = 0; n0 < n; n0 += N)
-            for (uint32_t t0 = 0; t0 < R; t0 += M) {
+            for (uint32_t i = 0; i < down; i++) {
+                const uint32_t t0 = (n0 / N % 2 ? down - 1 - i : i) * M;
                 const uint32_t m = std::min(M, R - t0), w = std::min(N, n - n0), at = static_cast<uint32_t>(tasks.size()) * ROCKET_REGS * 8;
                 *mark(c, R, M, N, n, t0, n0) = MARK;
-                const bool reuse = t0 && tasks.size() % MAX_TASKS; // not across jobs: another process may run in between
-                const int regs = program(reinterpret_cast<uint64_t*>(c.regs.p + at), h->type, m, h->K, w, data, reuse, c.in.dma + t0 * h->K * b,
+                const int keep = !(tasks.size() % MAX_TASKS) ? 0 : i ? KEEP_KERNELS : KEEP_ROWS; // nothing across jobs: another process may run in between
+                const int regs = program(reinterpret_cast<uint64_t*>(c.regs.p + at), h->type, m, h->K, w, data, keep, c.in.dma + t0 * h->K * b,
                                          h->part[which].dma + n0 * h->K * b, c.out.dma + (t0 * n + m * n0) * 4);
                 if (regs < 0) return false;
                 tasks.push_back({c.regs.dma + at, static_cast<uint32_t>(regs)});

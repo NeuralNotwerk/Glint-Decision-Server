@@ -5,6 +5,7 @@
 //   npu_matmul first                       one 4 x 64 x 32 product, then stop
 //   npu_matmul exact TYPE                  shapes and extreme codes; TYPE: i8 (int8 x int8 -> int32), f16 (-> float32)
 //   npu_matmul reuse TYPE                  the same for four sets of rows in one job that loads the kernels once
+//   npu_matmul snake TYPE [first]          two sets of rows by three of kernels: a task keeps the kernels or the rows of the one before
 //   npu_matmul rate TYPE M K N CORES S [T]   time for S seconds, T products a job (default 1)
 //
 // Needs read-write access to /dev/accel/accel0 (group `render`), nothing else. All buffers of a job lie in one mapping with
@@ -22,6 +23,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -30,7 +32,7 @@
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 
 static uint32_t MARGIN = 1u << 20;
-static uint32_t sets = 1; // of M rows each, one task a set, the kernels kept in the convolution buffer
+static uint32_t sets = 1, ksets = 1; // of M rows and of N kernels each: a task for every pair, what two in a row share kept in the convolution buffer
 #define FILL 0xa5
 typedef struct {
     int fd, type, regs;
@@ -56,8 +58,8 @@ static int open_job(Job* j, int type, uint32_t M, uint32_t K, uint32_t N) {
     if (!banks_for(type, M, K, N, &data)) return printf("%u x %u x %u does not fit the convolution buffer\n", M, K, N), -1;
     j->in = MARGIN;
     j->w = j->in + up(sets * M * K * b, 4096) * 4096 + MARGIN;
-    j->out = j->w + up(K * N * b, 4096) * 4096 + MARGIN;
-    j->out_bytes = sets * M * N * 4;
+    j->out = j->w + up(ksets * K * N * b, 4096) * 4096 + MARGIN;
+    j->out_bytes = sets * ksets * M * N * 4;
     j->size = j->out + up(j->out_bytes, 4096) * 4096 + 8 * j->out_bytes + MARGIN;
     j->size = up(j->size, 4096) * 4096;
     if ((j->fd = open("/dev/accel/accel0", O_RDWR | O_CLOEXEC)) < 0) return perror("/dev/accel/accel0"), -1;
@@ -67,8 +69,8 @@ static int open_job(Job* j, int type, uint32_t M, uint32_t K, uint32_t N) {
     if (c.dma_address + j->size > 0xffffffffull) return puts("mapping above 4 GiB"), -1;
     j->p = mmap(NULL, j->size, PROT_READ | PROT_WRITE, MAP_SHARED, j->fd, (off_t)c.offset);
     if (j->p == MAP_FAILED) return perror("mmap"), -1;
-    j->a = malloc((size_t)sets * M * K), j->b = malloc((size_t)N * K);
-    j->fa = malloc(sizeof(float) * sets * M * K), j->fb = malloc(sizeof(float) * N * K);
+    j->a = malloc((size_t)sets * M * K), j->b = malloc((size_t)ksets * N * K);
+    j->fa = malloc(sizeof(float) * sets * M * K), j->fb = malloc(sizeof(float) * ksets * N * K);
     return 0;
 }
 static void close_job(Job* j) { munmap(j->p, j->size); close(j->fd); free(j->a), free(j->b), free(j->fa), free(j->fb); }
@@ -86,7 +88,7 @@ static float any_half(uint32_t end) {
 static int fill(Job* j, int pattern) {
     if (cpu_own(j)) return -1;
     memset(j->p, FILL, j->size);
-    const uint32_t M = j->M, K = j->K, N = j->N;
+    const uint32_t M = j->M, K = j->K, Nt = j->N, N = Nt * ksets; // kernel sets lie one after another: Nt is a multiple of the group
     if (j->type == I8) {
         for (uint32_t i = 0; i < sets * M * K; i++) j->a[i] = pattern == 0 ? (int8_t)rnd() : pattern <= 2 ? -128 : pattern == 3 ? 127 : (rnd() & 1 ? 127 : -128);
         for (uint32_t i = 0; i < N * K; i++) j->b[i] = pattern == 0 ? (int8_t)rnd() : pattern == 1 ? -128 : pattern <= 3 ? 127 : (rnd() & 1 ? 127 : -128);
@@ -103,26 +105,31 @@ static int fill(Job* j, int pattern) {
         float16_t* w = (float16_t*)(j->p + j->w);
         for (uint32_t n = 0; n < N; n++) for (uint32_t k = 0; k < K; k++) w[(n / 16) * 16 * K + (k / 32) * 512 + (n % 16) * 32 + k % 32] = (float16_t)j->fb[n * K + k];
     }
-    uint32_t data = 0;
-    banks_for(j->type, M, K, N, &data);
-    for (uint32_t s = 0; s < sets; s++)
-        j->regs = program((uint64_t*)j->p + s * ROCKET_REGS, j->type, M, K, N, data, s > 0, (uint32_t)j->dma + j->in + s * M * K * (j->type == I8 ? 1 : 2), (uint32_t)j->dma + j->w,
-                          (uint32_t)j->dma + j->out + s * M * N * 4);
+    uint32_t data = 0, n = 0;
+    banks_for(j->type, M, K, Nt, &data);
+    // down the rows with the first kernels, up again with the next: every task but the first finds one of the two in the buffer
+    for (uint32_t q = 0; q < ksets; q++)
+        for (uint32_t i = 0; i < sets; i++, n++) {
+            const uint32_t s = q % 2 ? sets - 1 - i : i, b = j->type == I8 ? 1 : 2;
+            j->regs = program((uint64_t*)j->p + n * ROCKET_REGS, j->type, M, K, Nt, data, i ? KEEP_KERNELS : q ? KEEP_ROWS : 0, (uint32_t)j->dma + j->in + s * M * K * b,
+                              (uint32_t)j->dma + j->w + q * Nt * K * b, (uint32_t)j->dma + j->out + (q * sets + s) * M * Nt * 4);
+        }
     return j->regs < 0 ? -1 : npu_own(j);
 }
 
 static int batch = 1; // the same product so many times in one job
 static int go(Job* j) {
     struct rocket_task t[64];
-    for (int i = 0; i < batch * (int)sets; i++) t[i] = (struct rocket_task){(uint32_t)j->dma + (uint32_t)(i % (int)sets) * ROCKET_REGS * 8, (uint32_t)j->regs};
-    struct rocket_job b = {.tasks = (uintptr_t)t, .out_bo_handles = (uintptr_t)&j->handle, .task_count = (uint32_t)batch * sets, .task_struct_size = sizeof t[0], .out_bo_handle_count = 1};
+    for (int i = 0; i < batch * (int)(sets * ksets); i++) t[i] = (struct rocket_task){(uint32_t)j->dma + (uint32_t)(i % (int)(sets * ksets)) * ROCKET_REGS * 8, (uint32_t)j->regs};
+    struct rocket_job b = {.tasks = (uintptr_t)t, .out_bo_handles = (uintptr_t)&j->handle, .task_count = (uint32_t)batch * sets * ksets, .task_struct_size = sizeof t[0], .out_bo_handle_count = 1};
     struct rocket_submit s = {(uintptr_t)&b, 1, sizeof b, 0};
     return ioctl(j->fd, SUBMIT, &s) ? -errno : 0;
 }
 
+#define AT(m, n) (((n) / Nt * sets + (m) / M) * M * Nt + ((n) % Nt / 4) * M * 4 + (m) % M * 4 + (n) % 4)
 // 0: every sum right and every margin untouched
 static int check(Job* j, const char* what) {
-    const uint32_t M = j->M, K = j->K, N = j->N;
+    const uint32_t M = j->M, K = j->K, Nt = j->N, N = Nt * ksets;
     uint64_t wrong = 0, dirty = 0;
     double worst = 0;
     int shown = 0;
@@ -131,7 +138,7 @@ static int check(Job* j, const char* what) {
         for (uint32_t m = 0; m < sets * M; m++) for (uint32_t n = 0; n < N; n++) {
             int32_t s = 0;
             for (uint32_t k = 0; k < K; k++) s += (int32_t)j->a[m * K + k] * j->b[n * K + k];
-            const int32_t g = o[m / M * M * N + (n / 4) * M * 4 + m % M * 4 + n % 4];
+            const int32_t g = o[AT(m, n)];
             if (g != s) { wrong++; if (shown++ < 4) printf("   m %u n %u: %d, should be %d\n", m, n, g, s); }
         }
     } else {
@@ -139,13 +146,13 @@ static int check(Job* j, const char* what) {
         for (uint32_t m = 0; m < sets * M; m++) for (uint32_t n = 0; n < N; n++) {
             double s = 0, size = 0;
             for (uint32_t k = 0; k < K; k++) { const double p = (double)j->fa[m * K + k] * j->fb[n * K + k]; s += p, size += p * p; }
-            const double e = __builtin_fabs(o[m / M * M * N + (n / 4) * M * 4 + m % M * 4 + n % 4] - s) / __builtin_sqrt(size);
+            const double e = __builtin_fabs(o[AT(m, n)] - s) / __builtin_sqrt(size);
             if (e > worst) worst = e;
-            if (!(e < 1e-3)) { wrong++; if (shown++ < 4) printf("   m %u n %u: %g, should be %g\n", m, n, o[m / M * M * N + (n / 4) * M * 4 + m % M * 4 + n % 4], s); }
+            if (!(e < 1e-3)) { wrong++; if (shown++ < 4) printf("   m %u n %u: %g, should be %g\n", m, n, o[AT(m, n)], s); }
         }
     }
     const uint32_t end = j->out + j->out_bytes;
-    for (uint32_t i = sets * ROCKET_REGS * 8; i < j->in; i++) dirty += j->p[i] != FILL;
+    for (uint32_t i = sets * ksets * ROCKET_REGS * 8; i < j->in; i++) dirty += j->p[i] != FILL;
     for (uint32_t i = end; i < j->size; i++) dirty += j->p[i] != FILL;
     for (uint32_t i = j->out - MARGIN; i < j->out; i++) dirty += j->p[i] != FILL;
     printf("%s %s M %u K %u N %u: %llu of %u sums wrong", wrong || dirty ? "FAIL" : "ok  ", what, M, K, N, (unsigned long long)wrong, sets * M * N);
@@ -154,16 +161,28 @@ static int check(Job* j, const char* what) {
     return wrong || dirty;
 }
 
+// For trials under a watchdog: the environment names a file to write each trial to before it runs, and one to touch.
+static void note(const char* what, int type, uint32_t M, uint32_t K, uint32_t N, const char* state) {
+    const char *log = getenv("NPU_TRIALS"), *beat = getenv("NPU_BEAT");
+    if (beat) utimensat(AT_FDCWD, beat, NULL, 0);
+    const int fd = log ? open(log, O_WRONLY | O_APPEND | O_CREAT, 0644) : -1;
+    if (fd < 0) return;
+    dprintf(fd, "%lld %s type %d M %u K %u N %u sets %u x %u: %s\n", (long long)time(NULL), what, type, M, K, N, sets, ksets, state);
+    fsync(fd), close(fd);
+}
+
 static int one(int type, uint32_t M, uint32_t K, uint32_t N, int pattern, const char* what) {
     Job j;
     if (open_job(&j, type, M, K, N)) return 1;
     int r = fill(&j, pattern) ? (puts("fill failed"), 1) : 0;
+    note(what, type, M, K, N, "TRYING");
     if (!r && (r = go(&j))) printf("SUBMIT: %s\n", strerror(-r));
     const double t = now();
     if (!r && (r = cpu_own(&j))) printf("wait: %s\n", strerror(-r));
     const double d = now() - t;
     if (!r && d > 0.4) printf("the job took %.0f ms: a time-out of the driver's\n", d * 1e3), r = 2;
     r = r ? r : check(&j, what);
+    note(what, type, M, K, N, r == 2 ? "STALLED" : r ? "wrong" : "ok");
     close_job(&j);
     return r;
 }
@@ -190,7 +209,10 @@ int main(int n, char** v) {
     const char* mode = n > 1 ? v[1] : "";
     const int type = n > 2 && !strcmp(v[2], "f16") ? F16 : I8;
     if (!strcmp(mode, "first")) return one(type, 4, 64, 32, 0, "random");
-    if (!strcmp(mode, "exact") || !strcmp(mode, "reuse")) {
+    const int snake = !strcmp(mode, "snake");
+    if (snake) sets = 2, ksets = 3;
+    if (snake && n > 3) return one(type, 4, 64, 32, 0, "random");
+    if (!strcmp(mode, "exact") || !strcmp(mode, "reuse") || snake) {
         if (*mode == 'r') sets = 4;
         const uint32_t s[][3] = {{4, 64, 32}, {1, 64, 32}, {2, 64, 32}, {3, 128, 64}, {5, 128, 64}, {6, 640, 96}, {7, 1024, 32}, {33, 1024, 256}, {4, 64, 96}, {4, 64, 160}, {1, 1024, 352}, {4, 8192, 32}, {8, 9728, 32}, {1, 2624, 128}, {4, 32, 32}, {8, 256, 64}, {16, 1024, 32}, {4, 2048, 32}, {4, 4096, 32}, {64, 1024, 128}, {128, 1024, 224}, {32, 2048, 96},
                                 {256, 128, 512}, {200, 384, 512}, {256, 640, 256}, {1, 64, 512}, {9, 256, 512}, {250, 1024, 128}, {37, 4096, 64}};
@@ -209,7 +231,7 @@ int main(int n, char** v) {
     if (!strcmp(mode, "rate") && n > 7) {
         const int cores = atoi(v[6]);
         batch = n > 8 ? atoi(v[8]) : 1, MARGIN = 8192;
-        if (batch < 1 || batch * sets > 64) return 2;
+        if (batch < 1 || batch * sets * ksets > 64) return 2;
         Rate r[3] = {{0}};
         pthread_t t[3];
         if (cores < 1 || cores > 3) return 2;
@@ -227,6 +249,6 @@ int main(int n, char** v) {
                macs * 1e-9, r[0].jobs ? r[0].took / r[0].jobs * 1e6 : 0, bad ? "  FAILED" : "");
         return bad;
     }
-    fprintf(stderr, "npu_matmul first [TYPE] | exact TYPE | reuse TYPE | rate TYPE M K N CORES SECONDS\n");
+    fprintf(stderr, "npu_matmul first [TYPE] | exact TYPE | reuse TYPE | snake TYPE | rate TYPE M K N CORES SECONDS\n");
     return 2;
 }
