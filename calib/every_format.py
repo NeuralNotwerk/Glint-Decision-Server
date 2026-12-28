@@ -52,6 +52,9 @@ def run(log, args, ok=(0,)):
 def script(log, name, *args, python=cfg["python"]):
     own = os.path.join(folder, name + ".py"); return run(log, [python, own, *args] if os.path.exists(own) else [python, os.path.join(folder, "run.py"), name, *args])
 
+def fresh(name):     # `gds check --out` goes on where a file ends: an earlier build of the same name must not answer for this one
+    p = path("out", name); os.path.exists(p) and os.remove(p); return p
+
 def compared(text):
     m = re.search(r"compared (\d+) answers of (\d+) requests: mean ([\d.]+)\s+p99 ([\d.]+)\s+max ([\d.]+)", text); c = re.search(r"decisions changed: (\d+) of", text)
     return m and {"answers": int(m[1]), "requests": int(m[2]), "mean": float(m[3]), "p99": float(m[4]), "max": float(m[5]), "changed": int(c[1])}
@@ -86,10 +89,10 @@ for b in names:
     if card:
         on = [*card["gds"], *gds[1:]]; on[on.index("--backend") + 1] = card["backend"]; on[on.index("--backend-dir") + 1] = card["backend_dir"]; i = on.index("--backend-opt"); on[i:i + 2] = []
         good = all([run(f"{b}.card.{l}", on + ["--golden", path("builds", f"golden.{b}.safetensors"), "--level", l], ok=range(-20, 256))[0] == 0 for l in ("stages", "blocks")]); right = right and good
-        rc, text = run(f"{b}.card.judge", on + ["--requests", cfg["requests"], "--expect", cfg["reference"], "--out", path("out", f"eval.gds-card.{b}.jsonl")], ok=range(-20, 256))
+        rc, text = run(f"{b}.card.judge", on + ["--requests", cfg["requests"], "--expect", cfg["reference"], "--out", fresh(f"eval.gds-card.{b}.jsonl")], ok=range(-20, 256))
         out["on_card"] = {**(compared(text) or {}), "within_limits": rc == 0, "products_right": good, "column": card["column"], "card": card["name"]}; out["products_right"] = right
     if floats or not card:
-        rc, text = run(f"{b}.gds.judge", gds + ["--requests", cfg["sample"] if cfg.get("judge") == "sample" else cfg["requests"], "--expect", cfg["reference"], "--out", path("out", f"eval.gds-cpu.{b}.jsonl")], ok=range(-20, 256))
+        rc, text = run(f"{b}.gds.judge", gds + ["--requests", cfg["sample"] if cfg.get("judge") == "sample" else cfg["requests"], "--expect", cfg["reference"], "--out", fresh(f"eval.gds-cpu.{b}.jsonl")], ok=range(-20, 256))
         out["against_float32"] = compared(text); out["within_limits"] = rc == 0; out["judged_on"] = cfg.get("judge", "requests")
     out["minutes"] = round((datetime.datetime.now() - start).total_seconds() / 60, 1)
     if not right or not (out.get("against_float32") or out["on_card"].get("answers")): wrong.append(b)
