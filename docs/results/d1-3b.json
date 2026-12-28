@@ -212,6 +212,27 @@
      "file": 0.5175
     }
    }
+  },
+  "mxfp8": {
+   "source": "docs/lfm2.md",
+   "fails": true,
+   "file": "d1-3b-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 3039521768,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "conv_in": "L0-L1 L3-L4 L6-L8 L10-L12 L14-L16 L18-L20 L22-L23 L25-L26 L28-L29",
+      "conv_out": "L0-L1 L3-L4 L6-L8 L10-L12 L14-L16 L18-L20 L22-L23 L25-L26 L28-L29",
+      "ffn_in": "L0-L29",
+      "ffn_mid": "L0-L29",
+      "attn_in": "L2 L5 L9 L13 L17 L21 L24 L27",
+      "attn_out": "L2 L5 L9 L13 L17 L21 L24 L27"
+     },
+     "file": 0.8261
+    }
+   }
   }
  },
  "runs": [
@@ -472,6 +493,27 @@
    "p99": 0.169,
    "max": 0.219,
    "changed": 10,
+   "source": "docs/lfm2.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0138 mean, 0.069 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0154 mean, 0.085 largest, 1 changed; CPU against card: 0.0177 mean, 0.091 largest, 4 changed)",
+   "source": "docs/lfm2.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0196,
+   "p99": 0.137,
+   "max": 0.187,
+   "changed": 4,
    "source": "docs/lfm2.md"
   }
  ]
