@@ -190,7 +190,36 @@
      },
      "file": 0.1155
     }
-   }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "mxfp4": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 534291540,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.7048,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "L0-L5 L7-L17",
+      "ffn_mid": "L0 L2 L4-L17"
+     },
+     "file": 0.4932
+    },
+    "mxfp4 x fp8": {
+     "work": 0.2952,
+     "inputs": {
+      "ffn_mid": "H0-H1 L1 L3 L18-L27",
+      "ffn_in": "H0-H1 L6 L18-L27"
+     },
+     "file": 0.1098
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
   }
  },
  "runs": [
@@ -616,6 +645,30 @@
    "against": "golden",
    "speed": "415 tokens/s (139 tokens, over HTTP)",
    "source": "docs/rockchip.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.025,
+   "p99": 0.113,
+   "max": 0.172,
+   "changed": 34,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0244,
+   "p99": 0.114,
+   "max": 0.175,
+   "changed": 30,
+   "source": "docs/laya.md"
   }
  ]
 }
