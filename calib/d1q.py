@@ -192,7 +192,8 @@ def gptq(W, H, bits, damp, blocksize=128):
         better = e < best_err; best_err = torch.where(better, e, best_err); scale = torch.where(better, sc, scale)
     W0 = W.clone()
     rtn = torch.clamp(torch.round(W0 / scale), lo, hi) * scale     # for the error figure only; never stored
-    Hinv = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(H)), upper=True)
+    from formats import _move                    # an Arc card has no Cholesky in PyTorch: on the CPU, and the copies in slices
+    Hinv = _move(torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(_move(H, "cpu"))), upper=True), H.device)
     Q = torch.zeros_like(W)
     for i1 in range(0, n, blocksize):
         i2 = min(i1 + blocksize, n); Wb = W[:, i1:i2].clone(); Eb = torch.zeros_like(Wb); Hb = Hinv[i1:i2, i1:i2]

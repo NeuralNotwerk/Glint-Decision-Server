@@ -328,7 +328,8 @@ def gptq(W, H, bits, damp, blocksize=128, sample=256):
         sc = mx * f / hi
         e = (((torch.clamp(torch.round(W0 / sc), lo, hi) * sc - W0) ** 2) * hd).sum(1, keepdim=True)
         better = e < best_err; best_err = torch.where(better, e, best_err); scale = torch.where(better, sc, scale)
-    Hinv = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(H)), upper=True)
+    from formats import _move                    # an Arc card has no Cholesky in PyTorch: on the CPU, and the copies in slices
+    Hinv = _move(torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(_move(H, "cpu"))), upper=True), H.device)
     Hinv32 = Hinv.float(); Wc = W0.float(); codes = torch.empty(W0.shape, dtype=torch.int8, device=W.device); sc1 = scale[:, 0]
     for i1 in range(0, n, blocksize):
         i2 = min(i1 + blocksize, n); Wb = Wc[:, i1:i2].double(); Eb = torch.zeros_like(Wb); Hb = Hinv[i1:i2, i1:i2]
