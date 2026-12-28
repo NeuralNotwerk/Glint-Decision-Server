@@ -79,6 +79,35 @@
    "source": "docs/intern.md",
    "fails": true,
    "what": "4-bit x 4-bit integers in every matrix"
+  },
+  "int4": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-0.8b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 971214688,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.8449,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L16",
+      "ffn_mid": "L0-L16",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4324
+    },
+    "int4 x int4": {
+     "work": 0.1551,
+     "inputs": {
+      "ffn_in": "L17-L23",
+      "ffn_mid": "L17-L23"
+     },
+     "file": 0.0397
+    }
+   }
   }
  },
  "evaluation": "87 held-out real requests, 264 answers",
@@ -180,6 +209,27 @@
    "p99": 0.32,
    "max": 0.36,
    "changed": 83,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0319,
+   "p99": 0.107,
+   "max": 0.127,
+   "changed": 18,
    "source": "docs/intern.md"
   }
  ]
