@@ -129,6 +129,29 @@
    }
   },
   "mxfp8": {
+   "source": "docs/decider4b.md",
+   "file": "kev-0.8b-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 1028397664,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4985
+    }
+   }
+  },
+  "nvfp4": {
+   "source": "docs/decider4b.md"
+  },
+  "mxfp4": {
    "source": "docs/decider4b.md"
   }
  },
@@ -275,6 +298,36 @@
   },
   {
    "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0137 mean, 0.045 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0148 mean, 0.080 largest, 1 changed; CPU against card: 0.0183 mean, 0.122 largest, 4 changed)",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0164,
+   "p99": 0.066,
+   "max": 0.08,
+   "changed": 6,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "mxfp4",
    "column": "cpu",
    "card": "EPYC 7532",
    "verdict": "runs",
