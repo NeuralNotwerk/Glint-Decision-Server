@@ -47,6 +47,39 @@
      "file": 0.0903
     }
    }
+  },
+  "nvfp4": {
+   "source": "docs/d1-omni.md",
+   "fails": true,
+   "file": "d1-omni-2b-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 1897775288,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.8498,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "ffn_in": "L0-L18",
+      "ffn_mid": "L0-L19",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.6564
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.1502,
+     "inputs": {
+      "ffn_in": "L19-L23",
+      "ffn_mid": "L20-L23"
+     },
+     "file": 0.0653
+    }
+   }
+  },
+  "int4-all": {
+   "source": "docs/d1-omni.md",
+   "fails": true
   }
  },
  "runs": [
@@ -160,6 +193,48 @@
    "verdict": "runs",
    "against": "golden",
    "note": "142 of 142 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 124 answers of the 33 shortest requests against float32: 0.0168 mean, 0.181 largest, 4 changed (the Arc Pro B60 on the same answers: 0.0205 mean, 0.094 largest, 4 changed; CPU against card: 0.0234 mean, 0.121 largest, 2 changed)",
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0175,
+   "p99": 0.086,
+   "max": 0.094,
+   "changed": 4,
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "142 of 142 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0786,
+   "p99": 0.514,
+   "max": 0.615,
+   "changed": 20,
    "source": "docs/d1-omni.md"
   }
  ]
