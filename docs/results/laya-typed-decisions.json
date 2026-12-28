@@ -16,6 +16,42 @@
    "file": "laya-typed-decisions-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
    "bytes": 586198060
+  },
+  "fp8": {
+   "source": "docs/laya.md"
+  },
+  "int4-all": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-typed-decisions-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 399289220,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.4682
+    }
+   }
+  },
+  "w4a8": {
+   "source": "docs/laya.md",
+   "fails": true
+  },
+  "mxfp8": {
+   "source": "docs/laya.md"
+  },
+  "nvfp4": {
+   "source": "docs/laya.md"
+  },
+  "int4": {
+   "source": "docs/laya.md",
+   "fails": true
   }
  },
  "runs": [
@@ -109,6 +145,96 @@
    "max": 0.026,
    "changed": 2,
    "speed": "25,264 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "148 of 148 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "148 of 148 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0448,
+   "p99": 0.26,
+   "max": 0.388,
+   "changed": 31,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "148 of 148 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0187,
+   "p99": 0.089,
+   "max": 0.208,
+   "changed": 10,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "148 of 148 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "148 of 148 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "148 of 148 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0195,
+   "p99": 0.084,
+   "max": 0.293,
+   "changed": 11,
    "source": "docs/laya.md"
   }
  ],
