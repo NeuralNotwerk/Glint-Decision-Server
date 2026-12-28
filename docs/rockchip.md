@@ -18,7 +18,7 @@ One int8 product, 128 rows x 1024 inputs, exact sums; the CPU and the GPU on the
 | CPU, four Cortex-A55 | 13 | yes | nothing |
 | Mali-G610 MC4, Vulkan, 4x8 packed dot product | 43 | yes | Mesa's PanVK |
 | **NPU, three cores**, bare products back to back | **722** | yes | the `rocket` driver and access to its node |
-| NPU, fp16 x fp16 -> float32 (64 rows) | 294 | within 1.5e-6 | the same |
+| NPU, fp16 x fp16 -> float32 (64 rows) | 294 | within 2e-6 | the same |
 
 Four A76 cores are not in the table: the board measured passes 70 C within seconds under four busy cores. Two is
 what it holds, and long runs bring even two to 73 C. The NPU's and the GPU's product tests stayed under 60 C.
@@ -34,7 +34,7 @@ a post-processing unit that normally adds, scales and rounds to int8. A matrix p
   the same again with kernels kept in the buffer between tasks: every sum equal to the CPU's, no byte written outside the output.
 - **They cannot wrap.** An int32 sum of int8 products needs 131072 inputs to wrap. The buffer holds a group of 32 kernels only up to 11264
   inputs. So nothing has to be cut along the inputs; whether the hardware would saturate or wrap cannot be asked of it in one task.
-- **fp16 products** come back as float32 within 1.5e-6 of the products' root sum of squares, on every E4M3 code and with subnormal weights. The
+- **fp16 products** come back as float32 within 2e-6 of the products' root sum of squares, on every E4M3 code and with subnormal weights. The
   CPU's own float32 loop is within 0.5e-6.
 - **Shapes.** Inputs in multiples of 32, outputs in multiples of 32 (int8) or 16 (fp16). Another count of outputs stalls the core until the
   driver resets it after half a second. The backend pads, and refuses anything else.
@@ -105,7 +105,8 @@ kernel or that driver built for its kernel, either of them in place of `rocket`.
 
 **Mali-G610** (Vulkan, `kernels/vulkan` unchanged, Mesa 27.0's PanVK). Conformance and the graph tests pass, with float16 and with float32.
 The driver has 8-bit integers, float16 and an accelerated 4x8 dot product, and no cooperative matrix, so there is no matrix unit to reach. At
-43 x10^9 products a second it is behind two A76 cores. It would only help if the CPU has to be kept free.
+43 x10^9 products a second it is behind two A76 cores, and laya's `w8a8` runs at 80, 62 and 64 tokens a second at 54, 139 and 271
+tokens where the CPU does 99, 92 and 87. It would only help if the CPU has to be kept free.
 
 **CPU alone.** Always there: `sdot` on the A76 and the A55. This chip has neither `i8mm` nor SVE. The kernel uses about a third of what an A76
 could do; packing the weights in tiles could come close to doubling it.

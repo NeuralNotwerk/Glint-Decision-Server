@@ -32,7 +32,7 @@ measured crossover: 12 rows for integers, 2 for the float formats.
 |---|---|---|
 | int8 x int8 | as it is | int32, exact |
 | int4 x int8, int4 x int4 | widened to int8 | int32, exact |
-| FP8, MXFP8, MXFP4, NVFP4 | decoded to fp16, which holds every one of them exactly | float32, within 1.5e-6 of the products' root sum of squares |
+| FP8, MXFP8, MXFP4, NVFP4 | decoded to fp16, which holds every one of them exactly | float32, within 2e-6 of the products' root sum of squares |
 
 The chip multiplies int4 too (it is in the vendor's list of types), but which register values ask for it is not published. See
 `../../docs/rockchip.md`.
