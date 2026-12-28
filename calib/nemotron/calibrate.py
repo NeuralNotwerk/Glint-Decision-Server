@@ -40,7 +40,7 @@ def wrap(i, layer):
     for g in groups.values(): g.mode = "collect"
     def after():
         for name, g in groups.items():
-            g.flush(); torch.save({"H": g.H, "n": g.n, "samples": torch.cat(g.samples)}, f"{S}/{name}.pt.tmp"); os.replace(f"{S}/{name}.pt.tmp", f"{S}/{name}.pt")
+            g.flush(); torch.save({"H": g.H.float().cpu(), "n": g.n, "samples": torch.cat(g.samples)}, f"{S}/{name}.pt.tmp"); os.replace(f"{S}/{name}.pt.tmp", f"{S}/{name}.pt")
             meta["groups"][name] = {"d": g.d, "hessian_rows": g.n, "sample_rows": sum(len(s) for s in g.samples)}; g.H = None
         meta["layers"] = i + 1; save_meta()
         el = time.time() - t0

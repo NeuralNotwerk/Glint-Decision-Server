@@ -218,6 +218,28 @@ def wrap(dec):
 
 
 STREAM = bool(os.environ.get("DQ_STREAM"))
+# DQ_DEVICE=cuda (with DQ_STREAM=1): the trunk's layers, the solver and the integer simulation run on that device; the rest of
+# the release (embedding, final norm, read-out) stays on the CPU. Random draws come from the CPU generator either way.
+DEVICE = os.environ.get("DQ_DEVICE", "")
+assert not DEVICE or STREAM, "DQ_DEVICE needs DQ_STREAM=1"
+
+
+def place(layers, groups):
+    """Every layer's forward on DEVICE, for `stream`: its arguments are moved there, the last layer's output back."""
+    from torch.utils._pytree import tree_map
+    moved = {}
+    def to(t):
+        if not isinstance(t, torch.Tensor) or t.device.type != "cpu": return t
+        if id(t) not in moved: moved[id(t)] = (t, t.to(DEVICE))          # the original is kept, so its id stays its own
+        return moved[id(t)][1]
+    def on(real, last):
+        def forward(*a, **k):
+            y = real(*tree_map(to, a), **tree_map(to, k))
+            if not last: return y
+            moved.clear(); return tree_map(lambda t: t.cpu() if isinstance(t, torch.Tensor) else t, y)
+        return forward
+    for l in layers: l.forward = on(l.forward, l is layers[-1])
+    for g in groups.values(): g.s = g.s.to(DEVICE)
 
 
 def lean(backbone):
@@ -246,9 +268,16 @@ def stream(dec, hooks=True):
         if part.dtype != torch.bfloat16:
             part = flat[at:at + p.numel()].view(p.shape); at += p.numel(); part.copy_(p.data)
             if not torch.equal(part.float(), p.data): part = p.data.clone()      # a tensor the release keeps in float32
-        held[p] = part; p.data = empty
+        held[p] = part.to(DEVICE) if DEVICE and hooks else part; p.data = empty
+    if DEVICE and hooks:
+        place(layers, dec.groups)
+        for l in layers:
+            for m in l.modules():
+                if isinstance(m, QLinear):
+                    for n in ("codes", "scale", "qweight"):
+                        if getattr(m, n) is not None: setattr(m, n, getattr(m, n).to(DEVICE))
     def widen(layer, *_):
-        for p in layer.parameters(): p.data = held[p].float()
+        for p in layer.parameters(): p.data = held[p].to(DEVICE or "cpu").float()
     def drop(layer, *_):
         for p in layer.parameters(): p.data = empty
     if not hooks: return widen, drop
@@ -292,16 +321,16 @@ def container_linears(name, out_rows, cfg_arch):
 def gptq(W, H, bits, damp, blocksize=128, sample=256):
     W0 = W.double(); H = H.double().clone(); n = W.shape[1]
     dead = torch.diag(H) == 0; H[dead, dead] = 1; W0 = W0.clone(); W0[:, dead] = 0
-    H += torch.eye(n, dtype=torch.float64) * damp * torch.diag(H).mean()
+    H += torch.eye(n, dtype=torch.float64, device=H.device) * damp * torch.diag(H).mean()
     lo, hi = -(2 ** (bits - 1)), 2 ** (bits - 1) - 1
     hd = torch.diag(H); mx = W0.abs().amax(1, keepdim=True).clamp_min(1e-12)
-    best_err = torch.full((W0.shape[0], 1), float("inf"), dtype=torch.float64); scale = mx / hi
+    best_err = torch.full((W0.shape[0], 1), float("inf"), dtype=torch.float64, device=H.device); scale = mx / hi
     for f in ([1.0] if bits >= 8 else [1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4]):
         sc = mx * f / hi
         e = (((torch.clamp(torch.round(W0 / sc), lo, hi) * sc - W0) ** 2) * hd).sum(1, keepdim=True)
         better = e < best_err; best_err = torch.where(better, e, best_err); scale = torch.where(better, sc, scale)
     Hinv = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(H)), upper=True)
-    Hinv32 = Hinv.float(); Wc = W0.float(); codes = torch.empty(W0.shape, dtype=torch.int8); sc1 = scale[:, 0]
+    Hinv32 = Hinv.float(); Wc = W0.float(); codes = torch.empty(W0.shape, dtype=torch.int8, device=H.device); sc1 = scale[:, 0]
     for i1 in range(0, n, blocksize):
         i2 = min(i1 + blocksize, n); Wb = Wc[:, i1:i2].double(); Eb = torch.zeros_like(Wb); Hb = Hinv[i1:i2, i1:i2]
         for j in range(i2 - i1):
@@ -310,7 +339,7 @@ def gptq(W, H, bits, damp, blocksize=128, sample=256):
             err = (w - c * sc1) / d
             Wb[:, j:] -= err[:, None] * Hb[j, j:][None, :]; Eb[:, j] = err
         if i2 < n: Wc[:, i2:] -= Eb.float() @ Hinv32[i1:i2, i2:]
-    rows = torch.randperm(W0.shape[0], generator=torch.Generator().manual_seed(0))[:sample]; Ws = W0[rows]; base = ((Ws @ H) * Ws).sum().item()
+    rows = torch.randperm(W0.shape[0], generator=torch.Generator().manual_seed(0))[:sample].to(H.device); Ws = W0[rows]; base = ((Ws @ H) * Ws).sum().item()
     def rel(A):
         D = A - Ws; return ((D @ H) * D).sum().item() / max(base, 1e-30)
     rtn = torch.clamp(torch.round(Ws / scale[rows]), lo, hi) * scale[rows]

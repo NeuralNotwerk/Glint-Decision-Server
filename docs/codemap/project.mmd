@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 636 node(s) standing for 3694 callable(s).
+%% cgg: ROLLED UP to `type` — 636 node(s) standing for 3702 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -551,7 +551,7 @@ flowchart LR
   N542["d1q::Group ⟨4 fns, 1 internal⟩"]
   N543["d1q::QLinear ⟨2 fns⟩"]
   N544["control ⟨6 fns, 25 internal⟩"]
-  N545["dq ⟨98 fns, 50 internal⟩"]
+  N545["dq ⟨102 fns, 60 internal⟩"]
   N546["dq::CallerText ⟨3 fns⟩"]
   N547["dq::D3 ⟨4 fns, 1 internal⟩"]
   N548["tokens_server::Prompts ⟨1 fn⟩"]
@@ -606,7 +606,7 @@ flowchart LR
   N597["qwen35_pack ⟨4 fns, 3 internal⟩"]
   N598["ref_audio ⟨3 fns, 1 internal⟩"]
   N599["build ⟨2 fns⟩"]
-  N600["calibrate_layers ⟨3 fns⟩"]
+  N600["calibrate_layers ⟨7 fns, 7 internal⟩"]
   N601["dq::SenseNova ⟨5 fns, 2 internal⟩"]
   N602["dq::QLinear ⟨2 fns⟩"]
   N603["spans ⟨2 fns⟩"]
@@ -1608,7 +1608,7 @@ flowchart LR
   N542 -->|3x| N541
   N543 --> N541
   N547 -->|5x| N545
-  N550 -->|24x| N545
+  N550 -->|27x| N545
   N566 -->|3x| N545
   N567 -->|4x| N545
   N550 -->|2x| N567
@@ -2360,6 +2360,7 @@ flowchart LR
   N545 -->|?2x| N575
   N545 -->|?2x| N552
   N545 -->|5x| N563
+  N545 -->|?9x| N600
   N545 -->|2x| N541
   N545 -->|?| N553
   N545 -->|3x| N558
@@ -2369,6 +2370,8 @@ flowchart LR
   N555 -->|2x| N545
   N558 -->|?| N563
   N563 -->|4x| N541
+  N563 -->|?8x| N600
+  N563 -->|?8x| N545
   N567 -->|?| N566
   N555 -->|?| N575
   N574 -->|?| N545
@@ -2394,17 +2397,26 @@ flowchart LR
   N582 -->|?| N605
   N582 --> N545
   N584 -->|?| N567
+  N585 -->|?| N600
+  N585 -->|?| N545
   N584 -->|?4x| N550
   N588 -->|?| N595
   N590 -->|2x| N545
   N579 -->|2x| N598
   N540 -->|2x| N545
+  N592 -->|?| N600
+  N592 -->|?| N545
+  N550 -->|?3x| N600
   N545 -->|?| N550
   N550 -->|?2x| N592
   N593 -->|?| N579
   N593 -->|?| N609
   N594 -->|?3x| N595
+  N597 -->|?| N600
+  N597 -->|?| N545
   N597 -->|4x| N563
+  N600 -->|?5x| N545
+  N600 -->|?| N541
   N552 --> N563
   N545 -->|?| N543
   N545 -->|?| N576

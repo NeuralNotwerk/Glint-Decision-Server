@@ -21,8 +21,10 @@ for gname, gm in meta["groups"].items():
         st = torch.load(path, mmap=True)
         # the input's own quantization noise, independent, variance N per coordinate, as ../decider4b/build.py has it
         Hn, alpha, relerr = formats.prepare(st, s, abits, dq.best_alpha)
+        if dq.DEVICE: assert not formats.is_float(wbits); Hn, s = Hn.to(dq.DEVICE), s.to(dq.DEVICE)
         for m in todo:
-            name = f"L{layer}.{m}"; c = formats.solve(w(f"model.layers.{layer}.{m}.weight"), s, Hn, wbits, dq.gptq); e0, e1 = c["err_start"], c["err_gptq"]; out = dq.cache_path(name, wbits, abits)
+            name = f"L{layer}.{m}"; c = formats.solve(w(f"model.layers.{layer}.{m}.weight").to(Hn.device), s, Hn, wbits, dq.gptq); e0, e1 = c["err_start"], c["err_gptq"]; out = dq.cache_path(name, wbits, abits)
+            c = {k: v.cpu() if isinstance(v, torch.Tensor) else v for k, v in c.items()}
             torch.save({**c, "alpha": alpha, "act_relerr": relerr, "hessian_rows": st["n"]}, out + ".tmp"); os.replace(out + ".tmp", out); n += 1
             print(f"w{wbits}a{abits} {name} alpha {alpha or 0:.4f} act_relerr {relerr:.5f} out_err start {e0:.3e} gptq {e1:.3e} {time.time() - t0:.0f}s", flush=True)
     if drop and not pat and os.path.exists(path): os.remove(path)

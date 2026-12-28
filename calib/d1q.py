@@ -80,7 +80,7 @@ def hash_name(name):
 def rotate(x, s):
     """x [..., d] -> H128 (s * x) per block."""
     d = x.shape[-1]
-    return ((x * s).reshape(*x.shape[:-1], d // BLOCK, BLOCK) @ H128).reshape(x.shape)   # H symmetric
+    return ((x * s).reshape(*x.shape[:-1], d // BLOCK, BLOCK) @ H128.to(x.device)).reshape(x.shape)   # H symmetric
 
 def rotate_weight(w, s):
     """W [out, in] -> W' with W' x' == W x."""
@@ -110,11 +110,12 @@ class Group:
         self.buf.append(r); self.nbuf += r.shape[0]
         if self.nbuf >= 2048: self.flush()
         pick = torch.cat([torch.randint(0, r.shape[0], (8,)), torch.arange(r.shape[0] - 4, r.shape[0])])
-        self.samples.append(r[pick].half())
+        self.samples.append(r[pick].half().cpu())
     def flush(self):
-        if self.H is None: self.H = torch.zeros(self.d, self.d)
+        dev = self.s.device; cpu = dev.type == "cpu"            # on a device: products in float32, their sum in float64
+        if self.H is None: self.H = torch.zeros(self.d, self.d, device=dev, dtype=torch.float32 if cpu else torch.float64)
         if self.buf:
-            r = torch.cat(self.buf); self.H.addmm_(r.T.contiguous(), r); self.n += r.shape[0]; self.buf, self.nbuf = [], 0
+            r = torch.cat(self.buf); self.H = self.H.addmm_(r.T.contiguous(), r) if cpu else self.H.add_(r.T @ r); self.n += r.shape[0]; self.buf, self.nbuf = [], 0
     def __call__(self, x):
         """The rotated (and, in quant mode, quantized) input. Linears sharing an input reuse it; the copy is dropped
         after the last of them (holding it for the whole request cost ~33 GiB on a 12k-token request)."""
