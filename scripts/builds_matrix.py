@@ -91,12 +91,16 @@ def worst(d, row):
     return {k: max(r[k] for r in runs if r.get(k) is not None) for k in ("mean", "p99", "max", "changed")} if runs else None
 
 
-def left_out(d, row):
-    """The owner's line: a build is published when any run changes fewer than 10% of the answers. The words for one that is not, or None."""
-    counts, of = [r["changed"] for r in measured(d, row) if r.get("changed") is not None], answers(d)
-    if not counts or min(counts) / of < 0.10:
+def advised_against(d, row):
+    """The owner's rule: every calibrated build is published. One that changes 10% of the answers or more on its worst run is advised against, with the figure and a better file. The words, or None."""
+    run = worst(d, row)
+    if not run or run["changed"] / answers(d) < 0.10:
         return None
-    return f"not included: {max(counts)} of {of:,} changed on the worst run ({100 * max(counts) / of:.1f}%)"
+    changed = lambda b: (worst(d, b) or {"changed": answers(d)})["changed"]
+    plain = row.removesuffix("-all").removesuffix("-ffn")
+    better = [b for b in dict.fromkeys((plain, "w8a8e", "w8a8")) if b != row and b in d["builds"] and changed(b) / answers(d) < 0.10]
+    return (f"**not recommended**: {run['changed']} of {answers(d):,} answers changed on the worst run ({100 * run['changed'] / answers(d):.1f}%)"
+            + (f"; use `{better[0]}` ({changed(better[0])} changed)" if better else ""))
 
 
 def outside(d, run):
@@ -131,11 +135,11 @@ def state(d, col, rows, kernel):
             word = "not run here"
         where = f"[published](https://huggingface.co/{build['published']}), " if build.get("published") else "not published (licence), " if build.get("licence") else ""
         words[b] = where + word
-        if left_out(d, b):
-            words[b] = left_out(d, b)[:-1] + f", mean {worst(d, b)['mean']:.3f}); " + ("runs here" if here else "not run here")
+        if advised_against(d, b):
+            words[b] += "; " + advised_against(d, b)
     if not words:
         return "not built"
-    good = [b for b in built if "outside" not in words[b] and "not included" not in words[b]] or [b for b in built if "not included" not in words[b]] or built
+    good = [b for b in built if "outside" not in words[b] and "not recommended" not in words[b]] or [b for b in built if "not recommended" not in words[b]] or built
     best = max(good, key=lambda b: ("published]" in words[b], "proven" in words[b], -built.index(b)))
     rest = [f"{b}: {words[b]}" for b in built if b != best and (rows is not FORMATS["int8"])]
     return "; ".join(([f"{best}: {words[best]}"] if rest else [words[best]]) + rest)
@@ -236,14 +240,12 @@ def files(d):
            "|---" * (len(COLUMNS) + 5) + "|"]
     for row in ROWS:
         b = d["builds"].get(row)
-        if not b or not ("file" in b or left_out(d, row)):
+        if not b or "file" not in b:
             continue
         judge = worst(d, row)
-        if left_out(d, row):
-            out.append(f"| {left_out(d, row)} | {b.get('what', ROWS[row])} | every matrix | - | {figures(judge)} | " + " | ".join("-" for _ in COLUMNS) + " |")
-            continue
         share = f" ({100 * judge['changed'] / answers(d):.1f}%)" if judge else ""
         accuracy = f"{figures(judge)}{share}{'; **outside our limits**' if b.get('fails') else ''}" if judge else "not judged against float32"
+        accuracy += f"; {advised_against(d, row)}" if advised_against(d, row) else ""
         cells = []
         for c in COLUMNS:
             math, kernel = kernel_of(row, c)

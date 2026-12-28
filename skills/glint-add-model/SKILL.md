@@ -70,8 +70,8 @@ as complete.
   shows the model cannot lose at 4 bits: the read-out head, the first and last layers, the
   matrices next to normalisation. The file's manifest and its card row list exactly which
   matrices are at which width. The same file with every matrix at 4 bits is a separate build with
-  `-all` in its name (`nvfp4-all`, `mxfp4-all`, `int4-all`); it is still solved and judged, and
-  published under the 10% line.
+  `-all` in its name (`nvfp4-all`, `mxfp4-all`, `int4-all`); it is still solved, judged and
+  published.
 - **The CPU backend runs every format, with no exception.** It is the reference every device
   kernel is judged against, so it needs a kernel for each format however slow: NVFP4 included,
   weights and activations. A format is not added to any device backend before the CPU has it. On
@@ -91,14 +91,14 @@ as complete.
   publish that mix as well, equalise, change the activation format or the scale layout; record
   every attempt. What is never published is a file that was not calibrated, or one the backend
   computes wrongly (an exact check that fails is a bug, not a quality level).
-- **The publishing line is 10% of answers changed.** A calibrated build that changes fewer than
-  10% of the evaluation set's answers against float32 is published, whatever its other figures.
-  One at 10% or more is not published as it stands: do the rescue work above to bring a mix of it
-  under the line, and if nothing does, record the best figure in the card table as "not included:
-  ... % changed" and ask the owner. Count answers changed over the whole evaluation set, and state
-  the count and the set size beside the percentage. **A build that rides the line is published:**
-  if any run of it (CPU, the simulation, or any backend and card) is under 10%, it goes up, and its
-  card reports the worst figure seen on any run, not the best.
+- **Every calibrated build is published. 10% of answers changed is the line for a warning**, not for
+  publication (the owner's rule since 2026-12-28; before that it kept files out). A build that
+  changes 10% or more of the evaluation set's answers against float32 on its worst run is published
+  with a clear warning, in its row of the card's table and in the card's text: **not recommended**,
+  the count and share of answers changed, and the better file to use instead.
+  `scripts/builds_matrix.py` writes the row. Count over the whole evaluation set, state the set's
+  size beside the percentage, and report the worst figure seen on any run, not the best. Do the
+  rescue work above first: the mix that keeps the critical sections wide goes up beside it.
 - **Media is part of the model.** If the release takes pictures, video or audio, the towers are
   served and proven on every backend too.
 - **Publishing:** one Hugging Face repository per model, one `.safetensors` file per format, a

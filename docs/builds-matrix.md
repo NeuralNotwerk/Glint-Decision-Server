@@ -81,7 +81,7 @@ runs on the card whether it holds the native kernel; `nvfp4=decode` forces the o
 ### Which matrices go to a 4-bit float
 
 `calib/every_format.py` solves two builds each for NVFP4 and MXFP4, for every model. The integer builds follow the same rule: `int4` keeps its critical
-sections at 8-bit x 8-bit, `int4-all` does not. A file is published under the 10% rule of the README.
+sections at 8-bit x 8-bit, `int4-all` does not. Every calibrated file is published; one that changes 10% of the answers or more is marked "not recommended".
 
 | Build | 4-bit float | FP8 |
 |---|---|---|
