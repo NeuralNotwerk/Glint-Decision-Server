@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 654 node(s) standing for 3779 callable(s).
+%% cgg: ROLLED UP to `type` — 655 node(s) standing for 3783 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -585,7 +585,7 @@ flowchart LR
   N576["edge_requests ⟨1 fn⟩"]
   N577["evalq ⟨1 fn⟩"]
   N578["every_format ⟨5 fns, 3 internal⟩"]
-  N579["formats ⟨25 fns, 40 internal⟩"]
+  N579["formats ⟨26 fns, 44 internal⟩"]
   N580["answer_cases ⟨5 fns, 1 internal⟩"]
   N581["dq::Inline ⟨1 fn⟩"]
   N582["dq::Engine ⟨6 fns, 4 internal⟩"]
@@ -614,52 +614,53 @@ flowchart LR
   N605["sensenova ⟨7 fns, 6 internal⟩"]
   N606["strands ⟨4 fns⟩"]
   N607["media_ref::Reader ⟨1 fn⟩"]
-  N608["dq::Weights ⟨3 fns⟩"]
-  N609["ranges ⟨5 fns, 4 internal⟩"]
-  N610["dq::Deciding ⟨4 fns, 1 internal⟩"]
-  N611["dq::Lemon ⟨5 fns, 4 internal⟩"]
-  N612["qwen35_media_ref ⟨5 fns, 6 internal⟩"]
-  N613["qwen35_pack ⟨4 fns, 3 internal⟩"]
-  N614["ref_audio ⟨3 fns, 1 internal⟩"]
-  N615["build ⟨2 fns⟩"]
-  N616["calibrate_layers ⟨3 fns⟩"]
-  N617["dq::SenseNova ⟨5 fns, 2 internal⟩"]
-  N618["dq::QLinear ⟨2 fns⟩"]
-  N619["spans ⟨2 fns⟩"]
-  N620["tiny_requests ⟨2 fns, 7 internal⟩"]
-  N621["tokens_ref::Reader ⟨1 fn⟩"]
-  N622["typed_stats ⟨1 fn⟩"]
-  N623["v2score ⟨5 fns, 21 internal⟩"]
-  N624["vision_pack ⟨7 fns, 15 internal⟩"]
-  N625["vision_ref ⟨4 fns, 2 internal⟩"]
-  N626["widths ⟨7 fns, 3 internal⟩"]
-  N627["glint_decision_server::tests::abi_constants ⟨8 fns, 8 internal⟩"]
-  N628["glint_decision_server::tests::backend_conformance ⟨111 fns, 404 internal⟩"]
-  N629["glint_decision_server::tests::backend_conformance::Rng ⟨5 fns, 4 internal⟩"]
-  N630["glint_decision_server::tests::backend_conformance::Pair ⟨2 fns⟩"]
-  N631["glint_decision_server::tests::common ⟨5 fns, 7 internal⟩"]
-  N632["glint_decision_server::tests::common::Container ⟨2 fns⟩"]
-  N633["glint_decision_server::tests::laya_graph ⟨13 fns, 29 internal⟩"]
-  N634["glint_decision_server::tests::laya_graph::Rng ⟨2 fns, 1 internal⟩"]
-  N635["glint_decision_server::tests::laya_graph::File ⟨5 fns, 4 internal⟩"]
-  N636["glint_decision_server::tests::lfm2_graph ⟨13 fns, 71 internal⟩"]
-  N637["glint_decision_server::tests::lfm2_graph::Rng ⟨2 fns, 1 internal⟩"]
-  N638["glint_decision_server::tests::lfm2_graph::File ⟨3 fns, 1 internal⟩"]
-  N639["glint_decision_server::tests::model_file ⟨2 fns, 3 internal⟩"]
-  N640["glint_decision_server::tests::nemotron_graph ⟨12 fns, 50 internal⟩"]
-  N641["glint_decision_server::tests::nemotron_graph::Rng ⟨2 fns, 1 internal⟩"]
-  N642["glint_decision_server::tests::nemotron_graph::File ⟨3 fns, 1 internal⟩"]
-  N643["glint_decision_server::tests::plain_attention ⟨12 fns, 31 internal⟩"]
-  N644["glint_decision_server::tests::plain_attention::Rng ⟨4 fns, 3 internal⟩"]
-  N645["glint_decision_server::tests::qwen35_graph ⟨36 fns, 116 internal⟩"]
-  N646["glint_decision_server::tests::qwen35_graph::Rng ⟨2 fns, 1 internal⟩"]
-  N647["glint_decision_server::tests::qwen35_graph::Container ⟨3 fns, 4 internal⟩"]
-  N648["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 222 cases — INFERRED⟩"]
-  N649["&lt;framework-entry&gt;::network::axum ⟨7 framework entries — INFERRED⟩"]
-  N650["&lt;framework-entry&gt;::lifecycle::cuda ⟨51 framework entries — INFERRED⟩"]
-  N651["&lt;framework-entry&gt;::lifecycle::hip ⟨28 framework entries — INFERRED⟩"]
-  N652["&lt;framework-entry&gt;::lifecycle::sycl ⟨61 framework entries — INFERRED⟩"]
-  N653["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨1 framework entry — INFERRED⟩"]
+  N608["mix ⟨3 fns, 2 internal⟩"]
+  N609["dq::Weights ⟨3 fns⟩"]
+  N610["ranges ⟨5 fns, 4 internal⟩"]
+  N611["dq::Deciding ⟨4 fns, 1 internal⟩"]
+  N612["dq::Lemon ⟨5 fns, 4 internal⟩"]
+  N613["qwen35_media_ref ⟨5 fns, 6 internal⟩"]
+  N614["qwen35_pack ⟨4 fns, 3 internal⟩"]
+  N615["ref_audio ⟨3 fns, 1 internal⟩"]
+  N616["build ⟨2 fns⟩"]
+  N617["calibrate_layers ⟨3 fns⟩"]
+  N618["dq::SenseNova ⟨5 fns, 2 internal⟩"]
+  N619["dq::QLinear ⟨2 fns⟩"]
+  N620["spans ⟨2 fns⟩"]
+  N621["tiny_requests ⟨2 fns, 7 internal⟩"]
+  N622["tokens_ref::Reader ⟨1 fn⟩"]
+  N623["typed_stats ⟨1 fn⟩"]
+  N624["v2score ⟨5 fns, 21 internal⟩"]
+  N625["vision_pack ⟨7 fns, 15 internal⟩"]
+  N626["vision_ref ⟨4 fns, 2 internal⟩"]
+  N627["widths ⟨7 fns, 3 internal⟩"]
+  N628["glint_decision_server::tests::abi_constants ⟨8 fns, 8 internal⟩"]
+  N629["glint_decision_server::tests::backend_conformance ⟨111 fns, 404 internal⟩"]
+  N630["glint_decision_server::tests::backend_conformance::Rng ⟨5 fns, 4 internal⟩"]
+  N631["glint_decision_server::tests::backend_conformance::Pair ⟨2 fns⟩"]
+  N632["glint_decision_server::tests::common ⟨5 fns, 7 internal⟩"]
+  N633["glint_decision_server::tests::common::Container ⟨2 fns⟩"]
+  N634["glint_decision_server::tests::laya_graph ⟨13 fns, 29 internal⟩"]
+  N635["glint_decision_server::tests::laya_graph::Rng ⟨2 fns, 1 internal⟩"]
+  N636["glint_decision_server::tests::laya_graph::File ⟨5 fns, 4 internal⟩"]
+  N637["glint_decision_server::tests::lfm2_graph ⟨13 fns, 71 internal⟩"]
+  N638["glint_decision_server::tests::lfm2_graph::Rng ⟨2 fns, 1 internal⟩"]
+  N639["glint_decision_server::tests::lfm2_graph::File ⟨3 fns, 1 internal⟩"]
+  N640["glint_decision_server::tests::model_file ⟨2 fns, 3 internal⟩"]
+  N641["glint_decision_server::tests::nemotron_graph ⟨12 fns, 50 internal⟩"]
+  N642["glint_decision_server::tests::nemotron_graph::Rng ⟨2 fns, 1 internal⟩"]
+  N643["glint_decision_server::tests::nemotron_graph::File ⟨3 fns, 1 internal⟩"]
+  N644["glint_decision_server::tests::plain_attention ⟨12 fns, 31 internal⟩"]
+  N645["glint_decision_server::tests::plain_attention::Rng ⟨4 fns, 3 internal⟩"]
+  N646["glint_decision_server::tests::qwen35_graph ⟨36 fns, 116 internal⟩"]
+  N647["glint_decision_server::tests::qwen35_graph::Rng ⟨2 fns, 1 internal⟩"]
+  N648["glint_decision_server::tests::qwen35_graph::Container ⟨3 fns, 4 internal⟩"]
+  N649["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 222 cases — INFERRED⟩"]
+  N650["&lt;framework-entry&gt;::network::axum ⟨7 framework entries — INFERRED⟩"]
+  N651["&lt;framework-entry&gt;::lifecycle::cuda ⟨51 framework entries — INFERRED⟩"]
+  N652["&lt;framework-entry&gt;::lifecycle::hip ⟨28 framework entries — INFERRED⟩"]
+  N653["&lt;framework-entry&gt;::lifecycle::sycl ⟨61 framework entries — INFERRED⟩"]
+  N654["&lt;framework-entry&gt;::lifecycle::glsl-shader::main ⟨1 framework entry — INFERRED⟩"]
   N5 -->|2x| N4
   N5 --> N6
   N9 -->|73x| N6
@@ -1676,26 +1677,26 @@ flowchart LR
   N590 -->|8x| N587
   N591 --> N587
   N594 -->|7x| N587
-  N610 -->|3x| N560
-  N611 -->|2x| N560
-  N617 -->|5x| N560
-  N630 -->|3x| N628
-  N630 -->|3x| N629
-  N628 -->|117x| N629
-  N628 -->|9x| N630
-  N631 -->|11x| N632
-  N635 -->|3x| N634
-  N635 --> N633
-  N633 -->|24x| N635
-  N638 --> N637
-  N636 -->|?2x| N637
-  N636 -->|11x| N638
-  N642 --> N641
-  N640 -->|?2x| N641
-  N640 -->|9x| N642
-  N643 -->|?11x| N644
-  N647 -->|3x| N646
-  N645 -->|21x| N647
+  N611 -->|3x| N560
+  N612 -->|2x| N560
+  N618 -->|5x| N560
+  N631 -->|3x| N629
+  N631 -->|3x| N630
+  N629 -->|117x| N630
+  N629 -->|9x| N631
+  N632 -->|11x| N633
+  N636 -->|3x| N635
+  N636 --> N634
+  N634 -->|24x| N636
+  N639 --> N638
+  N637 -->|?2x| N638
+  N637 -->|11x| N639
+  N643 --> N642
+  N641 -->|?2x| N642
+  N641 -->|9x| N643
+  N644 -->|?11x| N645
+  N648 -->|3x| N647
+  N646 -->|21x| N648
   N12 -->|17x| N21
   N12 -->|?| N144
   N12 -->|?8x| N9
@@ -2418,7 +2419,7 @@ flowchart LR
   N556 -->|?| N567
   N556 -->|?| N558
   N556 -->|?| N592
-  N556 -->|?| N618
+  N556 -->|?| N619
   N557 --> N579
   N562 -->|?| N561
   N562 -->|?| N590
@@ -2449,7 +2450,7 @@ flowchart LR
   N587 -->|?2x| N567
   N587 -->|?| N558
   N587 -->|?| N592
-  N587 -->|?| N618
+  N587 -->|?| N619
   N587 -->|4x| N579
   N587 --> N556
   N590 -->|?| N588
@@ -2459,77 +2460,78 @@ flowchart LR
   N597 --> N560
   N598 -->|?| N599
   N598 -->|?| N607
-  N598 -->|?| N621
+  N598 -->|?| N622
   N598 --> N560
   N600 -->|?| N583
   N600 -->|?4x| N565
-  N604 -->|?| N611
+  N604 -->|?| N612
   N606 -->|2x| N560
-  N595 -->|2x| N614
+  N595 -->|2x| N615
+  N608 --> N579
   N555 -->|2x| N560
   N560 -->|?| N565
-  N565 -->|?2x| N608
-  N609 -->|?| N595
-  N609 -->|?| N625
-  N610 -->|?3x| N611
-  N613 -->|4x| N579
+  N565 -->|?2x| N609
+  N610 -->|?| N595
+  N610 -->|?| N626
+  N611 -->|?3x| N612
+  N614 -->|4x| N579
   N567 --> N579
   N560 -->|?| N558
   N560 -->|?| N592
-  N560 -->|?| N618
+  N560 -->|?| N619
   N470 -->|?| N585
   N575 -->|?4x| N565
   N564 --> N560
-  N623 -->|2x| N619
-  N625 -->|2x| N614
-  N626 --> N579
-  N628 -->|468x| N9
-  N630 -->|5x| N9
-  N628 -->|5x| N4
-  N628 -->|?2x| N7
-  N628 -->|?| N6
-  N628 -->|8x| N1
-  N628 -->|2x| N0
-  N631 -->|8x| N21
-  N631 -->|2x| N9
-  N631 -->|2x| N24
-  N633 -->|2x| N109
-  N633 --> N631
-  N633 -->|5x| N9
-  N633 -->|8x| N110
-  N636 --> N631
-  N636 -->|7x| N9
-  N636 --> N124
-  N636 -->|9x| N125
-  N636 --> N10
-  N639 -->|2x| N9
-  N639 --> N26
-  N639 --> N12
-  N640 -->|2x| N149
-  N640 --> N21
-  N640 --> N631
-  N640 -->|5x| N9
-  N640 -->|11x| N150
-  N643 -->|48x| N9
-  N644 -->|2x| N9
-  N643 --> N1
-  N645 -->|4x| N9
-  N645 -->|9x| N175
-  N645 --> N21
-  N645 --> N631
-  N645 -->|15x| N179
-  N645 -->|3x| N71
-  N645 -->|2x| N198
-  N645 -->|?5x| N32
-  N645 -->|?5x| N110
-  N645 -->|?5x| N125
-  N645 -->|?5x| N150
-  N645 --> N165
-  N645 -->|3x| N50
-  N645 -->|2x| N60
-  N645 -->|2x| N99
-  N645 -->|6x| N212
-  N645 -->|2x| N85
+  N624 -->|2x| N620
+  N626 -->|2x| N615
+  N627 --> N579
+  N629 -->|468x| N9
+  N631 -->|5x| N9
+  N629 -->|5x| N4
+  N629 -->|?2x| N7
+  N629 -->|?| N6
+  N629 -->|8x| N1
+  N629 -->|2x| N0
+  N632 -->|8x| N21
+  N632 -->|2x| N9
+  N632 -->|2x| N24
+  N634 -->|2x| N109
+  N634 --> N632
+  N634 -->|5x| N9
+  N634 -->|8x| N110
+  N637 --> N632
+  N637 -->|7x| N9
+  N637 --> N124
+  N637 -->|9x| N125
+  N637 --> N10
+  N640 -->|2x| N9
+  N640 --> N26
+  N640 --> N12
+  N641 -->|2x| N149
+  N641 --> N21
+  N641 --> N632
+  N641 -->|5x| N9
+  N641 -->|11x| N150
+  N644 -->|48x| N9
+  N645 -->|2x| N9
+  N644 --> N1
+  N646 -->|4x| N9
+  N646 -->|9x| N175
+  N646 --> N21
+  N646 --> N632
+  N646 -->|15x| N179
+  N646 -->|3x| N71
+  N646 -->|2x| N198
+  N646 -->|?5x| N32
+  N646 -->|?5x| N110
+  N646 -->|?5x| N125
+  N646 -->|?5x| N150
+  N646 --> N165
+  N646 -->|3x| N50
+  N646 -->|2x| N60
+  N646 -->|2x| N99
+  N646 -->|6x| N212
+  N646 -->|2x| N85
   N9 -->|?ffi 6x| N257
   N9 -->|?ffi 6x| N258
   N9 -->|?ffi 6x| N259
@@ -2599,82 +2601,82 @@ flowchart LR
   N9 -->|?ffi 6x| N327
   N9 -->|?ffi 12x| N268
   N9 -->|?ffi 6x| N269
-  N648 -->|entry 3x| N14
-  N648 -->|entry 4x| N25
-  N648 -->|entry| N27
-  N648 -->|entry 3x| N36
-  N648 -->|entry 9x| N46
-  N648 -->|entry 3x| N55
-  N648 -->|entry 6x| N57
-  N648 -->|entry 2x| N64
-  N648 -->|entry 7x| N70
-  N648 -->|entry 8x| N80
-  N648 -->|entry 4x| N84
-  N648 -->|entry 7x| N93
-  N648 -->|entry 2x| N98
-  N648 -->|entry 2x| N103
-  N648 -->|entry 5x| N108
-  N648 -->|entry| N118
-  N648 -->|entry 4x| N123
-  N648 -->|entry 4x| N131
-  N648 -->|entry 3x| N133
-  N648 -->|entry 2x| N137
-  N648 -->|entry| N147
-  N648 -->|entry 2x| N151
-  N648 -->|entry| N157
-  N648 -->|entry 5x| N163
-  N648 -->|entry 4x| N169
-  N648 -->|entry 8x| N174
-  N648 -->|entry| N180
-  N648 -->|entry| N184
-  N648 -->|entry| N186
-  N648 -->|entry 2x| N189
-  N648 -->|entry 2x| N193
-  N648 -->|entry| N197
-  N648 -->|entry| N202
-  N648 -->|entry 9x| N206
-  N648 -->|entry| N210
-  N648 -->|entry| N217
-  N648 -->|entry 6x| N221
-  N648 -->|entry 5x| N224
-  N648 -->|entry 3x| N231
-  N648 -->|entry 2x| N233
-  N648 -->|entry 9x| N236
-  N648 -->|entry 5x| N239
-  N648 -->|entry 3x| N242
-  N648 -->|entry 7x| N247
-  N648 -->|entry| N249
-  N648 -->|entry 5x| N253
-  N649 -->|entry 7x| N254
-  N650 -->|entry 28x| N330
-  N650 -->|entry| N350
-  N650 -->|entry 20x| N379
-  N651 -->|entry 26x| N380
-  N650 -->|entry| N457
-  N650 -->|entry| N458
+  N649 -->|entry 3x| N14
+  N649 -->|entry 4x| N25
+  N649 -->|entry| N27
+  N649 -->|entry 3x| N36
+  N649 -->|entry 9x| N46
+  N649 -->|entry 3x| N55
+  N649 -->|entry 6x| N57
+  N649 -->|entry 2x| N64
+  N649 -->|entry 7x| N70
+  N649 -->|entry 8x| N80
+  N649 -->|entry 4x| N84
+  N649 -->|entry 7x| N93
+  N649 -->|entry 2x| N98
+  N649 -->|entry 2x| N103
+  N649 -->|entry 5x| N108
+  N649 -->|entry| N118
+  N649 -->|entry 4x| N123
+  N649 -->|entry 4x| N131
+  N649 -->|entry 3x| N133
+  N649 -->|entry 2x| N137
+  N649 -->|entry| N147
+  N649 -->|entry 2x| N151
+  N649 -->|entry| N157
+  N649 -->|entry 5x| N163
+  N649 -->|entry 4x| N169
+  N649 -->|entry 8x| N174
+  N649 -->|entry| N180
+  N649 -->|entry| N184
+  N649 -->|entry| N186
+  N649 -->|entry 2x| N189
+  N649 -->|entry 2x| N193
+  N649 -->|entry| N197
+  N649 -->|entry| N202
+  N649 -->|entry 9x| N206
+  N649 -->|entry| N210
+  N649 -->|entry| N217
+  N649 -->|entry 6x| N221
+  N649 -->|entry 5x| N224
+  N649 -->|entry 3x| N231
+  N649 -->|entry 2x| N233
+  N649 -->|entry 9x| N236
+  N649 -->|entry 5x| N239
+  N649 -->|entry 3x| N242
+  N649 -->|entry 7x| N247
+  N649 -->|entry| N249
+  N649 -->|entry 5x| N253
+  N650 -->|entry 7x| N254
+  N651 -->|entry 28x| N330
+  N651 -->|entry| N350
+  N651 -->|entry 20x| N379
+  N652 -->|entry 26x| N380
   N651 -->|entry| N457
   N651 -->|entry| N458
-  N652 -->|entry| N489
-  N652 -->|entry| N491
-  N652 -->|entry| N494
-  N652 -->|entry| N496
-  N652 -->|entry| N498
-  N652 -->|entry| N500
-  N653 -->|entry 40x| N348
-  N652 -->|entry| N509
-  N652 -->|entry| N510
-  N652 -->|entry| N511
-  N652 -->|entry| N512
-  N652 -->|entry 51x| N513
-  N652 -->|entry| N520
-  N648 -->|entry 5x| N627
-  N648 -->|entry 33x| N628
-  N648 -->|entry 2x| N633
-  N648 -->|entry| N636
-  N648 -->|entry| N639
-  N648 -->|entry| N640
-  N648 -->|entry 3x| N643
-  N648 -->|entry 9x| N645
+  N652 -->|entry| N457
+  N652 -->|entry| N458
+  N653 -->|entry| N489
+  N653 -->|entry| N491
+  N653 -->|entry| N494
+  N653 -->|entry| N496
+  N653 -->|entry| N498
+  N653 -->|entry| N500
+  N654 -->|entry 40x| N348
+  N653 -->|entry| N509
+  N653 -->|entry| N510
+  N653 -->|entry| N511
+  N653 -->|entry| N512
+  N653 -->|entry 51x| N513
+  N653 -->|entry| N520
+  N649 -->|entry 5x| N628
+  N649 -->|entry 33x| N629
+  N649 -->|entry 2x| N634
+  N649 -->|entry| N637
+  N649 -->|entry| N640
+  N649 -->|entry| N641
+  N649 -->|entry 3x| N644
+  N649 -->|entry 9x| N646
   N256 -->|?dispatch 19x| N330
   N256 -->|?dispatch| N379
   N259 -->|?dispatch| N330

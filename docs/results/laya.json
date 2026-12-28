@@ -137,6 +137,31 @@
     }
    },
    "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "nvfp4": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 477535724,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3366,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27"
+     },
+     "file": 0.2635
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.6634,
+     "inputs": {
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.2922
+    }
+   }
   }
  },
  "runs": [
@@ -440,6 +465,78 @@
    "p99": 0.253,
    "max": 0.903,
    "changed": 51,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0499,
+   "p99": 0.273,
+   "max": 0.349,
+   "changed": 58,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0508,
+   "p99": 0.252,
+   "max": 0.771,
+   "changed": 54,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0601,
+   "p99": 0.286,
+   "max": 0.397,
+   "changed": 69,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0412,
+   "p99": 0.19,
+   "max": 0.24,
+   "changed": 43,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a4-mix",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0485,
+   "p99": 0.22,
+   "max": 0.683,
+   "changed": 46,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0916,
+   "p99": 0.417,
+   "max": 0.509,
+   "changed": 98,
    "source": "docs/laya.md"
   }
  ]

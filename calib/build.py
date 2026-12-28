@@ -19,7 +19,7 @@ for gname, qls in by_group.items():
     st = torch.load(f"{d1q.WORK}/stats/{gname}.pt"); Hn, alpha, relerr = formats.prepare(st, qls[0].group.s, abits, d1q.best_alpha)
     shrink = None if formats.is_float(wbits) else torch.linalg.solve(Hn, st["H"].double()).T           # H (H+N)^-1  (both symmetric)
     for ql in todo:
-        c = formats.solve(ql.lin.weight.detach(), ql.group.s, Hn, wbits, lambda W, H, *a: d1q.gptq(W.double() @ shrink, H, *a)); e0, e1 = c["err_start"], c["err_gptq"]
+        c = formats.solve(ql.lin.weight.detach(), ql.group.s, Hn, wbits, lambda W, H, *a: d1q.gptq(W.double() @ shrink.to(W.device), H, *a)); e0, e1 = c["err_start"], c["err_gptq"]
         torch.save({**c, "alpha": alpha, "act_relerr": relerr, "hessian_rows": st["n"]}, f"{d1q.WORK}/builds/cache/{ql.name}.w{wbits}a{abits}.pt")
         log[ql.name] = [e0, e1]
         print(f"w{wbits}a{abits} {ql.name} alpha {alpha or 0:.4f} act_relerr {relerr:.5f} out_err start {e0:.3e} gptq {e1:.3e} {time.time() - t0:.0f}s", flush=True)

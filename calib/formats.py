@@ -44,13 +44,22 @@ for _k, _g in GRID.items():
     _t = torch.full((2 * SIGN[_k],), float("nan"), dtype=torch.float64); _t[:len(_g)] = _g; _t[SIGN[_k]:SIGN[_k] + len(_g)] = -_g; _VALUE[_k] = _t
 
 
+_TABLES = {}
+def _tables(element, x):
+    """The grid and the upper bound of what goes to each of its values, on x's device and in its type. A midpoint belongs to
+    the even code, so below an odd one the bound is the number just under the midpoint."""
+    key = (element, x.dtype, x.device)
+    if key not in _TABLES:
+        m = MID[element].to(x.dtype); odd = torch.arange(len(m)) % 2 == 1
+        _TABLES[key] = GRID[element].to(x), torch.where(odd, torch.nextafter(m, torch.full_like(m, -1)), m).to(x.device)
+    return _TABLES[key]
+
 def nearest(x, element):
     """(value, code) of the grid value nearest to x, ties to the even code, clamped to the grid; zero is code 0."""
-    g, m, a = GRID[element].to(x.dtype), MID[element].to(x.dtype), x.abs().contiguous()
-    lo = torch.bucketize(a, m); hi = torch.bucketize(a, m, right=True); i = torch.where(lo % 2 == 0, lo, hi)     # they differ on a tie only
+    g, m = _tables(element, x); i = torch.bucketize(x.abs().contiguous(), m)
     neg = (x < 0) & (i > 0); return torch.where(neg, -g[i], g[i]), (i + neg * SIGN[element]).to(torch.uint8)
 
-def decode(codes, element): return _VALUE[element][codes.long()]
+def decode(codes, element): return _VALUE[element].to(codes.device)[codes.long()]
 
 def arg(s):
     """A build script's WBITS / ABITS argument: a number of bits, or a name (fp8, mxfp4 ...; e4m3, nvfp4)."""
@@ -80,24 +89,33 @@ def prepare(st, s, a, best_alpha):
     alpha, rel = best_alpha(st["samples"], a)
     H.diagonal().add_(rel * torch.diag(H).mean()); return H, alpha, rel           # in place: a copy is 1.6 GB at width 14,336
 
+DEVICE = os.environ.get("GLINT_SOLVE_DEVICE", "cpu")     # "xpu", "cuda": the solve runs there, in the same float64; the card must have it
+_on_card = (None, None)                                 # the last Hessian there: the matrices of one input share it
+
 def solve(W, s, Hn, w, gptq):
     """The calibrated matrix as build.py caches it. W: the release's weight, in its own basis; gptq: the family's
     integer solver."""
-    if is_float(w):
-        codes, scale, S, e0, e1 = gptq_float(W, Hn, w); return {"codes": codes, "scale": scale, "kind": w, "err_start": e0, "err_gptq": e1, **({} if S is None else {"block_scale": S})}
-    codes, scale, e0, e1 = gptq(d1q.rotate_weight(W, s), Hn, w, 0.01); return {"codes": codes, "scale": scale, "err_start": e0, "err_gptq": e1}
+    global _on_card
+    if not is_float(w): W = d1q.rotate_weight(W, s)
+    if DEVICE != "cpu":
+        if _on_card[0] is not Hn: _on_card = (None, None); _on_card = (Hn, Hn.to(DEVICE))
+        W, Hn = W.to(DEVICE), _on_card[1]
+    r = gptq_float(W, Hn, w) if is_float(w) else gptq(W, Hn, w, 0.01)
+    c = {"codes": r[0].cpu(), "scale": r[1].cpu(), "err_start": r[-2], "err_gptq": r[-1]}
+    return {**c, "kind": w, **({} if r[2] is None else {"block_scale": r[2].cpu()})} if is_float(w) else c
 
 def _blocks(W, h, row, k, lo, hi):
-    """The best scale of one block per row. W [rows, block], h [block]: the loss weight of a column; row [rows]: the row
-    scale; lo, hi [rows]: the exponents allowed (E8M0). Returns (S values, error)."""
-    top = W.abs().amax(1) / (row * GRID[k.element][-1]); best = S = None
+    """The best scale of a block for every row. W [..., block], h [block], or [blocks, block] for W [rows, blocks, block]: the
+    loss weight of a column; row, lo, hi, of W's shape without its last dimension or [rows, 1]: the row scale and the
+    exponents allowed (E8M0). Returns (S values, error)."""
+    top = W.abs().amax(-1) / (row * GRID[k.element][-1].item()); best = S = None
     if k.block_scale == "e8m0":
         e = torch.ceil(torch.log2(top.clamp_min(1e-300)) - 1e-9); cands = [torch.exp2(torch.minimum(torch.maximum(e - i, lo), hi)) for i in range(3 if k.bits == 4 else 2)]
     else:
-        g = GRID[k.block_scale]; i = nearest(top, k.block_scale)[1].long()       # every scale from about 0.4 to 1.6 times the one that fits the largest weight
+        g = _tables(k.block_scale, top)[0]; i = nearest(top, k.block_scale)[1].long()       # every scale from about 0.4 to 1.6 times the one that fits the largest weight
         cands = [g[(i + j).clamp(1, len(g) - 1)] for j in (0, *range(-11, 0), *range(1, 7))]
     for c in cands:
-        q = (c * row)[:, None]; e = ((nearest(W / q, k.element)[0] * q - W) ** 2 * h).sum(1)
+        q = (c * row)[..., None]; e = ((nearest(W / q, k.element)[0] * q - W) ** 2 * h).sum(-1)
         if best is None: best, S = e, c
         else: S = torch.where(e < best, c, S); best = torch.minimum(e, best)
     return S, best
@@ -108,32 +126,33 @@ def gptq_float(W, H, kind, damp=0.01, step=128, sample=256):
     under the starting scales (a figure only, never kept), the same after the solve)."""
     k = KINDS[kind]; W = W.double().clone(); H = H.double().clone(); m, n = W.shape; mxv = GRID[k.element][-1].item()
     dead = torch.diag(H) == 0; H[dead, dead] = 1; W[:, dead] = 0
-    H += torch.eye(n, dtype=torch.float64) * damp * torch.diag(H).mean()
+    H += torch.eye(n, dtype=torch.float64, device=W.device) * damp * torch.diag(H).mean()
     U = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(H)), upper=True); U32 = U.float()
     loss = 1 / torch.diag(U) ** 2                       # what an error in a column costs once the later columns have made up for it
-    mx = W.abs().amax(1).clamp_min(1e-12); B = k.block; nb = -(-n // B) if B else 0; none = torch.zeros(m, dtype=torch.float64)
+    mx = W.abs().amax(1).clamp_min(1e-12); B = k.block; nb = -(-n // B) if B else 0; none = torch.zeros(m, dtype=torch.float64, device=W.device)
     P = torch.nn.functional.pad(W, (0, nb * B - n)) if B else W; Lp = torch.nn.functional.pad(loss, (0, P.shape[1] - n)); best = scale = K = None
     if not B:                                           # a wide grid: where the row's top sits in its octave. A narrow one: how much to clip
         tries = [mx / mxv * f for f in ([1.0 - 0.05 * i for i in range(13)] if k.bits == 4 else [2.0 ** (i / 16) for i in range(16)])]
     elif k.block_scale == "e8m0": tries = [mx / mxv * 2.0 ** (-i / 8) for i in range(8)]
     else: tries = [mx / mxv / 160 * 2.0 ** (-i / 4) for i in range(4)]                    # over an octave, and room above for error feedback
-    whole = kind == "nvfp4"
+    whole = kind == "nvfp4"; many = max(1, 2 ** 24 // (m * B)) if B else 0                                             # blocks at a time
     if whole: tries = [t.amax().expand(m) for t in tries]                                                            # one scale for the tensor
     for sc in tries:
         sc = sc.float().double()
         if not B: e = ((nearest(W / sc[:, None], k.element)[0] * sc[:, None] - W) ** 2 * loss).sum(1); top = none
         else:
             e = none.clone(); top = none - 1e9
-            for b in range(nb):
-                S, eb = _blocks(P[:, b * B:(b + 1) * B], Lp[b * B:(b + 1) * B], sc, k, none - 60, none + 60); e += eb; top = torch.maximum(top, torch.log2(S))
+            for b in range(0, nb, many):
+                S, eb = _blocks(P[:, b * B:(b + many) * B].unflatten(1, (-1, B)), Lp[b * B:(b + many) * B].unflatten(0, (-1, B)), sc[:, None], k, none[:, None] - 60, none[:, None] + 60)
+                e += eb.sum(1); top = torch.maximum(top, torch.log2(S).amax(1))
         if whole: e = e.sum().expand(m)
         if best is None: best, scale, K = e, sc, top
         else: hit = e < best; best = torch.minimum(e, best); scale = torch.where(hit, sc, scale); K = torch.where(hit, top, K)
     if k.block_scale == "e8m0": scale = scale * torch.exp2(K); assert torch.equal(scale.float().double(), scale)       # the row's largest block scale is 1
-    rows = torch.randperm(m, generator=torch.Generator().manual_seed(0))[:sample]; W0 = W[rows]; base = max(((W0 @ H) * W0).sum().item(), 1e-300)
+    rows = torch.randperm(m, generator=torch.Generator().manual_seed(0))[:sample].to(W.device); W0 = W[rows]; base = max(((W0 @ H) * W0).sum().item(), 1e-300)
     def rel(A): D = A - W0; return ((D @ H) * D).sum().item() / base
-    lo, hi = none + 1 - k.span, none + 1; S = torch.ones(m, max(nb, 1), dtype=torch.float64); codes = torch.zeros(m, n, dtype=torch.uint8)
-    if B: S0 = torch.stack([_blocks(P[rows, b * B:(b + 1) * B], Lp[b * B:(b + 1) * B], scale[rows], k, lo[rows], hi[rows])[0] for b in range(nb)], 1).repeat_interleave(B, 1)[:, :n]
+    lo, hi = none + 1 - k.span, none + 1; S = torch.ones(m, max(nb, 1), dtype=torch.float64, device=W.device); codes = torch.zeros(m, n, dtype=torch.uint8, device=W.device)
+    if B: S0 = _blocks(P[rows].unflatten(1, (-1, B)), Lp.unflatten(0, (-1, B)), scale[rows][:, None], k, lo[rows][:, None], hi[rows][:, None])[0].repeat_interleave(B, 1)[:, :n]
     else: S0 = 1.0
     q0 = S0 * scale[rows][:, None]; start = rel(nearest(W0 / q0, k.element)[0] * q0); Wc = W.float()
     for i1 in range(0, n, step):
