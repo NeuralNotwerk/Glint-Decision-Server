@@ -114,6 +114,46 @@ Tried on laya, and what each gave:
 laya magnifies small changes: moving its FP8 inputs by a millionth moves its answers by 0.019 in the mean, almost as much as FP8 itself (0.022).
 Differences of about 0.01 between two builds mean nothing there.
 
+### FP8 inputs: what was tried (2026-12-28)
+
+The weights of the float files are calibrated and their row scales come from a search on the calibration statistics. Their inputs take the step from
+the largest value of each row at run time. On Intern-Decision-0.8B that rounding of the inputs is most of the loss: inputs alone in FP8 give a mean distance of 0.0186,
+weights alone 0.0077, both 0.0192 (160 answers of the 45 shortest evaluation requests, simulated).
+
+Error at each matrix's output from rounding its inputs, float weights, relative, geometric mean over the matrices, on calibration rows kept out of the fit:
+
+| Inputs | Output error |
+|---|---|
+| FP8, step from the row's largest value (the format as defined here) | 1.85% |
+| ... times a stored factor per matrix, chosen by output error | 1.85% |
+| step from the row's rms times a stored factor, as for integers | 1.92% |
+| one stored step per matrix, chosen by output error | 2.00% |
+| one stored step per matrix, from the largest value seen in calibration | 2.03% |
+| the row's step chosen by output error at run time | 1.75% |
+| a scale per channel, folded into the weights | 1.88% |
+| Hadamard rotation first, as for integers | 2.06% |
+| weights solved again for the rounded inputs | 1.76% (GPTQ already counts most of this noise) |
+| channel means taken out | 1.64% |
+| 1/16, 1/8, 1/4 of the channels in two FP8 codes | 1.52%, 1.40%, 1.21% |
+| the same with the means taken out | 1.43%, 1.32%, 1.15% |
+| int8 with rotation (`w8a8`) | 1.21% |
+
+FP8's relative precision is nearly the same at every scale, so where the step lies matters little. "Two codes" means that a channel gets a second FP8 code
+for what the first left over, against the same weight; every product stays FP8 x FP8, and 1/8 of the channels in two codes is up to 1/8 more products.
+
+The answers, simulated, FP8 weights, the same 160 answers (a few answers more or less changed mean nothing at this size):
+
+| Inputs | Mean distance / 99th percentile | Changed |
+|---|---|---|
+| FP8 as shipped | 0.0192 / 0.080 | 8 |
+| 1/16, 1/8, 1/4 of the channels in two codes | 0.0152 / 0.046, 0.0133 / 0.036, 0.0137 / 0.056 | 4, 3, 4 |
+| 1/8, 1/4, 1/2 in two codes, means taken out | 0.0138 / 0.042, 0.0122 / 0.044, 0.0114 / 0.038 | 6, 4, 5 |
+| not rounded | 0.0077 | 4 |
+| `w8a8` | 0.0118 | 3 |
+
+No kernel has two-code inputs. Unrounded inputs are the option `inputs=float16` of the CPU, SYCL and HIP backends, off by default; measured figures are in
+the READMEs of `kernels/sycl` and `kernels/hip`.
+
 ### Is there an "NVFP8"?
 
 No: NVIDIA defines no format of that name that we could find. The 8-bit floats Blackwell multiplies natively are FP8 and MXFP8, and the critical
