@@ -10,7 +10,7 @@ FAMILY: a folder of calib/ ("d1": calib/ itself). SETTINGS.json, kept outside th
     sample       a few of its requests, for the simulation (optional)     gds, backend_dir, threads (8), keep_free_gb (60)
     judge        "sample": hold gds on the CPU to float32 on the sample only, where the whole set would take hours; the
                  figures that count then come from a card
-    solve        a program to run build.py with in place of `python`, for a solve on a card (formats.py, GLINT_SOLVE_DEVICE);
+    solve        a program to run build.py with in place of `python`, for a solve on a card (formats.py, DQ_DEVICE);
                  GLINT_PASS names the variables of `env` for it to hand on
     card         {gds: [program, arguments ...], backend, backend_dir, column, name}: the whole evaluation set is judged there. An
                  integer build then has no such run on the CPU (its sums are the same bits); a float build has both

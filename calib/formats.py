@@ -89,7 +89,7 @@ def prepare(st, s, a, best_alpha):
     alpha, rel = best_alpha(st["samples"], a)
     H.diagonal().add_(rel * torch.diag(H).mean()); return H, alpha, rel           # in place: a copy is 1.6 GB at width 14,336
 
-DEVICE = os.environ.get("GLINT_SOLVE_DEVICE", "cpu")     # "xpu", "cuda": the solve runs there, in the same float64; the card must have it
+DEVICE = os.environ.get("DQ_DEVICE") or "cpu"     # "xpu", "cuda": the solve, of every family, runs there, in the same float64; the card must have it
 _on_card = (None, None)                                 # the last Hessian there: the matrices of one input share it
 
 def solve(W, s, Hn, w, gptq):

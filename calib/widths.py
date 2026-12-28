@@ -1,6 +1,6 @@
 """Which matrices of a model can go to 4 bits: the damage of each, then the curve of answers against the share of 4-bit work.
 
-  widths.py FAMILY SETTINGS.json int4|mxfp4|nvfp4 REQUESTS.jsonl [SHORT]        SETTINGS: every_format.py's
+  widths.py FAMILY SETTINGS.json int4|mxfp4|nvfp4 REQUESTS.jsonl [SHORT [alone]]        SETTINGS: every_format.py's
 
 Measurement only, no model file. Every matrix must be solved in both widths already (build.py), so nothing here is rounded.
 1. Each GEMM input alone at 4 bits, everything else in float32, on the SHORT (12) shortest requests. Its damage is the mean
@@ -72,6 +72,7 @@ if todo: ref = answers(few)
 for g in todo:
     put(g, NARROW); kept["alone"][g] = against(ref, answers(few)); put(g, None); save()
     print(f"{time.time() - t:.0f}s {g} {100 * work_of[g] / total:.2f}% of the work, damage {kept['alone'][g]['damage']:.5f}", flush=True)
+if len(sys.argv) > 6 and sys.argv[6] == "alone": sys.exit()          # the curve is then made with mix.py and judged on a card
 attention = lambda g: bool(re.search("attn|gdn", g))
 order = sorted(by, key=lambda g: (attention(g), kept["alone"][g]["damage"] / work_of[g])); rest = sum(work_of[g] for g in by if not attention(g))
 points = [("8-bit", [])]
