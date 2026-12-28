@@ -125,8 +125,19 @@ Kept float in every build (not measured at lower precision): token embedding and
 
 Glint's own CPU backend, 2026-12-27: `w4a4`, `w4a8`, `mixA` and `mixB` reproduce every integer sum of a golden request (142 of 142 at stages, blocks and
 graph). On the 60 shortest requests (168 answers), from float32: `w4a4` 0.107 / 0.318 / 0.343 with 27 decisions changed, `w4a8` 0.027 / 0.107 / 0.151
-with 4, `mixA` 0.034 / 0.140 / 0.164 with 7. No card has run `w4a8` yet; `mixA` ran on the B70, the R9700 and the
-RTX 4090 (`docs/d1.md`).
+with 4, `mixA` 0.034 / 0.140 / 0.164 with 7. `mixA` ran on the B70, the R9700 and the RTX 4090 (`docs/d1.md`).
+
+On cards, 2026-12-28, under the new names: `int4`, `int4-late`, `int4-all` and `w4a8` reproduce all 142 integer sums of a golden request on an
+Arc Pro B60 (SYCL) and a Radeon R9700 (HIP), stage by stage and in whole blocks. The whole evaluation set on the B60, from float32 (mean / 99th
+percentile / largest, answers changed of 3,333; then the 1,228 answers of every second request, the half that later choices are tested on):
+
+| Build | All | Second half |
+|---|---|---|
+| `w8a8` | 0.0050 / 0.026 / 0.092, 17 (0.5%) | 6 (0.5%) |
+| `int4-late` | 0.0117 / 0.061 / 0.117, 32 (1.0%) | 12 (1.0%) |
+| `int4` | 0.0261 / 0.146 / 0.269, 73 (2.2%) | 23 (1.9%) |
+| `w4a8` | 0.0238 / 0.138 / 0.364, 101 (3.0%) | 32 (2.6%) |
+| `int4-all` | 0.0783 / 0.601 / 0.929, 259 (7.8%) | 121 (9.9%) |
 
 ## 7. What became of it
 
