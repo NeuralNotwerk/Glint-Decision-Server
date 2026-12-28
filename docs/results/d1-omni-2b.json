@@ -228,6 +228,27 @@
      "file": 0.5811
     }
    }
+  },
+  "mxfp8": {
+   "source": "docs/d1-omni.md",
+   "fails": true,
+   "file": "d1-omni-2b-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 2039941168,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.7411
+    }
+   }
   }
  },
  "runs": [
@@ -488,6 +509,27 @@
    "p99": 0.177,
    "max": 0.213,
    "changed": 9,
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 124 answers of the 33 shortest requests against float32: 0.0164 mean, 0.078 largest, 4 changed (the Arc Pro B70 on the same answers: 0.0184 mean, 0.084 largest, 3 changed; CPU against card: 0.0172 mean, 0.115 largest, 3 changed)",
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.015,
+   "p99": 0.083,
+   "max": 0.087,
+   "changed": 5,
    "source": "docs/d1-omni.md"
   }
  ]
