@@ -114,6 +114,11 @@ Generated from `docs/results/`. Open a table; what the words mean is below.
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4 fails eval | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4 fails eval | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built |
+| d3-mini (4.54B) | proven | not built | not built | not built | not built | proven | not built | not built |
+| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built |
 | decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built | not built |
@@ -126,11 +131,6 @@ Generated from `docs/results/`. Open a table; what the words mean is below.
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built |
 | strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built |
-| d3-mini (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built | not built |
@@ -154,6 +154,11 @@ Generated from `docs/results/`. Open a table; what the words mean is below.
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; w4a4 fails eval | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built |
+| d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not run here | not built |
+| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built |
 | decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built | not built |
@@ -166,11 +171,6 @@ Generated from `docs/results/`. Open a table; what the words mean is below.
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built |
 | strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built |
-| d3-mini (4.54B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built | not built |
-| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built | not built |
@@ -194,6 +194,11 @@ Generated from `docs/results/`. Open a table; what the words mean is below.
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not offered | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built |
+| d3-mini (4.54B) | not run here | not built | not offered | not offered | proven | not built | proven | not built |
+| d3-nano (2.21B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built |
 | decider-4b (4.54B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
 | decider-0.8b (0.75B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
@@ -206,11 +211,6 @@ Generated from `docs/results/`. Open a table; what the words mean is below.
 | laya-multilingual (0.32B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built |
 | strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not offered | not offered | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built |
-| d3-mini (4.54B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| d3-nano (2.21B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| d3-lite (0.85B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| d3-edge (0.59B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
-| gavel-1-nano (2.21B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not offered | not offered | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not offered | not offered | not built | not built | not built | not built |

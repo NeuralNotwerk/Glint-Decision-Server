@@ -89,3 +89,18 @@ the production decider, whose load at the time was not recorded. Cards at their 
 | RTX 4090, CUDA | 8.2 s, 26,827 tokens/s | 8.8 s, 24,985 tokens/s | 13.1 s, 16,776 tokens/s |
 | RTX 4090, Vulkan | 9.1 s, 24,174 tokens/s | 24.7 s, 8,902 tokens/s | 36.2 s, 6,071 tokens/s |
 | CPU, 16 threads, host busy | 694 s, 317 tokens/s | 1,520 s, 145 tokens/s | 1,748 s, 126 tokens/s |
+
+## d3-mini, w8a8, six backend and card pairs (2026-12-27, 7:15 to 7:38 PM EST)
+
+`gds check --requests`, one request at a time, default options, 60 held-out real requests, 219,654 tokens; seconds are device time.
+B70: beside the production decider. Cards at their usual power caps.
+
+| Run | d3-mini |
+|---|---|
+| Arc Pro B70, SYCL | 40.7 s, 5,397 tokens/s |
+| Arc Pro B70, Vulkan | 76.9 s, 2,856 tokens/s |
+| R9700, HIP | 30.6 s, 7,178 tokens/s |
+| R9700, Vulkan | 78.3 s, 2,805 tokens/s |
+| RTX 4090, CUDA | 25.1 s, 8,751 tokens/s |
+| RTX 4090, Vulkan | 69.3 s, 3,170 tokens/s |
+| CPU, 16 threads, host busy | 3,650 s, 60 tokens/s |
