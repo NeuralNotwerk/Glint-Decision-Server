@@ -656,7 +656,7 @@ Evaluated on 79 held-out real requests, 236 answers. Differences of a cell are a
 | nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 
-No build yet, their real models are not calibrated: H2O-Lightning-4B, kev.
+No build yet, their real models are not calibrated: decider-0.8b, decider-4b, H2O-Lightning-4B, Intern-Decision-0.8B, Intern-Decision-2B, kev, kev-0.8b.
 <!-- /builds:all -->
 
 ## Sources

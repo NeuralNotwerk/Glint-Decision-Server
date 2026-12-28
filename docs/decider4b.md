@@ -401,3 +401,9 @@ Written by `scripts/builds_matrix.py` from `docs/results/kev.json`; what the wor
 <!-- builds:kev -->
 No build yet: its real model is not calibrated yet.
 <!-- /builds:kev -->
+
+### kev-0.8b: which builds run where
+
+<!-- builds:kev-0.8b -->
+No build yet: its calibrated 8-bit build is on Hugging Face; the runs are not recorded here yet.
+<!-- /builds:kev-0.8b -->

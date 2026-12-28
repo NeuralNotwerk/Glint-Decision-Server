@@ -226,3 +226,15 @@ Evaluated on 87 held-out real requests, 264 answers. Differences of a cell are a
 | nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 <!-- /builds:intern -->
+
+### Intern-Decision-2B: which builds run where
+
+<!-- builds:intern-decision-2b -->
+No build yet: its calibrated 8-bit build is on Hugging Face; the runs are not recorded here yet.
+<!-- /builds:intern-decision-2b -->
+
+### Intern-Decision-0.8B: which builds run where
+
+<!-- builds:intern-decision-0.8b -->
+No build yet: its calibrated 8-bit build is on Hugging Face; the runs are not recorded here yet.
+<!-- /builds:intern-decision-0.8b -->

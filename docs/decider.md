@@ -250,3 +250,15 @@ Evaluated on 251 answers of held-out real requests, at the calibrated temperatur
 | nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 <!-- /builds:decider -->
+
+### decider-4b: which builds run where
+
+<!-- builds:decider-4b-mapika -->
+No build yet: its real model is not calibrated yet.
+<!-- /builds:decider-4b-mapika -->
+
+### decider-0.8b: which builds run where
+
+<!-- builds:decider-0.8b -->
+No build yet: its calibrated 8-bit build is on Hugging Face; the runs are not recorded here yet.
+<!-- /builds:decider-0.8b -->
