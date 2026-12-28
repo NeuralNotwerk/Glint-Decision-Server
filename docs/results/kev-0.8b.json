@@ -177,7 +177,32 @@
    }
   },
   "mxfp4": {
-   "source": "docs/decider4b.md"
+   "source": "docs/decider4b.md",
+   "file": "kev-0.8b-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 926834448,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6308,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L6",
+      "ffn_mid": "L0-L7",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.3383
+    },
+    "mxfp4 x fp8": {
+     "work": 0.3692,
+     "inputs": {
+      "ffn_in": "L7-L23",
+      "ffn_mid": "L8-L23"
+     },
+     "file": 0.1052
+    }
+   }
   },
   "nvfp4-ffn": {
    "source": "docs/decider4b.md"
@@ -349,15 +374,6 @@
    "source": "docs/decider4b.md"
   },
   {
-   "build": "mxfp4",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/decider4b.md"
-  },
-  {
    "build": "nvfp4",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
@@ -394,6 +410,27 @@
    "verdict": "runs",
    "against": "golden",
    "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0189 mean, 0.128 largest, 7 changed (the Arc Pro B70 on the same answers: 0.0178 mean, 0.099 largest, 6 changed; CPU against card: 0.0176 mean, 0.091 largest, 5 changed)",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0196,
+   "p99": 0.088,
+   "max": 0.099,
+   "changed": 11,
    "source": "docs/decider4b.md"
   }
  ]
