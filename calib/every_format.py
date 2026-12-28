@@ -12,6 +12,7 @@ FAMILY: a folder of calib/ ("d1": calib/ itself). SETTINGS.json, kept outside th
                  figures that count then come from a card
     solve        a program to run build.py with in place of `python`, for a solve on a card (formats.py, DQ_DEVICE);
                  GLINT_PASS names the variables of `env` for it to hand on
+    simulate     false: no PyTorch run of the build on the sample (the golden file already holds gds to it);
     card         {gds: [program, arguments ...], backend, backend_dir, column, name}: the whole evaluation set is judged there. An
                  integer build then has no such run on the CPU (its sums are the same bits); a float build has both
     builds       {name: configuration} added to, or in place of, BUILDS   gds_family  the name `gds check --family` takes (FAMILY)
@@ -51,6 +52,9 @@ def run(log, args, ok=(0,)):
 def script(log, name, *args, python=cfg["python"]):
     own = os.path.join(folder, name + ".py"); return run(log, [python, own, *args] if os.path.exists(own) else [python, os.path.join(folder, "run.py"), name, *args])
 
+def fresh(name):     # `gds check --out` goes on where a file ends: an earlier build of the same name must not answer for this one
+    p = path("out", name); os.path.exists(p) and os.remove(p); return p
+
 def compared(text):
     m = re.search(r"compared (\d+) answers of (\d+) requests: mean ([\d.]+)\s+p99 ([\d.]+)\s+max ([\d.]+)", text); c = re.search(r"decisions changed: (\d+) of", text)
     return m and {"answers": int(m[1]), "requests": int(m[2]), "mean": float(m[3]), "p99": float(m[4]), "max": float(m[5]), "changed": int(c[1])}
@@ -78,17 +82,17 @@ for b in names:
            "--backend-opt", f"threads={n}", "--model", model]
     right = all([run(f"{b}.gds.{l}", gds + ["--golden", path("builds", f"golden.{b}.safetensors"), "--level", l], ok=range(-20, 256))[0] == 0 for l in ("stages", "blocks", "graph")])
     out = {"build": b, "config": c, "file": model, "bytes": os.path.getsize(model), "products_right": right}
-    if cfg.get("sample"):
+    if cfg.get("sample") and cfg.get("simulate", True):
         stem = os.path.basename(cfg["sample"]).rsplit(".", 1)[0]; script(f"{b}.evalq", "evalq", n, cfg["sample"], configs, b)
         out["against_simulation"] = compared(run(f"{b}.gds.sample", gds + ["--requests", cfg["sample"], "--expect", path("out", f"{stem}.{b}.jsonl")], ok=range(-20, 256))[1])
     card, floats = cfg.get("card"), any(not str(w).isdigit() for w, _ in pairs)
     if card:
         on = [*card["gds"], *gds[1:]]; on[on.index("--backend") + 1] = card["backend"]; on[on.index("--backend-dir") + 1] = card["backend_dir"]; i = on.index("--backend-opt"); on[i:i + 2] = []
         good = all([run(f"{b}.card.{l}", on + ["--golden", path("builds", f"golden.{b}.safetensors"), "--level", l], ok=range(-20, 256))[0] == 0 for l in ("stages", "blocks")]); right = right and good
-        rc, text = run(f"{b}.card.judge", on + ["--requests", cfg["requests"], "--expect", cfg["reference"], "--out", path("out", f"eval.gds-card.{b}.jsonl")], ok=range(-20, 256))
+        rc, text = run(f"{b}.card.judge", on + ["--requests", cfg["requests"], "--expect", cfg["reference"], "--out", fresh(f"eval.gds-card.{b}.jsonl")], ok=range(-20, 256))
         out["on_card"] = {**(compared(text) or {}), "within_limits": rc == 0, "products_right": good, "column": card["column"], "card": card["name"]}; out["products_right"] = right
     if floats or not card:
-        rc, text = run(f"{b}.gds.judge", gds + ["--requests", cfg["sample"] if cfg.get("judge") == "sample" else cfg["requests"], "--expect", cfg["reference"], "--out", path("out", f"eval.gds-cpu.{b}.jsonl")], ok=range(-20, 256))
+        rc, text = run(f"{b}.gds.judge", gds + ["--requests", cfg["sample"] if cfg.get("judge") == "sample" else cfg["requests"], "--expect", cfg["reference"], "--out", fresh(f"eval.gds-cpu.{b}.jsonl")], ok=range(-20, 256))
         out["against_float32"] = compared(text); out["within_limits"] = rc == 0; out["judged_on"] = cfg.get("judge", "requests")
     out["minutes"] = round((datetime.datetime.now() - start).total_seconds() / 60, 1)
     if not right or not (out.get("against_float32") or out["on_card"].get("answers")): wrong.append(b)

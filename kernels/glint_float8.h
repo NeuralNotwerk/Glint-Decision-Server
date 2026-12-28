@@ -10,6 +10,7 @@
 
 #include "glint_backend.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -203,6 +204,7 @@ inline std::string widen_apart(const glint_float_format& f, const void* codes, c
     if (!bad.empty()) return bad;
     const uint8_t* bs = static_cast<const uint8_t*>(block_scales);
     const uint64_t blocks = (cols + f.block - 1) / f.block, mine = (cols + 31) / 32;
+    if (std::find(bs, bs + rows * blocks, uint8_t{0xFF}) != bs + rows * blocks) return "a block scale is not a number";
     power->assign(rows * mine, 0);
     for (uint64_t r = 0; r < rows; r++) {
         int top = -1; // over the blocks that hold anything

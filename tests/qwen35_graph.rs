@@ -452,7 +452,8 @@ fn pictures_are_read(m: &Model, run: &dyn Fn(Option<&Placed>) -> Vec<f32>) -> Ve
     let (one, other) = (features(0), features(5));
     let at = |height, width| vec![Run { at: 4, height, width }, Run { at: 40, height: 3, width: 1 }];
     let got = run(Some(&Placed { features: &one, runs: at(2, 15) }));
-    let moved = |v: Vec<f32>, what: &str| assert!(v.iter().zip(&got).any(|(a, b)| (a - b).abs() > 1e-3), "{what}");
+    // in the tiny models the smallest of these moves is 1.1e-3 in float32: the bar stays well under it for a backend in float16
+    let moved = |v: Vec<f32>, what: &str| assert!(v.iter().zip(&got).any(|(a, b)| (a - b).abs() > 5e-4), "{what}");
     moved(run(None), "a picture is read");
     moved(run(Some(&Placed { features: &other, runs: at(2, 15) })), "another picture reads otherwise");
     moved(run(Some(&Placed { features: &one, runs: at(15, 2) })), "a token's row and column are read");

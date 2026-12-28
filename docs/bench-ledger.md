@@ -108,7 +108,7 @@ B70: beside the production decider. Cards at their usual power caps.
 ## The models calibrated on 2026-12-28, w8a8, six backend and card pairs (early morning EST)
 
 `gds check --requests`, one request at a time, default options, held-out real requests; tokens a second of device time. B70: beside
-the production decider. Cards at their usual power caps; runs on the B70 and R9700 were not watched for throttling. CPU: 12 threads, host busy, the first two on the
+the production decider. Cards at their usual power caps; throttling was not watched for. CPU: 12 threads, host busy, the first two on the
 whole set, the others on a sample of about 60 answers.
 
 | Model | Tokens | Arc Pro B70, SYCL | Arc Pro B70, Vulkan | R9700, HIP | R9700, Vulkan | RTX 4090, CUDA | RTX 4090, Vulkan | CPU |
@@ -120,4 +120,7 @@ whole set, the others on a sample of about 60 answers.
 | d3-nano | 219,654 | 11,561 | 5,780 | 12,410 | 5,267 | 18,774 | 6,423 | 194 |
 | gavel-1-nano | 219,654 | 11,561 | 5,765 | 12,480 | 5,242 | 18,774 | 6,460 | 189 |
 | pplx v1.3 | 219,746 | 5,347 | 2,843 | 7,158 | 2,799 | 9,006 | 3,185 | 74 |
+| gavel-1-flash | 219,746 | 5,295 | 2,854 | 7,205 | 2,799 | 8,861 | 3,162 | 81 |
+| pplx v1.2 | 219,863 | 3,804 |  | 6,602 |  | 8,266 |  | 59 |
+| THX-02 | 219,863 | 3,804 |  | 6,563 |  | 8,173 |  | 58 |
 | Nemotron-3.5-Decision-8B | 159,866 | 3,938 | 2,034 | 7,649 | 2,386 | 6,056 | 2,230 | 46 |

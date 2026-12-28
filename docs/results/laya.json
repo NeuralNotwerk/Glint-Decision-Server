@@ -180,6 +180,60 @@
      },
      "file": 0.1155
     }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "mxfp4": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 534291540,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.7048,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "L0-L5 L7-L17",
+      "ffn_mid": "L0 L2 L4-L17"
+     },
+     "file": 0.4932
+    },
+    "mxfp4 x fp8": {
+     "work": 0.2952,
+     "inputs": {
+      "ffn_mid": "H0-H1 L1 L3 L18-L27",
+      "ffn_in": "H0-H1 L6 L18-L27"
+     },
+     "file": 0.1098
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "mxfp4-ffn": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 469785836,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3366,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27"
+     },
+     "file": 0.2679
+    },
+    "mxfp4 x fp8": {
+     "work": 0.6634,
+     "inputs": {
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.2805
+    }
    }
   }
  },
@@ -606,6 +660,150 @@
    "against": "golden",
    "speed": "415 tokens/s (139 tokens, over HTTP)",
    "source": "docs/rockchip.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.025,
+   "p99": 0.113,
+   "max": 0.172,
+   "changed": 34,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0244,
+   "p99": 0.114,
+   "max": 0.175,
+   "changed": 30,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0432,
+   "p99": 0.218,
+   "max": 0.904,
+   "changed": 55,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0413,
+   "p99": 0.209,
+   "max": 0.755,
+   "changed": 47,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "hip",
+   "card": "R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0415,
+   "p99": 0.2,
+   "max": 0.278,
+   "changed": 46,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "hip",
+   "card": "R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0144,
+   "p99": 0.056,
+   "max": 0.1,
+   "changed": 17,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "hip",
+   "card": "R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0966,
+   "p99": 0.491,
+   "max": 0.535,
+   "changed": 97,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "hip",
+   "card": "R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0395,
+   "p99": 0.188,
+   "max": 0.634,
+   "changed": 46,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "hip",
+   "card": "R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0247,
+   "p99": 0.104,
+   "max": 0.161,
+   "changed": 26,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "hip",
+   "card": "R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0488,
+   "p99": 0.229,
+   "max": 0.4,
+   "changed": 50,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "vulkan-amd",
+   "card": "R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0138,
+   "p99": 0.065,
+   "max": 0.172,
+   "changed": 19,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "vulkan-amd",
+   "card": "R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0255,
+   "p99": 0.112,
+   "max": 0.159,
+   "changed": 33,
+   "source": "docs/laya.md"
   }
  ]
 }

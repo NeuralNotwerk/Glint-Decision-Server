@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 658 node(s) standing for 3935 callable(s).
+%% cgg: ROLLED UP to `type` — 658 node(s) standing for 3942 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -18,9 +18,9 @@ flowchart LR
   N9["glint_decision_server::backend::Device ⟨66 fns, 90 internal⟩"]
   N10["glint_decision_server::backend::Buffer ⟨2 fns⟩"]
   N11["glint_decision_server::backend::Codes ⟨2 fns⟩"]
-  N12["glint_decision_server::check ⟨24 fns, 40 internal⟩"]
+  N12["glint_decision_server::check ⟨28 fns, 49 internal⟩"]
   N13["glint_decision_server::check::Tolerance ⟨2 fns⟩"]
-  N14["glint_decision_server::check::tests ⟨4 fns, 8 internal⟩"]
+  N14["glint_decision_server::check::tests ⟨6 fns, 12 internal⟩"]
   N15["glint_decision_server::contract::Invalid ⟨1 fn⟩"]
   N16["glint_decision_server::contract ⟨10 fns, 29 internal⟩"]
   N17["glint_decision_server::contract::Question ⟨3 fns, 1 internal⟩"]
@@ -583,7 +583,7 @@ flowchart LR
   N574["selftest ⟨13 fns, 1 internal⟩"]
   N575["edge_requests ⟨1 fn⟩"]
   N576["evalq ⟨1 fn⟩"]
-  N577["every_format ⟨5 fns, 3 internal⟩"]
+  N577["every_format ⟨6 fns, 4 internal⟩"]
   N578["formats ⟨26 fns, 44 internal⟩"]
   N579["gpu ⟨13 fns, 9 internal⟩"]
   N580["gpu::OnGPU ⟨1 fn⟩"]
@@ -658,7 +658,7 @@ flowchart LR
   N649["glint_decision_server::tests::qwen35_graph ⟨36 fns, 116 internal⟩"]
   N650["glint_decision_server::tests::qwen35_graph::Rng ⟨2 fns, 1 internal⟩"]
   N651["glint_decision_server::tests::qwen35_graph::Container ⟨3 fns, 4 internal⟩"]
-  N652["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 223 cases — INFERRED⟩"]
+  N652["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 224 cases — INFERRED⟩"]
   N653["&lt;framework-entry&gt;::network::axum ⟨7 framework entries — INFERRED⟩"]
   N654["&lt;framework-entry&gt;::lifecycle::cuda ⟨51 framework entries — INFERRED⟩"]
   N655["&lt;framework-entry&gt;::lifecycle::hip ⟨28 framework entries — INFERRED⟩"]
@@ -672,8 +672,8 @@ flowchart LR
   N9 -->|2x| N2
   N9 -->|2x| N3
   N11 -->|2x| N6
+  N14 -->|19x| N12
   N14 -->|4x| N13
-  N14 -->|13x| N12
   N17 --> N16
   N16 --> N18
   N21 -->|2x| N20
@@ -2561,7 +2561,7 @@ flowchart LR
   N9 -->|?ffi 6x| N330
   N9 -->|?ffi 12x| N271
   N9 -->|?ffi 6x| N272
-  N652 -->|entry 3x| N14
+  N652 -->|entry 4x| N14
   N652 -->|entry 4x| N25
   N652 -->|entry| N29
   N652 -->|entry 3x| N38
