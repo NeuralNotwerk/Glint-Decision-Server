@@ -56,7 +56,9 @@ torch.Tensor.__matmul__ = matmul
 _sdpa = torch.nn.functional.scaled_dot_product_attention
 def sdpa(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, scale=None, **k):
     """The same attention, some rows of queries at a time: the scores of a 25,000-token prompt are 40 GB in one piece."""
-    if not query.is_cuda or dropout_p or k.get("enable_gqa"): return _sdpa(query, key, value, attn_mask=attn_mask, dropout_p=dropout_p, is_causal=is_causal, scale=scale, **k)
+    if not query.is_cuda or dropout_p: return _sdpa(query, key, value, attn_mask=attn_mask, dropout_p=dropout_p, is_causal=is_causal, scale=scale, **k)
+    if k.pop("enable_gqa", False) and query.shape[-3] != key.shape[-3]: key, value = (t.repeat_interleave(query.shape[-3] // key.shape[-3], -3) for t in (key, value))
+    assert not k, k
     L, S = query.shape[-2], key.shape[-2]; rows = max(1, (1 << 28) // (query.shape[:-2].numel() * S)); kt = key.transpose(-2, -1) * (scale or query.shape[-1] ** -0.5); out = []
     for i in range(0, L, rows):
         a = query[..., i:i + rows, :] @ kt
