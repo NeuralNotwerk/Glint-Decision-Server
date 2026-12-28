@@ -148,7 +148,8 @@ half precision, limits and speed are proven there only.
 - Run the whole set, not a sample, before claiming a backend. `--sample N` is for a quick look.
 - `--expect` the build's own integer simulation (the backend should match it closely), then
   again the float32 answers (how far the build is from the model). `--out` keeps the answers, so
-  the second comparison reuses them and needs no card.
+  the second comparison reuses them and needs no card. Each answer carries its model file's hash: a file with
+  another build's answers is refused, so give every build its own, and remove it when you make the build again.
 - It reports mean, 99th percentile and largest difference, and decisions changed, against the
   family's holds. Read the largest differences by hand once: a single answer far out is a bug
   until explained.

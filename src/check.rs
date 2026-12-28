@@ -469,6 +469,43 @@ pub fn golden(engine: &Engine, path: &Path) -> Result<GoldenReport> {
     Ok(report)
 }
 
+/// 64 bits over a file's bytes and length, to tell one model file from another of the same name (no defence against a forger).
+pub fn fingerprint(path: &Path) -> Result<String> {
+    let file = std::fs::File::open(path).with_context(|| path.display().to_string())?;
+    // SAFETY: read only, as the loader maps it; a file cut short meanwhile would end the process there as here
+    let map = unsafe { memmap2::Mmap::map(&file) }.with_context(|| path.display().to_string())?;
+    let mix = |h: u64, w: u64| (h ^ w).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29);
+    let mut lanes = [1u64, 2, 3, 4];
+    let blocks = map.chunks_exact(32);
+    let rest = blocks.remainder().iter().fold(5, |h, b| mix(h, *b as u64));
+    for block in blocks {
+        for (lane, word) in lanes.iter_mut().zip(block.chunks_exact(8)) {
+            *lane = mix(*lane, u64::from_le_bytes(word.try_into().expect("8 bytes")));
+        }
+    }
+    Ok(format!("{:016x}", lanes.iter().fold(mix(rest, map.len() as u64), |h, l| mix(h, *l))))
+}
+
+/// The answers an earlier run left in `path`, by request. An error if another model file gave any of them, or a version of
+/// `gds` that did not write which: a build made again under its old name must not be judged by what the old one answered.
+pub fn answered(path: &Path, model: &str) -> Result<HashMap<String, Value>> {
+    let mut have = HashMap::new();
+    if !path.is_file() {
+        return Ok(have);
+    }
+    for r in read_jsonl(path)? {
+        match r["model_hash"].as_str() {
+            Some(m) if m == model => {}
+            Some(m) => bail!("{}: holds answers of another model file (hash {m}, this one is {model}); remove it, or give another --out", path.display()),
+            None => bail!("{}: does not say which model file its answers are from; remove it, or give another --out", path.display()),
+        }
+        if let Some(id) = r["id"].as_str() {
+            have.insert(id.to_string(), r.clone());
+        }
+    }
+    Ok(have)
+}
+
 /// Run a request file and judge the answers against expected ones by
 /// `tolerance`. Returns false when a statistic is over its hold.
 pub fn requests(engine: &Engine, path: &Path, expect: Option<&Path>, out: Option<&Path>, take: usize, tolerance: Tolerance) -> Result<bool> {
@@ -479,15 +516,12 @@ pub fn requests(engine: &Engine, path: &Path, expect: Option<&Path>, out: Option
         Some(p) => read_jsonl(p)?.into_iter().filter_map(|r| Some((r["id"].as_str()?.to_string(), r["answers"].clone()))).collect(),
         None => HashMap::new(),
     };
-    // resume: answers already in the output file are read back, not recomputed
-    let mut have: HashMap<String, Value> = HashMap::new();
-    if let Some(p) = out.filter(|p| p.is_file()) {
-        for r in read_jsonl(p)? {
-            if let Some(id) = r["id"].as_str() {
-                have.insert(id.to_string(), r.clone());
-            }
-        }
-    }
+    // resume: answers already in the output file are read back, not recomputed, if this very model file gave them
+    let model = out.map(|_| fingerprint(&engine.model_file)).transpose()?;
+    let have = match out.zip(model.as_deref()) {
+        Some((p, m)) => answered(p, m)?,
+        None => HashMap::new(),
+    };
     let mut sink = match out {
         Some(p) => Some(std::fs::OpenOptions::new().create(true).append(true).open(p).with_context(|| p.display().to_string())?),
         None => None,
@@ -513,7 +547,7 @@ pub fn requests(engine: &Engine, path: &Path, expect: Option<&Path>, out: Option
                     }
                 };
                 let secs = t.elapsed().as_secs_f64();
-                let row = json!({"id": id, "answers": resp["answers"], "usage": resp["usage"], "seconds": (secs * 1000.0).round() / 1000.0});
+                let row = json!({"id": id, "answers": resp["answers"], "usage": resp["usage"], "seconds": (secs * 1000.0).round() / 1000.0, "model_hash": model});
                 if let Some(f) = sink.as_mut() {
                     writeln!(f, "{row}")?;
                     f.flush()?;
@@ -665,6 +699,36 @@ pub fn tokens(text: &dyn Text, path: &Path, expect: Option<&Path>, out: Option<&
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn answers_of_another_model_file_are_refused() {
+        let dir = std::env::temp_dir().join(format!("glint-answered-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (model, out) = (dir.join("m.safetensors"), dir.join("out.jsonl"));
+        let mut bytes: Vec<u8> = (0..1000u32).map(|i| (i * 7) as u8).collect();
+        let hash = |b: &[u8]| {
+            std::fs::write(&model, b).unwrap();
+            fingerprint(&model).unwrap()
+        };
+        let first = hash(&bytes);
+        assert_eq!(first, hash(&bytes));
+        for at in [0, 8, 500, 991, 992, 999] {
+            bytes[at] ^= 1;
+            assert_ne!(first, hash(&bytes), "byte {at}");
+            bytes[at] ^= 1;
+        }
+        assert_ne!(first, hash(&bytes[..999]));
+
+        assert!(answered(&out, &first).unwrap().is_empty(), "no file yet");
+        std::fs::write(&out, "").unwrap();
+        assert!(answered(&out, &first).unwrap().is_empty());
+        std::fs::write(&out, format!("{}\n", json!({"id": "a", "answers": {}, "model_hash": first}))).unwrap();
+        assert_eq!(answered(&out, &first).unwrap().len(), 1);
+        assert!(answered(&out, "0123").unwrap_err().to_string().contains("another model file"));
+        std::fs::write(&out, format!("{}\n", json!({"id": "a", "answers": {}}))).unwrap();
+        assert!(answered(&out, &first).unwrap_err().to_string().contains("does not say"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn answers_are_judged_by_sample_statistics() {
