@@ -142,7 +142,9 @@
    }
   },
   "nvfp4-ffn": {
-   "source": "docs/laya.md"
+   "source": "docs/laya.md",
+   "fails": true,
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8"
   },
   "mxfp4-ffn": {
    "source": "docs/laya.md"
@@ -368,7 +370,7 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "nvfp4-ffn",
+   "build": "mxfp4-ffn",
    "column": "cpu",
    "card": "EPYC 7532",
    "verdict": "runs",
@@ -377,12 +379,24 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "mxfp4-ffn",
+   "build": "nvfp4-ffn",
    "column": "cpu",
-   "card": "EPYC 7532",
+   "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "runs",
    "against": "golden",
-   "note": "118 of 118 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0768,
+   "p99": 0.356,
+   "max": 0.575,
+   "changed": 36,
    "source": "docs/laya.md"
   }
  ],
