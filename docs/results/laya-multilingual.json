@@ -48,6 +48,25 @@
      "file": 0.0111
     }
    }
+  },
+  "w4a8": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-multilingual-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 852008556,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L21",
+      "attn_out": "H0-H1 L0-L21",
+      "ffn_in": "H0-H1 L0-L21",
+      "ffn_mid": "H0-H1 L0-L21"
+     },
+     "file": 0.073
+    }
+   }
   }
  },
  "runs": [
@@ -183,6 +202,27 @@
    "p99": 0.099,
    "max": 0.148,
    "changed": 7,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "118 of 118 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0601,
+   "p99": 0.321,
+   "max": 0.395,
+   "changed": 28,
    "source": "docs/laya.md"
   }
  ],
