@@ -34,7 +34,7 @@ ONE_MODEL = ("int4-late", "mxfp4-ffn", "nvfp4-ffn")       # no row in the tables
 COLUMNS = {
     "cpu": "CPU", "sycl": "SYCL (Intel)", "hip": "HIP (AMD)", "cuda": "CUDA (NVIDIA, to Ada)", "cuda-blackwell": "CUDA, Blackwell",
     "vulkan-intel": "Vulkan, Intel",
-    "vulkan-amd": "Vulkan, AMD", "vulkan-nvidia": "Vulkan, NVIDIA", "metal": "Metal (Apple)",
+    "vulkan-amd": "Vulkan, AMD", "vulkan-nvidia": "Vulkan, NVIDIA", "metal": "Metal (Apple)", "rockchip": "Rockchip (RK3588, NPU)",
 }
 
 # The support matrix. A format of it and the builds that count, the one to use first.
@@ -61,6 +61,8 @@ SUPPORT = {
                ("native FP8 on RDNA4, or to float16", PART), ("native FP8 on RDNA4, or to float16", PROVEN), ("to float16", PROVEN)]),
     "metal": ("Apple M4, Metal", "metal", [("shader arithmetic", "proven on tiny models"), ("shader arithmetic", "proven on tiny models"), ("widened to int8", "written, never run on a Mac")]
               + [("to float16; FP8 and MX types from macOS 27", "written, never run on a Mac")] * 3 + [("to float16", "written, never run on a Mac")]),
+    "rockchip": ("Rockchip RK3588, NPU and CPU", "rockchip", [("native", PROVEN), ("widened to int8; to int4 as an option, slower", PROVEN), ("widened to int8; native as an option", PROVEN)]
+                 + [("to float16", PROVEN)] * 4),
 }
 assert all(len(v[2]) == len(FORMATS) for v in SUPPORT.values())
 
