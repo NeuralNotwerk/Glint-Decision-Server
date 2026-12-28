@@ -83,7 +83,7 @@ class Deciding:
     """The release's `Decider` on CPU in float32, with the attributes ../sensenova's scripts read of theirs."""
     def __init__(self, threads=None):
         self.protocol, model = release()
-        if STREAM: load = model._backbone; model._backbone = lambda path, config, dtype: load(path, config, torch.bfloat16)
+        if STREAM: self.mapped(model)
         self.dec = model.Decider.from_pretrained(BUNDLE, device="cpu", cpu_threads=threads or 8)
         self.limit = config()["decision"]["max_length"]
         self.dec.backbone.visual = None          # text only: its memory is not needed
@@ -91,6 +91,12 @@ class Deciding:
         self.model = types.SimpleNamespace(model=self.dec.backbone, lm_head=self.dec.readout)
         self.proc = types.SimpleNamespace(encode=lambda r: [(c.keys, types.SimpleNamespace(inputs={"input_ids": c.input_ids})) for c in self.dec.encoder.plan(r, self.limit)])
         self.groups = {}
+
+    @staticmethod
+    def mapped(model):
+        """The release's own loading, with the trunk left as its bfloat16 file for `lean`."""
+        if hasattr(model, "_backbone"): load = model._backbone; model._backbone = lambda path, config, dtype: load(path, config, torch.bfloat16)
+        else: cls = model.Qwen3_5Model; model.Qwen3_5Model = types.SimpleNamespace(from_pretrained=lambda *a, **k: cls.from_pretrained(*a, **{**k, "dtype": torch.bfloat16}))    # v1.2, THX-02
 
     def probabilities(self, request):
         """[(question id, probabilities)], one sequence of the release's at a time (no padding), and the usage."""

@@ -26,6 +26,7 @@ REPO = "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16"
 REV = os.path.basename(os.path.normpath(BUNDLE))
 LAYOUT = "state_sees_own_question"      # the release's default: one two-way sequence per question
 STREAM = bool(os.environ.get("DQ_STREAM"))     # hidden states in a mapped file, the feed-forward product in place: same bits, less memory
+DEVICE = os.environ.get("DQ_DEVICE", "")       # cuda: the layer, the solver and the simulation run there, one sequence at a time; hidden states stay in host memory
 BATCH_TOKENS = int(os.environ.get("DQ_BATCH_TOKENS", "400000"))
 
 
@@ -82,8 +83,16 @@ GROUP_OF = {"self_attn.q_proj": "attn_in", "self_attn.k_proj": "attn_in", "self_
             "mlp.gate_proj": "ffn_in", "mlp.up_proj": "ffn_in", "mlp.down_proj": "ffn_mid"}
 
 
+def expanded():
+    """On a card, repeat the key and value heads instead of asking for grouped attention: in float32 that has only the
+    kernel that forms all scores at once, 98 GB for 28,673 tokens. The same sums, by a kernel that does not keep them."""
+    from transformers.integrations import sdpa_attention
+    sdpa_attention.use_gqa_in_sdpa = lambda *a, **k: False
+
+
 class Decider:
     def __init__(self, threads=None):
+        if DEVICE: expanded()
         from transformers.models.ministral3 import modeling_ministral3 as mm
         from transformers import AutoConfig
         if threads: torch.set_num_threads(threads)
@@ -107,7 +116,7 @@ class Decider:
         if STREAM:
             def forward(x, m=layer.mlp): h = m.act_fn(m.gate_proj(x)); h *= m.up_proj(x); return m.down_proj(h)
             layer.mlp.forward = forward
-        return layer.eval()
+        return layer.to(DEVICE).eval() if DEVICE else layer.eval()
 
     def run(self, seqs, wrap=None, first=0, hidden=None):
         """Logits of the kept head rows at the last token of every sequence. `wrap(i, layer)` may replace a layer's
@@ -123,7 +132,9 @@ class Decider:
             for k, h in enumerate(hs):
                 pos = torch.arange(h.shape[1])[None]
                 if before: before(k)
-                y = layer(h, attention_mask=None, position_ids=pos, position_embeddings=self.rotary(h, pos))
+                turn = self.rotary(h, pos)
+                if DEVICE: y = layer(h.to(DEVICE), attention_mask=None, position_ids=pos.to(DEVICE), position_embeddings=tuple(t.to(DEVICE) for t in turn)).cpu()
+                else: y = layer(h, attention_mask=None, position_ids=pos, position_embeddings=turn)
                 if STREAM: h[:] = y; del y
                 else: hs[k] = y
             if after: after()
@@ -209,6 +220,8 @@ def wrap_layer(i, layer):
         gname = f"L{i}.{GROUP_OF[n]}"; g = groups.setdefault(gname, d1q.Group(gname, mod.in_features))
         ql = d1q.QLinear(mod, g, f"L{i}.{n}"); parent, leaf = n.rsplit(".", 1)
         setattr(layer.get_submodule(parent), leaf, ql); q[ql.name] = ql; g.fan += 1
+    if DEVICE:
+        for g in groups.values(): g.s = g.s.to(DEVICE)
     return q, groups
 
 
@@ -230,6 +243,8 @@ def integer(cfg, keep=None):
         for gname, g in groups.items():
             w, a = choose(cfg, gname)
             for ql in [x for x in q.values() if x.group is g]: formats.install(ql, w, a, torch.load(cache_path(ql.name, w, a)), bool(keep))
+        if DEVICE:
+            for ql in q.values(): ql.qweight = ql.qweight.to(DEVICE)
         if keep: keep(i, q, groups)
         return (lambda k: fresh(groups)), None
     return wrap

@@ -1,6 +1,7 @@
 """Solve every trunk GEMM with GPTQ against measured activation statistics.
 
   build.py THREADS WBITS ABITS [NAME_REGEX]        bits, or a float format of ../formats.py (fp8, mxfp4 ...) with e4m3
+DQ_DEVICE=cuda solves there, in float64 as on the CPU (../formats.py).
 No weight is rounded: every code comes out of the GPTQ loop.
 """
 import sys, os, re, json, time, torch
@@ -22,7 +23,7 @@ for gname, g in groups.items():
     st = torch.load(os.path.join(base, f"{gname}.pt"))
     Hn, alpha, relerr = formats.prepare(st, g.s, abits, dq.best_alpha)
     for ql in todo:
-        c = formats.solve(ql.lin.weight.detach(), g.s, Hn, wbits, dq.gptq); e0, e1 = c["err_start"], c["err_gptq"]
+        c = formats.solve(ql.lin.weight.detach().float(), g.s, Hn, wbits, dq.gptq); e0, e1 = c["err_start"], c["err_gptq"]
         tmp = dq.cache_path(ql.name, wbits, abits) + ".tmp"
         torch.save({**c, "alpha": alpha, "act_relerr": relerr, "hessian_rows": st["n"], "calibration": cal}, tmp)
         os.replace(tmp, dq.cache_path(ql.name, wbits, abits)); n += 1
