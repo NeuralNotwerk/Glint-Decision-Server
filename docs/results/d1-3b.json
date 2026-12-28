@@ -47,6 +47,39 @@
      "file": 0.1237
     }
    }
+  },
+  "int4": {
+   "source": "docs/lfm2.md",
+   "fails": true,
+   "file": "d1-3b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 2468468544,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.593,
+     "inputs": {
+      "conv_in": "L0-L1 L3-L4 L6-L8 L10-L12 L14-L16 L18-L20 L22-L23 L25-L26 L28-L29",
+      "conv_out": "L0-L1 L3-L4 L6-L8 L10-L12 L14-L16 L18-L20 L22-L23 L25-L26 L28-L29",
+      "ffn_in": "L0-L14",
+      "ffn_mid": "L0-L14",
+      "attn_in": "L2 L5 L9 L13 L17 L21 L24 L27",
+      "attn_out": "L2 L5 L9 L13 L17 L21 L24 L27"
+     },
+     "file": 0.585
+    },
+    "int4 x int4": {
+     "work": 0.407,
+     "inputs": {
+      "ffn_in": "L15-L29",
+      "ffn_mid": "L15-L29"
+     },
+     "file": 0.2007
+    }
+   }
+  },
+  "int4-all": {
+   "source": "docs/lfm2.md",
+   "fails": true
   }
  },
  "runs": [
@@ -160,6 +193,48 @@
    "p99": 0.111,
    "max": 0.127,
    "changed": 7,
+   "source": "docs/lfm2.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "166 of 166 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/lfm2.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0296,
+   "p99": 0.142,
+   "max": 0.19,
+   "changed": 5,
+   "source": "docs/lfm2.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "166 of 166 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/lfm2.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0796,
+   "p99": 0.413,
+   "max": 0.419,
+   "changed": 29,
    "source": "docs/lfm2.md"
   }
  ]
