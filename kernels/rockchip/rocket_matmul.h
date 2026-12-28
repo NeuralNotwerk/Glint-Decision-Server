@@ -1,19 +1,21 @@
 // A matrix product on the RK3588's NPU, as one register program: A[M, K] x W[N, K]^T written as a 1x1 convolution whose
-// raw sums come back, int32 for int8 x int8 (exact) and float32 for float16 x float16. C and C++; used by the backend
+// raw sums come back: int32 for int8 x int8 and int16 for int4 x int4 (both exact), float32 for float16 x float16. C and C++; used by the backend
 // (rocket_npu.hpp) and by the probe (../probe/rocket/npu_matmul.c), so what was probed is what runs.
 //
 // Sources. Registers (names, offsets, fields; the names are in the comments below): Mesa,
 // src/gallium/drivers/rocket/registers.xml, and the order Mesa's rkt_regcmd.c writes them in; both MIT. The structures
 // and numbers of the ioctls: Linux, include/uapi/drm/rocket_accel.h, MIT. That the block can return unrounded sums is
 // known from the type list of Rockchip's rknn_matmul_api.h; how (every stage behind the multiplier bypassed, output
-// precision 4 or 5) was found with the probe. No code is copied from any of them.
+// precision 4, 5 or 1) was found with the probe, and so was the code for int4, which none of them gives. No code is copied from any of them.
 //
-// Shapes: K a multiple of 32; N a multiple of 32 (int8) or 16 (float16). Other counts of kernels stall the block until the
+// Shapes: K a multiple of 32; N a multiple of 32 (int8), 64 (int4) or 16 (float16). Other counts of kernels stall the block until the
 // driver resets it, so program() refuses them. Input rows and kernels of one program share the 384 KiB convolution
 // buffer. An int32 sum cannot wrap: it would need K = 131072, and one kernel group of 32 fits only up to K = 11264.
+// An int16 sum of int4 codes can: the caller sees to it that 8 x the sum of a kernel's absolute codes stays below 32768.
 //
-// Layouts, x in units of an element:  input  [K / C][M][C], C = 16 (int8) or 8 (float16)
-//                                     weight [N / G][K / 32][G][32], G = 32 or 16       output [N / 4][M][4]
+// Layouts, x in units of an element:  input  [K / C][M][C], C = 16 (int8), 32 (int4), 8 (float16)
+//                                     weight [N / G][K / 32][G][32], G = 32, 64, 16     output [N / S][M][S], S = 4, 8, 4
+// Of two int4 codes in a byte the first is the low half.
 #pragma once
 #include <stdint.h>
 #include <sys/ioctl.h>
@@ -30,7 +32,7 @@ struct rocket_submit { uint64_t jobs; uint32_t job_count, job_struct_size; uint6
 #define FINI_BO _IOW('d', 0x43, struct rocket_fini_bo)
 
 enum { ROCKET_REGS = 160 }; // room a program needs, in 64-bit words
-enum { I8 = 0, F16 = 2, I32 = 4, F32 = 5 }; // the block's precision codes
+enum { I8 = 0, I16 = 1, F16 = 2, I32 = 4, F32 = 5, I4 = 6 }; // the block's precision codes
 enum { CNA = 0x201, CORE = 0x801, DPU = 0x1001, PC = 0x101 };
 #define BANK 32768u // the convolution buffer: 12 banks of 32 KiB, shared by input rows and weights
 #define BANKS 12u
@@ -39,21 +41,26 @@ typedef struct { uint64_t* r; int n; } Cmd;
 static inline void put(Cmd* c, uint32_t target, uint32_t reg, uint32_t v) { c->r[c->n++] = (uint64_t)target << 48 | (uint64_t)v << 16 | reg; }
 
 static inline uint32_t up(uint32_t a, uint32_t b) { return (a + b - 1) / b; }
+static inline uint32_t span(int type, uint32_t n) { return type == I4 ? n / 2 : type == F16 ? n * 2 : n; } // bytes of n elements, n even
+static inline uint32_t entry_bytes(int type, uint32_t K) { return up(span(type, K), 64) * 64; } // a row in the convolution buffer: whole 64-byte entries
+static inline uint32_t group(int type) { return type == I4 ? 64 : type == F16 ? 16 : 32; }               // kernels that go together
+static inline uint32_t sum_bytes(int type) { return type == I4 ? 2 : 4; }
 static inline int banks_for(int type, uint32_t M, uint32_t K, uint32_t N, uint32_t* data) {
-    const uint32_t b = type == I8 ? 1 : 2;
-    *data = up(M * K * b, BANK);
-    return *data < BANKS && up(K * N * b, BANK) <= BANKS - *data;
+    *data = up(M * entry_bytes(type, K), BANK);
+    return *data < BANKS && up(N * span(type, K), BANK) <= BANKS - *data;
 }
 
 // A[M, K] as an image of width 1, height M and K channels; W[N, K] as N kernels of 1x1xK. `data`: the banks given to the
-// rows, at least those M rows need; the kernels get the others. `reuse`: the kernels already lie in the buffer, left there by
-// the task before in the same job, which must have had the same kernels and the same `data` (as Mesa's driver does it).
+// rows, at least those M rows need; the kernels get the others. `keep`: what already lies in the buffer,
+// left there by the task before in the same job, which must have had the same `data` and the same M and K: KEEP_KERNELS (as
+// Mesa's driver does it) or KEEP_ROWS (Mesa names the bit, DATA_REUSE, and does not use it; the probe's `snake` proves it).
 // Returns the count of register words, or -1 for a shape that is not to be run.
-static inline int program(uint64_t* at, int type, uint32_t M, uint32_t K, uint32_t N, uint32_t data, int reuse, uint32_t in, uint32_t weights, uint32_t out) {
+enum { KEEP_ROWS = 1, KEEP_KERNELS = 2 }; // bits 12 and 13 of CBUF_CON0
+static inline int program(uint64_t* at, int type, uint32_t M, uint32_t K, uint32_t N, uint32_t data, int keep, uint32_t in, uint32_t weights, uint32_t out) {
     Cmd c = {at, 0};
-    const uint32_t b = type == I8 ? 1 : 2, sums = type == I8 ? I32 : F32, w = type == I8 ? 7 : 3;
+    const uint32_t row = span(type, K), sums = type == I8 ? I32 : type == I4 ? I16 : F32, w = type == F16 ? 3 : 7;
     uint32_t least;
-    if (!M || !K || !N || K % 32 || N % (type == I8 ? 32 : 16) || !banks_for(type, M, K, N, &least) || data < least || data >= BANKS || up(K * N * b, BANK) > BANKS - data) return -1;
+    if (!M || !K || !N || K % 32 || N % group(type) || !banks_for(type, M, K, N, &least) || data < least || data >= BANKS || up(N * row, BANK) > BANKS - data) return -1;
     put(&c, DPU, 0x4004, 0xe);                                      // S_POINTER: ping-pong
     put(&c, CNA, 0x100c, (uint32_t)type << 7 | (uint32_t)type << 4); // CONV_CON1: precisions, direct convolution
     put(&c, CNA, 0x1010, (M + 1 > 1023 ? 1023 : M + 1) << 4);       // CONV_CON2: rows fetched before starting
@@ -62,11 +69,11 @@ static inline int program(uint64_t* at, int type, uint32_t M, uint32_t K, uint32
     put(&c, CNA, 0x1024, (K - 1) << 16 | K);
     put(&c, CNA, 0x1028, 1);
     put(&c, CNA, 0x102c, M);
-    put(&c, CNA, 0x1030, K * N * b);                                // WEIGHT_SIZE0..2
-    put(&c, CNA, 0x1034, K * b);
+    put(&c, CNA, 0x1030, N * row);                                // WEIGHT_SIZE0..2
+    put(&c, CNA, 0x1034, row);
     put(&c, CNA, 0x1038, 1 << 24 | 1 << 16 | N);
-    put(&c, CNA, 0x1040, (reuse ? 1u << 13 : 0) | (BANKS - data) << 4 | data); // CBUF_CON0
-    put(&c, CNA, 0x1044, up(K * b, 64));                            // CBUF_CON1: 64-byte entries a row
+    put(&c, CNA, 0x1040, (uint32_t)keep << 12 | (BANKS - data) << 4 | data); // CBUF_CON0
+    put(&c, CNA, 0x1044, up(row, 64));                            // CBUF_CON1: 64-byte entries a row
     put(&c, CNA, 0x104c, 1 << 3 | 1 << 1 | 1);                      // CVT_CON0: signed, no conversion
     for (uint32_t r = 0x1050; r <= 0x105c; r += 4) put(&c, CNA, r, 1 << 16);
     put(&c, CNA, 0x1060, 0), put(&c, CNA, 0x1064, 0), put(&c, CNA, 0x1068, 0);
@@ -103,7 +110,7 @@ static inline int program(uint64_t* at, int type, uint32_t M, uint32_t K, uint32
     put(&c, DPU, 0x4074, 0), put(&c, DPU, 0x4078, 1), put(&c, DPU, 0x407c, 0);
     put(&c, DPU, 0x4080, 0), put(&c, DPU, 0x4084, 1), put(&c, DPU, 0x4088, 0); // OUT_CVT: times one
     for (uint32_t r = 0x4090; r <= 0x40ac; r += 4) put(&c, DPU, r, 0);
-    put(&c, DPU, 0x40c0, (type == I8 ? 8 : 4) * M << 4);            // SURFACE_ADD
+    put(&c, DPU, 0x40c0, (type == F16 ? 4 : 8) * M << 4);            // SURFACE_ADD
     put(&c, DPU, 0x40c4, 0);
     for (uint32_t r = 0x4100; r <= 0x412c; r += 4) put(&c, DPU, r, 0);
     c.r[c.n++] = 0;

@@ -11,7 +11,7 @@ CXX      ?= g++
 CXXFLAGS ?= -O3 -march=$(ARCH) -fopenmp -ffp-contract=off -fno-math-errno -fPIC -Wall -Wextra -std=c++17
 LIB      := $(OUT)/libglint_rockchip.so
 
-$(LIB): offload.hpp rocket_npu.hpp rocket_matmul.h ../cpu/glint_cpu.cpp ../cpu/int8_kernels.hpp ../glint_backend.h ../glint_encoder.h ../glint_float8.h
+$(LIB): offload.hpp neon_ops.hpp rocket_npu.hpp rocket_matmul.h ../cpu/glint_cpu.cpp ../cpu/int8_kernels.hpp ../glint_backend.h ../glint_encoder.h ../glint_float8.h
 	@mkdir -p $(OUT)
 	$(CXX) $(CXXFLAGS) -shared '-DGLINT_OFFLOAD="../rockchip/offload.hpp"' -o $@ ../cpu/glint_cpu.cpp
 

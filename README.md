@@ -68,7 +68,7 @@ One shared library each, behind one C interface. Speeds and proofs are in each R
 | [Vulkan](kernels/vulkan/README.md) | Any card whose driver has Vulkan 1.3 and 8-bit integers; run on the three cards above | Every published model proven in 8 bits; every other format on small models. Mostly 1.4 to 3 times slower than the vendor's own backend. |
 | [Metal](kernels/metal/README.md) | Apple silicon; run on one M4 | **Small random models only; no real model yet.** 8-bit, and 4-bit weights under 8-bit activations. Random stacks of a 2B model's size run at about 850 tokens a second. |
 | CPU (`kernels/cpu`) | x86-64 and ARM64, Linux and macOS | The reference. Runs every number format. AVX2 and NEON kernels are tested; AVX-512 and VNNI ones have never run on such hardware and are checked against plain code when the device opens. About 250 tokens a second on 16 threads of an EPYC 7532. |
-| [Rockchip](kernels/rockchip/README.md) | RK3588 and RK3588S, through the mainline kernel's `rocket` driver; run on one RK3588S board | Matrix products on the NPU, the rest on the CPU. Every number format; the small floats as float16. One real model run (laya), at 1.7 to 2 times the speed of the CPU alone in 8 bits and about 7 times in FP8. [What the chip can do](docs/rockchip.md). |
+| [Rockchip](kernels/rockchip/README.md) | RK3588 and RK3588S, through the mainline kernel's `rocket` driver; run on one RK3588S board | Matrix products on the NPU, the rest on the CPU in NEON. Every number format; the small floats as float16. Real files run: laya at about 500 tokens a second and d1-2B at about 230, 5 to 7 times what two of its CPU cores do alone in 8 bits. [What the chip can do](docs/rockchip.md). |
 
 ## Number formats
 
@@ -115,6 +115,7 @@ each, every model. What the words mean is below.
 | NVIDIA Blackwell (RTX 50), CUDA | native<br>*untested by us* | widened to int8<br>*untested by us* | no instruction: two int8 products<br>*untested by us* | native<br>*untested by us* | native; ours folds the scales into FP8<br>*untested by us* | native; ours goes to native FP8<br>*untested by us* | **native**<br>***native, untested by us*** |
 | Vulkan (Xe2, RDNA4, Ada) | native<br>*proven* | widened to int8<br>*proven* | no driver has it: as int8<br>*proven* | native on RDNA4; Xe2 and Ada: to float16<br>*proven* | native FP8 on RDNA4, or to float16<br>*runs; files with far-apart block scales need a kernel that has not run on a card* | native FP8 on RDNA4, or to float16<br>*proven* | to float16<br>*proven* |
 | Apple M4, Metal | shader arithmetic<br>*proven on tiny models* | shader arithmetic<br>*proven on tiny models* | widened to int8<br>*written, never run on a Mac* | to float16; FP8 and MX types from macOS 27<br>*written, never run on a Mac* | to float16; FP8 and MX types from macOS 27<br>*written, never run on a Mac* | to float16; FP8 and MX types from macOS 27<br>*written, never run on a Mac* | to float16<br>*written, never run on a Mac* |
+| Rockchip RK3588, NPU and CPU | native<br>*proven* | widened to int8; to int4 as an option, slower<br>*proven* | widened to int8; native as an option<br>*proven* | to float16<br>*proven* | to float16<br>*proven* | to float16<br>*proven* | to float16<br>*proven* |
 
 <details><summary><b>CPU (x86-64, arm64)</b></summary>
 
@@ -367,6 +368,42 @@ each, every model. What the words mean is below.
 | LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
 
 </details>
+
+<details><summary><b>Rockchip RK3588, NPU and CPU</b></summary>
+
+| Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
+|---|---|---|---|---|---|---|---|
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged; int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| d3-mini (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
+| d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| d3-edge (0.59B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| decider-4b (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| decider-0.8b (0.75B) | not built | not built | not built | not built | not built | not built | not built |
+| Decider-4B (4.21B) | [published](https://huggingface.co/NeuralNotwerk/Decider-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
+| Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), runs, not judged | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), runs, not judged | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), runs, not judged; int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), runs, not judged | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), runs, not judged | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
+| laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
+| laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
+| SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
+| kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
+| Nemotron-3.5-Decision-8B (8.49B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.3 (4.67B) | not built | not built | not built | not built | not built | not built | not built |
+| pplx-decider-flash-v1.2 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| gavel-1-flash (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| THX-02 (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+| LemonDecider (4.54B) | not built | not built | not built | not built | not built | not built | not built |
+
+</details>
 <!-- /builds:support -->
 
 **The hardware's math**
@@ -443,7 +480,7 @@ All but `d1`, `lfm2`, `nemotron` and `laya` share one [Qwen3.5 trunk](docs/qwen3
 7. A fully 4-bit build, integer or NVFP4, that stays close to its float model. That needs training against the float model with the
    quantizers in the loop (NVIDIA calls it QAD). It needs a GPU training script, and it changes the weights, so the card must say so. Not started.
    Neither is collecting each layer's statistics on the outputs of the quantized layers before it.
-8. On Rockchip: int4 products on the NPU, and faster attention and quantizer on its CPU cores ([docs/rockchip.md](docs/rockchip.md)).
+8. On Rockchip: the NPU's clock stays low while serving, and reading its sums back is 30% of the CPU's work ([docs/rockchip.md](docs/rockchip.md)).
 9. Quantized vision and audio towers. They stay float for now; what is missing is calibration material:
    [docs/backlog-tower-quantization.md](docs/backlog-tower-quantization.md).
 
