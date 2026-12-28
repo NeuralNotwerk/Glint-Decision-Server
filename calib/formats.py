@@ -124,6 +124,7 @@ def gptq_float(W, H, kind, damp=0.01, step=128, sample=256):
     """GPTQ of W [out, in] against the Hessian H [in, in] of its input onto a format of KINDS. Returns (codes uint8
     [out, in], scale float32 [out], block scale bytes [out, blocks] or None, relative output error of the nearest values
     under the starting scales (a figure only, never kept), the same after the solve)."""
+    if W.device.type == "xpu": torch.xpu.empty_cache()       # the last matrix's buffers: a wide input's Hessian needs a large piece
     k = KINDS[kind]; W = W.double().clone(); H = H.double().clone(); m, n = W.shape; mxv = GRID[k.element][-1].item()
     dead = torch.diag(H) == 0; H[dead, dead] = 1; W[:, dead] = 0
     H += torch.eye(n, dtype=torch.float64, device=W.device) * damp * torch.diag(H).mean()
