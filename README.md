@@ -123,7 +123,7 @@ each, every model. What the words mean is below.
 |---|---|---|---|---|---|---|---|
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged; int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged; int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not run here; outside limits (mean 0.016, 3.1% changed) | not built | not built | not built | not built |
 | d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
@@ -140,7 +140,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | runs, not judged |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -159,7 +159,7 @@ each, every model. What the words mean is below.
 |---|---|---|---|---|---|---|---|
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.026, 2.3% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not run here; outside limits (mean 0.016, 3.1% changed) | not built | not built | not built | not built |
 | d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
@@ -176,7 +176,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -195,7 +195,7 @@ each, every model. What the words mean is below.
 |---|---|---|---|---|---|---|---|
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.026, 2.3% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | outside limits (mean 0.016, 3.1% changed) | not built | not built | not built | not built |
 | d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
@@ -212,7 +212,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | int4: outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); runs here | not built | not built | not built | outside limits (mean 0.013, 1.7% changed) |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -231,7 +231,7 @@ each, every model. What the words mean is below.
 |---|---|---|---|---|---|---|---|
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.026, 2.3% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not run here; outside limits (mean 0.016, 3.1% changed) | not built | not built | not built | not built |
 | d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
@@ -248,7 +248,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -267,7 +267,7 @@ each, every model. What the words mean is below.
 |---|---|---|---|---|---|---|---|
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.022, 0.1% changed); int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not run here; outside limits (mean 0.016, 3.1% changed) | not built | not built | not built | not built |
 | d3-mini (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
@@ -284,7 +284,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -303,7 +303,7 @@ each, every model. What the words mean is below.
 |---|---|---|---|---|---|---|---|
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.022, 0.1% changed); int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not run here; outside limits (mean 0.016, 3.1% changed) | not built | not built | not built | not built |
 | d3-mini (4.54B) | proven | not built | not built | not built | not built | not built | not built |
 | d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
@@ -320,7 +320,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -339,7 +339,7 @@ each, every model. What the words mean is below.
 |---|---|---|---|---|---|---|---|
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.022, 0.1% changed); int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not run here; outside limits (mean 0.016, 3.1% changed) | not built | not built | not built | not built |
 | d3-mini (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
@@ -356,7 +356,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -375,7 +375,7 @@ each, every model. What the words mean is below.
 |---|---|---|---|---|---|---|---|
 | d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged; int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not run here; outside limits (mean 0.016, 3.1% changed) | not built | not built | not built | not built |
 | d3-mini (4.54B) | not run here | not built | not built | not built | not built | not built | not built |
 | d3-nano (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | d3-lite (0.85B) | not built | not built | not built | not built | not built | not built | not built |
@@ -392,7 +392,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | int4: not run here; outside limits (mean 0.021, 2.6% changed); int4-all: not included: 79 of 699 changed on the worst run (11.3%, mean 0.066); not run here | not built | not built | not built | not run here; outside limits (mean 0.013, 1.7% changed) |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |

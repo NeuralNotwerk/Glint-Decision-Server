@@ -47,6 +47,40 @@
      "file": 0.1041
     }
    }
+  },
+  "nvfp4": {
+   "source": "docs/strands.md",
+   "fails": true,
+   "file": "strands-decider-2b-hobson-v21-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 2203098032,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6697,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L11",
+      "ffn_mid": "L0-L11",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.417
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.3303,
+     "inputs": {
+      "ffn_in": "L12-L23",
+      "ffn_mid": "L12-L23"
+     },
+     "file": 0.1157
+    }
+   }
+  },
+  "int4-all": {
+   "source": "docs/strands.md",
+   "fails": true,
+   "what": "4-bit x 4-bit integers in every matrix"
   }
  },
  "runs": [
@@ -151,6 +185,39 @@
    "p99": 0.062,
    "max": 0.075,
    "changed": 18,
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 144 answers of the 52 shortest requests against float32: 0.0194 mean, 0.077 largest, 5 changed (the Arc Pro B70 on the same answers: 0.0168 mean, 0.064 largest, 5 changed; CPU against card: 0.0210 mean, 0.069 largest, 8 changed)",
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0132,
+   "p99": 0.057,
+   "max": 0.072,
+   "changed": 12,
+   "source": "docs/strands.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.066,
+   "p99": 0.253,
+   "max": 0.308,
+   "changed": 79,
    "source": "docs/strands.md"
   }
  ]
