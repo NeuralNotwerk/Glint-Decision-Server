@@ -34,7 +34,7 @@ Apache-2.0. **LemonDecider's licence is unclear**: its model card names none.
 Its `LICENSE` is the Apache-2.0 text and its `NOTICE` gives the backbone
 (Apache-2.0) and parts of the protocol code (MIT, `LICENSE.code`), but nothing
 says under which terms its own trained weights are offered. Ask its authors
-before publishing a converted copy. In v1.3, `release-manifest.json` has
+before publishing a converted copy. We converted and measured one (below); the file is not published. In v1.3, `release-manifest.json` has
 SHA-256 values that do not match the published `NOTICE`, `README.md` and
 `tokenizer.json`, and lists three `locate-span/` files that are not in the
 repository; both weight files, the read-out and the source match.
@@ -220,6 +220,105 @@ at every level the backend has:
 | the held-out answers against the CPU backend's | 60 | 0.0071 to 0.0093 | 0.038 to 0.054 | 1 to 2 |
 <!-- /measured:gavel-1-flash -->
 
+<!-- measured:pplx-v1.2 -->
+### pplx-decider-flash-v1.2 in 8 bits
+
+Made 2026-12-28 from revision `281b36bf`: 245 real requests, 321,170 tokens in this layout, chosen by the rule in the build's RECIPE.md; 200 matrices solved by GPTQ, none rounded. 6.13 GB. The pass took 6 min and the solve 7 min, on an RTX 4090.
+
+| CPU backend against float32 | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| held-out real requests, a sample | 60 | 0.0073 | 0.054 | 0.054 | 0 (0.0%) |
+| the exact simulation, a sample of the held-out ones | 60 | 0.0090 | 0.062 | 0.062 | 3 (5.0%) |
+| the CPU backend against the simulation, the same sample | 60 | 0.0079 | 0.058 | 0.058 | 3 (5.0%) |
+
+Golden: 208 of 208 products bit-exact at the stages, blocks and graph levels. The limits we hold these builds to: mean 0.012, 99th percentile 0.07, largest 0.20, 2% of decisions on the cards; mean 0.01, 99th percentile 0.06, largest 0.15, 1.5% of decisions on the CPU. Inside them: held-out real requests (6 runs), the 23 requests with pictures (6 runs). **Outside our limits on the 40 invented `score` requests in 2 of 6 runs**: Vulkan on the Arc B70, 3 of 120 decisions changed, 2.5% (limit 2%); HIP on the R9700, 3 of 120 decisions changed, 2.5% (limit 2%). Too few answers to judge against the limits (we ask for 100): the CPU sample of the held-out requests (60 answers; largest difference 0.054, at most 0 changed); the 30 invented `choice` requests of 11 to 23 options (60 answers; largest difference 0.177, at most 2 changed). The CPU backend answered a sample of the held-out requests; the cards answered all. The worst run of all changed 2 of 60 answers (3.3%: `choice` of 11 to 23 options, HIP on the R9700). CPU speed: 59 tokens a second.
+
+On the cards, 2026-12-28, one request at a time, float16 between the integer products; the same golden request bit-exact on each,
+at every level the backend has:
+
+| Held-out requests (236 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0085 | 0.067 | 0.074 | 2 (0.8%) | 3,804 |
+| Arc Pro B70, Vulkan | 0.0079 | 0.044 | 0.061 | 2 (0.8%) | 2,516 |
+| Radeon R9700, HIP | 0.0070 | 0.037 | 0.051 | 0 (0.0%) | 6,602 |
+| Radeon R9700, Vulkan | 0.0077 | 0.046 | 0.059 | 1 (0.4%) | 2,636 |
+| RTX 4090, CUDA | 0.0080 | 0.051 | 0.074 | 1 (0.4%) | 8,266 |
+| RTX 4090, Vulkan | 0.0079 | 0.045 | 0.072 | 0 (0.0%) | 2,790 |
+
+| Over the six runs | Answers | Mean | Largest | Decisions changed |
+|---|---|---|---|---|
+| `score`, 40 invented requests | 120 | 0.0093 to 0.0110 | 0.035 to 0.077 | 1 to 3 |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0117 to 0.0156 | 0.040 to 0.177 | 0 to 2 |
+| 23 requests with pictures | 117 | 0.0046 to 0.0055 | 0.023 to 0.050 | 0 to 0 |
+| the held-out answers against the CPU backend's | 60 | 0.0072 to 0.0095 | 0.054 to 0.067 | 0 to 2 |
+<!-- /measured:pplx-v1.2 -->
+
+<!-- measured:thx-02 -->
+### THX-02 in 8 bits
+
+Made 2026-12-28 from revision `9d140f41`: 245 real requests, 321,170 tokens in this layout, chosen by the rule in the build's RECIPE.md; 200 matrices solved by GPTQ, none rounded. 6.13 GB. The pass took 7 min and the solve 7 min, on an RTX 4090.
+
+| CPU backend against float32 | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| held-out real requests, a sample | 60 | 0.0087 | 0.049 | 0.049 | 0 (0.0%) |
+| the exact simulation, a sample of the held-out ones | 60 | 0.0061 | 0.038 | 0.038 | 0 (0.0%) |
+| the CPU backend against the simulation, the same sample | 60 | 0.0067 | 0.057 | 0.057 | 0 (0.0%) |
+
+Golden: 208 of 208 products bit-exact at the stages, blocks and graph levels. The limits we hold these builds to: mean 0.012, 99th percentile 0.07, largest 0.20, 2% of decisions on the cards; mean 0.01, 99th percentile 0.06, largest 0.15, 1.5% of decisions on the CPU. Inside them: the 23 requests with pictures (6 runs). **Outside our limits on held-out real requests in 1 of 6 runs**: Vulkan on the RTX 4090, 99th percentile 0.093 (limit 0.07). **Outside our limits on the 40 invented `score` requests in 2 of 6 runs**: HIP on the R9700, 4 of 120 decisions changed, 3.3% (limit 2%); Vulkan on the R9700, 3 of 120 decisions changed, 2.5% (limit 2%). Too few answers to judge against the limits (we ask for 100): the CPU sample of the held-out requests (60 answers; largest difference 0.049, at most 0 changed); the 30 invented `choice` requests of 11 to 23 options (60 answers; largest difference 0.106, at most 2 changed). The CPU backend answered a sample of the held-out requests; the cards answered all. The worst run of all changed 4 of 120 answers (3.3%: `score`, HIP on the R9700). CPU speed: 58 tokens a second.
+
+On the cards, 2026-12-28, one request at a time, float16 between the integer products; the same golden request bit-exact on each,
+at every level the backend has:
+
+| Held-out requests (236 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0072 | 0.048 | 0.066 | 1 (0.4%) | 3,804 |
+| Arc Pro B70, Vulkan | 0.0075 | 0.050 | 0.071 | 1 (0.4%) | 2,516 |
+| Radeon R9700, HIP | 0.0067 | 0.045 | 0.061 | 1 (0.4%) | 6,563 |
+| Radeon R9700, Vulkan | 0.0073 | 0.057 | 0.066 | 3 (1.3%) | 2,633 |
+| RTX 4090, CUDA | 0.0077 | 0.052 | 0.075 | 0 (0.0%) | 8,173 |
+| RTX 4090, Vulkan | 0.0084 | 0.093 | 0.116 | 4 (1.7%) | 2,794 |
+
+| Over the six runs | Answers | Mean | Largest | Decisions changed |
+|---|---|---|---|---|
+| `score`, 40 invented requests | 120 | 0.0081 to 0.0096 | 0.035 to 0.045 | 1 to 4 |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0118 to 0.0160 | 0.058 to 0.106 | 0 to 2 |
+| 23 requests with pictures | 117 | 0.0044 to 0.0053 | 0.025 to 0.045 | 0 to 0 |
+| the held-out answers against the CPU backend's | 60 | 0.0063 to 0.0096 | 0.046 to 0.157 | 0 to 1 |
+<!-- /measured:thx-02 -->
+
+<!-- measured:lemondecider -->
+### LemonDecider in 8 bits
+
+Made 2026-12-28 from revision `4193a122`: 229 real requests, 231,503 tokens in this layout, chosen by the rule in the build's RECIPE.md; 200 matrices solved by GPTQ, none rounded. 6.13 GB. The pass took 5 min and the solve 7 min, on an RTX 4090.
+
+| CPU backend against float32 | Answers | Mean | 99th percentile | Largest | Decisions changed |
+|---|---|---|---|---|---|
+| held-out real requests, a sample | 60 | 0.0092 | 0.135 | 0.135 | 0 (0.0%) |
+| the exact simulation, a sample of the held-out ones | 60 | 0.0066 | 0.052 | 0.052 | 0 (0.0%) |
+| the CPU backend against the simulation, the same sample | 60 | 0.0082 | 0.083 | 0.083 | 0 (0.0%) |
+
+Golden: 208 of 208 products bit-exact at the stages, blocks and graph levels. The limits we hold these builds to: mean 0.012, 99th percentile 0.07, largest 0.20, 2% of decisions on the cards; mean 0.01, 99th percentile 0.06, largest 0.15, 1.5% of decisions on the CPU. Inside them: held-out real requests (6 runs), the 23 requests with pictures (6 runs). **Outside our limits on the 40 invented `score` requests in 3 of 6 runs**: the worst figure of each kind: 4 of 120 decisions changed, 3.3% (limit 2%). Too few answers to judge against the limits (we ask for 100): the CPU sample of the held-out requests (60 answers; largest difference 0.135, at most 0 changed); the 30 invented `choice` requests of 11 to 23 options (60 answers; largest difference 0.070, at most 1 changed). The CPU backend answered a sample of the held-out requests; the cards answered all. The worst run of all changed 4 of 120 answers (3.3%: `score`, HIP on the R9700). CPU speed: 57 tokens a second.
+
+On the cards, 2026-12-28, one request at a time, float16 between the integer products; the same golden request bit-exact on each,
+at every level the backend has:
+
+| Held-out requests (272 answers) against float32 | Mean | 99th percentile | Largest | Decisions changed | Tokens a second |
+|---|---|---|---|---|---|
+| Arc Pro B70, SYCL | 0.0077 | 0.047 | 0.052 | 4 (1.5%) | 4,222 |
+| Arc Pro B70, Vulkan | 0.0073 | 0.057 | 0.064 | 3 (1.1%) | 2,638 |
+| Radeon R9700, HIP | 0.0074 | 0.042 | 0.077 | 1 (0.4%) | 6,748 |
+| Radeon R9700, Vulkan | 0.0072 | 0.043 | 0.070 | 3 (1.1%) | 2,719 |
+| RTX 4090, CUDA | 0.0072 | 0.044 | 0.051 | 2 (0.7%) | 8,660 |
+| RTX 4090, Vulkan | 0.0083 | 0.051 | 0.113 | 4 (1.5%) | 2,953 |
+
+| Over the six runs | Answers | Mean | Largest | Decisions changed |
+|---|---|---|---|---|
+| `score`, 40 invented requests | 120 | 0.0101 to 0.0116 | 0.051 to 0.087 | 1 to 4 |
+| `choice` of 11 to 23 options, 30 invented requests | 60 | 0.0097 to 0.0123 | 0.043 to 0.070 | 0 to 1 |
+| 23 requests with pictures | 117 | 0.0058 to 0.0071 | 0.035 to 0.069 | 0 to 0 |
+| the held-out answers against the CPU backend's | 60 | 0.0083 to 0.0116 | 0.061 to 0.171 | 0 to 0 |
+<!-- /measured:lemondecider -->
+
 ## Not yet done
 
 - **`Family::answer_holds`** is d1's default. It holds v1.3's held-out requests on all six backend and card pairs.
@@ -273,3 +372,69 @@ Evaluated on 62 held-out real requests, 185 answers. Differences of a cell are a
 | nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 <!-- /builds:gavel-1-flash -->
+
+## Builds: pplx-v1.2
+
+Written by `scripts/builds_matrix.py` from `docs/results/pplx-v1.2.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:pplx-v1.2 -->
+Evaluated on 79 held-out real requests, 236 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | runs, accuracy not judged (EPYC 7532, 12 threads); 0.0073 / 0.054 / 0.054, 0 changed; 59 tokens/s; a sample of 60 answers | **runs cleanly** (Arc Pro B70); 0.0085 / 0.067 / 0.074, 2 changed; 3,804 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0070 / 0.037 / 0.051, 0 changed; 6,602 tokens/s | **runs cleanly** (RTX 4090); 0.0080 / 0.051 / 0.074, 1 changed; 8,266 tokens/s | native, untested by us | **runs cleanly** (Arc Pro B70); 0.0079 / 0.044 / 0.061, 2 changed; 2,516 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0077 / 0.046 / 0.059, 1 changed; 2,636 tokens/s | **runs cleanly** (RTX 4090); 0.0079 / 0.045 / 0.072, 0 changed; 2,790 tokens/s | built; no real model has run on Metal yet | built, not run here |
+| w8a8e (equalised) | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| w4a8 | not built | not built | not built | not built (kernel runs stage by stage; whole blocks not proven on a card yet) | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+<!-- /builds:pplx-v1.2 -->
+
+## Builds: thx-02
+
+Written by `scripts/builds_matrix.py` from `docs/results/thx-02.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:thx-02 -->
+Evaluated on 79 held-out real requests, 236 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | runs, accuracy not judged (EPYC 7532, 12 threads); 0.0087 / 0.049 / 0.049, 0 changed; 58 tokens/s; a sample of 60 answers | **runs cleanly** (Arc Pro B70); 0.0072 / 0.048 / 0.066, 1 changed; 3,804 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0067 / 0.045 / 0.061, 1 changed; 6,563 tokens/s | **runs cleanly** (RTX 4090); 0.0077 / 0.052 / 0.075, 0 changed; 8,173 tokens/s | native, untested by us | **runs cleanly** (Arc Pro B70); 0.0075 / 0.050 / 0.071, 1 changed; 2,516 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0073 / 0.057 / 0.066, 3 changed; 2,633 tokens/s | **runs cleanly** (RTX 4090); 0.0084 / 0.093 / 0.116, 4 changed; 2,794 tokens/s | built; no real model has run on Metal yet | built, not run here |
+| w8a8e (equalised) | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| w4a8 | not built | not built | not built | not built (kernel runs stage by stage; whole blocks not proven on a card yet) | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+<!-- /builds:thx-02 -->
+
+## Builds: lemondecider
+
+Written by `scripts/builds_matrix.py` from `docs/results/lemondecider.json`; what the words mean: `docs/builds-matrix.md`.
+
+<!-- builds:lemondecider -->
+Evaluated on 90 held-out real requests, 272 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | runs, accuracy not judged (EPYC 7532, 12 threads); 0.0092 / 0.135 / 0.135, 0 changed; 57 tokens/s; a sample of 60 answers | **runs cleanly** (Arc Pro B70); 0.0077 / 0.047 / 0.052, 4 changed; 4,222 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0074 / 0.042 / 0.077, 1 changed; 6,748 tokens/s | **runs cleanly** (RTX 4090); 0.0072 / 0.044 / 0.051, 2 changed; 8,660 tokens/s | native, untested by us | **runs cleanly** (Arc Pro B70); 0.0073 / 0.057 / 0.064, 3 changed; 2,638 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0072 / 0.043 / 0.070, 3 changed; 2,719 tokens/s | **runs cleanly** (RTX 4090); 0.0083 / 0.051 / 0.113, 4 changed; 2,953 tokens/s | built; no real model has run on Metal yet | built, not run here |
+| w8a8e (equalised) | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| w4a8 | not built | not built | not built | not built (kernel runs stage by stage; whole blocks not proven on a card yet) | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+<!-- /builds:lemondecider -->
