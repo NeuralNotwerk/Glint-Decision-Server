@@ -4,6 +4,7 @@
 #include "rocket_npu.hpp"
 
 #define GLINT_BACKEND_NAME "rockchip"
+#define GLINT_BACKEND_FLAGS 0 // no reference: a float sum differs in its last digits between the NPU and the CPU, and the row count decides which runs
 
 struct glint_offload {
     using Held = rocket::Held;

@@ -45,6 +45,7 @@
 #include GLINT_OFFLOAD
 #else
 #define GLINT_BACKEND_NAME "cpu"
+#define GLINT_BACKEND_FLAGS GLINT_CAP_REFERENCE
 struct glint_offload { // no unit: the CPU computes everything
     struct Held {};
     bool option(const std::string&, const std::string&) { return false; }
@@ -309,7 +310,7 @@ int glint_get_caps(glint_device* dev, glint_caps* caps) {
     std::memset(caps, 0, sizeof(*caps));
     caps->struct_size = sizeof(glint_caps);
     caps->abi_version = GLINT_ABI_VERSION;
-    caps->flags = GLINT_CAP_STAGES | GLINT_CAP_BLOCKS | GLINT_CAP_WHOLE_FORWARD | GLINT_CAP_REFERENCE;
+    caps->flags = GLINT_CAP_STAGES | GLINT_CAP_BLOCKS | GLINT_CAP_WHOLE_FORWARD | GLINT_BACKEND_FLAGS;
     caps->preferred_level = GLINT_LEVEL_STAGES;
     caps->float_bits = 32;
     const uint8_t pairs[4][2] = {{8, 8}, {4, 8}, {8, 4}, {4, 4}};
