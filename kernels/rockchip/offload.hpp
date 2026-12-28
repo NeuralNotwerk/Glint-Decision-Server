@@ -1,6 +1,7 @@
 // What ../cpu/glint_cpu.cpp asks of an offload unit, answered with the RK3588's NPU (rocket_npu.hpp).
 #pragma once
 #include "../glint_float8.h"
+#include "neon_ops.hpp"
 #include "rocket_npu.hpp"
 
 #define GLINT_BACKEND_NAME "rockchip"
@@ -12,11 +13,12 @@ struct glint_offload {
     // npu-rows=N: products of fewer rows stay on the CPU (default: where the NPU overtakes two A76 cores, see worth()). npu=off: all of them do (to compare the two in one library).
     bool option(const std::string& key, const std::string& value) {
         if (key == "npu" && (value == "on" || value == "off")) off = value == "off";
+        else if (key == "fast" && (value == "on" || value == "off")) fast = value == "on";
         else if (key == "npu-rows" && std::atoi(value.c_str()) > 0) rows = static_cast<uint32_t>(std::atoi(value.c_str()));
         else return false;
         return true;
     }
-    const char* options() const { return ", npu=on|off, npu-rows=N"; }
+    const char* options() const { return ", npu=on|off, npu-rows=N, fast=on|off"; }
     bool open(std::string* why) {
         if (off) return true;
         npu = rocket::Npu::open(why);
@@ -64,6 +66,37 @@ struct glint_offload {
         return npu->run<int8_t, int32_t>(h, a->rows, O, threads, bytes(a), [=](uint64_t t, uint64_t o, const int32_t* sum, uint64_t n) { std::memcpy(out + t * O + o, sum, n * 4); });
     }
 
+    /* The float work in between, in NEON. fast=off leaves it to the CPU backend's plain loops. */
+    bool attention(int threads, const float* qkv, uint64_t T, uint64_t D, uint64_t H, uint64_t Hk, const float* gate, const glint_mask* mask, uint64_t q0, uint64_t nq, float* out) {
+        if (!fast) return false;
+        neon::attention(threads, qkv, T, D, H, Hk, gate, mask, q0, nq, out);
+        return true;
+    }
+    bool quantize(int threads, const float* x, uint64_t T, uint64_t d, uint32_t bits, const float* signs, float alpha, int8_t* codes, float* step) {
+        const bool whole = bits == 8 || bits == 4;
+        if (!fast || (!whole && bits != GLINT_CODES_E4M3)) return false;
+#pragma omp parallel num_threads(threads) if (T > 4)
+        {
+            std::vector<float> tmp(whole ? d : 0);
+#pragma omp for
+            for (int64_t t = 0; t < static_cast<int64_t>(T); t++)
+                step[t] = whole ? neon::quantize(x + t * d, signs, d, alpha, bits, tmp.data(), codes + t * d) : neon::quantize_e4m3(x + t * d, d, codes + t * d);
+        }
+        return true;
+    }
+    bool activate(int threads, uint32_t kind, const float* x, const float* bias, uint64_t T, uint64_t d, uint64_t n, float* out) {
+        if (!fast || (kind != GLINT_ACT_GEGLU && kind != GLINT_ACT_GELU)) return false;
+#pragma omp parallel for num_threads(threads) if (T > 8)
+        for (int64_t t = 0; t < static_cast<int64_t>(T); t++) neon::activate(kind, x + t * d, bias, n, out + t * n);
+        return true;
+    }
+    bool swiglu(int threads, const float* ab, uint64_t T, uint64_t n, float* out) {
+        if (!fast) return false;
+#pragma omp parallel for num_threads(threads) if (T > 8)
+        for (int64_t t = 0; t < static_cast<int64_t>(T); t++) neon::swiglu(ab + t * 2 * n, ab + t * 2 * n + n, n, out + t * n);
+        return true;
+    }
+
 private:
     // The NPU reads the whole weight for every product, however few the rows. Measured at its idle clock of 200 MHz against two
     // A76 cores, weights of 1024 x 1024 to 4096 x 1024: level at 12 rows for int8 (60 x10^9 products a second on the CPU), at 1 to 2 for
@@ -74,7 +107,7 @@ private:
         return h->type == rocket::I8 ? R >= 12 && products >= 4000000 : R >= 2 && products >= 700000;
     }
     std::unique_ptr<rocket::Npu> npu;
-    bool off = false;
+    bool off = false, fast = true;
     uint32_t rows = 0;
     uint16_t e4m3[256], nvfp4[256][16];
     template <class Codes>

@@ -57,6 +57,11 @@ struct glint_offload { // no unit: the CPU computes everything
     // out[t, o] = the sum * step[t] * scale[o], as glint_gemm says; or the bare sums
     template <class Codes> bool gemm(const Held*, const Codes*, const float* /*scale*/, uint64_t /*rows of w*/, int /*threads*/, float*) { return false; }
     template <class Codes> bool gemm_i32(const Held*, const Codes*, uint64_t, int, int32_t*) { return false; }
+    // Other operations it may have a faster way for; true: done. Arguments are checked before.
+    template <class... A> bool attention(A&&...) { return false; }
+    template <class... A> bool quantize(A&&...) { return false; }
+    template <class... A> bool activate(A&&...) { return false; }
+    template <class... A> bool swiglu(A&&...) { return false; }
 };
 #endif
 
@@ -576,6 +581,7 @@ int glint_quantize(glint_device* dev, const glint_buffer* x, const glint_quant* 
     const uint64_t T = x->rows, d = x->cols;
     if (q->cols != d) return fail(dev, "glint_quantize: quantizer width mismatch");
     if (out->rows != T || out->cols != d || out->bits != q->bits) return fail(dev, "glint_quantize: out shape or width mismatch");
+    if (dev->unit.quantize(dev->threads, x->v.data(), T, d, q->bits, q->signs.data(), q->alpha, out->codes.data(), out->step.data())) return 0;
     if (q->bits == GLINT_CODES_E4M3) {
 #pragma omp parallel for num_threads(dev->threads) if (T > 8)
         for (int64_t t = 0; t < static_cast<int64_t>(T); t++) {
@@ -687,6 +693,7 @@ int glint_swiglu(glint_device* dev, const glint_buffer* ab, glint_buffer* out) {
     if (!dev || !ab || !out) return fail(dev, "glint_swiglu: NULL argument");
     if (ab->cols % 2 || out->cols * 2 != ab->cols || out->rows != ab->rows) return fail(dev, "glint_swiglu: out must be [T, ab.cols / 2]");
     const uint64_t T = ab->rows, n = out->cols;
+    if (dev->unit.swiglu(dev->threads, ab->v.data(), T, n, out->v.data())) return 0;
 #pragma omp parallel for num_threads(dev->threads) if (T > 8)
     for (int64_t t = 0; t < static_cast<int64_t>(T); t++) {
         const float* a = &ab->v[t * 2 * n];
@@ -790,6 +797,7 @@ int glint_attention(glint_device* dev, const glint_buffer* qkv, const glint_buff
     // no query sees a key after itself under these two
     const bool causal_span = mask->kind == GLINT_MASK_BRANCH;
     GUARD_BEGIN
+    if (dev->unit.attention(dev->threads, qkv->v.data(), T, D, H, Hk, gate ? gate->v.data() : nullptr, mask, q0, nq, out->v.data())) return 0;
     const uint64_t QB = 32; // queries per block: each key and value row is read once per block
     const uint64_t rep = H / Hk, cols = qkv->cols;
     const float scale = 1.0f / std::sqrt(static_cast<float>(D));
@@ -1789,6 +1797,7 @@ int glint_activate(glint_device* dev, const glint_buffer* x, uint32_t activation
     if (bias && bias->rows * bias->cols != d) return fail(dev, "glint_activate: bias must be [1, x.cols]");
     if ((glu && (d % 2 || out == x)) || out->rows != T || out->cols != n)
         return fail(dev, "glint_activate: out must have x's shape, or for GEGLU be another buffer of [T, x.cols / 2]");
+    if (dev->unit.activate(dev->threads, activation, x->v.data(), bias ? bias->v.data() : nullptr, T, d, n, out->v.data())) return 0;
     const auto gelu = [](float v) { return v * 0.5f * (1.0f + std::erf(v * 0.70710678118654752440f)); };
 #pragma omp parallel for num_threads(dev->threads) if (T > 8)
     for (int64_t t = 0; t < static_cast<int64_t>(T); t++) {
