@@ -1,0 +1,113 @@
+{
+ "model": "d3-lite",
+ "family": "d3",
+ "releases": [
+  {
+   "name": "d3-lite",
+   "repo": "vllm-sr/d3-lite",
+   "parameters": 853247040
+  }
+ ],
+ "doc": "docs/d3.md",
+ "builds": {
+  "w8a8": {
+   "source": "docs/d3.md"
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 12 threads",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0087,
+   "p99": 0.046,
+   "max": 0.075,
+   "changed": 1,
+   "speed": "341 tokens/s",
+   "source": "docs/d3.md",
+   "note": "a sample of 131 answers"
+  },
+  {
+   "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0123,
+   "p99": 0.056,
+   "max": 0.056,
+   "changed": 4,
+   "speed": "14,644 tokens/s",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0095,
+   "p99": 0.059,
+   "max": 0.061,
+   "changed": 2,
+   "speed": "7,522 tokens/s",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0099,
+   "p99": 0.065,
+   "max": 0.078,
+   "changed": 1,
+   "speed": "15,469 tokens/s",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0103,
+   "p99": 0.055,
+   "max": 0.069,
+   "changed": 1,
+   "speed": "6,367 tokens/s",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.011,
+   "p99": 0.049,
+   "max": 0.055,
+   "changed": 1,
+   "speed": "23,619 tokens/s",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0114,
+   "p99": 0.103,
+   "max": 0.108,
+   "changed": 3,
+   "speed": "8,416 tokens/s",
+   "source": "docs/d3.md"
+  }
+ ],
+ "evaluation": "60 held-out real requests, 180 answers",
+ "reference": "the release in float32"
+}

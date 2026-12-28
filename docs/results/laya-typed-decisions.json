@@ -1,0 +1,112 @@
+{
+ "model": "laya-typed-decisions",
+ "family": "laya",
+ "releases": [
+  {
+   "name": "laya-typed-decisions",
+   "repo": "convaiinnovations/laya-typed-decisions",
+   "parameters": 421293830
+  }
+ ],
+ "doc": "docs/laya.md",
+ "builds": {
+  "w8a8": {
+   "source": "docs/laya.md"
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 12 threads",
+   "verdict": "slow",
+   "against": "float32",
+   "mean": 0.0036,
+   "p99": 0.015,
+   "max": 0.02,
+   "changed": 2,
+   "speed": "369 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0034,
+   "p99": 0.019,
+   "max": 0.032,
+   "changed": 2,
+   "speed": "26,482 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0034,
+   "p99": 0.019,
+   "max": 0.05,
+   "changed": 1,
+   "speed": "23,137 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0036,
+   "p99": 0.017,
+   "max": 0.046,
+   "changed": 2,
+   "speed": "45,791 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0034,
+   "p99": 0.014,
+   "max": 0.041,
+   "changed": 1,
+   "speed": "29,702 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0036,
+   "p99": 0.019,
+   "max": 0.025,
+   "changed": 2,
+   "speed": "42,269 tokens/s",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0036,
+   "p99": 0.019,
+   "max": 0.026,
+   "changed": 2,
+   "speed": "25,264 tokens/s",
+   "source": "docs/laya.md"
+  }
+ ],
+ "evaluation": "103 held-out real requests, 317 answers",
+ "reference": "the release in float32"
+}
