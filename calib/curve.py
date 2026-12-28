@@ -1,15 +1,17 @@
-"""Mixed files along widths.py's order: the GEMM inputs with the least damage per multiply go to the narrow build first, attention never.
+"""Mixed files along widths.py's order: the GEMM inputs with the least damage per multiply go to the narrow build first, attention and convolution never.
 
-  curve.py MODEL WIDE.d1q.safetensors NARROW.d1q.safetensors widths.<format>.json OUT_DIR SHARE...
+  curve.py MODEL WIDE.d1q.safetensors NARROW.d1q.safetensors widths.<format>.json|late OUT_DIR SHARE...
+
+late: no ablation, the last layer first. On laya that picks 25 of the 27 inputs that the ablation picks at 45%.
 
 SHARE: of the multiply work outside attention, 0 to 1. Writes MODEL-pNNN.d1q.safetensors for each and points.json (what each holds).
 Judge them on the calibration set, choose there, and judge the choice once on the evaluation set."""
 import json,os,re,sys
 import mix
 model,wide,narrow,alone,out=sys.argv[1:6]; shares=[float(s) for s in sys.argv[6:]]; os.makedirs(out,exist_ok=True)
-A=json.load(open(alone))["alone"]; m=mix.head(wide)[3]; work={}
+A=None if alone=="late" else json.load(open(alone))["alone"]; m=mix.head(wide)[3]; work={}
 for l in m["linears"].values(): work[l["input"]]=work.get(l["input"],0)+l["shape"][0]*l["shape"][1]
-tot=sum(work.values()); att=lambda g:bool(re.search("attn|gdn",g)); order=sorted(work,key=lambda g:A[g]["damage"]/work[g]); rest=sum(w for g,w in work.items() if not att(g)); P=[]
+tot=sum(work.values()); att=lambda g:"ffn" not in g; late=lambda g:(g[0]!="H",-int(re.search(r"\d+",g)[0]),g); order=sorted(work,key=late if A is None else lambda g:A[g]["damage"]/work[g]); rest=sum(w for g,w in work.items() if not att(g)); P=[]
 for s in shares:
     some=[];n=0
     for g in order:

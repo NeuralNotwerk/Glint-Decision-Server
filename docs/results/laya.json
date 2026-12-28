@@ -112,31 +112,6 @@
    "fails": true,
    "what": "4-bit x 4-bit integers in every matrix"
   },
-  "nvfp4": {
-   "source": "docs/laya.md",
-   "fails": true,
-   "file": "laya-nvfp4.d1q.safetensors",
-   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
-   "bytes": 477535724,
-   "widths": {
-    "fp8 x fp8": {
-     "work": 0.3366,
-     "inputs": {
-      "attn_in": "H0-H1 L0-L27",
-      "attn_out": "H0-H1 L0-L27"
-     },
-     "file": 0.2635
-    },
-    "nvfp4 x nvfp4": {
-     "work": 0.6634,
-     "inputs": {
-      "ffn_in": "H0-H1 L0-L27",
-      "ffn_mid": "H0-H1 L0-L27"
-     },
-     "file": 0.2922
-    }
-   }
-  },
   "int4": {
    "source": "docs/laya.md",
    "file": "laya-int4.d1q.safetensors",
@@ -160,6 +135,60 @@
       "ffn_mid": "H0-H1 L19-L27"
      },
      "file": 0.0898
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "nvfp4-ffn": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-nvfp4-ffn.d1q.safetensors",
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "bytes": 477535732,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3366,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27"
+     },
+     "file": 0.2635
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.6634,
+     "inputs": {
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.2922
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
+  },
+  "nvfp4": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 537740588,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.7048,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "L0-L2 L4-L17",
+      "ffn_mid": "L0-L15"
+     },
+     "file": 0.49
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.2952,
+     "inputs": {
+      "ffn_in": "H0-H1 L3 L18-L27",
+      "ffn_mid": "H0-H1 L16-L27"
+     },
+     "file": 0.1155
     }
    }
   }
@@ -456,7 +485,7 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "nvfp4",
+   "build": "nvfp4-ffn",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "fails",
@@ -468,7 +497,7 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "nvfp4",
+   "build": "nvfp4-ffn",
    "column": "sycl",
    "card": "Arc Pro B70",
    "verdict": "fails",
@@ -525,6 +554,30 @@
    "p99": 0.057,
    "max": 0.111,
    "changed": 17,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0244,
+   "p99": 0.101,
+   "max": 0.139,
+   "changed": 23,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0239,
+   "p99": 0.1,
+   "max": 0.157,
+   "changed": 24,
    "source": "docs/laya.md"
   }
  ]
