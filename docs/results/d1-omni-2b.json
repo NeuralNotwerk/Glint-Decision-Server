@@ -19,35 +19,6 @@
    "what": "8-bit integer weights and activations",
    "bytes": 1994444512
   },
-  "int4": {
-   "source": "docs/d1-omni.md",
-   "fails": true,
-   "file": "d1-omni-2b-int4.d1q.safetensors",
-   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
-   "bytes": 1829294440,
-   "widths": {
-    "int8 x int8": {
-     "work": 0.7747,
-     "inputs": {
-      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
-      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
-      "ffn_in": "L0-L16",
-      "ffn_mid": "L0-L16",
-      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
-      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
-     },
-     "file": 0.6208
-    },
-    "int4 x int4": {
-     "work": 0.2253,
-     "inputs": {
-      "ffn_in": "L17-L23",
-      "ffn_mid": "L17-L23"
-     },
-     "file": 0.0903
-    }
-   }
-  },
   "nvfp4": {
    "source": "docs/d1-omni.md",
    "fails": true,
@@ -293,27 +264,6 @@
    "max": 0.034,
    "changed": 5,
    "speed": "8,902 tokens/s",
-   "source": "docs/d1-omni.md"
-  },
-  {
-   "build": "int4",
-   "column": "sycl",
-   "card": "Arc Pro B70",
-   "verdict": "fails",
-   "against": "float32",
-   "mean": 0.0162,
-   "p99": 0.063,
-   "max": 0.071,
-   "changed": 8,
-   "source": "docs/d1-omni.md"
-  },
-  {
-   "build": "int4",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "142 of 142 products of a golden request right, stage by stage, in whole blocks and as a graph",
    "source": "docs/d1-omni.md"
   },
   {

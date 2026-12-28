@@ -92,7 +92,30 @@
    }
   },
   "nvfp4": {
-   "source": "docs/laya.md"
+   "source": "docs/laya.md",
+   "file": "laya-typed-decisions-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 532924276,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6753,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "L0-L14",
+      "ffn_mid": "L0-L15"
+     },
+     "file": 0.4738
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.3247,
+     "inputs": {
+      "ffn_in": "H0-H1 L15-L27",
+      "ffn_mid": "H0-H1 L16-L27"
+     },
+     "file": 0.1281
+    }
+   }
   },
   "int4": {
    "source": "docs/laya.md",
@@ -267,15 +290,6 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "nvfp4",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "148 of 148 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/laya.md"
-  },
-  {
    "build": "int4",
    "column": "cpu",
    "card": "EPYC 7532",
@@ -363,6 +377,27 @@
    "verdict": "runs",
    "against": "golden",
    "note": "148 of 148 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 139 answers of the 36 shortest requests against float32: 0.0154 mean, 0.059 largest, 6 changed (the Arc Pro B70 on the same answers: 0.0167 mean, 0.097 largest, 4 changed; CPU against card: 0.0174 mean, 0.108 largest, 4 changed)",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0133,
+   "p99": 0.058,
+   "max": 0.097,
+   "changed": 5,
    "source": "docs/laya.md"
   }
  ],

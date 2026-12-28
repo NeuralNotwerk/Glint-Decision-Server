@@ -19,35 +19,6 @@
    "what": "8-bit integer weights and activations",
    "bytes": 2401569512
   },
-  "int4": {
-   "source": "docs/strands.md",
-   "fails": true,
-   "file": "strands-decider-2b-hobson-v21-int4.d1q.safetensors",
-   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
-   "bytes": 2175077840,
-   "widths": {
-    "int8 x int8": {
-     "work": 0.6697,
-     "inputs": {
-      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
-      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
-      "ffn_in": "L0-L11",
-      "ffn_mid": "L0-L11",
-      "attn_in": "L3 L7 L11 L15 L19 L23",
-      "attn_out": "L3 L7 L11 L15 L19 L23"
-     },
-     "file": 0.4223
-    },
-    "int4 x int4": {
-     "work": 0.3303,
-     "inputs": {
-      "ffn_in": "L12-L23",
-      "ffn_mid": "L12-L23"
-     },
-     "file": 0.1041
-    }
-   }
-  },
   "nvfp4": {
    "source": "docs/strands.md",
    "file": "strands-decider-2b-hobson-v21-nvfp4.d1q.safetensors",
@@ -299,18 +270,6 @@
    "source": "docs/strands.md"
   },
   {
-   "build": "int4",
-   "column": "sycl",
-   "card": "Arc Pro B70",
-   "verdict": "fails",
-   "against": "float32",
-   "mean": 0.021,
-   "p99": 0.062,
-   "max": 0.075,
-   "changed": 18,
-   "source": "docs/strands.md"
-  },
-  {
    "build": "int4-all",
    "column": "sycl",
    "card": "Arc Pro B70",
@@ -353,15 +312,6 @@
    "p99": 0.072,
    "max": 0.118,
    "changed": 15,
-   "source": "docs/strands.md"
-  },
-  {
-   "build": "int4",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
    "source": "docs/strands.md"
   },
   {
