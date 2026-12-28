@@ -178,6 +178,35 @@
     }
    },
    "published": "NeuralNotwerk/d1-2B-Glint-d1q"
+  },
+  "nvfp4": {
+   "source": "docs/d1.md",
+   "fails": true,
+   "file": "d1-2b-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 1849604424,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.7747,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "ffn_in": "L0-L16",
+      "ffn_mid": "L0-L16",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.614
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.2253,
+     "inputs": {
+      "ffn_in": "L17-L23",
+      "ffn_mid": "L17-L23"
+     },
+     "file": 0.1005
+    }
+   }
   }
  },
  "runs": [
@@ -484,6 +513,27 @@
    "against": "golden",
    "note": "142 of 142 products of a golden request exact, stage by stage and in whole blocks; 4 of 168 answers of 60 short requests changed",
    "source": "docs/int4-ledger.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 166 answers of the 58 shortest requests against float32: 0.0187 mean, 0.081 largest, 2 changed (the Arc Pro B70 on the same answers: 0.0183 mean, 0.072 largest, 4 changed; CPU against card: 0.0244 mean, 0.119 largest, 6 changed)",
+   "source": "docs/d1.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0125,
+   "p99": 0.065,
+   "max": 0.148,
+   "changed": 47,
+   "source": "docs/d1.md"
   }
  ]
 }
