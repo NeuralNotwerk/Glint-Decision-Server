@@ -18,7 +18,7 @@ flowchart LR
   N12["(anonymous)::prof::prof @ glint_sycl.cpp"]
   N13["(anonymous)::prof::~prof @ glint_sycl.cpp"]
   N14["(anonymous)::prof_report @ glint_sycl.cpp"]
-  N15["fail @ glint_sycl.cpp"]
+  N15["fail"]
   N16["GUARD @ glint_sycl.cpp"]
   N17["NOT_YET"]
   N18["wide"]
@@ -415,7 +415,7 @@ flowchart LR
   N409["prepare_table"]
   N410["glint_attention_prepare_table @ glint_hip.hip"]
   N411["one_chain @ glint_hip.hip"]
-  N412["predecessors @ glint_hip.hip"]
+  N412["predecessors"]
   N413["glint_conv_gate_branch @ glint_hip.hip"]
   N414["glint_gdn @ glint_hip.hip"]
   N415["glint_pointer_head @ glint_hip.hip"]
@@ -707,7 +707,7 @@ flowchart LR
   N701["wbits_of"]
   N702["abits_of"]
   N703["name_of"]
-  N704["launch @ test_gemm.cu"]
+  N704["launch"]
   N705["check_one"]
   N706["run_random @ test_gemm.cu"]
   N707["run_golden @ test_gemm.cu"]
@@ -745,7 +745,7 @@ flowchart LR
   N739["glint_device::prof_end"]
   N740["(anonymous)::whole"]
   N741["(anonymous)::fail @ glint_vulkan.cpp"]
-  N742["(anonymous)::GUARD_END"]
+  N742["(anonymous)::GUARD_END @ glint_vulkan.cpp"]
   N743["(anonymous)::NO_F32 @ glint_vulkan.cpp"]
   N744["(anonymous)::f32_of"]
   N745["(anonymous)::kind_of @ glint_vulkan.cpp"]
@@ -775,7 +775,7 @@ flowchart LR
   N769["(anonymous)::rope3_values"]
   N770["(anonymous)::op_prepare_table"]
   N771["(anonymous)::segments"]
-  N772["(anonymous)::branch_positions"]
+  N772["(anonymous)::branch_positions @ glint_vulkan.cpp"]
   N773["(anonymous)::op_conv_branch"]
   N774["(anonymous)::op_gdn @ glint_vulkan.cpp"]
   N775["(anonymous)::gdn_shape_error"]
@@ -940,26 +940,26 @@ flowchart LR
   N934["silu"]
   N935["main @ gdn_time.cpp"]
   N936["FN"]
-  N937["refuse"]
-  N938["fail @ glint_metal.mm"]
-  N939["GUARD_END"]
-  N940["flush"]
-  N941["wait"]
-  N942["take"]
-  N943["give"]
-  N944["pipeline"]
-  N945["adopt"]
-  N946["widen"]
-  N947["as_f32"]
+  N937["(anonymous)::refuse"]
+  N938["(anonymous)::fail @ glint_metal.mm"]
+  N939["(anonymous)::GUARD_END @ glint_metal.mm"]
+  N940["(anonymous)::flush"]
+  N941["(anonymous)::wait"]
+  N942["(anonymous)::take"]
+  N943["(anonymous)::give"]
+  N944["(anonymous)::pipeline"]
+  N945["(anonymous)::adopt"]
+  N946["(anonymous)::widen"]
+  N947["(anonymous)::as_f32"]
   N948["need"]
-  N949["compile"]
+  N949["(anonymous)::compile"]
   N950["get"]
-  N951["is_float"]
-  N952["padded"]
-  N953["floats_are_right"]
-  N954["gemm_is_exact"]
-  N955["linear"]
-  N956["prepare"]
+  N951["(anonymous)::is_float"]
+  N952["(anonymous)::padded"]
+  N953["(anonymous)::floats_are_right"]
+  N954["(anonymous)::gemm_is_exact"]
+  N955["(anonymous)::linear"]
+  N956["(anonymous)::prepare"]
   N957["glint_abi_version @ glint_metal.mm"]
   N958["glint_backend_name @ glint_metal.mm"]
   N959["glint_open @ glint_metal.mm"]
@@ -1001,8 +1001,8 @@ flowchart LR
   N995["odd_side"]
   N996["glint_activate @ glint_metal.mm"]
   N997["buf @ glint_metal.mm"]
-  N998["one_chain @ glint_metal.mm"]
-  N999["must"]
+  N998["(anonymous)::one_chain @ glint_metal.mm"]
+  N999["(anonymous)::must @ glint_metal.mm"]
   N1000["glint_block_create @ glint_metal.mm"]
   N1001["if @ glint_metal.mm:1611"]
   N1002["glint_block_free @ glint_metal.mm"]
@@ -1025,22 +1025,22 @@ flowchart LR
   N1019["(anonymous)::Scratch::~Scratch @ glint_metal.mm"]
   N1020["(anonymous)::Scratch::buf @ glint_metal.mm"]
   N1021["(anonymous)::Scratch::quantize @ glint_metal.mm"]
-  N1022["new_buffer"]
-  N1023["size_class"]
-  N1024["host"]
-  N1025["of"]
-  N1026["launch @ glint_metal.mm"]
-  N1027["groups"]
-  N1028["threads"]
-  N1029["kind"]
-  N1030["holds"]
-  N1031["compile_floats"]
-  N1032["gemm"]
-  N1033["upload_float"]
-  N1034["frequencies"]
-  N1035["predecessors @ glint_metal.mm"]
-  N1036["branch_positions"]
-  N1037["taps_of"]
+  N1022["(anonymous)::new_buffer"]
+  N1023["(anonymous)::size_class"]
+  N1024["(anonymous)::host"]
+  N1025["(anonymous)::of"]
+  N1026["(anonymous)::launch"]
+  N1027["(anonymous)::groups"]
+  N1028["(anonymous)::threads"]
+  N1029["(anonymous)::kind"]
+  N1030["(anonymous)::holds"]
+  N1031["(anonymous)::compile_floats"]
+  N1032["(anonymous)::gemm"]
+  N1033["(anonymous)::upload_float"]
+  N1034["(anonymous)::frequencies"]
+  N1035["(anonymous)::predecessors"]
+  N1036["(anonymous)::branch_positions @ glint_metal.mm"]
+  N1037["(anonymous)::taps_of"]
   N1038["glint_close @ glint_metal.mm"]
   N1039["glint_last_error @ glint_metal.mm"]
   N1040["glint_get_caps @ glint_metal.mm"]
@@ -2849,6 +2849,9 @@ flowchart LR
   N1029 --> N937
   N1031 --> N953
   N1031 -->|2x| N937
+  N949 -->|3x| N937
+  N949 -->|3x| N954
+  N949 --> N1031
   N1017 --> N943
   N1018 --> N942
   N1032 -->|3x| N951
@@ -2930,7 +2933,7 @@ flowchart LR
   N1047 --> N947
   N975 --> N938
   N975 --> N1029
-  N975 -->|7x| N948
+  N975 -->|2x| N948
   N975 --> N951
   N975 --> N952
   N975 -->|4x| N1027
@@ -2944,9 +2947,12 @@ flowchart LR
   N977 --> N1032
   N977 --> N941
   N978 --> N938
-  N975 -->|2x| N955
+  N978 -->|2x| N948
+  N978 --> N955
   N979 --> N938
-  N975 --> N1030
+  N979 -->|3x| N948
+  N979 --> N1030
+  N979 --> N955
   N1048 --> N938
   N1048 --> N1029
   N1048 --> N948
@@ -3004,6 +3010,9 @@ flowchart LR
   N1051 --> N941
   N1052 --> N1025
   N989 --> N938
+  N989 --> N948
+  N989 -->|2x| N988
+  N989 --> N1052
   N990 --> N938
   N991 --> N938
   N992 --> N938
