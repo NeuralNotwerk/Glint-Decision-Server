@@ -101,7 +101,7 @@ impl Family for Intern {
     fn text(&self, src: &Source, max_tokens: usize) -> Result<Box<dyn Text>> {
         Ok(Box::new(InternText::load(src, max_tokens)?))
     }
-    /// Measured on the release's three sizes in 8 bits, plain and equalised: 44 correct runs of six files (sums bit-exact on
+    /// Measured on the release's three sizes in 8 bits, plain and equalised: 48 correct runs of six files (sums bit-exact on
     /// SYCL, HIP, CUDA, Vulkan on three makes of card, the CPU, and the exact simulation) are at worst 0.0149 from float32 in
     /// the mean, 0.082 at the 99th percentile, 0.110 at the largest, with 4.9% of decisions changed; two runs of one file are
     /// at worst 0.0186, 0.129, 0.169 and 5.3% apart. The holds are twice the first line, but 8% of decisions, not 10%.

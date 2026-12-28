@@ -1,7 +1,7 @@
 {
  "bytes": 1013028112,
  "sha256": "74bf2b1bde5a0ceec7dfd8fabbc96023f950e3ee245627b2e0a12f4beebf4740",
- "commit": "98ef8f6",
+ "commit": "05da6f5",
  "cal_requests": 250,
  "cal_questions": "724",
  "cal_tokens": 328240,
@@ -10,6 +10,13 @@
  "heldout": "86 real requests (261 answers: 203 `noul`, 58 `choice`; 219,834 tokens)",
  "heldout_short": "86 requests, 261 answers, 219,834 tokens",
  "accuracy": [
+  [
+   "CPU (EPYC 7532, 16 threads, not idle), `w8a8`",
+   "0.0089",
+   "0.034",
+   "0.051",
+   "3 (1.1%)"
+  ],
   [
    "SYCL (Arc Pro B70), `w8a8`",
    "0.0098",
@@ -58,6 +65,13 @@
    "0.034",
    "0.041",
    "2 (1.5%), **outside limits**"
+  ],
+  [
+   "CPU (EPYC 7532, 16 threads, not idle), `w8a8e`",
+   "0.0074",
+   "0.031",
+   "0.046",
+   "1 (0.4%)"
   ],
   [
    "SYCL (Arc Pro B70), `w8a8e`",
@@ -113,7 +127,7 @@
  "gpu": "The statistics, the solve, the float32 answers and the simulation ran on two Radeon AI PRO R9700 (gfx1201) through `calib/gpu.py`, which runs these same scripts unchanged: PyTorch 2.14.1+rocm7.2, Hessians and factorisations in float64. A run on a CPU gives codes that differ in about 0.7% of places (by at most 4 steps of 256) at the same error: measured on Strands Decider 2B, CPU build against GPU build. Without `calib/gpu.py` the scripts run on the CPU.",
  "not_measured": "What was not measured: Metal; accuracy on questions with a known right answer; contexts over 9,554 tokens; the original's own published benchmarks; requests outside our own traffic.",
  "not_included": "- Pictures: the vision tower, where the original has one, is not here.\n- Golden-vector files and the calibration and evaluation requests: they come from real traffic and are private.\n- Other number formats.\n- It has been checked with `gds check` only; it has not been served over HTTP or used in production.",
- "speed": "## Speed\n\nOne request at a time, on cards doing nothing else.\n\n| Run | 86 requests, one at a time | Tokens a second | Median request under 1,500 tokens | Longest request (9,554 tokens) |\n| --- | --- | --- | --- | --- |\n| SYCL (Arc Pro B70) | 15.5 s | 14,155 | 34 ms | 811 ms |\n| HIP (Radeon AI PRO R9700) | 14.6 s | 15,052 | 40 ms | 648 ms |\n| CUDA (RTX 4090) | 9.5 s | 23,133 | 30 ms | 414 ms |\n| Vulkan (B70) | 30.2 s | 7,281 | 76 ms | 1,421 ms |\n| Vulkan (R9700) | 35.2 s | 6,245 | 92 ms | 1,561 ms |\n| Vulkan (RTX 4090) | 27.3 s | 8,053 | 78 ms | 1,245 ms |\n\nThe table is the `w8a8` file's; the equalised file does the same work.\n",
+ "speed": "## Speed\n\nOne request at a time, on cards doing nothing else.\n\n| Run | 86 requests, one at a time | Tokens a second | Median request under 1,500 tokens | Longest request (9,554 tokens) |\n| --- | --- | --- | --- | --- |\n| CPU (EPYC 7532, 16 threads, not idle) | 613.3 s | 358 | 1,051 ms | 26,536 ms |\n| SYCL (Arc Pro B70) | 15.5 s | 14,155 | 34 ms | 811 ms |\n| HIP (Radeon AI PRO R9700) | 14.6 s | 15,052 | 40 ms | 648 ms |\n| CUDA (RTX 4090) | 9.5 s | 23,133 | 30 ms | 414 ms |\n| Vulkan (B70) | 30.2 s | 7,281 | 76 ms | 1,421 ms |\n| Vulkan (R9700) | 35.2 s | 6,245 | 92 ms | 1,561 ms |\n| Vulkan (RTX 4090) | 27.3 s | 8,053 | 78 ms | 1,245 ms |\n\nThe table is the `w8a8` file's; the equalised file does the same work.\n",
  "more_files": "| `kev-0.8b-w8a8e.d1q.safetensors` | the same, from an equalised model (below) | 1.0 GB |\n",
  "more_recipe": "\n    # 7. the equalised build: choose the channel scales, then steps 2 to 5 again with DQ_EQ set and \"w8a8e\" for \"w8a8\" (120 s on one card)\n    python3 calib/gpu.py calib/decider4b/eq.py 20 8 $DQ_WORK/builds/eq.pt\n    export DQ_EQ=$DQ_WORK/builds/eq.pt\n",
  "more_sha": "\nFile: `kev-0.8b-w8a8e.d1q.safetensors`, 1,013,028,304 bytes,\nsha256 `d274db615bc1e2a7f45042b982677237c438b4db06dd3e05e9d89509584da9f3`.\n"

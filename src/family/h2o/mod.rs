@@ -83,7 +83,7 @@ impl Family for H2o {
         let readers = settings.pictures.as_ref().map(|p| Ok::<_, anyhow::Error>([reader(p.pixels, p.most)?, reader(p.reread_pixels, p.most)?])).transpose()?;
         Ok(Box::new(H2oText { tok, settings, readers, max_tokens }))
     }
-    /// Measured on the release in 8 bits, plain and equalised: 14 correct runs are at worst 0.0105 from float32 in the mean
+    /// Measured on the release in 8 bits, plain and equalised: 16 correct runs are at worst 0.0105 from float32 in the mean
     /// with 1.5% of decisions changed, and two runs of one file 0.0147 and 2.3% apart. The floor rule moves a yes/no answer
     /// under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602, in up to 4 answers of 292: the 99th percentile and
     /// the largest have to allow that and judge little here (without the jumps they are 0.039 and 0.054). The mean and the
