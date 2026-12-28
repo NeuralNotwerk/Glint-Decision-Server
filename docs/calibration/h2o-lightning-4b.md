@@ -1,6 +1,6 @@
 # How this file was made
 
-Everything is in `calib/h2o/` of the [Glint Decision Server](https://github.com/NeuralNotwerk/Glint-Decision-Server) (commit `bc68cfe`). `gds` is its binary. Requests are
+Everything is in `calib/h2o/` of the [Glint Decision Server](https://github.com/NeuralNotwerk/Glint-Decision-Server) (commit `31456fe`). `gds` is its binary. Requests are
 JSON lines: `{"id": ..., "purpose": ..., "request": {"state": ..., "questions": {...}}}` in the `/v1/systemone` form.
 Python 3 with transformers 5 and torch; the original's own request code is read from its snapshot. The statistics, the solve, the float32 answers and the simulation ran on two Radeon AI PRO R9700 (gfx1201) through `calib/gpu.py`, which runs these same scripts unchanged: PyTorch 2.14.1+rocm7.2, Hessians and factorisations in float64. A run on a CPU gives codes that differ in about 0.7% of places (by at most 4 steps of 256) at the same error: measured on Strands Decider 2B, CPU build against GPU build. Without `calib/gpu.py` the scripts run on the CPU.
 
@@ -29,6 +29,10 @@ Python 3 with transformers 5 and torch; the original's own request code is read 
     # 6. `score`, which our traffic does not have: 40 synthetic requests
     python3 calib/score_requests.py score.jsonl       # then as in 5
 
+    # 7. the equalised build: choose the channel scales, then steps 2 to 5 again with DQ_EQ set and "w8a8e" for "w8a8" (620 s on one card)
+    python3 calib/gpu.py calib/h2o/run.py eq 20 8 $DQ_WORK/builds/eq.pt
+    export DQ_EQ=$DQ_WORK/builds/eq.pt
+
 ## Which requests
 
 A request whose state is over 4,000 characters keeps its first three questions. Tokens are counted by `gds tokens` in this
@@ -47,3 +51,6 @@ The requests come from real traffic and are private; the scripts rebuild everyth
 
 File: `h2o-lightning-4b-w8a8.d1q.safetensors`, 4,854,724,632 bytes,
 sha256 `0d70dd4b713c6356763d8d3d42c49297d9a6232eede7cd7c9126de3f9b637a68`.
+
+File: `h2o-lightning-4b-w8a8e.d1q.safetensors`, 4,862,589,272 bytes,
+sha256 `000bcb548d3b8e3cc38c8b79d0f4346baf9211b0d81aea1c762e8272be09f48c`.
