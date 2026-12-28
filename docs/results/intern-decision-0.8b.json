@@ -152,7 +152,9 @@
    }
   },
   "nvfp4-ffn": {
-   "source": "docs/intern.md"
+   "source": "docs/intern.md",
+   "fails": true,
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8"
   },
   "mxfp4-ffn": {
    "source": "docs/intern.md"
@@ -329,15 +331,6 @@
    "source": "docs/intern.md"
   },
   {
-   "build": "nvfp4-ffn",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/intern.md"
-  },
-  {
    "build": "mxfp4-ffn",
    "column": "cpu",
    "card": "EPYC 7532",
@@ -362,6 +355,27 @@
    "verdict": "runs",
    "against": "golden",
    "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0548,
+   "p99": 0.148,
+   "max": 0.165,
+   "changed": 51,
    "source": "docs/intern.md"
   }
  ]
