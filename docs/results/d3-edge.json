@@ -71,6 +71,33 @@
      "file": 0.1049
     }
    }
+  },
+  "fp8": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-edge-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 1259254584,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L1 L3-L4 L6-L7",
+      "gdn_in": "L0-L1 L3-L4 L6-L7",
+      "ffn_in": "L0-L11",
+      "ffn_mid": "L0-L11",
+      "attn_in": "L2 L5 L8-L11",
+      "attn_out": "L2 L5 L8-L11"
+     },
+     "file": 0.1899
+    }
+   }
+  },
+  "nvfp4-ffn": {
+   "source": "docs/d3.md"
+  },
+  "mxfp4-ffn": {
+   "source": "docs/d3.md"
   }
  },
  "runs": [
@@ -228,6 +255,45 @@
    "p99": 0.239,
    "max": 0.313,
    "changed": 6,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0162 mean, 0.118 largest, 2 changed (the Arc Pro B70 on the same answers: 0.0148 mean, 0.113 largest, 0 changed; CPU against card: 0.0175 mean, 0.123 largest, 2 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0198,
+   "p99": 0.125,
+   "max": 0.258,
+   "changed": 0,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "84 of 84 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "84 of 84 products of a golden request right, stage by stage, in whole blocks and as a graph",
    "source": "docs/d3.md"
   }
  ],
