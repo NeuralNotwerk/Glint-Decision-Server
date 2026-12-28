@@ -20,7 +20,30 @@
   },
   "int4": {
    "source": "docs/laya.md",
-   "fails": true
+   "fails": true,
+   "file": "laya-multilingual-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 904208404,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.8389,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L21",
+      "attn_out": "H0-H1 L0-L21",
+      "ffn_in": "L0-L17",
+      "ffn_mid": "L0-L17"
+     },
+     "file": 0.1155
+    },
+    "int4 x int4": {
+     "work": 0.1611,
+     "inputs": {
+      "ffn_in": "H0-H1 L18-L21",
+      "ffn_mid": "H0-H1 L18-L21"
+     },
+     "file": 0.0111
+    }
+   }
   }
  },
  "runs": [
