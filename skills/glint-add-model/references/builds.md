@@ -83,6 +83,9 @@ measure). Equalisation does nothing for a weight problem.
 - A 4-bit matrix needs 4-bit activations on its input, so a whole GEMM input moves together.
 - Choose which inputs to narrow by measuring each one's cost alone (`calib/widths.py ... alone`), then combine the cheapest
   (`calib/curve.py`; no solve or pack for each mix). Choose on the calibration set, then judge the choice once on the evaluation set.
+  Without the per-input measurement, judge two orders: `late` (from the last layer backwards) and `late-1` (the same with the
+  last layer itself kept wide). On some models the last layer alone does most of the damage: decider-0.8b in int4 changed 29 of
+  251 answers with 7% of the work narrow in the first order and 3 in the second, the count of the all-int8 build.
   Judge every combination on the whole evaluation set; the errors add up faster than the
   per-input figures suggest.
 - The kernel being exact says nothing about the build. Check both: every product against a CPU
