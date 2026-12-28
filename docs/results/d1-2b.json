@@ -273,19 +273,6 @@
   },
   {
    "build": "int4-late",
-   "column": "sycl",
-   "card": "Arc Pro B70",
-   "verdict": "clean",
-   "against": "simulation",
-   "mean": 0.0091,
-   "p99": 0.046,
-   "max": 0.119,
-   "changed": 28,
-   "speed": "18 / 117 / 1,093 ms at 109 / 2,346 / 9,288 tokens",
-   "source": "kernels/sycl/README.md"
-  },
-  {
-   "build": "int4-late",
    "column": "hip",
    "card": "Radeon AI PRO R9700",
    "verdict": "clean",
@@ -309,19 +296,6 @@
    "changed": 27,
    "speed": "7.7 / 74 / 407 ms at 109 / 2,346 / 9,288 tokens",
    "source": "kernels/cuda/README.md"
-  },
-  {
-   "build": "int4-all",
-   "column": "sycl",
-   "card": "Arc Pro B70",
-   "verdict": "fails",
-   "against": "simulation",
-   "mean": 0.0303,
-   "p99": 0.238,
-   "max": 0.286,
-   "changed": 4,
-   "note": "50 requests, 232 answers",
-   "source": "kernels/sycl/README.md"
   },
   {
    "build": "int4-all",
@@ -375,19 +349,6 @@
    "against": "golden",
    "note": "142 of 142 products of a golden request exact",
    "source": "docs/int4-ledger.md"
-  },
-  {
-   "build": "int4",
-   "column": "sycl",
-   "card": "Arc Pro B70",
-   "verdict": "fails",
-   "against": "simulation",
-   "mean": 0.0225,
-   "p99": 0.136,
-   "max": 0.17,
-   "changed": 4,
-   "note": "50 requests, 232 answers",
-   "source": "kernels/sycl/README.md"
   },
   {
    "build": "int4",
@@ -449,6 +410,71 @@
    "against": "golden",
    "note": "142 of 142 products of a golden request exact, stage by stage and in whole blocks; 5 of 168 answers of 60 short requests changed",
    "source": "docs/int4-ledger.md"
+  },
+  {
+   "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.005,
+   "p99": 0.026,
+   "max": 0.092,
+   "changed": 17,
+   "source": "docs/d1.md"
+  },
+  {
+   "build": "int4-late",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0118,
+   "p99": 0.061,
+   "max": 0.117,
+   "changed": 32,
+   "source": "docs/int4-ledger.md",
+   "note": "142 of 142 products of a golden request bit-exact",
+   "speed": "B70 18 / 117 / 1,093 ms at 109 / 2,346 / 9,288 tokens"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0261,
+   "p99": 0.146,
+   "max": 0.269,
+   "changed": 73,
+   "source": "docs/int4-ledger.md",
+   "note": "142 of 142 products of a golden request bit-exact"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0783,
+   "p99": 0.601,
+   "max": 0.929,
+   "changed": 259,
+   "source": "docs/int4-ledger.md",
+   "note": "142 of 142 products of a golden request bit-exact"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0238,
+   "p99": 0.138,
+   "max": 0.364,
+   "changed": 101,
+   "source": "docs/int4-ledger.md",
+   "note": "142 of 142 products of a golden request bit-exact"
   }
  ]
 }
