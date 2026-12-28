@@ -141,6 +141,33 @@
      "file": 0.5728
     }
    }
+  },
+  "nvfp4-ffn": {
+   "source": "docs/decider.md",
+   "fails": true,
+   "file": "decider-2b-nvfp4-ffn.d1q.safetensors",
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "bytes": 1998349928,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3394,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.233
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.6606,
+     "inputs": {
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23"
+     },
+     "file": 0.255
+    }
+   }
   }
  },
  "runs": [
@@ -338,6 +365,27 @@
    "p99": 0.064,
    "max": 0.078,
    "changed": 6,
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0333,
+   "p99": 0.181,
+   "max": 0.272,
+   "changed": 15,
    "source": "docs/decider.md"
   }
  ]
