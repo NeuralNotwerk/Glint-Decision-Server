@@ -147,6 +147,33 @@
      "file": 0.7352
     }
    }
+  },
+  "nvfp4-ffn": {
+   "source": "docs/d1-omni.md",
+   "fails": true,
+   "file": "d1-omni-2b-nvfp4-ffn.d1q.safetensors",
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "bytes": 1498670056,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.2275,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.2225
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.7725,
+     "inputs": {
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23"
+     },
+     "file": 0.4251
+    }
+   }
   }
  },
  "runs": [
@@ -344,6 +371,27 @@
    "p99": 0.087,
    "max": 0.102,
    "changed": 5,
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 124 answers of the 33 shortest requests against float32: 0.0351 mean, 0.134 largest, 4 changed (the Arc Pro B60 on the same answers: 0.0427 mean, 0.230 largest, 8 changed; CPU against card: 0.0468 mean, 0.333 largest, 8 changed)",
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0377,
+   "p99": 0.23,
+   "max": 0.422,
+   "changed": 15,
    "source": "docs/d1-omni.md"
   }
  ]
