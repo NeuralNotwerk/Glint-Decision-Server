@@ -15,9 +15,9 @@ calibration pass.
 |---|---|---|---|
 | `w8a8` | 8-bit x 8-bit integer everywhere | the baseline; accepted for both families | every backend |
 | `w8a8e` | the same, after channel equalisation | accepted for `decider4b` (drift down a third) | every backend (same format) |
-| `mixB` | 4-bit x 4-bit on the matrices that tolerate it, 8-bit elsewhere | passes for `d1` (32 of 142 matrices: feed-forward and convolution of the last layers); a few percent faster overall | every backend but Metal |
-| `mixA` | 4-bit on more matrices | outside limits for `d1` on every backend | as `mixB` |
-| `w4a4` | 4-bit x 4-bit everywhere | outside limits for `d1` (mean 0.077, 8% changed); published with its figures | as `mixB` |
+| `int4-late` | 4-bit x 4-bit on the matrices that tolerate it, 8-bit elsewhere | passes for `d1` (32 of 142 matrices: feed-forward and convolution of the last layers); a few percent faster overall | every backend but Metal |
+| `int4` | 4-bit on more matrices | outside limits for `d1` on every backend | as `int4-late` |
+| `int4-all` | 4-bit x 4-bit everywhere | outside limits for `d1` (mean 0.077, 8% changed); published with its figures | as `int4-late` |
 | `w4a8` | 4-bit weights under 8-bit activations | packed on the card; half the weight memory of `w8a8` | every backend |
 | `fp8`, `mxfp8`, `mxfp4`, `nvfp4` | small-float weights with E4M3 activations (`nvfp4`: with NVFP4 activations): one format, by element grid and block scale | solver, container and kernels exist; see the listing for which builds exist and pass | `docs/builds-matrix.md` |
 

@@ -228,6 +228,23 @@ def verify(tensor, cname, w, c):
     assert torch.equal(unpack4(got, c["codes"].shape[1], not is_float(w)) if bits == 4 else got, c["codes"]), cname
     if "block_scale" in c: assert torch.equal(tensor(f"{cname}.block_scale"), c["block_scale"]), cname
 
+def widths(man):
+    """Which matrices are at which width: per pair of formats its share of the multiply work and its GEMM inputs, by kind."""
+    import re
+    names = {(v.element, v.block): k for k, v in KINDS.items()}; out = {}; total = sum(l["shape"][0] * l["shape"][1] for l in man["linears"].values())
+    for l in man["linears"].values():
+        g = man["groups"][l["input"]]; k = l.get("weight_kind"); layer, _, kind = l["input"].rpartition(".")
+        pair = f"{names[k['element'], k.get('block', 0)]} x {'fp8' if g['act_kind'] == 'e4m3' else g['act_kind']}" if k else f"int{l['weight_bits']} x int{g['act_bits']}"
+        e = out.setdefault(pair, {"work": 0, "inputs": {}}); e["work"] += l["shape"][0] * l["shape"][1] / total; e["inputs"].setdefault(kind, set()).add(layer)
+    def runs(layers):
+        """L8, L9, L10, L12 -> L8-L10 L12"""
+        s = sorted((re.match(r"(\D*)(\d*)$", x).groups() for x in layers), key=lambda t: (t[0], int(t[1] or 0))); r = []
+        for a, i in s:
+            if r and i and r[-1][0] == a and int(i) == int(r[-1][2]) + 1: r[-1][2] = i
+            else: r.append([a, i, i])
+        return " ".join(f"{a}{i}" if i == j else f"{a}{i}-{a}{j}" for a, i, j in r)
+    return {p: {"work": round(e["work"], 4), "inputs": {k: runs(v) for k, v in e["inputs"].items()}} for p, e in out.items()}
+
 def describe(man):
     """The manifest entries that say how to read the codes."""
     f = {"weight_kind" in l for l in man["linears"].values()}
@@ -237,4 +254,4 @@ def describe(man):
               "nvfp4_activation": "E2M1 of x / (step * S), nearest, ties to even; step = max(max|x|, 1e-12) / 2688 per token row; S = E4M3 nearest to max|x| / step / 6 per 16 inputs, at least 2^-9",
               "float_weights": "W[o][k] = scale[o] * block_scale[o][k / block] * value(code); one scale per output row, block scales where weight_kind has them"}
     if not any(g.get("act_kind") == "nvfp4" for g in man["groups"].values()): floats.pop("nvfp4_activation")
-    return {"format": "d1q-2" if True in f else "d1q-1", **(ints if False in f else {}), **(floats if True in f else {})}
+    return {"format": "d1q-2" if True in f else "d1q-1", "widths": widths(man), **(ints if False in f else {}), **(floats if True in f else {})}

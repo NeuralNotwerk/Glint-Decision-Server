@@ -26,9 +26,11 @@ ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "docs/results"
 
 ROWS = {
-    "w8a8": "w8a8", "w8a8e": "w8a8e (equalised)", "w4a8": "w4a8", "w8a4-mix": "mixed int4 / int8", "mixA": "mixed, more at int4", "w4a4": "w4a4", "fp8": "fp8", "mxfp8": "mxfp8",
-    "mxfp4": "mxfp4", "mxfp4-ffn": "mxfp4 feed-forward + fp8", "mxfp4-fp8": "mxfp4 feed-forward output + fp8", "nvfp4": "nvfp4, weights and activations (native on NVIDIA Blackwell only)", "nvfp4-ffn": "nvfp4 feed-forward + fp8", "nvfp4-fp8": "nvfp4 feed-forward output + fp8",
+    "w8a8": "w8a8", "w8a8e": "w8a8e (equalised)", "w4a8": "w4a8", "int4": "int4, critical sections int8", "int4-late": "int4 in the last layers only", "w8a4-mix": "int4 in some matrices, int8 in the others",
+    "int4-all": "int4-all", "fp8": "fp8", "mxfp8": "mxfp8", "mxfp4": "mxfp4, critical sections fp8", "mxfp4-all": "mxfp4-all",
+    "nvfp4": "nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only)", "nvfp4-all": "nvfp4-all, weights and activations (native on NVIDIA Blackwell only)",
 }
+ONE_MODEL = ("int4-late", "w8a4-mix")       # no row in the tables of the models without it
 COLUMNS = {
     "cpu": "CPU", "sycl": "SYCL (Intel)", "hip": "HIP (AMD)", "cuda": "CUDA (NVIDIA, to Ada)", "cuda-blackwell": "CUDA, Blackwell",
     "vulkan-intel": "Vulkan, Intel",
@@ -37,8 +39,8 @@ COLUMNS = {
 
 # The support matrix. A format of it and the builds that count, the one to use first.
 FORMATS = {
-    "int8": ("w8a8e", "w8a8"), "int4 x int8": ("w4a8",), "int4 x int4": ("w8a4-mix", "mixA", "w4a4"), "FP8": ("fp8",), "MXFP8": ("mxfp8",),
-    "MXFP4": ("mxfp4-fp8", "mxfp4-ffn", "mxfp4"), "NVFP4": ("nvfp4-fp8", "nvfp4-ffn", "nvfp4"),
+    "int8": ("w8a8e", "w8a8"), "int4 x int8": ("w4a8",), "int4 x int4": ("int4", "int4-late", "w8a4-mix", "int4-all"), "FP8": ("fp8",), "MXFP8": ("mxfp8",),
+    "MXFP4": ("mxfp4", "mxfp4-all"), "NVFP4": ("nvfp4", "nvfp4-all"),
 }
 # Per hardware, per format: (what the hardware does with it, how far Glint's kernel is). "native": a matrix instruction takes
 # these elements (and, for a block-scaled format, its scales). Sources: docs/builds-matrix.md. A kernel is "proven" when it ran
@@ -150,7 +152,7 @@ def kernel_of(row, col):
     return SUPPORT[group][2][next(i for i, rows in enumerate(FORMATS.values()) if row in rows)]
 
 
-FLOATS = ("fp8", "mxfp8", "mxfp4", "mxfp4-ffn", "mxfp4-fp8", "nvfp4", "nvfp4-ffn", "nvfp4-fp8")
+FLOATS = ("fp8", "mxfp8", "mxfp4", "mxfp4-all", "nvfp4", "nvfp4-all")
 
 
 def figures(r):
@@ -199,23 +201,37 @@ def table(d):
     if rows:
         out += ["| Build | " + " | ".join(COLUMNS.values()) + " |", "|---" * (len(COLUMNS) + 1) + "|"]
         for row in rows:
-            if row == "mixA" and row not in d["builds"]:  # one model has it
+            if row in ONE_MODEL and row not in d["builds"]:
                 continue
             out.append("| " + " | ".join([build_cell(d, row)] + [cell(d, row, c) for c in COLUMNS]) + " |")
     return "\n".join(out).rstrip() + "\n"
 
 
+KINDS = {"ffn_in": "feed-forward input", "ffn_mid": "feed-forward output", "attn_in": "attention input", "attn_out": "attention output",
+         "conv_in": "convolution input", "conv_out": "convolution output"}
+
+
+def widths(b):
+    """Which matrices of a file are at which width, and how much of the work and of the file that is."""
+    w = b.get("widths") or {}
+    if len(w) == 1:
+        return f"every matrix {next(iter(w))}"
+    text = lambda e: "; ".join(f"{KINDS.get(k, k)} {v}" for k, v in e["inputs"].items())
+    return "<br>".join(f"**{p}: {100 * e['work']:.0f}% of the multiply work, {100 * e['file']:.0f}% of the file**: {text(e)}"
+                       for p, e in sorted(w.items(), key=lambda x: not x[0].startswith(("int4", "mxfp4", "nvfp4"))))
+
+
 def files(d):
     """One row per file of the model's repository: what it is, how far from float32, and how it runs on each platform."""
-    out = ["| File | What it is | Size | **Worst run**: mean / 99th percentile / largest, answers changed of " + f"{answers(d):,}" + " | " + " | ".join(COLUMNS.values()) + " |",
-           "|---" * (len(COLUMNS) + 4) + "|"]
+    out = ["| File | What it is | Which matrices | Size | **Worst run**: mean / 99th percentile / largest, answers changed of " + f"{answers(d):,}" + " | " + " | ".join(COLUMNS.values()) + " |",
+           "|---" * (len(COLUMNS) + 5) + "|"]
     for row in ROWS:
         b = d["builds"].get(row)
         if not b or not ("file" in b or left_out(d, row)):
             continue
         judge = worst(d, row)
         if left_out(d, row):
-            out.append(f"| {left_out(d, row)} | {b.get('what', ROWS[row])} | - | {figures(judge)} | " + " | ".join("-" for _ in COLUMNS) + " |")
+            out.append(f"| {left_out(d, row)} | {b.get('what', ROWS[row])} | every matrix | - | {figures(judge)} | " + " | ".join("-" for _ in COLUMNS) + " |")
             continue
         share = f" ({100 * judge['changed'] / answers(d):.1f}%)" if judge else ""
         accuracy = f"{figures(judge)}{share}{'; **outside our limits**' if b.get('fails') else ''}" if judge else "not judged against float32"
@@ -226,7 +242,7 @@ def files(d):
             how = "to float16" if c in ("vulkan-intel", "vulkan-nvidia") and row in FLOATS else "native" if math.strip("*").startswith("native") else math.strip("*")
             cells.append(f"{ {'clean': 'runs cleanly', 'slow': 'runs, slow', 'fails': 'runs', 'runs': 'runs, not judged'}[run['verdict']]}, {how}"
                          + (f", {run['speed']}" if run.get("speed") else "") + (f", {run['changed']} changed" if run["against"] == "float32" and run.get("changed") is not None else "") if run else "not offered yet" if kernel == NONE else f"untested, {how}")
-        out.append(f"| `{b['file']}` | {b['what']} | {b['bytes'] / 1e9:.2f} GB | {accuracy} | " + " | ".join(cells) + " |")
+        out.append(f"| `{b['file']}` | {b['what']} | {widths(b)} | {b['bytes'] / 1e9:.2f} GB | {accuracy} | " + " | ".join(cells) + " |")
     return "\n".join(out) + "\n"
 
 

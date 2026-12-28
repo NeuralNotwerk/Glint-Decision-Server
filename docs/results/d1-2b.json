@@ -25,10 +25,24 @@
    "published": "NeuralNotwerk/d1-2B-Glint-d1q",
    "file": "d1-2b-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
-   "bytes": 1994440440
+   "bytes": 1994440440,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.735
+    }
+   }
   },
-  "w8a4-mix": {
-   "label": "mixB: layers 16-23 (convolution and feed-forward) at 4 x 4",
+  "int4-late": {
+   "label": "layers 16-23 (convolution and feed-forward) at 4 x 4; `mixB` until 2026-12-28",
    "simulation": {
     "mean": 0.0117,
     "p99": 0.055,
@@ -39,11 +53,35 @@
    "source": "docs/int4-ledger.md",
    "published": "NeuralNotwerk/d1-2B-Glint-d1q",
    "fails": true,
-   "file": "d1-2b-mixB.d1q.safetensors",
-   "what": "4-bit x 4-bit integers in some layers, 8-bit in the others",
-   "bytes": 1772142368
+   "file": "d1-2b-int4-late.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in the last layers only, 8-bit in the others",
+   "bytes": 1772142872,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.6967,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15",
+      "ffn_in": "L0-L15",
+      "ffn_mid": "L0-L15",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.5763
+    },
+    "int4 x int4": {
+     "work": 0.3033,
+     "inputs": {
+      "ffn_in": "L16-L23",
+      "ffn_mid": "L16-L23",
+      "conv_in": "L17 L19 L21 L23",
+      "conv_out": "L17 L19 L21 L23"
+     },
+     "file": 0.1254
+    }
+   }
   },
-  "w4a4": {
+  "int4-all": {
    "simulation": {
     "mean": 0.0771,
     "p99": 0.5789,
@@ -53,9 +91,24 @@
    },
    "fails": true,
    "source": "docs/int4-ledger.md",
-   "file": "d1-2b-w4a4.d1q.safetensors",
-   "what": "4-bit integer weights and activations, every matrix",
-   "bytes": 1261482712
+   "file": "d1-2b-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 1261485744,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.5811
+    }
+   },
+   "published": "NeuralNotwerk/d1-2B-Glint-d1q"
   },
   "w4a8": {
    "simulation": {
@@ -69,10 +122,25 @@
    "source": "docs/int4-ledger.md",
    "file": "d1-2b-w4a8.d1q.safetensors",
    "what": "4-bit integer weights, 8-bit integer activations",
-   "bytes": 1261482848
+   "bytes": 1261482848,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.5811
+    }
+   },
+   "published": "NeuralNotwerk/d1-2B-Glint-d1q"
   },
-  "mixA": {
-   "label": "layers 0-7 and every attention projection at 8 x 8, the rest at 4 x 4",
+  "int4": {
+   "label": "layers 0-7 and every attention projection at 8 x 8, the rest at 4 x 4; `mixA` until 2026-12-28",
    "simulation": {
     "mean": 0.0258,
     "p99": 0.142,
@@ -82,9 +150,34 @@
    },
    "fails": true,
    "source": "docs/int4-ledger.md",
-   "file": "d1-2b-mixA.d1q.safetensors",
-   "what": "4-bit x 4-bit integers in the feed-forward and convolution matrices of layers 8 to 23, 8-bit in the others",
-   "bytes": 1549841440
+   "file": "d1-2b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 1549844608,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.3934,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7",
+      "conv_out": "L0-L1 L3 L5 L7",
+      "ffn_in": "L0-L7",
+      "ffn_mid": "L0-L7",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.3721
+    },
+    "int4 x int4": {
+     "work": 0.6066,
+     "inputs": {
+      "ffn_in": "L8-L23",
+      "ffn_mid": "L8-L23",
+      "conv_in": "L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L9 L11 L13 L15 L17 L19 L21 L23"
+     },
+     "file": 0.2869
+    }
+   },
+   "published": "NeuralNotwerk/d1-2B-Glint-d1q"
   }
  },
  "runs": [
@@ -179,7 +272,7 @@
    "source": "kernels/vulkan/README.md"
   },
   {
-   "build": "w8a4-mix",
+   "build": "int4-late",
    "column": "sycl",
    "card": "Arc Pro B70",
    "verdict": "clean",
@@ -192,7 +285,7 @@
    "source": "kernels/sycl/README.md"
   },
   {
-   "build": "w8a4-mix",
+   "build": "int4-late",
    "column": "hip",
    "card": "Radeon AI PRO R9700",
    "verdict": "clean",
@@ -205,7 +298,7 @@
    "source": "kernels/hip/README.md"
   },
   {
-   "build": "w8a4-mix",
+   "build": "int4-late",
    "column": "cuda",
    "card": "RTX 4090",
    "verdict": "clean",
@@ -218,7 +311,7 @@
    "source": "kernels/cuda/README.md"
   },
   {
-   "build": "w4a4",
+   "build": "int4-all",
    "column": "sycl",
    "card": "Arc Pro B70",
    "verdict": "fails",
@@ -231,7 +324,7 @@
    "source": "kernels/sycl/README.md"
   },
   {
-   "build": "w4a4",
+   "build": "int4-all",
    "column": "hip",
    "card": "Radeon AI PRO R9700",
    "verdict": "fails",
@@ -244,7 +337,7 @@
    "source": "kernels/hip/README.md"
   },
   {
-   "build": "w4a4",
+   "build": "int4-all",
    "column": "cuda",
    "card": "RTX 4090",
    "verdict": "fails",
@@ -266,7 +359,7 @@
    "source": "docs/int4-ledger.md"
   },
   {
-   "build": "mixA",
+   "build": "int4",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "runs",
@@ -275,13 +368,51 @@
    "source": "docs/int4-ledger.md"
   },
   {
-   "build": "w4a4",
+   "build": "int4-all",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "runs",
    "against": "golden",
    "note": "142 of 142 products of a golden request exact",
    "source": "docs/int4-ledger.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "simulation",
+   "mean": 0.0225,
+   "p99": 0.136,
+   "max": 0.17,
+   "changed": 4,
+   "note": "50 requests, 232 answers",
+   "source": "kernels/sycl/README.md"
+  },
+  {
+   "build": "int4",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "simulation",
+   "mean": 0.0187,
+   "p99": 0.101,
+   "max": 0.242,
+   "changed": 57,
+   "source": "kernels/hip/README.md"
+  },
+  {
+   "build": "int4",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "simulation",
+   "mean": 0.019,
+   "p99": 0.1,
+   "max": 0.134,
+   "changed": 4,
+   "note": "328 answers",
+   "source": "kernels/cuda/README.md"
   }
  ]
 }

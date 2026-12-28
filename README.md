@@ -78,7 +78,7 @@ in hardware, and every result.
 | Format | Where it runs | State |
 |---|---|---|
 | int8 (`w8a8`, equalised `w8a8e`) | natively on every backend | **Proven** with eight models; the build to use. |
-| int4 x int4 (`w4a4`, and mixed with int8) | natively on Xe2, RDNA 4 and Ada; as 8-bit products on Blackwell, in Vulkan and on the CPU | **Proven**: a mixed d1-2B is published. All-4-bit d1-2B is far from its float model. |
+| int4 x int4 (`int4`: critical sections at int8; `int4-all`: every matrix) | natively on Xe2, RDNA 4 and Ada; as 8-bit products on Blackwell, in Vulkan and on the CPU | **Proven**: a mixed d1-2B is published. All-4-bit d1-2B is far from its float model. |
 | int4 weights x int8 (`w4a8`) | natively on Xe2; elsewhere widened in registers | Every sum exact on every card, on small models. The weights stay packed, at half the memory of int8. d1-2B was judged in simulation: outside our limits. |
 | FP8, MXFP8 | FP8 natively on RDNA 4 and Ada; elsewhere widened | laya's FP8 build has run on the CPU, SYCL, HIP and CUDA: right products, answers outside our limits. Not run on Metal. |
 | MXFP4 | nowhere natively here. RDNA 4 and Ada run it exactly on their FP8 hardware; elsewhere widened | The same; laya's MXFP4 build is further outside. |
@@ -120,7 +120,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | runs, not judged | mixA: runs, not judged; w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); w4a4: runs, not judged | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged; int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), runs, not judged | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -130,7 +130,7 @@ each, every model. What the words mean is below.
 | Intern-Decision-4B (4.54B) | outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | outside limits (mean 0.041, 9.0% changed) | w8a4-mix: outside limits (mean 0.050, 9.4% changed); w4a4: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); runs here | outside limits (mean 0.022, 4.6% changed) | not built | outside limits (mean 0.052, 10.1% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); runs here |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.041, 9.0% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.050, 9.4% changed); int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); runs here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.022, 4.6% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.052, 10.1% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); runs here |
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -156,7 +156,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.026, 2.3% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -166,7 +166,7 @@ each, every model. What the words mean is below.
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: not run here; outside limits (mean 0.050, 9.4% changed); w4a4: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | outside limits (mean 0.022, 5.7% changed) | not built | outside limits (mean 0.054, 9.2% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); runs here |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 9.4% changed); int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.022, 5.7% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.054, 9.2% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); runs here |
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -192,7 +192,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.026, 2.3% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -202,7 +202,7 @@ each, every model. What the words mean is below.
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: not run here; outside limits (mean 0.050, 9.4% changed); w4a4: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | outside limits (mean 0.023, 5.1% changed) | not built | outside limits (mean 0.053, 9.9% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 9.4% changed); int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.023, 5.1% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.053, 9.9% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -228,7 +228,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven; int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.026, 2.3% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), outside limits (mean 0.077, 8.0% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -238,7 +238,7 @@ each, every model. What the words mean is below.
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: not run here; outside limits (mean 0.050, 9.4% changed); w4a4: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | outside limits (mean 0.022, 4.0% changed) | not built | outside limits (mean 0.054, 11.4% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); runs here |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 9.4% changed); int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.022, 4.0% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), outside limits (mean 0.054, 11.4% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); runs here |
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -264,7 +264,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.022, 0.1% changed); int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
@@ -274,7 +274,7 @@ each, every model. What the words mean is below.
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here | not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: not run here; outside limits (mean 0.050, 9.4% changed); w4a4: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | not run here; outside limits (mean 0.022, 4.6% changed) | not built | not run here; outside limits (mean 0.052, 10.1% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 9.4% changed); int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.022, 4.6% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.052, 10.1% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
@@ -300,7 +300,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.022, 0.1% changed); int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -310,7 +310,7 @@ each, every model. What the words mean is below.
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: not run here; outside limits (mean 0.050, 9.4% changed); w4a4: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | not run here; outside limits (mean 0.022, 4.6% changed) | not built | not run here; outside limits (mean 0.052, 10.1% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), proven | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 9.4% changed); int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.022, 4.6% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.052, 10.1% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
@@ -336,7 +336,7 @@ each, every model. What the words mean is below.
 
 | Model (parameters) | int8 | int4 x int8 | int4 x int4 | FP8 | MXFP8 | MXFP4 | NVFP4 |
 |---|---|---|---|---|---|---|---|
-| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | not run here; outside limits (mean 0.024, 2.7% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); mixA: not run here; outside limits (mean 0.026, 2.3% changed); w4a4: not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
+| d1-2B (1.92B) | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here | [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.024, 2.7% changed) | int4: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.022, 0.1% changed); int4-late: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.012, 0.8% changed); int4-all: [published](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q), not run here; outside limits (mean 0.030, 0.1% changed) | not built | not built | not built | not built |
 | d1-3B (3.12B) | [published](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
 | d1-Omni-2B (2.17B) | [published](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
 | decider-2b (2.21B) | [published](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
@@ -346,7 +346,7 @@ each, every model. What the words mean is below.
 | Intern-Decision-4B (4.54B) | not run here; outside limits (mean 0.014, 3.0% changed) | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-2B (2.21B) | not built | not built | not built | not built | not built | not built | not built |
 | Intern-Decision-0.8B (0.85B) | not built | not built | not built | not built | not built | not built | not built |
-| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here | not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: not run here; outside limits (mean 0.050, 9.4% changed); w4a4: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | not run here; outside limits (mean 0.022, 4.6% changed) | not built | not run here; outside limits (mean 0.052, 10.1% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
+| laya (0.42B) | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.041, 9.0% changed) | w8a4-mix: [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.050, 9.4% changed); int4-all: not included: 112 of 545 changed on the worst run (20.6%, mean 0.092); not run here | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.022, 4.6% changed) | not built | [published](https://huggingface.co/NeuralNotwerk/laya-Glint-d1q), not run here; outside limits (mean 0.052, 10.1% changed) | not included: 76 of 545 changed on the worst run (13.9%, mean 0.068); not run here |
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
@@ -385,8 +385,9 @@ each, every model. What the words mean is below.
 - *not run here*: calibrated, not run on this hardware. *runs, not judged*: right products, answers not compared.
 - *not built*: no calibrated build of this model in this format. *no kernel yet*: the backend cannot run it.
 
-"int4 x int8" is 4-bit weights under 8-bit activations. "int4 x int4" has 4-bit activations too: a build named `mixed` in some layers
-with int8 in the others, `w4a4` in all of them. MXFP4 cells name `mxfp4-fp8` where some layers are FP8. Rockchip NPUs are planned.
+"int4 x int8" is 4-bit weights under 8-bit activations. "int4 x int4" has 4-bit activations too.
+A plain 4-bit name (`int4`, `mxfp4`, `nvfp4`) keeps attention and whatever else the model cannot lose at 8 bits; `-all` is 4-bit in every
+matrix. Each file's manifest lists which matrices are at which width. Rockchip NPUs are planned.
 Parameters are counted from the release's files, vision and audio parts included (kev and strands: base plus adapter).
 Speeds, accuracy figures and sources: [docs/builds-matrix.md](docs/builds-matrix.md).
 
@@ -396,7 +397,7 @@ Calibrated `d1q` files, with the small release files `gds` reads beside them and
 
 | Model | Repository | Builds | Also in it |
 |---|---|---|---|
-| LiquidAI/d1-2B | [d1-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q) | 8-bit (`w8a8`), mixed 4-bit (`mixB`) | vision |
+| LiquidAI/d1-2B | [d1-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-2B-Glint-d1q) | 8-bit (`w8a8`), mixed 4-bit (`int4-late`) | vision |
 | LiquidAI/d1-3B | [d1-3B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-3B-Glint-d1q) | 8-bit (`w8a8`) | vision |
 | LiquidAI/d1-Omni-2B | [d1-Omni-2B-Glint-d1q](https://huggingface.co/NeuralNotwerk/d1-Omni-2B-Glint-d1q) | 8-bit (`w8a8`) | vision, audio. Sound changes more decisions than our limit ([docs](docs/d1-omni.md)) |
 | Mapika/decider-2b | [decider-2b-Glint-d1q](https://huggingface.co/NeuralNotwerk/decider-2b-Glint-d1q) | 8-bit (`w8a8`) | vision. Yes/no temperature 0.05 as in the release ([docs](docs/decider.md)) |

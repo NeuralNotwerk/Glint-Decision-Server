@@ -22,13 +22,12 @@ import datetime, json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 E = "e4m3"
 BUILDS = {
-    "w8a8": {"default": [8, 8]}, "w4a8": {"default": [4, 8]}, "w4a4": {"default": [4, 4]},
-    "w8a4-mix": {"default": [8, 8], "overrides": [["ffn_mid$", [4, 4]]]},
-    "fp8": {"default": ["fp8", E]}, "mxfp8": {"default": ["mxfp8", E]}, "mxfp4": {"default": ["mxfp4", E]},
-    "mxfp4-fp8": {"default": ["fp8", E], "overrides": [["ffn_mid$", ["mxfp4", E]]]},
-    "nvfp4": {"default": ["nvfp4", "nvfp4"]}, "nvfp4-fp8": {"default": ["fp8", E], "overrides": [["ffn_mid$", ["nvfp4", "nvfp4"]]]},
-    "mxfp4-ffn": {"default": ["fp8", E], "overrides": [["ffn", ["mxfp4", E]]]},
-    "nvfp4-ffn": {"default": ["fp8", E], "overrides": [["ffn", ["nvfp4", "nvfp4"]]]}}
+    "w8a8": {"default": [8, 8]}, "w4a8": {"default": [4, 8]}, "int4-all": {"default": [4, 4]},
+    "int4": {"default": [8, 8], "overrides": [["ffn_mid$", [4, 4]]]},                  # a start: widths.py says what a model can take
+    "fp8": {"default": ["fp8", E]}, "mxfp8": {"default": ["mxfp8", E]},
+    # The plain 4-bit names keep attention and what else the model cannot lose at 8 bits; `-all` has every matrix at 4.
+    "mxfp4": {"default": ["fp8", E], "overrides": [["ffn", ["mxfp4", E]]]}, "mxfp4-all": {"default": ["mxfp4", E]},
+    "nvfp4": {"default": ["fp8", E], "overrides": [["ffn", ["nvfp4", "nvfp4"]]]}, "nvfp4-all": {"default": ["nvfp4", "nvfp4"]}}
 
 family, cfg = sys.argv[1], json.load(open(sys.argv[2])); builds = {**BUILDS, **cfg.get("builds", {})}; names = sys.argv[3:] or list(builds)
 work, n = cfg["work"], str(cfg.get("threads", 8)); folder = HERE if family == "d1" else os.path.join(HERE, family)

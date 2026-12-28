@@ -27,26 +27,64 @@
    "published": "NeuralNotwerk/laya-Glint-d1q",
    "file": "laya-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
-   "bytes": 586197916
+   "bytes": 586197916,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.6378
+    }
+   }
   },
   "fp8": {
    "source": "docs/laya.md",
    "fails": true,
    "file": "laya-fp8.d1q.safetensors",
    "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
-   "bytes": 586018068
+   "bytes": 586018068,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.638
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
   },
-  "mxfp4": {
+  "mxfp4-all": {
    "source": "docs/laya.md",
    "fails": true,
-   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32); FP8 activations",
-   "bytes": 410811316,
-   "file": "laya-mxfp4.d1q.safetensors"
+   "what": "MXFP4 weights in every matrix; FP8 activations",
+   "bytes": 410811516,
+   "file": "laya-mxfp4-all.d1q.safetensors",
+   "widths": {
+    "mxfp4 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.4835
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
   },
-  "nvfp4": {
+  "nvfp4-all": {
    "source": "docs/laya.md",
    "fails": true,
-   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16)",
+   "what": "NVFP4 weights and activations in every matrix",
    "bytes": 422493396
   },
   "w4a8": {
@@ -54,19 +92,51 @@
    "fails": true,
    "file": "laya-w4a8.d1q.safetensors",
    "what": "4-bit integer weights, 8-bit integer activations",
-   "bytes": 399288980
+   "bytes": 399288980,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "H0-H1 L0-L27",
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.4682
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
   },
-  "w4a4": {
+  "int4-all": {
    "source": "docs/laya.md",
    "fails": true,
-   "what": "4-bit integer weights and activations, every matrix"
+   "what": "4-bit x 4-bit integers in every matrix"
   },
   "w8a4-mix": {
    "source": "docs/laya.md",
    "fails": true,
    "file": "laya-w8a4-mix.d1q.safetensors",
-   "what": "4-bit x 4-bit integers in some layers, 8-bit in the others",
-   "bytes": 543468476
+   "what": "4-bit x 4-bit integers in the feed-forward output matrices, 8-bit in the others",
+   "bytes": 543468476,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.7714,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L27",
+      "attn_out": "H0-H1 L0-L27",
+      "ffn_in": "H0-H1 L0-L27"
+     },
+     "file": 0.5307
+    },
+    "int4 x int4": {
+     "work": 0.2286,
+     "inputs": {
+      "ffn_mid": "H0-H1 L0-L27"
+     },
+     "file": 0.0786
+    }
+   },
+   "published": "NeuralNotwerk/laya-Glint-d1q"
   }
  },
  "runs": [
@@ -175,7 +245,7 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "mxfp4",
+   "build": "mxfp4-all",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "fails",
@@ -214,7 +284,7 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "mxfp4",
+   "build": "mxfp4-all",
    "column": "hip",
    "card": "Radeon AI PRO R9700",
    "verdict": "fails",
@@ -227,7 +297,7 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "mxfp4",
+   "build": "mxfp4-all",
    "column": "sycl",
    "card": "Arc Pro B70",
    "verdict": "fails",
@@ -240,7 +310,7 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "nvfp4",
+   "build": "nvfp4-all",
    "column": "cuda",
    "card": "RTX 4090",
    "verdict": "fails",
@@ -253,7 +323,7 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "nvfp4",
+   "build": "nvfp4-all",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "fails",
@@ -266,7 +336,7 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "nvfp4",
+   "build": "nvfp4-all",
    "column": "hip",
    "card": "Radeon AI PRO R9700",
    "verdict": "fails",
@@ -293,7 +363,7 @@
    "note": "through float16, the default"
   },
   {
-   "build": "mxfp4",
+   "build": "mxfp4-all",
    "column": "cuda",
    "card": "RTX 4090",
    "verdict": "fails",
@@ -319,7 +389,7 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "w4a4",
+   "build": "int4-all",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "fails",
@@ -346,7 +416,7 @@
    "source": "docs/laya.md"
   },
   {
-   "build": "mxfp4",
+   "build": "mxfp4-all",
    "column": "cuda",
    "card": "RTX 4090",
    "verdict": "fails",
