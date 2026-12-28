@@ -13,12 +13,13 @@ struct glint_offload {
     // npu-rows=N: products of fewer rows stay on the CPU (default: where the NPU overtakes two A76 cores, see worth()). npu=off: all of them do (to compare the two in one library).
     bool option(const std::string& key, const std::string& value) {
         if (key == "npu" && (value == "on" || value == "off")) off = value == "off";
+        else if (key == "twice" && std::atoi(value.c_str()) >= 0) twice = static_cast<int64_t>(std::atoi(value.c_str())) << 20;
         else if (key == "fast" && (value == "on" || value == "off")) fast = value == "on";
         else if (key == "npu-rows" && std::atoi(value.c_str()) > 0) rows = static_cast<uint32_t>(std::atoi(value.c_str()));
         else return false;
         return true;
     }
-    const char* options() const { return ", npu=on|off, npu-rows=N, fast=on|off"; }
+    const char* options() const { return ", npu=on|off, npu-rows=N, twice=MiB, fast=on|off"; }
     bool open(std::string* why) {
         if (off) return true;
         npu = rocket::Npu::open(why);
@@ -36,6 +37,16 @@ struct glint_offload {
         return codes ? npu->hold(rocket::I8, codes, O, K) : npu->hold(rocket::F16, half, O, K);
     }
     void free(Held* h) { npu->free(h); }
+
+    // The weights lie in the NPU's memory only, or a 2B model would not fit a small board. One that a small product needs is
+    // read back, and stays, while there is room for it (twice=MiB); beyond that small products run on the NPU too, more slowly.
+    bool alone(const Held* h) const { return h->only = true; }
+    bool read(const Held* h, uint64_t O, uint64_t K, int8_t* codes, uint16_t* half) {
+        if (!(codes ? npu->read(h, O, K, codes) : npu->read(h, O, K, half))) return false;
+        twice -= static_cast<int64_t>(bytes_of(h));
+        h->only = false;
+        return true;
+    }
 
     // Both float activation formats are exact as fp16, and so are the weights; those sums are float32.
     template <class Codes>
@@ -102,6 +113,7 @@ private:
     // A76 cores, weights of 1024 x 1024 to 4096 x 1024: level at 12 rows for int8 (60 x10^9 products a second on the CPU), at 1 to 2 for
     // the floats (10 x10^9), and a small product never repays the 70 us a job takes.
     bool worth(const Held* h, uint64_t R) const {
+        if (h->only && twice < static_cast<int64_t>(bytes_of(h))) return true;
         if (rows) return R >= rows;
         const uint64_t products = R * h->K * h->O;
         return h->type == rocket::I8 ? R >= 12 && products >= 4000000 : R >= 2 && products >= 700000;
@@ -109,6 +121,8 @@ private:
     std::unique_ptr<rocket::Npu> npu;
     bool off = false, fast = true;
     uint32_t rows = 0;
+    int64_t twice = 256ll << 20;
+    static uint64_t bytes_of(const Held* h) { return static_cast<uint64_t>(h->K) * h->O * rocket::width(h->type); }
     uint16_t e4m3[256], nvfp4[256][16];
     template <class Codes>
     static auto bytes(const Codes* a) {

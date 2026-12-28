@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 677 node(s) standing for 3882 callable(s).
+%% cgg: ROLLED UP to `type` — 677 node(s) standing for 3890 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -264,8 +264,8 @@ flowchart LR
   N255["glint_decision_server::readout::tests ⟨10 fns, 21 internal⟩"]
   N256["glint_decision_server::server ⟨12 fns, 13 internal⟩"]
   N257["glint_decision_server::server::Abandoned ⟨1 fn⟩"]
-  N258["glint_offload ⟨28 fns, 8 internal⟩"]
-  N259["(anonymous) ⟨117 fns, 292 internal⟩"]
+  N258["glint_offload ⟨33 fns, 10 internal⟩"]
+  N259["(anonymous) ⟨118 fns, 293 internal⟩"]
   N260["glint_abi_version ⟨7 fns⟩"]
   N261["glint_backend_name ⟨7 fns⟩"]
   N262["glint_open ⟨7 fns⟩"]
@@ -533,8 +533,8 @@ flowchart LR
   N524["banks_for ⟨1 fn⟩"]
   N525["program ⟨1 fn⟩"]
   N526["rocket ⟨2 fns⟩"]
-  N527["rocket::Core ⟨7 fns, 4 internal⟩"]
-  N528["rocket::Npu ⟨11 fns, 17 internal⟩"]
+  N527["rocket::Core ⟨8 fns, 5 internal⟩"]
+  N528["rocket::Npu ⟨12 fns, 17 internal⟩"]
   N529["glint_device::arena ⟨2 fns⟩"]
   N530["NOT_YET ⟨1 fn⟩"]
   N531["wide ⟨1 fn⟩"]
@@ -873,16 +873,17 @@ flowchart LR
   N253 -->|8x| N252
   N255 -->|21x| N253
   N255 -->|8x| N252
+  N259 --> N258
   N262 -->|63x| N259
   N262 -->|2x| N258
   N265 -->|7x| N259
   N265 --> N258
   N267 -->|20x| N259
   N269 -->|18x| N259
-  N269 --> N258
+  N269 -->|2x| N258
   N270 --> N258
   N271 -->|17x| N259
-  N271 --> N258
+  N271 -->|2x| N258
   N272 -->|4x| N259
   N273 -->|29x| N259
   N275 -->|11x| N259
@@ -896,9 +897,9 @@ flowchart LR
   N285 -->|34x| N259
   N286 -->|22x| N259
   N286 --> N258
-  N287 -->|26x| N259
+  N287 -->|28x| N259
   N287 --> N258
-  N288 -->|22x| N259
+  N288 -->|24x| N259
   N288 --> N258
   N289 -->|24x| N259
   N290 -->|24x| N259
@@ -1600,8 +1601,8 @@ flowchart LR
   N525 --> N524
   N525 -->|2x| N523
   N525 -->|70x| N522
-  N528 -->|4x| N526
-  N528 -->|12x| N527
+  N528 -->|5x| N526
+  N528 -->|15x| N527
   N337 -->|5x| N529
   N275 -->|2x| N406
   N277 -->|2x| N406
@@ -2250,7 +2251,6 @@ flowchart LR
   N256 -->|2x| N19
   N256 -->|?3x| N28
   N256 -->|?| N98
-  N259 --> N332
   N259 -->|3x| N381
   N262 --> N332
   N271 -->|8x| N381
@@ -2381,9 +2381,10 @@ flowchart LR
   N351 -->|28x| N569
   N351 -->|15x| N568
   N520 --> N381
-  N258 -->|8x| N528
+  N258 -->|10x| N528
   N258 -->|3x| N381
   N258 -->|5x| N520
+  N258 --> N526
   N528 -->|?| N332
   N528 -->|?| N569
   N528 -->|6x| N523

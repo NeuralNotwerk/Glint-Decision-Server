@@ -42,6 +42,7 @@ inline uint32_t width(int type) { return type == I8 ? 1 : 2; }
 
 struct Buffer {
     uint32_t handle = 0, size = 0, dma = 0;
+    uint64_t offset = 0; // in the device's file, to map it
     uint8_t* p = nullptr;
 };
 
@@ -60,11 +61,13 @@ struct Core {
         rocket_create_bo c{};
         c.size = static_cast<uint32_t>(size);
         if (ioctl(fd, CREATE_BO, &c)) return false;
-        *b = Buffer{c.handle, c.size, static_cast<uint32_t>(c.dma_address), nullptr};
-        void* p = c.dma_address + size > 0xffffffffull ? MAP_FAILED : mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, static_cast<off_t>(c.offset));
-        if (p == MAP_FAILED) return drop(b), false;
-        b->p = static_cast<uint8_t*>(p);
-        return true;
+        *b = Buffer{c.handle, c.size, static_cast<uint32_t>(c.dma_address), c.offset, nullptr};
+        return (c.dma_address + size <= 0xffffffffull && map(b)) || (drop(b), false);
+    }
+    bool map(Buffer* b) {
+        void* p = mmap(nullptr, b->size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, static_cast<off_t>(b->offset));
+        if (p != MAP_FAILED) b->p = static_cast<uint8_t*>(p);
+        return p != MAP_FAILED;
     }
     void unmap(Buffer* b) {
         if (b->p) munmap(b->p, b->size);
@@ -105,6 +108,7 @@ struct Held {
     uint32_t K = 0, O = 0; // as laid out: K a multiple of 32
     uint32_t first[CORES + 1] = {0};
     Buffer part[CORES];
+    mutable bool only = false; // the caller keeps no copy of its own
 };
 
 class Npu {
@@ -165,6 +169,27 @@ public:
         if (!h) return;
         for (int c = 0; c < CORES; c++) cores[c].drop(&h->part[c]);
         delete h;
+    }
+
+    // What `hold` was given, back again; a lost core changes nothing about its memory.
+    template <class T>
+    bool read(const Held* h, uint64_t O, uint64_t K, T* codes) {
+        const uint32_t G = group(h->type);
+        for (int c = 0; c < CORES; c++) {
+            Buffer b = h->part[c];
+            if (!b.handle) continue;
+            if (!cores[c].to_cpu(b) || !cores[c].map(&b)) return false;
+            const T* from = reinterpret_cast<const T*>(b.p);
+            for (uint64_t o = h->first[c]; o < std::min<uint64_t>(O, h->first[c + 1]); o++) {
+                const uint64_t i = o - h->first[c];
+                for (uint64_t k = 0; k < K; k += 32)
+                    std::memcpy(codes + o * K + k, from + i / G * G * h->K + k * G + i % G * 32, std::min<uint64_t>(32, K - k) * sizeof(T));
+            }
+            const bool back = cores[c].to_npu(b);
+            cores[c].unmap(&b);
+            if (!back) return false;
+        }
+        return true;
     }
 
     // sink(t, o, sums, n) for every row and every real kernel, n = 1..4 sums from kernel o on. false: nothing was handed out, compute it elsewhere.

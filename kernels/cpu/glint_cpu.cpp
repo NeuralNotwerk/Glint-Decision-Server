@@ -54,6 +54,8 @@ struct glint_offload { // no unit: the CPU computes everything
     std::string describe() const { return ""; }
     Held* hold(const int8_t*, const uint16_t*, uint64_t, uint64_t) { return nullptr; }
     void free(Held*) {}
+    bool alone(const Held*) const { return false; } // true: its copy is enough, the CPU's is dropped, and read back when it is needed
+    bool read(const Held*, uint64_t, uint64_t, int8_t*, uint16_t*) { return false; }
     // out[t, o] = the sum * step[t] * scale[o], as glint_gemm says; or the bare sums
     template <class Codes> bool gemm(const Held*, const Codes*, const float* /*scale*/, uint64_t /*rows of w*/, int /*threads*/, float*) { return false; }
     template <class Codes> bool gemm_i32(const Held*, const Codes*, uint64_t, int, int32_t*) { return false; }
@@ -87,9 +89,9 @@ struct glint_tensor {
 struct glint_weight {
     uint64_t rows = 0, cols = 0;
     uint32_t bits = 8;
-    std::vector<int8_t> codes; // [rows, cols], one code per byte
+    mutable std::vector<int8_t> codes; // [rows, cols], one code per byte; empty when only the offload unit has them
     std::vector<float> scale;  // [rows]
-    std::vector<uint16_t> half; // a float weight instead: fp16 [rows, cols]; bits is GLINT_CODES_E4M3
+    mutable std::vector<uint16_t> half; // a float weight instead: fp16 [rows, cols]; bits is GLINT_CODES_E4M3
     glint_offload::Held* held = nullptr; // the offload unit's copy, if it took one
 };
 struct glint_quant {
@@ -149,7 +151,6 @@ float f16_to_f32(uint16_t h) {
     return f;
 }
 
-using glint_cpu::dot_scalar;
 
 // Float dot product in 32 independent partial sums (four 8-wide or eight
 // 4-wide registers), so the adds do not wait on each other.
@@ -177,6 +178,17 @@ inline void fwht128(float* x) {
             }
 }
 
+// The CPU's copy of a weight, fetched from the offload unit if only that has it.
+bool on_cpu(glint_device* dev, const glint_weight* w) {
+    if (!w->held || !w->codes.empty() || !w->half.empty()) return true;
+    const bool real = float_codes(w->bits);
+    if (real) w->half.resize(w->rows * w->cols);
+    else w->codes.resize(w->rows * w->cols);
+    if (dev->unit.read(w->held, w->rows, w->cols, real ? nullptr : w->codes.data(), real ? w->half.data() : nullptr)) return true;
+    w->codes.clear(), w->half.clear();
+    return false;
+}
+
 // The integer GEMM: acc[t][o] = sum_k a[t][k] * w[o][k], handed to `sink`
 // (t, o, acc). Blocked so a block of activation rows and a block of weight
 // rows stay in cache together.
@@ -192,6 +204,8 @@ void gemm_blocks(const glint_codes* a, const glint_weight* w, const glint_device
     for (int64_t bt = 0; bt < ntb; bt++)
         for (int64_t bo = 0; bo < nob; bo++) {
             const uint64_t t0 = bt * tb, t1 = std::min(T, t0 + tb), o0 = bo * ob, o1 = std::min(O, o0 + ob);
+            std::vector<int8_t> few;
+            if (t1 - t0 < 4) few.assign(4 * d, 0), std::memcpy(few.data(), &a->codes[t0 * d], (t1 - t0) * d);
             for (uint64_t o = o0; o < o1; o++) {
                 const int8_t* wr = &w->codes[o * d];
                 uint64_t t = t0;
@@ -200,7 +214,11 @@ void gemm_blocks(const glint_codes* a, const glint_weight* w, const glint_device
                     dot4(&a->codes[t * d], d, wr, d, acc);
                     for (uint64_t r = 0; r < 4; r++) sink(t + r, o, acc[r]);
                 }
-                for (; t < t1; t++) sink(t, o, dot_scalar(&a->codes[t * d], wr, d));
+                if (t == t1) continue;
+                int32_t acc[4]; // the last one to three rows: with some before them again, or with zeros where there are none
+                const uint64_t from = t1 - t0 >= 4 ? t1 - 4 : t0;
+                dot4(t1 - t0 >= 4 ? &a->codes[from * d] : few.data(), d, wr, d, acc);
+                for (; t < t1; t++) sink(t, o, acc[t - from]);
             }
         }
 }
@@ -397,6 +415,7 @@ int glint_weight_upload(glint_device* dev, uint32_t bits, const void* codes, uin
             }
     }
     w->held = dev->unit.hold(w->codes.data(), nullptr, rows, cols);
+    if (w->held && dev->unit.alone(w->held)) std::vector<int8_t>().swap(w->codes);
     *out = w;
     return 0;
     GUARD_END(dev)
@@ -418,6 +437,7 @@ int glint_weight_upload_float(glint_device* dev, const glint_float_format* forma
     const std::string bad = glf::widen(*format, codes, block_scales, rows, cols, scale, &w->half, &w->scale);
     if (!bad.empty()) return fail(dev, "glint_weight_upload_float: " + bad);
     w->held = dev->unit.hold(nullptr, w->half.data(), rows, cols);
+    if (w->held && dev->unit.alone(w->held)) std::vector<uint16_t>().swap(w->half);
     *out = w.release();
     return 0;
     GUARD_END(dev)
@@ -651,6 +671,7 @@ int glint_gemm(glint_device* dev, const glint_codes* a, const glint_weight* w, g
     if (float_codes(a->bits) != float_codes(w->bits)) return fail(dev, "glint_gemm: float codes need a float weight, integer codes an integer one");
     GUARD_BEGIN
     if (w->held && dev->unit.gemm(w->held, a, scale, O, dev->threads, o)) return 0;
+    if (!on_cpu(dev, w)) return fail(dev, "glint_gemm: the weight could not be read back");
     GUARD_END(dev)
     if (float_codes(w->bits)) {
         GUARD_BEGIN
@@ -673,6 +694,7 @@ int glint_gemm_i32(glint_device* dev, const glint_codes* a, const glint_weight* 
     const uint64_t O = w->rows;
     GUARD_BEGIN
     if (w->held && dev->unit.gemm_i32(w->held, a, O, dev->threads, out)) return 0;
+    if (!on_cpu(dev, w)) return fail(dev, "glint_gemm_i32: the weight could not be read back");
     GUARD_END(dev)
     gemm_blocks(a, w, dev, [=](uint64_t t, uint64_t r, int32_t acc) { out[t * O + r] = acc; });
     return 0;
