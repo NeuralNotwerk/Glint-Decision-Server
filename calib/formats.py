@@ -98,7 +98,7 @@ def solve(W, s, Hn, w, gptq):
     global _on_card
     if not is_float(w): W = d1q.rotate_weight(W, s)
     if DEVICE != "cpu":
-        if _on_card[0] is not Hn: _on_card = (None, None); _on_card = (Hn, Hn.to(DEVICE))
+        if _on_card[0] is not Hn: _on_card = (None, None); _on_card = (Hn, _move(Hn, DEVICE))
         W, Hn = W.to(DEVICE), _on_card[1]
     r = gptq_float(W, Hn, w) if is_float(w) else gptq(W, Hn, w, 0.01)
     c = {"codes": r[0].cpu(), "scale": r[1].cpu(), "err_start": r[-2], "err_gptq": r[-1]}
@@ -120,6 +120,13 @@ def _blocks(W, h, row, k, lo, hi):
         else: S = torch.where(e < best, c, S); best = torch.minimum(e, best)
     return S, best
 
+def _move(A, device, rows=1024):
+    """A.to(device) in slices: one copy of 1.6 GB (width 14,336) was refused by an Arc card with 20 GB free."""
+    if A.device == torch.device(device): return A
+    B = torch.empty(A.shape, dtype=A.dtype, device=device)
+    for i in range(0, len(A), rows): B[i:i + rows] = A[i:i + rows].to(device)
+    return B
+
 def gptq_float(W, H, kind, damp=0.01, step=128, sample=256):
     """GPTQ of W [out, in] against the Hessian H [in, in] of its input onto a format of KINDS. Returns (codes uint8
     [out, in], scale float32 [out], block scale bytes [out, blocks] or None, relative output error of the nearest values
@@ -127,9 +134,9 @@ def gptq_float(W, H, kind, damp=0.01, step=128, sample=256):
     if W.device.type == "xpu": torch.xpu.empty_cache()       # the last matrix's buffers: a wide input's Hessian needs a large piece
     k = KINDS[kind]; W = W.double().clone(); H = H.double().clone(); m, n = W.shape; mxv = GRID[k.element][-1].item()
     dead = torch.diag(H) == 0; H[dead, dead] = 1; W[:, dead] = 0
-    H += torch.eye(n, dtype=torch.float64, device=W.device) * damp * torch.diag(H).mean()
+    H.diagonal().add_(damp * torch.diag(H).mean())
     # On the CPU: PyTorch has no Cholesky for Arc cards and would copy to the CPU and back for each of the three steps.
-    U = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(H.cpu())), upper=True).to(H.device); U32 = U.float()
+    U = torch.linalg.cholesky(torch.cholesky_inverse(torch.linalg.cholesky(_move(H, "cpu"))), upper=True); U = _move(U, H.device); U32 = U.float()
     loss = 1 / torch.diag(U) ** 2                       # what an error in a column costs once the later columns have made up for it
     void = W.abs().amax(1) < 1e-12; W[void] = 0             # rows a release left at practically nothing (1e-37 seen): zeros in every format
     mx = W.abs().amax(1).clamp_min(1e-12); B = k.block; nb = -(-n // B) if B else 0; none = torch.zeros(m, dtype=torch.float64, device=W.device)
