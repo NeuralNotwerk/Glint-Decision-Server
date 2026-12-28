@@ -58,7 +58,6 @@
    },
    "source": "docs/int4-ledger.md",
    "published": "NeuralNotwerk/d1-2B-Glint-d1q",
-   "fails": true,
    "file": "d1-2b-int4-late.d1q.safetensors",
    "what": "4-bit x 4-bit integers in the last layers only, 8-bit in the others",
    "bytes": 1772142872,
@@ -314,6 +313,27 @@
       "ffn_mid": "L0-L23"
      },
      "file": 0.4112
+    }
+   }
+  },
+  "mxfp8": {
+   "source": "docs/d1.md",
+   "fails": true,
+   "file": "d1-2b-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 2039938144,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "conv_in": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "conv_out": "L0-L1 L3 L5 L7 L9 L11 L13 L15 L17 L19 L21 L23",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22",
+      "attn_out": "L2 L4 L6 L8 L10 L12 L14 L16 L18 L20 L22"
+     },
+     "file": 0.7411
     }
    }
   }
@@ -726,6 +746,27 @@
    "p99": 0.115,
    "max": 0.209,
    "changed": 71,
+   "source": "docs/d1.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 166 answers of the 58 shortest requests against float32: 0.0174 mean, 0.087 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0162 mean, 0.075 largest, 4 changed; CPU against card: 0.0214 mean, 0.092 largest, 3 changed)",
+   "source": "docs/d1.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0126,
+   "p99": 0.068,
+   "max": 0.136,
+   "changed": 38,
    "source": "docs/d1.md"
   }
  ]
