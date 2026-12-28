@@ -43,6 +43,30 @@
    "file": "decider-4b-w8a8e.d1q.safetensors",
    "what": "8-bit integers after channel equalisation",
    "bytes": 4865040488
+  },
+  "fp8": {
+   "source": "docs/decider4b.md"
+  },
+  "int4-all": {
+   "source": "docs/decider4b.md",
+   "fails": true,
+   "file": "decider-4b-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 3082461392,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5783
+    }
+   }
   }
  },
  "runs": [
@@ -192,6 +216,36 @@
    "speed": "0.67 s at 2,230 tokens",
    "note": "golden bit-exact; answers compared only with another float run",
    "source": "kernels/vulkan/README.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.1362,
+   "p99": 0.551,
+   "max": 0.705,
+   "changed": 152,
+   "source": "docs/decider4b.md"
   }
  ]
 }
