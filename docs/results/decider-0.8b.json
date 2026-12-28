@@ -58,6 +58,35 @@
    "source": "docs/decider.md",
    "fails": true,
    "what": "4-bit x 4-bit integers in every matrix"
+  },
+  "int4": {
+   "source": "docs/decider.md",
+   "fails": true,
+   "file": "decider-0.8b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 917995368,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.6308,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L6",
+      "ffn_mid": "L0-L7",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.3416
+    },
+    "int4 x int4": {
+     "work": 0.3692,
+     "inputs": {
+      "ffn_in": "L7-L23",
+      "ffn_mid": "L8-L23"
+     },
+     "file": 0.1
+    }
+   }
   }
  },
  "evaluation": "82 held-out real requests, 251 answers",
@@ -138,6 +167,27 @@
    "p99": 0.721,
    "max": 0.828,
    "changed": 54,
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0783,
+   "p99": 0.406,
+   "max": 0.454,
+   "changed": 24,
    "source": "docs/decider.md"
   }
  ]
