@@ -46,19 +46,18 @@ FORMATS = {
 # these elements (and, for a block-scaled format, its scales). Sources: docs/builds-matrix.md. A kernel is "proven" when it ran
 # on the card and its products were held to the CPU reference or to exact sums; the evidence is in kernels/<name>/README.md.
 PROVEN, WAITS, UNTESTED, NONE = "proven", "written, never run on a card", "untested by us", "not written"
-PART = "runs; files with far-apart block scales need a kernel that has not run on a card"
 SUPPORT = {
     "cpu": ("CPU (x86-64, arm64)", "cpu", [("native", PROVEN), ("widened to int8", PROVEN), ("widened to int8", PROVEN)] + [("to float32", PROVEN)] * 4),
     "hip": ("AMD RDNA4 (R9700), HIP", "hip", [("native", PROVEN), ("widened to int8", PROVEN), ("native", PROVEN), ("native", PROVEN), ("native FP8, scales in software", PROVEN),
             ("to native FP8", PROVEN), ("to float16", PROVEN)]),
     "sycl": ("Intel Xe2 (Arc Pro B50, B70), SYCL", "sycl", [("native", PROVEN), ("native", PROVEN), ("native", PROVEN), ("to float16", PROVEN), ("to float16", PROVEN),
              ("to float16", PROVEN), ("to float16", PROVEN)]),
-    "cuda": ("NVIDIA Ada (RTX 4090), CUDA", "cuda", [("native", PROVEN), ("widened to int8", "runs stage by stage; whole blocks not proven on a card yet"), ("native", PROVEN), ("to float16; native as an option, less exact", PROVEN), ("to float16, scales in software", PART),
+    "cuda": ("NVIDIA Ada (RTX 4090), CUDA", "cuda", [("native", PROVEN), ("widened to int8", PROVEN), ("native", PROVEN), ("to float16; native as an option, less exact", PROVEN), ("to float16, scales in software", PROVEN),
              ("to float16; native FP8 as an option", PROVEN), ("to float16", PROVEN)]),
     "cuda-blackwell": ("NVIDIA Blackwell (RTX 50), CUDA", "cuda-blackwell", [("native", UNTESTED), ("widened to int8", UNTESTED), ("no instruction: two int8 products", UNTESTED),
                        ("native", UNTESTED), ("native; ours folds the scales into FP8", UNTESTED), ("native; ours goes to native FP8", UNTESTED), ("**native**", "**native, untested by us**")]),
     "vulkan": ("Vulkan (Xe2, RDNA4, Ada)", "vulkan", [("native", PROVEN), ("widened to int8", PROVEN), ("no driver has it: as int8", PROVEN), ("native on RDNA4; Xe2 and Ada: to float16", PROVEN),
-               ("native FP8 on RDNA4, or to float16", "proven on RDNA4; on Xe2 and Ada, files with far-apart block scales need a kernel that has not run on a card"), ("native FP8 on RDNA4, or to float16", PROVEN), ("to float16", PROVEN)]),
+               ("native FP8 on RDNA4, or to float16", "proven on RDNA4 and Ada; on Xe2, files with far-apart block scales need a kernel that has not run on a card"), ("native FP8 on RDNA4, or to float16", PROVEN), ("to float16", PROVEN)]),
     "metal": ("Apple M4, Metal", "metal", [("shader arithmetic", "proven on tiny models"), ("shader arithmetic", "proven on tiny models"), ("widened to int8", "written, never run on a Mac")]
               + [("to float16; FP8 and MX types from macOS 27", "written, never run on a Mac")] * 3 + [("to float16", "written, never run on a Mac")]),
     "rockchip": ("Rockchip RK3588, NPU and CPU", "rockchip", [("native", PROVEN), ("widened to int8; to int4 as an option, slower", PROVEN), ("widened to int8; native as an option", PROVEN)]

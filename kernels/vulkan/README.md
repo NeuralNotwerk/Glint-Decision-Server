@@ -309,7 +309,7 @@ value exactly (`../glint_float8.h`); a weight that no type holds is refused. Thr
 device (llvmpipe) `backend_conformance` passes on `half`, on `plain` and with `float=32`.
 
 mxfp8 files whose block scales lie too far apart for one E4M3 row (a tiny laya file, up to 20 octaves) gave all 28 products right on an
-R9700 on 2026-12-28; on Xe2 and Ada that has not run.
+R9700 and an RTX 4090 on 2026-12-28; on Xe2 that has not run.
 
 An earlier form multiplied E4M3 weights by *float16 activations*, decoding the bytes in the shader. Its rates, x10^12
 multiply-accumulates a second at 1,024 x 7,680 x 2,048: 2.0 on the B50, 15.4 on the R9700, 3.0 on the RTX 4090 (int8: 11 to
