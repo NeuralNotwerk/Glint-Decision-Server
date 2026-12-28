@@ -80,34 +80,6 @@
     }
    }
   },
-  "int4": {
-   "source": "docs/decider4b.md",
-   "file": "kev-0.8b-int4.d1q.safetensors",
-   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
-   "bytes": 946968680,
-   "widths": {
-    "int8 x int8": {
-     "work": 0.7342,
-     "inputs": {
-      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
-      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
-      "ffn_in": "L0-L10 L23",
-      "ffn_mid": "L0-L10 L23",
-      "attn_in": "L3 L7 L11 L15 L19 L23",
-      "attn_out": "L3 L7 L11 L15 L19 L23"
-     },
-     "file": 0.3854
-    },
-    "int4 x int4": {
-     "work": 0.2658,
-     "inputs": {
-      "ffn_in": "L11-L22",
-      "ffn_mid": "L11-L22"
-     },
-     "file": 0.0698
-    }
-   }
-  },
   "fp8": {
    "source": "docs/decider4b.md",
    "file": "kev-0.8b-fp8.d1q.safetensors",
@@ -126,7 +98,8 @@
      },
      "file": 0.4908
     }
-   }
+   },
+   "fails": true
   },
   "mxfp8": {
    "source": "docs/decider4b.md",
@@ -146,7 +119,8 @@
      },
      "file": 0.4985
     }
-   }
+   },
+   "fails": true
   },
   "nvfp4": {
    "source": "docs/decider4b.md",
@@ -174,7 +148,8 @@
      },
      "file": 0.0778
     }
-   }
+   },
+   "fails": true
   },
   "mxfp4": {
    "source": "docs/decider4b.md",
@@ -202,7 +177,8 @@
      },
      "file": 0.1052
     }
-   }
+   },
+   "fails": true
   },
   "nvfp4-ffn": {
    "source": "docs/decider4b.md",
@@ -228,7 +204,8 @@
      },
      "file": 0.1657
     }
-   }
+   },
+   "fails": true
   },
   "mxfp4-ffn": {
    "source": "docs/decider4b.md",
@@ -358,27 +335,6 @@
    "source": "docs/decider4b.md"
   },
   {
-   "build": "int4",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/decider4b.md"
-  },
-  {
-   "build": "int4",
-   "column": "sycl",
-   "card": "Arc Pro B70",
-   "verdict": "clean",
-   "against": "float32",
-   "mean": 0.0232,
-   "p99": 0.074,
-   "max": 0.09,
-   "changed": 13,
-   "source": "docs/decider4b.md"
-  },
-  {
    "build": "fp8",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
@@ -391,7 +347,7 @@
    "build": "fp8",
    "column": "sycl",
    "card": "Arc Pro B70",
-   "verdict": "clean",
+   "verdict": "fails",
    "against": "float32",
    "mean": 0.016,
    "p99": 0.058,
@@ -412,7 +368,7 @@
    "build": "mxfp8",
    "column": "sycl",
    "card": "Arc Pro B70",
-   "verdict": "clean",
+   "verdict": "fails",
    "against": "float32",
    "mean": 0.0164,
    "p99": 0.066,
@@ -433,7 +389,7 @@
    "build": "nvfp4",
    "column": "sycl",
    "card": "Arc Pro B70",
-   "verdict": "clean",
+   "verdict": "fails",
    "against": "float32",
    "mean": 0.0185,
    "p99": 0.067,
@@ -454,7 +410,7 @@
    "build": "mxfp4",
    "column": "sycl",
    "card": "Arc Pro B70",
-   "verdict": "clean",
+   "verdict": "fails",
    "against": "float32",
    "mean": 0.0196,
    "p99": 0.088,
@@ -475,7 +431,7 @@
    "build": "nvfp4-ffn",
    "column": "sycl",
    "card": "Arc Pro B70",
-   "verdict": "clean",
+   "verdict": "fails",
    "against": "float32",
    "mean": 0.0397,
    "p99": 0.157,
