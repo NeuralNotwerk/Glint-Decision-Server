@@ -1,24 +1,24 @@
 flowchart LR
-  N0["refuse"]
-  N1["fail"]
-  N2["GUARD_END"]
-  N3["flush"]
-  N4["wait"]
-  N5["take"]
-  N6["give"]
-  N7["pipeline"]
-  N8["adopt"]
-  N9["widen"]
-  N10["as_f32"]
+  N0["(anonymous)::refuse"]
+  N1["(anonymous)::fail"]
+  N2["(anonymous)::GUARD_END"]
+  N3["(anonymous)::flush"]
+  N4["(anonymous)::wait"]
+  N5["(anonymous)::take"]
+  N6["(anonymous)::give"]
+  N7["(anonymous)::pipeline"]
+  N8["(anonymous)::adopt"]
+  N9["(anonymous)::widen"]
+  N10["(anonymous)::as_f32"]
   N11["need"]
-  N12["compile"]
+  N12["(anonymous)::compile"]
   N13["get"]
-  N14["is_float"]
-  N15["padded"]
-  N16["floats_are_right"]
-  N17["gemm_is_exact"]
-  N18["linear"]
-  N19["prepare"]
+  N14["(anonymous)::is_float"]
+  N15["(anonymous)::padded"]
+  N16["(anonymous)::floats_are_right"]
+  N17["(anonymous)::gemm_is_exact"]
+  N18["(anonymous)::linear"]
+  N19["(anonymous)::prepare"]
   N20["glint_abi_version"]
   N21["glint_backend_name"]
   N22["glint_open"]
@@ -60,8 +60,8 @@ flowchart LR
   N58["odd_side"]
   N59["glint_activate"]
   N60["buf"]
-  N61["one_chain"]
-  N62["must"]
+  N61["(anonymous)::one_chain"]
+  N62["(anonymous)::must"]
   N63["glint_block_create"]
   N64["if @ glint_metal.mm:1611"]
   N65["glint_block_free"]
@@ -84,22 +84,22 @@ flowchart LR
   N82["(anonymous)::Scratch::~Scratch"]
   N83["(anonymous)::Scratch::buf"]
   N84["(anonymous)::Scratch::quantize"]
-  N85["new_buffer"]
-  N86["size_class"]
-  N87["host"]
-  N88["of"]
-  N89["launch"]
-  N90["groups"]
-  N91["threads"]
-  N92["kind"]
-  N93["holds"]
-  N94["compile_floats"]
-  N95["gemm"]
-  N96["upload_float"]
-  N97["frequencies"]
-  N98["predecessors"]
-  N99["branch_positions"]
-  N100["taps_of"]
+  N85["(anonymous)::new_buffer"]
+  N86["(anonymous)::size_class"]
+  N87["(anonymous)::host"]
+  N88["(anonymous)::of"]
+  N89["(anonymous)::launch"]
+  N90["(anonymous)::groups"]
+  N91["(anonymous)::threads"]
+  N92["(anonymous)::kind"]
+  N93["(anonymous)::holds"]
+  N94["(anonymous)::compile_floats"]
+  N95["(anonymous)::gemm"]
+  N96["(anonymous)::upload_float"]
+  N97["(anonymous)::frequencies"]
+  N98["(anonymous)::predecessors"]
+  N99["(anonymous)::branch_positions"]
+  N100["(anonymous)::taps_of"]
   N101["glint_close"]
   N102["glint_last_error"]
   N103["glint_get_caps"]
@@ -155,6 +155,9 @@ flowchart LR
   N92 --> N0
   N94 --> N16
   N94 -->|2x| N0
+  N12 -->|3x| N0
+  N12 -->|3x| N17
+  N12 --> N94
   N80 --> N6
   N81 --> N5
   N95 -->|3x| N14
@@ -236,7 +239,7 @@ flowchart LR
   N110 --> N10
   N38 --> N1
   N38 --> N92
-  N38 -->|7x| N11
+  N38 -->|2x| N11
   N38 --> N14
   N38 --> N15
   N38 -->|4x| N90
@@ -250,9 +253,12 @@ flowchart LR
   N40 --> N95
   N40 --> N4
   N41 --> N1
-  N38 -->|2x| N18
+  N41 -->|2x| N11
+  N41 --> N18
   N42 --> N1
-  N38 --> N93
+  N42 -->|3x| N11
+  N42 --> N93
+  N42 --> N18
   N111 --> N1
   N111 --> N92
   N111 --> N11
@@ -310,6 +316,9 @@ flowchart LR
   N114 --> N4
   N115 --> N88
   N52 --> N1
+  N52 --> N11
+  N52 -->|2x| N51
+  N52 --> N115
   N53 --> N1
   N54 --> N1
   N55 --> N1

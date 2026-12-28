@@ -140,7 +140,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -176,7 +176,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -212,7 +212,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -248,7 +248,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -284,7 +284,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -320,7 +320,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), proven | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -356,7 +356,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
@@ -392,7 +392,7 @@ each, every model. What the words mean is below.
 | laya-typed-decisions (0.42B) | not built | not built | not built | not built | not built | not built | not built |
 | laya-multilingual (0.32B) | not built | not built | not built | not built | not built | not built | not built |
 | SenseNova-Decision-4B (4.55B) | [published](https://huggingface.co/NeuralNotwerk/SenseNova-Decision-4B-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
-| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not built | not built | not built | not built | not built |
+| strands-decider-2B (2.29B) | [published](https://huggingface.co/NeuralNotwerk/strands-decider-2B-hobson-v21-Glint-d1q), not run here | not built | not run here; outside limits (mean 0.021, 2.6% changed) | not built | not built | not built | not built |
 | h2o-lightning-4b (4.66B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-4b (4.69B) | not built | not built | not built | not built | not built | not built | not built |
 | kev-0.8b (0.88B) | not built | not built | not built | not built | not built | not built | not built |
