@@ -148,7 +148,8 @@ half precision, limits and speed are proven there only.
 - Run the whole set, not a sample, before claiming a backend. `--sample N` is for a quick look.
 - `--expect` the build's own integer simulation (the backend should match it closely), then
   again the float32 answers (how far the build is from the model). `--out` keeps the answers, so
-  the second comparison reuses them and needs no card.
+  the second comparison reuses them and needs no card. Each answer carries its model file's hash: a file with
+  another build's answers is refused, so give every build its own, and remove it when you make the build again.
 - It reports mean, 99th percentile and largest difference, and decisions changed, against the
   family's holds. Read the largest differences by hand once: a single answer far out is a bug
   until explained.
@@ -230,6 +231,7 @@ make questions of 11 or more options and scores for traffic that has none; write
 | Everything passes on CPU and fails on every device the same way | the build or the expected answers, not the kernels |
 | A build is outside the limits on every backend including CPU | the build. Record its figures; it is published with them |
 | HIP: `tensor_upload: copy to device: invalid argument` on the first tensor | `TMPDIR` is not writable in the container |
+| A comparison of your own says every `score` answer changed | some families (d3) return the expected level, a fraction, as `score`: compare the most probable level, as `gds check` does |
 | "no device visible" in a container that has the card | an empty `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES` from a sourced environment file |
 
 ## Edge cases the token and graph checks must include
@@ -243,4 +245,3 @@ make questions of 11 or more options and scores for traffic that has none; write
   run its checks once with the CPU backend's `report=chains` option, which hides it.
 - A mask the family never sends (a non-empty state, more than one group) is refused by its graph
   code, not silently treated as the case it does send.
-

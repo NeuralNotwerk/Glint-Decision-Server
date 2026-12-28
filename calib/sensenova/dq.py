@@ -218,6 +218,27 @@ def wrap(dec):
 
 
 STREAM = bool(os.environ.get("DQ_STREAM"))
+# DQ_DEVICE=cuda sends the solve there (../formats.py); with DQ_STREAM=1 the trunk's layers and the integer simulation too. The rest of
+# the release (embedding, final norm, read-out) stays on the CPU. Random draws come from the CPU generator either way.
+DEVICE = os.environ.get("DQ_DEVICE", "") if STREAM else ""
+
+
+def place(layers, groups):
+    """Every layer's forward on DEVICE, for `stream`: its arguments are moved there, the last layer's output back."""
+    from torch.utils._pytree import tree_map
+    moved = {}
+    def to(t):
+        if not isinstance(t, torch.Tensor) or t.device.type != "cpu": return t
+        if id(t) not in moved: moved[id(t)] = (t, t.to(DEVICE))          # the original is kept, so its id stays its own
+        return moved[id(t)][1]
+    def on(real, last):
+        def forward(*a, **k):
+            y = real(*tree_map(to, a), **tree_map(to, k))
+            if not last: return y
+            moved.clear(); return tree_map(lambda t: t.cpu() if isinstance(t, torch.Tensor) else t, y)
+        return forward
+    for l in layers: l.forward = on(l.forward, l is layers[-1])
+    for g in groups.values(): g.s = g.s.to(DEVICE)
 
 
 def lean(backbone):
@@ -246,9 +267,16 @@ def stream(dec, hooks=True):
         if part.dtype != torch.bfloat16:
             part = flat[at:at + p.numel()].view(p.shape); at += p.numel(); part.copy_(p.data)
             if not torch.equal(part.float(), p.data): part = p.data.clone()      # a tensor the release keeps in float32
-        held[p] = part; p.data = empty
+        held[p] = part.to(DEVICE) if DEVICE and hooks else part; p.data = empty
+    if DEVICE and hooks:
+        place(layers, dec.groups)
+        for l in layers:
+            for m in l.modules():
+                if isinstance(m, QLinear):
+                    for n in ("codes", "scale", "qweight"):
+                        if getattr(m, n) is not None: setattr(m, n, getattr(m, n).to(DEVICE))
     def widen(layer, *_):
-        for p in layer.parameters(): p.data = held[p].float()
+        for p in layer.parameters(): p.data = held[p].to(DEVICE or "cpu").float()
     def drop(layer, *_):
         for p in layer.parameters(): p.data = empty
     if not hooks: return widen, drop

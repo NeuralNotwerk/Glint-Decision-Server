@@ -134,17 +134,15 @@ impl Family for Pplx {
         let reader = Reader::new(&tok, bounds, false, most)?;
         Ok(Box::new(PplxText { reader, prompt: Prompt::new(tok, s.rules, s.codes, &s.token_ids)?, temperature: s.temperature, max_tokens }))
     }
-    /// Not measured for this family yet: the holds of `sensenova`, the same
-    /// trunk with the same attention and a head of the same shape.
-    fn answer_holds(&self, float_bits: u32) -> crate::check::Tolerance {
-        super::sensenova::SenseNova.answer_holds(float_bits)
-    }
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let spec = Spec::from_config(&Settings::load(src)?.text_config)?;
         let model = Model::load(dev, file, spec, level, uses())?;
         let sight = Sight::load(dev, file, src, model.spec.hidden)?;
         Ok(Box::new(PplxModel { model, sight }))
     }
+    // `answer_holds`: the default, d1's. The real pplx-decider-flash v1.3 in 8 bits is inside it against float32 on 185 held-out
+    // answers (CUDA mean 0.0043, 99th percentile 0.030, largest 0.042, none changed; Vulkan 0.0044, 0.039, 0.052, 0.5%). On 120
+    // `score` answers alone, whose largest option is often a near tie, 2.5% to 3.3% change, over its 2%.
 }
 
 /// The trunk as this family uses it: full attention, whole sequences, read by the separate head.
