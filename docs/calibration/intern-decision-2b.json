@@ -1,7 +1,7 @@
 {
  "bytes": 2395001096,
  "sha256": "a9de073c4a1567af2adf9c6981c25dd97e37f55008f0a5d735289e123c3ecc00",
- "commit": "98ef8f6",
+ "commit": "05da6f5",
  "cal_requests": 226,
  "cal_questions": "639",
  "cal_tokens": 253769,
@@ -10,6 +10,13 @@
  "heldout": "87 real requests (264 answers: 205 `noul`, 59 `choice`; 219,943 tokens)",
  "heldout_short": "87 requests, 264 answers, 219,943 tokens",
  "accuracy": [
+  [
+   "CPU (EPYC 7532, 16 threads, not idle), `w8a8`",
+   "0.0102",
+   "0.037",
+   "0.043",
+   "9 (3.4%), **outside limits**"
+  ],
   [
    "SYCL (Arc Pro B70), `w8a8`",
    "0.0094",
@@ -58,6 +65,13 @@
    "0.037",
    "0.050",
    "3 (2.2%), **outside limits**"
+  ],
+  [
+   "CPU (EPYC 7532, 16 threads, not idle), `w8a8e`",
+   "0.0081",
+   "0.030",
+   "0.037",
+   "9 (3.4%), **outside limits**"
   ],
   [
    "SYCL (Arc Pro B70), `w8a8e`",
@@ -109,11 +123,11 @@
    "3 (2.2%), **outside limits**"
   ]
  ],
- "accuracy_note": "**`w8a8`.** **Outside limits: decisions changed** (mean 0.0098, 99th percentile 0.040, largest 0.052, 3.4% changed, on HIP). Other runs of this file outside them: SYCL (Arc Pro B70) (decisions changed); CUDA (RTX 4090) (mean, decisions changed); Vulkan (B70) (mean, decisions changed); Vulkan (R9700) (decisions changed); Vulkan (RTX 4090) (decisions changed). The limits are the default ones of `gds check` for a float32 backend: mean 0.01, 99th percentile 0.06, largest 0.15, 1.5% of decisions changed. (For a card that computes in float16 `gds check` allows 0.012, 0.07, 0.2 and 2%; the stricter set is used here for every run.)\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 22 | 6 |\n| 0.03 to 0.05 | 20 | 2 |\n| 0.05 to 0.10 | 33 | 1 |\n| 0.10 or more | 189 | 0 |\n\nAgreement with the original: `noul` 96.1% (205 answers), `choice` 98.3% (59 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (156 of 156 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.009 (135 answers, 3 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0119, the largest 0.074, and 5 changed.\n\n**`w8a8e`, the equalised build**: before the solve, each integer matrix's input channels are scaled against its weights so that small channels lose less to the 8-bit step (chosen from the same statistics by `eq.py`); the model computes the same function. **Outside limits: decisions changed** (mean 0.0077, 99th percentile 0.034, largest 0.043, 1.5% changed, on HIP). Other runs of this file outside them: SYCL (Arc Pro B70) (decisions changed); CUDA (RTX 4090) (decisions changed); Vulkan (B70) (decisions changed); Vulkan (R9700) (decisions changed); Vulkan (RTX 4090) (decisions changed).\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 22 | 4 |\n| 0.03 to 0.05 | 20 | 0 |\n| 0.05 to 0.10 | 33 | 0 |\n| 0.10 or more | 189 | 0 |\n\nAgreement with the original: `noul` 98.0% (205 answers), `choice` 100.0% (59 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (156 of 156 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.008 (135 answers, 3 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0092, the largest 0.034, and 2 changed.",
+ "accuracy_note": "**`w8a8`.** **Outside limits: decisions changed** (mean 0.0098, 99th percentile 0.040, largest 0.052, 3.4% changed, on HIP). Other runs of this file outside them: CPU (EPYC 7532, 16 threads, not idle) (mean, decisions changed); SYCL (Arc Pro B70) (decisions changed); CUDA (RTX 4090) (mean, decisions changed); Vulkan (B70) (mean, decisions changed); Vulkan (R9700) (decisions changed); Vulkan (RTX 4090) (decisions changed). The limits are the default ones of `gds check` for a float32 backend: mean 0.01, 99th percentile 0.06, largest 0.15, 1.5% of decisions changed. (For a card that computes in float16 `gds check` allows 0.012, 0.07, 0.2 and 2%; the stricter set is used here for every run.)\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 22 | 6 |\n| 0.03 to 0.05 | 20 | 2 |\n| 0.05 to 0.10 | 33 | 1 |\n| 0.10 or more | 189 | 0 |\n\nAgreement with the original: `noul` 96.1% (205 answers), `choice` 98.3% (59 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (156 of 156 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.009 (135 answers, 3 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0119, the largest 0.074, and 5 changed.\n\n**`w8a8e`, the equalised build**: before the solve, each integer matrix's input channels are scaled against its weights so that small channels lose less to the 8-bit step (chosen from the same statistics by `eq.py`); the model computes the same function. **Outside limits: decisions changed** (mean 0.0077, 99th percentile 0.034, largest 0.043, 1.5% changed, on HIP). Other runs of this file outside them: CPU (EPYC 7532, 16 threads, not idle) (decisions changed); SYCL (Arc Pro B70) (decisions changed); CUDA (RTX 4090) (decisions changed); Vulkan (B70) (decisions changed); Vulkan (R9700) (decisions changed); Vulkan (RTX 4090) (decisions changed).\n\n**Which decisions changed** (HIP run):\n\n| Original's margin between its two best options | Answers | Changed |\n|---|---|---|\n| under 0.03 | 22 | 4 |\n| 0.03 to 0.05 | 20 | 0 |\n| 0.05 to 0.10 | 33 | 0 |\n| 0.10 or more | 189 | 0 |\n\nAgreement with the original: `noul` 98.0% (205 answers), `choice` 100.0% (59 answers). Treat an answer close to a tie as undecided, whichever build gives it.\n\nInteger sums are bit for bit the Python simulation's (156 of 156 products of a golden request) on the CPU backend. The HIP run and the simulation, two correct runs of this file, differ from each other by a mean of 0.008 (135 answers, 3 decisions).\n\n`score`: our traffic has no such question. On 40 invented requests (120 answers) the mean difference is 0.0092, the largest 0.034, and 2 changed.",
  "gpu": "The statistics, the solve, the float32 answers and the simulation ran on two Radeon AI PRO R9700 (gfx1201) through `calib/gpu.py`, which runs these same scripts unchanged: PyTorch 2.14.1+rocm7.2, Hessians and factorisations in float64. A run on a CPU gives codes that differ in about 0.7% of places (by at most 4 steps of 256) at the same error: measured on Strands Decider 2B, CPU build against GPU build. Without `calib/gpu.py` the scripts run on the CPU.",
  "not_measured": "What was not measured: Metal; accuracy on questions with a known right answer; contexts over 7,903 tokens; the original's own published benchmarks; requests outside our own traffic.",
  "not_included": "- Pictures: the vision tower, where the original has one, is not here.\n- Golden-vector files and the calibration and evaluation requests: they come from real traffic and are private.\n- Other number formats.\n- It has been checked with `gds check` only; it has not been served over HTTP or used in production.",
- "speed": "## Speed\n\nOne request at a time, on cards doing nothing else.\n\n| Run | 87 requests, one at a time | Tokens a second | Median request under 1,500 tokens | Longest request (7,903 tokens) |\n| --- | --- | --- | --- | --- |\n| SYCL (Arc Pro B70) | 18.4 s | 11,929 | 56 ms | 722 ms |\n| HIP (Radeon AI PRO R9700) | 17.1 s | 12,825 | 57 ms | 626 ms |\n| CUDA (RTX 4090) | 11.6 s | 19,025 | 42 ms | 436 ms |\n| Vulkan (B70) | 38.6 s | 5,691 | 129 ms | 1,395 ms |\n| Vulkan (R9700) | 41.6 s | 5,288 | 141 ms | 1,495 ms |\n| Vulkan (RTX 4090) | 34.5 s | 6,370 | 113 ms | 1,281 ms |\n\nThe table is the `w8a8` file's; the equalised file does the same work.\n",
+ "speed": "## Speed\n\nOne request at a time, on cards doing nothing else.\n\n| Run | 87 requests, one at a time | Tokens a second | Median request under 1,500 tokens | Longest request (7,903 tokens) |\n| --- | --- | --- | --- | --- |\n| CPU (EPYC 7532, 16 threads, not idle) | 1,052.6 s | 209 | 2,689 ms | 36,907 ms |\n| SYCL (Arc Pro B70) | 18.4 s | 11,929 | 56 ms | 722 ms |\n| HIP (Radeon AI PRO R9700) | 17.1 s | 12,825 | 57 ms | 626 ms |\n| CUDA (RTX 4090) | 11.6 s | 19,025 | 42 ms | 436 ms |\n| Vulkan (B70) | 38.6 s | 5,691 | 129 ms | 1,395 ms |\n| Vulkan (R9700) | 41.6 s | 5,288 | 141 ms | 1,495 ms |\n| Vulkan (RTX 4090) | 34.5 s | 6,370 | 113 ms | 1,281 ms |\n\nThe table is the `w8a8` file's; the equalised file does the same work.\n",
  "more_files": "| `intern-decision-2b-w8a8e.d1q.safetensors` | the same, from an equalised model (below) | 2.4 GB |\n",
  "more_recipe": "\n    # 7. the equalised build: choose the channel scales, then steps 2 to 5 again with DQ_EQ set and \"w8a8e\" for \"w8a8\" (229 s on one card)\n    python3 calib/gpu.py calib/intern/run.py eq 20 8 $DQ_WORK/builds/eq.pt\n    export DQ_EQ=$DQ_WORK/builds/eq.pt\n",
  "more_sha": "\nFile: `intern-decision-2b-w8a8e.d1q.safetensors`, 2,397,359,904 bytes,\nsha256 `2955857a24c74955d641ddeba25f8902b436441f539b9010f40bad404ec9b176`.\n"
