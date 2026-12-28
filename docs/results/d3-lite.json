@@ -205,6 +205,33 @@
      "file": 0.1058
     }
    }
+  },
+  "mxfp4-ffn": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-lite-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 1396500872,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.4684,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.1667
+    },
+    "mxfp4 x fp8": {
+     "work": 0.5316,
+     "inputs": {
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23"
+     },
+     "file": 0.1005
+    }
+   }
   }
  },
  "runs": [
@@ -467,6 +494,27 @@
    "p99": 0.286,
    "max": 0.298,
    "changed": 7,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0391,
+   "p99": 0.201,
+   "max": 0.208,
+   "changed": 8,
    "source": "docs/d3.md"
   }
  ],
