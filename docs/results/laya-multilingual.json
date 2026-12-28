@@ -170,6 +170,25 @@
      "file": 0.0408
     }
    }
+  },
+  "mxfp8": {
+   "source": "docs/laya.md",
+   "fails": true,
+   "file": "laya-multilingual-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 918050188,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "H0-H1 L0-L21",
+      "attn_out": "H0-H1 L0-L21",
+      "ffn_in": "H0-H1 L0-L21",
+      "ffn_mid": "H0-H1 L0-L21"
+     },
+     "file": 0.1398
+    }
+   }
   }
  },
  "runs": [
@@ -431,6 +450,27 @@
    "p99": 0.362,
    "max": 0.496,
    "changed": 31,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 136 answers of the 35 shortest requests against float32: 0.0288 mean, 0.219 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0292 mean, 0.282 largest, 4 changed; CPU against card: 0.0294 mean, 0.123 largest, 3 changed)",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0296,
+   "p99": 0.135,
+   "max": 0.282,
+   "changed": 15,
    "source": "docs/laya.md"
   }
  ],
