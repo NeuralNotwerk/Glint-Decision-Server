@@ -9,9 +9,220 @@
   }
  ],
  "doc": "docs/decider.md",
- "builds": {},
+ "builds": {
+  "w8a8": {
+   "source": "docs/decider.md",
+   "file": "decider-4b-mapika-w8a8.d1q.safetensors",
+   "what": "8-bit integer weights and activations",
+   "bytes": 4851924384,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7348
+    }
+   },
+   "fails": true
+  },
+  "w8a8e": {
+   "source": "docs/decider.md",
+   "file": "decider-4b-mapika-w8a8e.d1q.safetensors",
+   "what": "8-bit integer weights and activations, from an equalised model",
+   "bytes": 4859794664,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7336
+    }
+   },
+   "fails": true
+  }
+ },
  "evaluation": "82 held-out real requests, 251 answers",
  "reference": "the release in float32",
- "runs": [],
- "why": "its real model is not calibrated yet"
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0086,
+   "p99": 0.067,
+   "max": 0.079,
+   "changed": 3,
+   "speed": "4,984 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "outside on 99th percentile; yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0091,
+   "p99": 0.055,
+   "max": 0.066,
+   "changed": 1,
+   "speed": "7,097 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  },
+  {
+   "build": "w8a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0084,
+   "p99": 0.063,
+   "max": 0.081,
+   "changed": 3,
+   "speed": "8,670 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "outside on 99th percentile; yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0095,
+   "p99": 0.076,
+   "max": 0.093,
+   "changed": 3,
+   "speed": "2,734 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "outside on 99th percentile; yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0084,
+   "p99": 0.069,
+   "max": 0.097,
+   "changed": 2,
+   "speed": "2,783 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "outside on 99th percentile; yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0086,
+   "p99": 0.073,
+   "max": 0.106,
+   "changed": 5,
+   "speed": "3,008 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "outside on 99th percentile, decisions changed; yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  },
+  {
+   "build": "w8a8e",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0071,
+   "p99": 0.055,
+   "max": 0.065,
+   "changed": 5,
+   "speed": "4,972 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "outside on decisions changed; yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  },
+  {
+   "build": "w8a8e",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0071,
+   "p99": 0.055,
+   "max": 0.079,
+   "changed": 2,
+   "speed": "7,061 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  },
+  {
+   "build": "w8a8e",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0071,
+   "p99": 0.042,
+   "max": 0.049,
+   "changed": 4,
+   "speed": "8,666 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "outside on decisions changed; yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0069,
+   "p99": 0.053,
+   "max": 0.084,
+   "changed": 3,
+   "speed": "2,727 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0065,
+   "p99": 0.05,
+   "max": 0.081,
+   "changed": 2,
+   "speed": "2,772 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0072,
+   "p99": 0.044,
+   "max": 0.063,
+   "changed": 3,
+   "speed": "3,007 tokens/s",
+   "source": "docs/calibration/decider-4b-mapika.json",
+   "note": "yes/no at the calibrated temperature 2.795, not the shipped 0.05"
+  }
+ ]
 }

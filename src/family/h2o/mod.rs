@@ -29,7 +29,7 @@ use super::qwen35::graph::{Model, ReadOut, Spec, Use};
 use super::qwen35::media::{split, Reader, Sight};
 use super::qwen35::tokenizer::{Encode, Tokenizer};
 use super::vision::Bounds;
-use super::{decider4b, Family, Loaded, Prepared, Source, Text, Visual};
+use super::{Family, Loaded, Prepared, Source, Text, Visual};
 use crate::backend::{Buffer, Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
 use crate::d1q::SafeTensors;
@@ -83,11 +83,13 @@ impl Family for H2o {
         let readers = settings.pictures.as_ref().map(|p| Ok::<_, anyhow::Error>([reader(p.pixels, p.most)?, reader(p.reread_pixels, p.most)?])).transpose()?;
         Ok(Box::new(H2oText { tok, settings, readers, max_tokens }))
     }
-    /// Not measured yet: no calibrated file of this family has been run. The
-    /// trunk is Decider-4B's, so its holds stand in until this family's own
-    /// distance between two correct runs is known (`docs/h2o.md`).
-    fn answer_holds(&self, float_bits: u32) -> crate::check::Tolerance {
-        decider4b::Decider4b.answer_holds(float_bits)
+    /// Measured on the release in 8 bits, plain and equalised: 14 correct runs are at worst 0.0105 from float32 in the mean
+    /// with 1.5% of decisions changed, and two runs of one file 0.0147 and 2.3% apart. The floor rule moves a yes/no answer
+    /// under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602, in up to 4 answers of 292: the 99th percentile and
+    /// the largest have to allow that and judge little here (without the jumps they are 0.039 and 0.054). The mean and the
+    /// changed decisions, which every jump is one of, do the judging: twice the distance between two runs.
+    fn answer_holds(&self, _float_bits: u32) -> crate::check::Tolerance {
+        crate::check::Tolerance { mean: 0.03, p99: 0.61, max: 0.61, flips: 0.046 }
     }
     fn load(&self, dev: &Device, file: &SafeTensors, src: &Source, level: Option<Level>) -> Result<Box<dyn Loaded>> {
         let arch = arch(src)?;
