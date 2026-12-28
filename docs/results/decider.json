@@ -24,6 +24,41 @@
    "file": "decider-2b-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
    "bytes": 2394996920
+  },
+  "nvfp4": {
+   "source": "docs/decider.md",
+   "file": "decider-2b-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 2196525280,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6697,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L11",
+      "ffn_mid": "L0-L11",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4182
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.3303,
+     "inputs": {
+      "ffn_in": "L12-L23",
+      "ffn_mid": "L12-L23"
+     },
+     "file": 0.116
+    }
+   }
+  },
+  "int4-all": {
+   "source": "docs/decider.md",
+   "fails": true
+  },
+  "w4a8": {
+   "source": "docs/decider.md"
   }
  },
  "runs": [
@@ -116,6 +151,69 @@
    "max": 0.043,
    "changed": 1,
    "speed": "6,275 tokens/s",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0141 mean, 0.080 largest, 5 changed (the Arc Pro B70 on the same answers: 0.0137 mean, 0.065 largest, 4 changed; CPU against card: 0.0166 mean, 0.088 largest, 5 changed)",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0148,
+   "p99": 0.065,
+   "max": 0.066,
+   "changed": 6,
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0597,
+   "p99": 0.272,
+   "max": 0.32,
+   "changed": 20,
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0251,
+   "p99": 0.151,
+   "max": 0.258,
+   "changed": 7,
    "source": "docs/decider.md"
   }
  ]
