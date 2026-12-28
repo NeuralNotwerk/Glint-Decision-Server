@@ -354,6 +354,6 @@ def eq_stats(st, gname, eq):
     """Calibration statistics of a GEMM input (rotated basis) after equalisation: x' -> T x', T = H128 diag(d) H128
     per block (the sign flips commute with d). Exact: no second calibration pass is needed."""
     d = eq_expand(gname.split(".")[1], eq[gname]).double(); n = d.numel(); H128 = d1q.H128.double()
-    T = torch.zeros(n, n, dtype=torch.float64)
-    for b in range(0, n, 128): T[b:b + 128, b:b + 128] = (H128 * d[b:b + 128]) @ H128
-    return {"H": T @ st["H"].double() @ T, "n": st["n"], "samples": (st["samples"].double() @ T).float()}
+    T = torch.stack([(H128 * d[b:b + 128]) @ H128 for b in range(0, n, 128)])            # T is symmetric and block-diagonal: multiplied block by block
+    right = lambda x: torch.einsum("rbi,bij->rbj", x.double().reshape(len(x), -1, 128), T).reshape(len(x), n)
+    return {"H": right(right(st["H"]).T.contiguous()).T.contiguous(), "n": st["n"], "samples": right(st["samples"]).float()}
