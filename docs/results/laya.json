@@ -6,16 +6,6 @@
    "name": "laya",
    "repo": "convaiinnovations/laya",
    "parameters": 421293830
-  },
-  {
-   "name": "laya-typed-decisions",
-   "repo": "convaiinnovations/laya-typed-decisions",
-   "parameters": 421293830
-  },
-  {
-   "name": "laya-multilingual",
-   "repo": "convaiinnovations/laya-multilingual",
-   "parameters": 321908998
   }
  ],
  "doc": "docs/laya.md",
@@ -137,7 +127,8 @@
      "file": 0.0898
     }
    },
-   "published": "NeuralNotwerk/laya-Glint-d1q"
+   "published": "NeuralNotwerk/laya-Glint-d1q",
+   "fails": true
   },
   "nvfp4-ffn": {
    "source": "docs/laya.md",
@@ -198,25 +189,25 @@
    "fails": true,
    "file": "laya-mxfp4.d1q.safetensors",
    "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
-   "bytes": 534291540,
+   "bytes": 551738572,
    "widths": {
     "fp8 x fp8": {
-     "work": 0.7048,
+     "work": 0.8043,
      "inputs": {
       "attn_in": "H0-H1 L0-L27",
       "attn_out": "H0-H1 L0-L27",
-      "ffn_in": "L0-L5 L7-L17",
-      "ffn_mid": "L0 L2 L4-L17"
+      "ffn_in": "H0 L0-L20",
+      "ffn_mid": "L0-L19"
      },
-     "file": 0.4932
+     "file": 0.5451
     },
     "mxfp4 x fp8": {
-     "work": 0.2952,
+     "work": 0.1957,
      "inputs": {
-      "ffn_mid": "H0-H1 L1 L3 L18-L27",
-      "ffn_in": "H0-H1 L6 L18-L27"
+      "ffn_mid": "H0-H1 L20-L27",
+      "ffn_in": "H1 L21-L27"
      },
-     "file": 0.1098
+     "file": 0.0704
     }
    },
    "published": "NeuralNotwerk/laya-Glint-d1q"
@@ -672,30 +663,6 @@
    "source": "docs/rockchip.md"
   },
   {
-   "build": "mxfp4",
-   "column": "cpu",
-   "card": "EPYC 7532, 8 threads of a busy host",
-   "verdict": "fails",
-   "against": "float32",
-   "mean": 0.025,
-   "p99": 0.113,
-   "max": 0.172,
-   "changed": 34,
-   "source": "docs/laya.md"
-  },
-  {
-   "build": "mxfp4",
-   "column": "sycl",
-   "card": "Arc Pro B70",
-   "verdict": "fails",
-   "against": "float32",
-   "mean": 0.0244,
-   "p99": 0.114,
-   "max": 0.175,
-   "changed": 30,
-   "source": "docs/laya.md"
-  },
-  {
    "build": "mxfp4-ffn",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
@@ -813,6 +780,207 @@
    "p99": 0.112,
    "max": 0.159,
    "changed": 33,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0229,
+   "p99": 0.112,
+   "max": 0.349,
+   "changed": 28,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "148 of 148 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0225,
+   "p99": 0.11,
+   "max": 0.209,
+   "changed": 24,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0408,
+   "p99": 0.197,
+   "max": 0.282,
+   "changed": 43,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0142,
+   "p99": 0.07,
+   "max": 0.147,
+   "changed": 20,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0919,
+   "p99": 0.384,
+   "max": 0.527,
+   "changed": 96,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0219,
+   "p99": 0.111,
+   "max": 0.148,
+   "changed": 24,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0399,
+   "p99": 0.212,
+   "max": 0.802,
+   "changed": 41,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0253,
+   "p99": 0.122,
+   "max": 0.197,
+   "changed": 27,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cuda",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0472,
+   "p99": 0.224,
+   "max": 0.251,
+   "changed": 48,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "vulkan-nvidia",
+   "card": "RTX 4090",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0142,
+   "p99": 0.054,
+   "max": 0.074,
+   "changed": 24,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.041,
+   "p99": 0.201,
+   "max": 0.253,
+   "changed": 46,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "int4",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B60",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0135,
+   "p99": 0.053,
+   "max": 0.112,
+   "changed": 21,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0215,
+   "p99": 0.1,
+   "max": 0.149,
+   "changed": 22,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0406,
+   "p99": 0.211,
+   "max": 0.798,
+   "changed": 47,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0251,
+   "p99": 0.129,
+   "max": 0.217,
+   "changed": 28,
+   "source": "docs/laya.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "vulkan-intel",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0474,
+   "p99": 0.212,
+   "max": 0.31,
+   "changed": 62,
    "source": "docs/laya.md"
   }
  ]

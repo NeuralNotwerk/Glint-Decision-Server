@@ -6,15 +6,99 @@
    "name": "kev-4b",
    "repo": "jaredpalmer/kev-4b",
    "parameters": 4692329984
-  },
-  {
-   "name": "kev-0.8b",
-   "repo": "jaredpalmer/kev-0.8b",
-   "parameters": 884261440
   }
  ],
  "doc": "docs/decider4b.md",
- "why": "its real model is not calibrated yet",
- "builds": {},
- "runs": []
+ "builds": {
+  "w8a8": {
+   "source": "docs/decider4b.md",
+   "published": "NeuralNotwerk/kev-4b-Glint-d1q",
+   "file": "kev-4b-w8a8.d1q.safetensors",
+   "what": "8-bit integer weights and activations",
+   "bytes": 4865039616,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7328
+    }
+   },
+   "fails": true
+  },
+  "w8a8e": {
+   "source": "docs/decider4b.md",
+   "published": "NeuralNotwerk/kev-4b-Glint-d1q",
+   "file": "kev-4b-w8a8e.d1q.safetensors",
+   "what": "8-bit integer weights and activations, from an equalised model",
+   "bytes": 4865039816,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7328
+    }
+   },
+   "fails": true
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "cpu",
+   "card": "EPYC 7532, 20 threads",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.012,
+   "p99": 0.057,
+   "max": 0.082,
+   "changed": 4,
+   "speed": "86 tokens/s",
+   "source": "docs/calibration/kev-4b.json",
+   "note": "outside on mean, decisions changed"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0117,
+   "p99": 0.073,
+   "max": 0.115,
+   "changed": 5,
+   "speed": "7,036 tokens/s",
+   "source": "docs/calibration/kev-4b.json",
+   "note": "outside on mean, 99th percentile, decisions changed"
+  },
+  {
+   "build": "w8a8e",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0102,
+   "p99": 0.085,
+   "max": 0.127,
+   "changed": 4,
+   "speed": "7,054 tokens/s",
+   "source": "docs/calibration/kev-4b.json",
+   "note": "outside on mean, 99th percentile, decisions changed"
+  }
+ ],
+ "evaluation": "86 held-out real requests, 261 answers",
+ "reference": "the release in float32"
 }

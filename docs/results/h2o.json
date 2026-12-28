@@ -9,7 +9,82 @@
   }
  ],
  "doc": "docs/h2o.md",
- "why": "its real model is not calibrated yet",
- "builds": {},
- "runs": []
+ "builds": {
+  "w8a8": {
+   "source": "docs/h2o.md",
+   "published": "NeuralNotwerk/h2o-lightning-4b-Glint-d1q",
+   "file": "h2o-lightning-4b-w8a8.d1q.safetensors",
+   "what": "8-bit integer weights and activations",
+   "bytes": 4854724632,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7344
+    }
+   },
+   "fails": true
+  },
+  "w8a8e": {
+   "source": "docs/h2o.md",
+   "published": "NeuralNotwerk/h2o-lightning-4b-Glint-d1q",
+   "file": "h2o-lightning-4b-w8a8e.d1q.safetensors",
+   "what": "8-bit integer weights and activations, from an equalised model",
+   "bytes": 4862589272,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7332
+    }
+   },
+   "fails": true
+  }
+ },
+ "runs": [
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0066,
+   "p99": 0.039,
+   "max": 0.602,
+   "changed": 1,
+   "speed": "1,772 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json",
+   "note": "outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602"
+  },
+  {
+   "build": "w8a8e",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0051,
+   "p99": 0.026,
+   "max": 0.602,
+   "changed": 2,
+   "speed": "1,805 tokens/s",
+   "source": "docs/calibration/h2o-lightning-4b.json",
+   "note": "outside on largest: the release moves every yes/no answer under 0.801 sure to 0.801 or 0.199, so a near tie jumps by 0.602"
+  }
+ ],
+ "evaluation": "78 held-out real requests, 292 answers",
+ "reference": "the release in float32"
 }

@@ -224,9 +224,10 @@ at 3.185 for that.
 
 ## Not done yet
 
-- `w8a8e` of the real model: only built for the random small one.
+- `w8a8e` of the 2B: only the 0.8B has one.
 - Served over HTTP from a card: the cards have run it through `gds check`.
-- The 4B and 0.8B: neither loaded nor their tokens checked.
+- The 4B: its 8-bit files are being made. The 0.8B is built, equalised too, and published: its table is below, its recipe in
+  `docs/calibration/decider-0.8b.md`. The token comparison above was run on the 2B only.
 - `independent: false`, the chat and schema-first layouts.
 
 ## Builds: decider
@@ -240,13 +241,39 @@ Evaluated on 251 answers of held-out real requests, at the calibrated temperatur
 |---|---|---|---|---|---|---|---|---|---|---|
 | **w8a8** | **correct, slow** (EPYC 7532, 20 threads); 0.0059 / 0.036 / 0.042, 4 changed; 229 tokens/s | **runs cleanly** (Arc Pro B70); 0.0057 / 0.028 / 0.039, 2 changed; 11,262 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0057 / 0.031 / 0.041, 1 changed; 12,663 tokens/s | **runs cleanly** (RTX 4090); 0.0060 / 0.037 / 0.061, 1 changed; 18,827 tokens/s | native, untested by us | **runs cleanly** (Arc Pro B70); 0.0058 / 0.026 / 0.041, 3 changed; 5,590 tokens/s | **runs cleanly** (Radeon AI PRO R9700); 0.0056 / 0.028 / 0.056, 0 changed; 5,233 tokens/s | **runs cleanly** (RTX 4090); 0.0056 / 0.027 / 0.043, 1 changed; 6,275 tokens/s | built; no real model has run on Metal yet | built, not run here |
 | w8a8e (equalised) | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
-| w4a8 | not built | not built | not built | not built (kernel runs stage by stage; whole blocks not proven on a card yet) | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
 | int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
-| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 <!-- /builds:decider -->
+
+### decider-4b: which builds run where
+
+<!-- builds:decider-4b-mapika -->
+No build yet: its real model is not calibrated yet.
+<!-- /builds:decider-4b-mapika -->
+
+### decider-0.8b: which builds run where
+
+<!-- builds:decider-0.8b -->
+Evaluated on 82 held-out real requests, 251 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0139 / 0.070 / 0.082, 4 changed; 15,167 tokens/s; outside on mean, 99th percentile, decisions changed | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0129 / 0.059 / 0.092, 5 changed; 6,229 tokens/s; outside on mean, decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0111 / 0.076 / 0.123, 5 changed; 15,132 tokens/s; outside on mean, 99th percentile, decisions changed | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0116 / 0.064 / 0.066, 3 changed; 6,230 tokens/s; outside on mean, 99th percentile | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+<!-- /builds:decider-0.8b -->

@@ -1,6 +1,6 @@
-"""perplexity-ai/pplx-decider-flash, grafanalabs/gavel-1-flash, THX-02: the package's own `Encoder`, with the picture
+"""perplexity-ai/pplx-decider-flash, grafanalabs/gavel-1-flash, THX-02, LemonDecider: the package's own `Encoder`, with the picture
 budget `Decider.__init__` sets."""
-import json, os, sys
+import inspect, json, os, sys
 
 
 def open_release(release):
@@ -27,8 +27,15 @@ def answerer(release, *_):
     os.environ["DQ_BUNDLE"] = release
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pplx"))
     import dq, torch
-    protocol, model = dq.release()
-    dec = model.Decider.from_pretrained(release, device="cpu", cpu_threads=torch.get_num_threads(), locate=False); most = dq.config()["decision"]["max_length"]
+    if dq.lemon():
+        dec = dq.lemon_module().DecisionModel(release, device="cpu"); dec.model.float()
+
+        def answer(request, images, videos):
+            if videos: raise ValueError("no video")
+            return dec.predict(request.get("state", ""), request.get("questions"), images)
+        return answer
+    protocol, model = dq.release(); locate = {"locate": False} if "locate" in inspect.signature(model.Decider.__init__).parameters else {}      # v1.3 only
+    dec = model.Decider.from_pretrained(release, device="cpu", cpu_threads=torch.get_num_threads(), **locate); most = dq.config()["decision"]["max_length"]
 
     def answer(request, images, videos):
         if videos: raise ValueError("no video")

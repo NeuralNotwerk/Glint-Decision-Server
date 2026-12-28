@@ -263,6 +263,16 @@ Resolving conflicts:
   golden check of each existing family on CPU, and your own tiny fixture. A merge that passes
   these is committed as its own commit.
 
+**Before any change under `kernels/` reaches `main`, compile every backend**, whichever one you changed:
+
+    scripts/build-all-backends.sh                 # one PASS, FAIL or SKIP line per backend; an error if any failed
+
+The reason: a shared header compiled on three compilers and broke the fourth, and `main` had no CUDA backend
+until someone tried to build it. The script compiles the CPU, Rockchip (ARM), CUDA (RTX 40 and Blackwell), HIP, SYCL
+and Vulkan backends and needs no card. A FAIL stops the merge, also when only a container is missing. Metal compiles
+only on a Mac: run the same script there when one is at hand, and otherwise say in the merge message that Metal was
+not compiled. PASS means "compiled": the tests and golden checks above are still needed.
+
 ## Step 0: is it a new family or a new build?
 
 A new **build** of an existing family (other bit widths, equalisation, a fine-tune with the same
@@ -485,6 +495,7 @@ hot-remove a device. Take a production service down only with the owner's agreem
 
 - [ ] Licence read; notices recorded.
 - [ ] `gds tokens --expect` passes on real and corner-case requests.
+- [ ] `scripts/build-all-backends.sh` has no FAIL, on the tree that goes to `main`; Metal built on a Mac or named as not built.
 - [ ] `cargo test --release` passes, including the new conformance cases and the graph test.
 - [ ] Every code solved by GPTQ; pack read-back matches.
 - [ ] Every new operation implemented and proven on CPU, SYCL, HIP, CUDA, Vulkan and Metal.

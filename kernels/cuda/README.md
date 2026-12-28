@@ -236,7 +236,7 @@ Packed is faster than wide and takes half the memory, so it is the default.
 `GLINT_FEATURE_FLOAT_CODES`. From compute capability 8.9 `mma.sync.aligned.m16n8k32` with
 `f32.e4m3.e4m3.f32` in the int8 kernel's tiling (`gck_gemm.cuh`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly
 (`../glint_float8.h`); mxfp8 too where a row's blocks fit E4M3 together, and otherwise with a power of two for every 32 inputs that the kernel applies in
-registers (`E4M3B`, `E4M3HB`; compiled, not yet run on a card). NVFP4 weights against E4M3 codes are not offered: an E2M1 value times an E4M3
+registers (`E4M3B`, `E4M3HB`). The float16 form, the default, ran on an RTX 4090 on 2026-12-28: the conformance sums, and all 28 products of a tiny laya file whose block scales lie up to 20 octaves apart. `E4M3B` (`fp8=native`) has not run. NVFP4 weights against E4M3 codes are not offered: an E2M1 value times an E4M3
 scale has more digits than an E4M3 code, and no NVIDIA card multiplies that pair as it is. ptxas refuses E2M1 operands below Blackwell, and E4M3 against float16.
 On compute capability 8 by default (`fp8=half`) the bytes are decoded to float16 in registers and multiplied there; `fp8=native` takes the instruction from 8.9 on.
 
@@ -255,6 +255,14 @@ Rates, x10^12 multiply-accumulates a second (int8 beside it: 48.8, 85.5, 69.5), 
 | 128 | 40.9 | 41.2 | 24.2 | 18.2 |
 | 1,024 | 58.9 | 58.0 | 37.4 | 19.3 |
 | 4,096 | 50.4 | 55.9 | 34.1 | 19.8 |
+
+Again on 2026-12-28, every kind in one run, `fp8=half` (the default):
+
+| Tokens | w8a8 | w4a8 | w4a4 | fp8 | mxfp8 | mxfp4 | nvfp4 x nvfp4 |
+|---|---|---|---|---|---|---|---|
+| 128 | 47.2 | 56.5 | 88.6 | 24.6 | 24.5 | 25.6 | 17.9 |
+| 1,024 | 81.8 | 97.8 | 148.3 | 36.7 | 36.9 | 36.8 | 19.4 |
+| 4,096 | 68.5 | 79.6 | 118.7 | 34.7 | 35.4 | 39.0 | 19.7 |
 
 ## NVFP4 on both sides: the native path never run
 

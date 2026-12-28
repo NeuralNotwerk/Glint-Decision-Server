@@ -249,8 +249,8 @@ Packed is the default: half the memory, and faster except on short inputs.
 `GLINT_FEATURE_FLOAT_CODES`. E4M3 bytes on both sides through `v_wmma_f32_16x16x16_fp8_fp8`, float32 accumulators, in the int8
 kernel's tiling (`Op::e4m3`, `ghk_gemm.h`). mxfp4 and fp4 weights become E4M3 bytes at upload, exactly (`../glint_float8.h`);
 gfx1201 has no 4-bit float instruction and no block-scale one (the assembler refuses both). mxfp8 does too where a row's
-blocks fit E4M3 together; otherwise the kernel applies a power of two for every 32 inputs in registers (`Op::e4m3b`; compiled, not yet run
-on a card). An E2M1 value times an E4M3 scale has more digits than an E4M3 code, so nvfp4, weights and activations,
+blocks fit E4M3 together; otherwise the kernel applies a power of two for every 32 inputs in registers (`Op::e4m3b`). That ran on an R9700 on
+2026-12-28: the conformance sums, and all 28 products of a tiny laya file whose block scales lie up to 20 octaves apart. An E2M1 value times an E4M3 scale has more digits than an E4M3 code, so nvfp4, weights and activations,
 is held as float16 and multiplied with `v_wmma_f32_16x16x16_f16` (`Op::f16`). The
 vLLM plugin for this card (vllm_r9700_mod, Apache-2.0) was read for the approach; no code was copied.
 Run on an R9700, 2026-12-27: every format's products agree with an exact sum, to float32's precision (`backend_conformance`), and

@@ -4,11 +4,11 @@ Intern-Decision-4B is a decision model on the Qwen3.5-4B trunk. The 2B and
 0.8B siblings are the same recipe on the smaller trunks. It answers the
 `/v1/systemone` question types `noul`, `choice` and `score`.
 
-**State:** the 4B has one calibrated 8-bit build (`w8a8`), measured on the CPU
-backend: its products are exact and its answers sit just outside the limits it
-is held to ("Results"). It is not published and has run on no card. The code
-passes with a small random model on every card (`docs/qwen35.md`). "Not yet
-done" at the end lists what is open.
+**State:** the 4B, 2B and 0.8B each have two calibrated 8-bit files, `w8a8` and
+the equalised `w8a8e`, published. Their products are exact; their answers sit
+outside the default limits, near ties for the most part ("Results"). They have
+run on HIP, the 4B and 0.8B on Vulkan (AMD) too, the 4B on the CPU. "Not yet done"
+at the end lists what is open.
 
 **Licence.** Apache-2.0 (`LICENSE`), derived from Qwen/Qwen3.5-4B, Apache-2.0
 (`LICENSE-QWEN`). Quantizing and redistributing are allowed. A converted file
@@ -186,23 +186,37 @@ In all 8 changed decisions the float model's best two options were less than
 0.1 apart. The limits here are d1's (mean 0.01, 1.5% of decisions), because
 this family has none of its own yet; by those the build is outside.
 
+**Both files of all three sizes, on HIP**, 87 requests, 264 answers, against float32:
+
+| File | Mean | 99th percentile | Largest | Changed |
+|---|---|---|---|---|
+| 4B `w8a8` | 0.0138 | 0.067 | 0.078 | 7 (2.7%) |
+| 4B `w8a8e` | 0.0104 | 0.040 | 0.050 | 3 (1.1%) |
+| 2B `w8a8` | 0.0098 | 0.040 | 0.052 | 9 (3.4%) |
+| 2B `w8a8e` | 0.0077 | 0.034 | 0.043 | 4 (1.5%) |
+| 0.8B `w8a8` | 0.0113 | 0.040 | 0.044 | 6 (2.3%) |
+| 0.8B `w8a8e` | 0.0096 | 0.030 | 0.031 | 8 (3.0%) |
+
+On 400 MMLU questions the 4B gets 285 right in float32 and 284 with either file.
+Two correct runs of the 4B's `w8a8`, HIP and the CPU, differ by a mean of 0.0166
+with 9 answers changed: as far from each other as from float32. Use these files
+for `noul` and `choice`, prefer `w8a8e` for the 4B and 2B, and treat an answer within
+about 0.05 of a tie as undecided. Recipes: `docs/calibration/intern-decision-*.md`.
+
 `tests/qwen35_graph.rs` runs the graph on synthetic models of the 4B's and of
 the siblings' shape without any file.
 
 ## Not yet done
 
-- Publishing the `w8a8` build with these figures, and every other number
-  format. An equalised 8-bit build is the next one planned.
+- Every other number format.
 - `Family::answer_holds`: the trait's default applies, which is d1's. Expect
   this trunk to need wider ones (`decider4b`'s are about four times wider),
   from its own measurements.
-- The real model on any card, and any speed.
-- The 2B and 0.8B: configs read, a small model of their shape tested, the
-  releases themselves not loaded.
+- SYCL, CUDA and Vulkan on Intel and NVIDIA, for every size; Vulkan on AMD for the 2B.
 - Pictures with a real model on a card (the tower and a small random model have
   run on each). On the CPU the first calibrated file answers 23 picture
-  requests at mean 0.0088 from float32 with 3 of 117 decisions changed: over
-  the family's limit, as on text (`docs/multimodal.md`).
+  requests at mean 0.0088 from float32 with 3 of 117 decisions changed (2.6%): over
+  the default limit of 1.5%, as on text (`docs/multimodal.md`).
 - The release pins torch 2.9.1; the references here used 2.11.0.
 
 ## Builds: Intern-Decision-4B
@@ -214,15 +228,55 @@ Evaluated on 87 held-out real requests, 264 answers. Differences of a cell are a
 
 | Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **w8a8**<br>first calibrated file | **outside limits** (EPYC 7532); 0.0143 / 0.061 / 0.085, 8 changed; 3.0% of decisions changed, all 8 near ties; judged by d1's limits (0.01, 1.5%), its own are not set; 23 requests with pictures: 0.0088 / 0.035 / 0.077, 3 of 117 changed | built, not run here | built, not run here | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
-| w8a8e (equalised) | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
-| w4a8 | not built | not built | not built | not built (kernel runs stage by stage; whole blocks not proven on a card yet) | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| **w8a8** | **outside limits** (EPYC 7532, 20 threads); 0.0143 / 0.061 / 0.085, 8 changed; 84 tokens/s; outside on mean, 99th percentile, decisions changed | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0138 / 0.067 / 0.078, 7 changed; 7,163 tokens/s; outside on mean, 99th percentile, decisions changed | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0128 / 0.057 / 0.073, 6 changed; 2,831 tokens/s; outside on mean, decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | **outside limits** (EPYC 7532, 20 threads); 0.0104 / 0.047 / 0.062, 3 changed; 84 tokens/s; outside on mean | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0104 / 0.040 / 0.050, 3 changed; 7,174 tokens/s; outside on mean | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0102 / 0.044 / 0.045, 4 changed; 2,830 tokens/s; outside on mean, decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
 | int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
-| mxfp8 | not built | not built | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel untested by us) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel runs; files with far-apart block scales need a kernel that has not run on a card) | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 | nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
 <!-- /builds:intern -->
+
+### Intern-Decision-2B: which builds run where
+
+<!-- builds:intern-decision-2b -->
+Evaluated on 87 held-out real requests, 264 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0098 / 0.040 / 0.052, 9 changed; 12,825 tokens/s; outside on decisions changed | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0077 / 0.034 / 0.043, 4 changed; 12,820 tokens/s; outside on decisions changed | built, not run here | native, untested by us | built, not run here | built, not run here | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+<!-- /builds:intern-decision-2b -->
+
+### Intern-Decision-0.8B: which builds run where
+
+<!-- builds:intern-decision-0.8b -->
+Evaluated on 87 held-out real requests, 264 answers. Differences of a cell are against the release in float32: mean / 99th percentile / largest, decisions changed.
+
+| Build | CPU | SYCL (Intel) | HIP (AMD) | CUDA (NVIDIA, to Ada) | CUDA, Blackwell | Vulkan, Intel | Vulkan, AMD | Vulkan, NVIDIA | Metal (Apple) | Rockchip (RK3588, NPU) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **w8a8** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0113 / 0.040 / 0.044, 6 changed; 15,350 tokens/s; outside on mean, decisions changed | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0110 / 0.038 / 0.064, 5 changed; 6,336 tokens/s; outside on mean, decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| **w8a8e (equalised)** | built, not run here | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0096 / 0.030 / 0.031, 8 changed; 15,346 tokens/s; outside on decisions changed | built, not run here | native, untested by us | built, not run here | **outside limits** (Radeon AI PRO R9700); 0.0094 / 0.034 / 0.042, 4 changed; 6,331 tokens/s; outside on decisions changed | built, not run here | built; no real model has run on Metal yet | built, not run here |
+| w4a8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel proven on tiny models) | not built |
+| int4, critical sections int8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| int4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4, critical sections fp8 | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| mxfp4-all | not built | not built | not built | not built | not built (kernel untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4, critical sections fp8 (nvfp4 is native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+| nvfp4-all, weights and activations (native on NVIDIA Blackwell only) | not built | not built | not built | not built | not built (kernel native, untested by us) | not built | not built | not built | not built (kernel written, never run on a Mac) | not built |
+<!-- /builds:intern-decision-0.8b -->

@@ -6,39 +6,139 @@
    "name": "Intern-Decision-4B",
    "repo": "internlm/Intern-Decision-4B",
    "parameters": 4539265536
-  },
-  {
-   "name": "Intern-Decision-2B",
-   "repo": "internlm/Intern-Decision-2B",
-   "parameters": 2213241664
-  },
-  {
-   "name": "Intern-Decision-0.8B",
-   "repo": "internlm/Intern-Decision-0.8B",
-   "parameters": 852985920
   }
  ],
  "doc": "docs/intern.md",
  "builds": {
   "w8a8": {
-   "label": "first calibrated file",
-   "fails": true,
-   "source": "docs/intern.md"
+   "source": "docs/intern.md",
+   "published": "NeuralNotwerk/Intern-Decision-4B-Glint-d1q",
+   "file": "intern-decision-4b-w8a8.d1q.safetensors",
+   "what": "8-bit integer weights and activations",
+   "bytes": 4851931128,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7348
+    }
+   },
+   "fails": true
+  },
+  "w8a8e": {
+   "source": "docs/intern.md",
+   "published": "NeuralNotwerk/Intern-Decision-4B-Glint-d1q",
+   "file": "intern-decision-4b-w8a8e.d1q.safetensors",
+   "what": "8-bit integer weights and activations, from an equalised model",
+   "bytes": 4859795776,
+   "widths": {
+    "int8 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7336
+    }
+   },
+   "fails": true
   }
  },
  "runs": [
   {
    "build": "w8a8",
    "column": "cpu",
-   "card": "EPYC 7532",
+   "card": "EPYC 7532, 20 threads",
    "verdict": "fails",
    "against": "float32",
    "mean": 0.0143,
    "p99": 0.061,
    "max": 0.085,
    "changed": 8,
-   "note": "3.0% of decisions changed, all 8 near ties; judged by d1's limits (0.01, 1.5%), its own are not set; 23 requests with pictures: 0.0088 / 0.035 / 0.077, 3 of 117 changed",
-   "source": "docs/intern.md"
+   "speed": "84 tokens/s",
+   "source": "docs/calibration/intern-decision-4b.json",
+   "note": "outside on mean, 99th percentile, decisions changed"
+  },
+  {
+   "build": "w8a8",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0138,
+   "p99": 0.067,
+   "max": 0.078,
+   "changed": 7,
+   "speed": "7,163 tokens/s",
+   "source": "docs/calibration/intern-decision-4b.json",
+   "note": "outside on mean, 99th percentile, decisions changed"
+  },
+  {
+   "build": "w8a8",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0128,
+   "p99": 0.057,
+   "max": 0.073,
+   "changed": 6,
+   "speed": "2,831 tokens/s",
+   "source": "docs/calibration/intern-decision-4b.json",
+   "note": "outside on mean, decisions changed"
+  },
+  {
+   "build": "w8a8e",
+   "column": "cpu",
+   "card": "EPYC 7532, 20 threads",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0104,
+   "p99": 0.047,
+   "max": 0.062,
+   "changed": 3,
+   "speed": "84 tokens/s",
+   "source": "docs/calibration/intern-decision-4b.json",
+   "note": "outside on mean"
+  },
+  {
+   "build": "w8a8e",
+   "column": "hip",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0104,
+   "p99": 0.04,
+   "max": 0.05,
+   "changed": 3,
+   "speed": "7,174 tokens/s",
+   "source": "docs/calibration/intern-decision-4b.json",
+   "note": "outside on mean"
+  },
+  {
+   "build": "w8a8e",
+   "column": "vulkan-amd",
+   "card": "Radeon AI PRO R9700",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0102,
+   "p99": 0.044,
+   "max": 0.045,
+   "changed": 4,
+   "speed": "2,830 tokens/s",
+   "source": "docs/calibration/intern-decision-4b.json",
+   "note": "outside on mean, decisions changed"
   }
  ],
  "evaluation": "87 held-out real requests, 264 answers",

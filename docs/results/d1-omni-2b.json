@@ -18,6 +18,10 @@
    "file": "d1-omni-2b-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
    "bytes": 1994444512
+  },
+  "int4": {
+   "source": "docs/d1-omni.md",
+   "fails": true
   }
  },
  "runs": [
@@ -110,6 +114,27 @@
    "max": 0.034,
    "changed": 5,
    "speed": "8,902 tokens/s",
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0162,
+   "p99": 0.063,
+   "max": 0.071,
+   "changed": 8,
+   "source": "docs/d1-omni.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "142 of 142 products of a golden request right, stage by stage, in whole blocks and as a graph",
    "source": "docs/d1-omni.md"
   }
  ]

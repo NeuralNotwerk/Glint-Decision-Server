@@ -308,6 +308,9 @@ value exactly (`../glint_float8.h`); a weight that no type holds is refused. Thr
 4090 as closely as its instruction allows (`docs/builds-matrix.md`). On all three cards the tiny models' float goldens pass too. No float build of a real model has run on Vulkan. On Mesa's software
 device (llvmpipe) `backend_conformance` passes on `half`, on `plain` and with `float=32`.
 
+mxfp8 files whose block scales lie too far apart for one E4M3 row (a tiny laya file, up to 20 octaves) gave all 28 products right on an
+Arc Pro B60, an R9700 and an RTX 4090 on 2026-12-28.
+
 An earlier form multiplied E4M3 weights by *float16 activations*, decoding the bytes in the shader. Its rates, x10^12
 multiply-accumulates a second at 1,024 x 7,680 x 2,048: 2.0 on the B50, 15.4 on the R9700, 3.0 on the RTX 4090 (int8: 11 to
 17, 44, 18). On d1-2B's 639 requests it was slightly behind int8 in accuracy too (mean 0.0055 / 99th percentile 0.033 /
