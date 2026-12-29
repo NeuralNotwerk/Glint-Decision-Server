@@ -207,7 +207,31 @@
    }
   },
   "mxfp4-ffn": {
-   "source": "docs/h2o.md"
+   "source": "docs/h2o.md",
+   "fails": true,
+   "file": "h2o-lightning-4b-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 3792464984,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3647,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.3429
+    },
+    "mxfp4 x fp8": {
+     "work": 0.6353,
+     "inputs": {
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31"
+     },
+     "file": 0.3173
+    }
+   }
   },
   "mxfp4": {
    "source": "docs/h2o.md",
@@ -561,15 +585,6 @@
    "source": "docs/h2o.md"
   },
   {
-   "build": "mxfp4-ffn",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/h2o.md"
-  },
-  {
    "build": "mxfp4",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
@@ -588,6 +603,27 @@
    "p99": 0.042,
    "max": 0.083,
    "changed": 1,
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0137,
+   "p99": 0.602,
+   "max": 0.602,
+   "changed": 6,
    "source": "docs/h2o.md"
   }
  ],
