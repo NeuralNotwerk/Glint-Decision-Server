@@ -180,6 +180,38 @@
      "file": 0.0303
     }
    }
+  },
+  "mxfp4": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 2182373624,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6697,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L10 L23",
+      "ffn_mid": "L0-L10 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4209
+    },
+    "mxfp4 x fp8": {
+     "work": 0.3303,
+     "inputs": {
+      "ffn_in": "L11-L22",
+      "ffn_mid": "L11-L22"
+     },
+     "file": 0.1103
+    }
+   }
+  },
+  "nvfp4-ffn": {
+   "source": "docs/intern.md"
   }
  },
  "evaluation": "87 held-out real requests, 264 answers",
@@ -484,6 +516,36 @@
    "p99": 0.082,
    "max": 0.087,
    "changed": 13,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0221 mean, 0.091 largest, 4 changed (the Arc Pro B70 on the same answers: 0.0245 mean, 0.098 largest, 5 changed; CPU against card: 0.0238 mean, 0.150 largest, 7 changed)",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.024,
+   "p99": 0.089,
+   "max": 0.099,
+   "changed": 16,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
    "source": "docs/intern.md"
   }
  ]
