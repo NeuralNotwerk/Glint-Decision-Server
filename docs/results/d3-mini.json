@@ -71,6 +71,27 @@
      "file": 0.0569
     }
    }
+  },
+  "w4a8": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-mini-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 4351230264,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.4097
+    }
+   }
   }
  },
  "runs": [
@@ -205,6 +226,27 @@
    "p99": 0.054,
    "max": 0.107,
    "changed": 1,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0161,
+   "p99": 0.136,
+   "max": 0.168,
+   "changed": 3,
    "source": "docs/d3.md"
   }
  ],
