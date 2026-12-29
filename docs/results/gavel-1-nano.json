@@ -115,6 +115,85 @@
      "file": 0.4089
     }
    }
+  },
+  "fp8": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "gavel-1-nano-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 3416276512,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4015
+    }
+   }
+  },
+  "nvfp4": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "gavel-1-nano-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 3300674648,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.8073,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L15 L23",
+      "ffn_mid": "L0-L15 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.3355
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.1927,
+     "inputs": {
+      "ffn_in": "L16-L22",
+      "ffn_mid": "L16-L22"
+     },
+     "file": 0.045
+    }
+   }
+  },
+  "mxfp4": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "gavel-1-nano-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 3203945616,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6697,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L11",
+      "ffn_mid": "L0-L11",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.2867
+    },
+    "mxfp4 x fp8": {
+     "work": 0.3303,
+     "inputs": {
+      "ffn_in": "L12-L23",
+      "ffn_mid": "L12-L23"
+     },
+     "file": 0.0751
+    }
+   }
   }
  },
  "runs": [
@@ -293,6 +372,69 @@
    "p99": 0.099,
    "max": 0.111,
    "changed": 2,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0167 mean, 0.158 largest, 5 changed (the Arc Pro B70 on the same answers: 0.0141 mean, 0.112 largest, 0 changed; CPU against card: 0.0184 mean, 0.154 largest, 5 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0136,
+   "p99": 0.077,
+   "max": 0.112,
+   "changed": 1,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0173 mean, 0.148 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0145 mean, 0.098 largest, 0 changed; CPU against card: 0.0186 mean, 0.118 largest, 3 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0141,
+   "p99": 0.078,
+   "max": 0.098,
+   "changed": 2,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0175 mean, 0.133 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0140 mean, 0.082 largest, 0 changed; CPU against card: 0.0166 mean, 0.098 largest, 3 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0153,
+   "p99": 0.082,
+   "max": 0.087,
+   "changed": 1,
    "source": "docs/d3.md"
   }
  ],

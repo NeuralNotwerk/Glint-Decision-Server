@@ -21,7 +21,73 @@
    "published": "NeuralNotwerk/nemotron-3.5-decision-8b-Glint-d1q",
    "file": "nemotron-3.5-decision-8b-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
-   "bytes": 8499383224
+   "bytes": 8499383224,
+   "fails": true
+  },
+  "int4-all": {
+   "source": "docs/nemotron.md",
+   "fails": true,
+   "file": "nemotron-3.5-decision-8b-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 4791619016,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "L0-L33",
+      "attn_out": "L0-L33",
+      "ffn_in": "L0-L33",
+      "ffn_mid": "L0-L33"
+     },
+     "file": 0.7738
+    }
+   }
+  },
+  "w4a8": {
+   "source": "docs/nemotron.md",
+   "fails": true,
+   "file": "nemotron-3.5-decision-8b-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 4791618432,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "L0-L33",
+      "attn_out": "L0-L33",
+      "ffn_in": "L0-L33",
+      "ffn_mid": "L0-L33"
+     },
+     "file": 0.7738
+    }
+   }
+  },
+  "int4": {
+   "source": "docs/nemotron.md",
+   "fails": true,
+   "file": "nemotron-3.5-decision-8b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 7002017640,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.5962,
+     "inputs": {
+      "attn_in": "L0-L33",
+      "attn_out": "L0-L33",
+      "ffn_in": "L0-L15 L33",
+      "ffn_mid": "L0-L15 L33"
+     },
+     "file": 0.6314
+    },
+    "int4 x int4": {
+     "work": 0.4038,
+     "inputs": {
+      "ffn_in": "L16-L32",
+      "ffn_mid": "L16-L32"
+     },
+     "file": 0.2139
+    }
+   }
   }
  },
  "runs": [
@@ -116,6 +182,69 @@
    "max": 0.111,
    "changed": 0,
    "speed": "2,230 tokens/s",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "238 of 238 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0647,
+   "p99": 0.756,
+   "max": 0.834,
+   "changed": 10,
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "238 of 238 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0083,
+   "p99": 0.097,
+   "max": 0.135,
+   "changed": 0,
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "238 of 238 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0141,
+   "p99": 0.22,
+   "max": 0.255,
+   "changed": 1,
    "source": "docs/nemotron.md"
   }
  ],

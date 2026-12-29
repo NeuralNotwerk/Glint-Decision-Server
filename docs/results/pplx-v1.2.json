@@ -22,6 +22,77 @@
    "file": "pplx-decider-flash-v1.2-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
    "bytes": 6133808040
+  },
+  "int4-all": {
+   "source": "docs/pplx.md",
+   "fails": true,
+   "file": "pplx-decider-flash-v1.2-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 4351229408,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.4097
+    }
+   }
+  },
+  "int4": {
+   "source": "docs/pplx.md",
+   "fails": true,
+   "file": "pplx-decider-flash-v1.2-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 5803507456,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.8147,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L21 L31",
+      "ffn_mid": "L0-L20 L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5005
+    },
+    "int4 x int4": {
+     "work": 0.1853,
+     "inputs": {
+      "ffn_mid": "L21-L30",
+      "ffn_in": "L22-L30"
+     },
+     "file": 0.0569
+    }
+   }
+  },
+  "w4a8": {
+   "source": "docs/pplx.md",
+   "fails": true,
+   "file": "pplx-decider-flash-v1.2-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 4351229032,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.4097
+    }
+   }
   }
  },
  "runs": [
@@ -116,6 +187,69 @@
    "max": 0.072,
    "changed": 0,
    "speed": "2,790 tokens/s",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.1237,
+   "p99": 0.544,
+   "max": 0.548,
+   "changed": 32,
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.012,
+   "p99": 0.079,
+   "max": 0.102,
+   "changed": 2,
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0205,
+   "p99": 0.121,
+   "max": 0.163,
+   "changed": 7,
    "source": "docs/pplx.md"
   }
  ],
