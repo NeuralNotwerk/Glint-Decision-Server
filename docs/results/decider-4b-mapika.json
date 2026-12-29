@@ -151,7 +151,25 @@
    }
   },
   "mxfp8": {
-   "source": "docs/decider.md"
+   "source": "docs/decider.md",
+   "fails": true,
+   "file": "decider-4b-mapika-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 4962775256,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7409
+    }
+   }
   }
  },
  "evaluation": "82 held-out real requests, 251 answers",
@@ -440,10 +458,22 @@
   {
    "build": "mxfp8",
    "column": "cpu",
-   "card": "EPYC 7532",
+   "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "runs",
    "against": "golden",
-   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0149 mean, 0.104 largest, 1 changed (the Arc Pro B70 on the same answers: 0.0153 mean, 0.129 largest, 0 changed; CPU against card: 0.0139 mean, 0.105 largest, 1 changed)",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0133,
+   "p99": 0.11,
+   "max": 0.129,
+   "changed": 2,
    "source": "docs/decider.md"
   }
  ]
