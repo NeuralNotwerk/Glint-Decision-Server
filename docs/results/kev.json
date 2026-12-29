@@ -59,6 +59,27 @@
     }
    },
    "fails": true
+  },
+  "int4-all": {
+   "source": "docs/decider4b.md",
+   "fails": true,
+   "file": "kev-4b-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 3082461008,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5783
+    }
+   }
   }
  },
  "runs": [
@@ -256,6 +277,27 @@
    "changed": 2,
    "speed": "3,003 tokens/s",
    "source": "docs/calibration/kev-4b.json"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.122,
+   "p99": 0.425,
+   "max": 0.548,
+   "changed": 42,
+   "source": "docs/decider4b.md"
   }
  ],
  "evaluation": "86 held-out real requests, 261 answers",
