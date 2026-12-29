@@ -163,6 +163,33 @@ Same card, the embedding server running beside the checks, so the times are not 
   are 0.0135 / 0.117 from each other.
 - The card held 5.6 GiB more at the peak of the request run.
 
+## Requests in one pass (2026-12-28)
+
+Several requests' chains share a pass as branches of an empty state (`docs/serving.md`). What this backend does for them:
+
+- **Delta net.** The recurrence was one launch set a chain, a block a value head. Consecutive chains of at most
+  `gdn_chain_rows` rows together (default 8192) now take one launch set, a block a head and chain. Same arithmetic in the same
+  order: 256 of 256 answers identical to the chain-after-chain path.
+- **Attention.** With no state before the chains, a block of query rows is cut at chain ends and reads its own chain's keys
+  only, from the chain's first row. Before, it read every key from row 0 and masked the others: a pass of 4,000 rows cost as
+  the square of that. `attn_chains=0` gives the old walk.
+- **Float products of at most 256 outputs** (the gates' projections) run in a kernel of ours, fp32 sums in an order that
+  depends on the width alone. cuBLAS chooses its method by the shape, so a row's values moved with the number of rows in the
+  call, which made a shared pass differ from the request alone (mean 0.004, largest 0.039, 1 decision of 48). `linear=blas`
+  gives cuBLAS back. **This changes this backend's answers for a request alone** by about as much as the backends differ from
+  each other: Intern 0.8B, 48 invented requests, mean 0.011, largest 0.050, 2 decisions against the cuBLAS path; against the CPU
+  backend mean 0.010 (cuBLAS: 0.009). `gds check --golden` passes at stages, blocks and graph either way.
+
+With these, Intern 0.8B answers 256 of 256 numbers bit for bit as alone. Intern 0.8B `w8a8`, RTX 4090 beside two other
+servers, invented requests of about 250 tokens: 85 requests a second one at a time, 140 with 8 callers; a batch of 8 (1,997
+tokens) 41 ms, was 97; a batch of 32 (8,151 tokens, two passes) 214 ms, was 383. One request alone is 430 kernel launches
+at 200 tokens; `profile=1` prints the count.
+
+**CUDA graphs: measured, not built.** 430 kernels that do almost nothing take 1.4 to 1.6 ms launched one by one and 0.37 ms
+replayed as a captured graph (capture and instantiation 2.6 to 5.1 ms). So replay could save about 1.1 ms of the 11.4 ms a
+200-token request takes, once per exact length, and nothing more in a shared pass, where requests already share the launches.
+The fixed 4 ms of a short request is mostly not launching.
+
 ## Proofs
 
 - `test_gemm random`: 1,040 cases (both widths, shapes off every tile size, four tile choices):

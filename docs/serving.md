@@ -36,8 +36,53 @@ The limits of the answer check depend on the family (`Family::answer_holds`) and
 - `--vision` and `--audio` name the files with the model's vision tower and audio encoder. Without them media are refused.
 - `--max-tokens` is the longest input accepted.
 
-One process holds one model; two models are two processes. One request runs on the device at a time; there is no scheduling by length, and one whose caller has
-gone is dropped, also between device calls.
+One process holds one model; two models are two processes. One pass runs on the device at a time; there is no scheduling by length, and a request whose caller has
+gone is dropped, also between device calls and while it waits.
+
+## Requests together
+
+Requests that wait for the device, and the requests of a batch, run as one device pass where the family and the backend can do
+that. A request never waits for others to arrive: the one whose turn comes takes along those already waiting, so two callers
+gain nothing and eight do.
+
+| Family | Together | How |
+|---|---|---|
+| `laya` | yes | every question is a sequence of its own; several requests are packed as one |
+| `intern` | yes, where the backend has branched sequences (CPU, SYCL, CUDA, and any other that reports them) | each request is a causal chain; in a shared pass the chains are branches of an empty state, so no row of one sees a row of another |
+| `decider`, `decider4b`, `strands` | yes, for requests that `--join-repeat` lets through | alone, a request runs its state once and its questions as branches; in a shared pass each question is a chain with the state again |
+| `h2o`, `sensenova`, `pplx`, `d3` | no | full attention: every row sees the whole sequence, and the blocks take one sequence a pass |
+| `d1`, `lfm2`, `nemotron` | no | not built: their convolutions and full attention run over one sequence a pass |
+
+A request with media always runs alone. If a shared pass fails, each request of it runs alone.
+
+| Option | Default | |
+|---|---|---|
+| `--join-rows` | 4096 on `cpu`, `sycl`, `cuda`; 0 on the others | Most rows of one shared pass; what bounds its memory (230 MiB beside the weights for a trunk 1,024 wide at 4,096 rows, RTX 4090, 2026-12-28). More requests than fit go in further passes. 0: every request alone (`laya` still packs its own). The HIP, Vulkan, Metal and Rockchip backends have the operations but shared passes were not run on them: give the option to try. |
+| `--join-tokens` | 1024 | Most tokens of other waiting requests that a request takes along: they all wait for the longest. |
+| `--join-repeat` | 192 | Most rows a request may be longer in a shared pass than alone (its state again for each question after the first). One with more runs alone. |
+
+**The same answers.** A chain in a shared pass begins at a multiple of 16 rows and reads only its own keys, so for `intern` the
+answers are those of the request alone, bit for bit, on the CPU, SYCL and CUDA backends: 256 of 256 numbers of 48 requests on
+each (2026-12-28), and `tests/qwen35_graph.rs` with `GLINT_TEST_EXACT=1` on a card. No padding row is read: the up to 15 rows
+between two chains repeat a token, and a causal model's earlier rows cannot see them. For the branched families the integer
+sums are exact for the same inputs, but a question's keys are summed in another grouping than in the branched pass, so the
+float stages differ in the last digit and the answers by what that moves: Strands 2B, 48 requests, mean 0.003, largest 0.013
+(Arc Pro B50) and 0.016 (RTX 4090), no decision changed.
+
+**What it gains** (calibrated 8-bit builds, invented requests of about 250 tokens, 2026-12-28; the cards were shared with
+other servers):
+
+| | one at a time | 8 callers | 32 callers | batch of 8 | batch of 32 |
+|---|---|---|---|---|---|
+| Intern 0.8B, RTX 4090 | 85 requests/s | 140 | 141 | 41 ms (was 97) | 214 ms (was 383) |
+| Intern 0.8B, Arc Pro B50 | 41 requests/s | 62 | 63 | 114 ms (was 192) | 474 ms (was 786) |
+| Strands 2B, Arc Pro B50 | 31 requests/s | 47 | 52 | 148 ms (was about 254) | 605 ms (was about 1,010) |
+
+Strands 2B on the B50 by the questions of a request: eight requests of one question 97 ms together and 232 ms one at a time;
+eight of two questions (about 180 tokens) 204 and 270 ms; four of three questions over 1,600 tokens 1,968 ms together and
+831 ms one at a time, which is why `--join-repeat` keeps such requests out. On the RTX 4090 Strands had 64 MiB of request
+memory beside two other servers and a shared batch of 8 was no faster (111 ms against about 96 ms); that is not a fair figure
+and is not settled.
 
 ## Endpoints
 
