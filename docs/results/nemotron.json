@@ -21,7 +21,27 @@
    "published": "NeuralNotwerk/nemotron-3.5-decision-8b-Glint-d1q",
    "file": "nemotron-3.5-decision-8b-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
-   "bytes": 8499383224
+   "bytes": 8499383224,
+   "fails": true
+  },
+  "int4-all": {
+   "source": "docs/nemotron.md",
+   "fails": true,
+   "file": "nemotron-3.5-decision-8b-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 4791619016,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "attn_in": "L0-L33",
+      "attn_out": "L0-L33",
+      "ffn_in": "L0-L33",
+      "ffn_mid": "L0-L33"
+     },
+     "file": 0.7738
+    }
+   }
   }
  },
  "runs": [
@@ -116,6 +136,27 @@
    "max": 0.111,
    "changed": 0,
    "speed": "2,230 tokens/s",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "238 of 238 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0647,
+   "p99": 0.756,
+   "max": 0.834,
+   "changed": 10,
    "source": "docs/nemotron.md"
   }
  ],
