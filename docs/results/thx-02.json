@@ -164,7 +164,31 @@
    }
   },
   "nvfp4-ffn": {
-   "source": "docs/pplx.md"
+   "source": "docs/pplx.md",
+   "fails": true,
+   "file": "thx-02-nvfp4-ffn.d1q.safetensors",
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "bytes": 5142327528,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3647,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.2529
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.6353,
+     "inputs": {
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31"
+     },
+     "file": 0.2478
+    }
+   }
   }
  },
  "runs": [
@@ -390,10 +414,22 @@
   {
    "build": "nvfp4-ffn",
    "column": "cpu",
-   "card": "EPYC 7532",
+   "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "runs",
    "against": "golden",
-   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0259,
+   "p99": 0.159,
+   "max": 0.202,
+   "changed": 11,
    "source": "docs/pplx.md"
   }
  ],
