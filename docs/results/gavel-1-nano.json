@@ -165,6 +165,35 @@
      "file": 0.045
     }
    }
+  },
+  "mxfp4": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "gavel-1-nano-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 3203945616,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6697,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L11",
+      "ffn_mid": "L0-L11",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.2867
+    },
+    "mxfp4 x fp8": {
+     "work": 0.3303,
+     "inputs": {
+      "ffn_in": "L12-L23",
+      "ffn_mid": "L12-L23"
+     },
+     "file": 0.0751
+    }
+   }
   }
  },
  "runs": [
@@ -385,6 +414,27 @@
    "p99": 0.078,
    "max": 0.098,
    "changed": 2,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0175 mean, 0.133 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0140 mean, 0.082 largest, 0 changed; CPU against card: 0.0166 mean, 0.098 largest, 3 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0153,
+   "p99": 0.082,
+   "max": 0.087,
+   "changed": 1,
    "source": "docs/d3.md"
   }
  ],
