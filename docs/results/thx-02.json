@@ -93,6 +93,46 @@
      "file": 0.4097
     }
    }
+  },
+  "mxfp8": {
+   "source": "docs/pplx.md",
+   "file": "thx-02-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 6244658864,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5888
+    }
+   }
+  },
+  "fp8": {
+   "source": "docs/pplx.md",
+   "file": "thx-02-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 6133216608,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5813
+    }
+   }
   }
  },
  "runs": [
@@ -250,6 +290,48 @@
    "p99": 0.125,
    "max": 0.174,
    "changed": 6,
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 111 answers of the 31 shortest requests against float32: 0.0141 mean, 0.058 largest, 4 changed (the Arc Pro B70 on the same answers: 0.0115 mean, 0.061 largest, 0 changed; CPU against card: 0.0159 mean, 0.077 largest, 4 changed)",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0104,
+   "p99": 0.061,
+   "max": 0.093,
+   "changed": 3,
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 111 answers of the 31 shortest requests against float32: 0.0132 mean, 0.083 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0125 mean, 0.070 largest, 0 changed; CPU against card: 0.0152 mean, 0.079 largest, 3 changed)",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0102,
+   "p99": 0.048,
+   "max": 0.07,
+   "changed": 2,
    "source": "docs/pplx.md"
   }
  ],

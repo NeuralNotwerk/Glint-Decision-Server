@@ -130,6 +130,157 @@
      "file": 0.073
     }
    }
+  },
+  "fp8": {
+   "source": "docs/h2o.md",
+   "file": "h2o-lightning-4b-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 4854133224,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7345
+    }
+   }
+  },
+  "nvfp4-ffn": {
+   "source": "docs/h2o.md",
+   "fails": true,
+   "file": "h2o-lightning-4b-nvfp4-ffn.d1q.safetensors",
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "bytes": 3863244136,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3647,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.3366
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.6353,
+     "inputs": {
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31"
+     },
+     "file": 0.3298
+    }
+   }
+  },
+  "nvfp4": {
+   "source": "docs/h2o.md",
+   "file": "h2o-lightning-4b-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 4358688912,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6824,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L14 L31",
+      "ffn_mid": "L0-L14 L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5581
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.3176,
+     "inputs": {
+      "ffn_in": "L15-L30",
+      "ffn_mid": "L15-L30"
+     },
+     "file": 0.1462
+    }
+   }
+  },
+  "mxfp4-ffn": {
+   "source": "docs/h2o.md",
+   "fails": true,
+   "file": "h2o-lightning-4b-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 3792464984,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3647,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.3429
+    },
+    "mxfp4 x fp8": {
+     "work": 0.6353,
+     "inputs": {
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31"
+     },
+     "file": 0.3173
+    }
+   }
+  },
+  "mxfp4": {
+   "source": "docs/h2o.md",
+   "file": "h2o-lightning-4b-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 4323299232,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6824,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L15",
+      "ffn_mid": "L0-L15",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5627
+    },
+    "mxfp4 x fp8": {
+     "work": 0.3176,
+     "inputs": {
+      "ffn_in": "L16-L31",
+      "ffn_mid": "L16-L31"
+     },
+     "file": 0.1392
+    }
+   }
+  },
+  "mxfp8": {
+   "source": "docs/h2o.md",
+   "fails": true,
+   "file": "h2o-lightning-4b-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 4965575456,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7404
+    }
+   }
   }
  },
  "runs": [
@@ -389,6 +540,132 @@
    "p99": 0.046,
    "max": 0.054,
    "changed": 1,
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 142 answers of the 47 shortest requests against float32: 0.0196 mean, 0.602 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0067 mean, 0.059 largest, 0 changed; CPU against card: 0.0201 mean, 0.602 largest, 3 changed)",
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0057,
+   "p99": 0.052,
+   "max": 0.071,
+   "changed": 1,
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0195,
+   "p99": 0.602,
+   "max": 0.602,
+   "changed": 4,
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 142 answers of the 47 shortest requests against float32: 0.0121 mean, 0.602 largest, 1 changed (the Arc Pro B60 on the same answers: 0.0078 mean, 0.049 largest, 0 changed; CPU against card: 0.0127 mean, 0.602 largest, 1 changed)",
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0067,
+   "p99": 0.049,
+   "max": 0.06,
+   "changed": 0,
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 142 answers of the 47 shortest requests against float32: 0.0192 mean, 0.602 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0070 mean, 0.063 largest, 0 changed; CPU against card: 0.0203 mean, 0.602 largest, 3 changed)",
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0058,
+   "p99": 0.042,
+   "max": 0.083,
+   "changed": 1,
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0137,
+   "p99": 0.602,
+   "max": 0.602,
+   "changed": 6,
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 142 answers of the 47 shortest requests against float32: 0.0112 mean, 0.602 largest, 4 changed (the Arc Pro B70 on the same answers: 0.0106 mean, 0.602 largest, 2 changed; CPU against card: 0.0157 mean, 0.602 largest, 4 changed)",
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0074,
+   "p99": 0.039,
+   "max": 0.602,
+   "changed": 2,
    "source": "docs/h2o.md"
   }
  ],
