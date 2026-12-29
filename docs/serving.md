@@ -53,21 +53,47 @@ gain nothing and eight do.
 | `h2o`, `sensenova`, `pplx`, `d3` | no | full attention: every row sees the whole sequence, and the blocks take one sequence a pass |
 | `d1`, `lfm2`, `nemotron` | no | not built: their convolutions and full attention run over one sequence a pass |
 
-A request with media always runs alone. If a shared pass fails, each request of it runs alone.
+A request with media always runs alone. If a shared pass fails, each request of it runs alone. `GET /v1/capabilities` has,
+under `together`, how many runs several requests have shared since the start and how many requests those answered.
 
 | Option | Default | |
 |---|---|---|
 | `--join-rows` | 4096 on `cpu`, `sycl`, `cuda`; 0 on the others | Most rows of one shared pass; what bounds its memory (230 MiB beside the weights for a trunk 1,024 wide at 4,096 rows, RTX 4090, 2026-12-28). More requests than fit go in further passes. 0: every request alone (`laya` still packs its own). The HIP, Vulkan, Metal and Rockchip backends have the operations but shared passes were not run on them: give the option to try. |
 | `--join-tokens` | 1024 | Most tokens of other waiting requests that a request takes along: they all wait for the longest. |
-| `--join-repeat` | 192 | Most rows a request may be longer in a shared pass than alone (its state again for each question after the first). One with more runs alone. |
+| `--join-repeat` | 64 | Most rows a request may be longer in a shared pass than alone (its state again for each question after the first). One with more runs alone. |
 
 **The same answers.** A chain in a shared pass begins at a multiple of 16 rows and reads only its own keys, so for `intern` the
-answers are those of the request alone, bit for bit, on the CPU, SYCL and CUDA backends: 256 of 256 numbers of 48 requests on
-each (2026-12-28), and `tests/qwen35_graph.rs` with `GLINT_TEST_EXACT=1` on a card. No padding row is read: the up to 15 rows
-between two chains repeat a token, and a causal model's earlier rows cannot see them. For the branched families the integer
-sums are exact for the same inputs, but a question's keys are summed in another grouping than in the branched pass, so the
-float stages differ in the last digit and the answers by what that moves: Strands 2B, 48 requests, mean 0.003, largest 0.013
-(Arc Pro B50) and 0.016 (RTX 4090), no decision changed.
+answers are those of the request alone, bit for bit, on the CPU and SYCL backends, and on CUDA with `linear=rows`: 256 of 256
+numbers of 48 invented requests on each (2026-12-28), and `tests/qwen35_graph.rs` with `GLINT_TEST_EXACT=1` on a card. No
+padding row is read: the up to 15 rows between two chains repeat a token, and a causal model's earlier rows cannot see them.
+With CUDA's default (`linear=blas`, see its README) a shared pass differs from the request alone by float noise: mean 0.004,
+largest 0.039 on those requests.
+
+For the branched families the first question of a request is the same bit for bit, and a later one is not: in the branched
+pass its keys lie at other rows than in its own chain, attention sums them in another grouping, and the last digit of that
+sum moves a quantizer code now and then. Followed through Strands 2B on both cards
+(`tests/model_file.rs`, `later_questions_against_their_own_chains`): the state's rows and the first question have every code
+of all 96 GEMM inputs the same; a later question first differs at the output of the first attention layer (`L3.attn_out`;
+the 12 inputs before it are the same), in 46 to 143 of about 117,000 codes, each by one step. Answers: 48 invented requests,
+mean 0.003, largest 0.013 (Arc Pro B50) and 0.016 (RTX 4090), no decision changed.
+
+Against the float32 reference on held-out real requests (2026-12-28; the counts are of answers; "changed" are decisions),
+alone and with 8 and 32 callers at `--join-tokens 8192`:
+
+| | alone: mean / p99 / max / changed | 8 callers | 32 callers |
+|---|---|---|---|
+| Intern 0.8B, RTX 4090 (264) | 0.0115 / 0.039 / 0.042 / 5 | 0.0116 / 0.039 / 0.042 / 6 | 0.0116 / 0.039 / 0.042 / 6 |
+| Intern 0.8B, Arc Pro B50 (264) | 0.0120 / 0.039 / 0.039 / 6 | the same | the same |
+| decider-0.8b, RTX 4090 (251) | 0.0145 / 0.079 / 0.104 / 2 | 0.0143 / 0.079 / 0.104 / 2 | 0.0143 / 0.082 / 0.104 / 2 |
+| decider-0.8b, Arc Pro B50 (251) | 0.0140 / 0.078 / 0.093 / 3 | 0.0142 / 0.078 / 0.093 / 3 | 0.0143 / 0.091 / 0.099 / 3 |
+| Strands 2B, RTX 4090 (699) | 0.0051 / 0.022 / 0.027 / 5 | 0.0050 / 0.022 / 0.027 / 4 | 0.0050 / 0.022 / 0.027 / 4 |
+| Strands 2B, Arc Pro B50 (699) | 0.0049 / 0.023 / 0.033 / 5 | 0.0049 / 0.023 / 0.033 / 5 | 0.0049 / 0.023 / 0.033 / 5 |
+| kev 4B, Arc Pro B50 (204, the 67 requests of at most 4,096 tokens) | 0.0110 / 0.054 / 0.067 / 5 | 0.0110 / 0.054 / 0.067 / 5 | 0.0112 / 0.055 / 0.067 / 5 |
+
+The alone columns are the published figures of these builds where the card is the same. These requests are long (median
+1,500 to 1,750 tokens; Strands 917), so with the default `--join-tokens` few of them are taken along; with 8192, 86 of 87
+Intern requests were answered by shared runs, and 9 to 14 of the others' (their requests of several questions over a long
+state run alone).
 
 **What it gains** (calibrated 8-bit builds, invented requests of about 250 tokens, 2026-12-28; the cards were shared with
 other servers):
@@ -77,12 +103,29 @@ other servers):
 | Intern 0.8B, RTX 4090 | 85 requests/s | 140 | 141 | 41 ms (was 97) | 214 ms (was 383) |
 | Intern 0.8B, Arc Pro B50 | 41 requests/s | 62 | 63 | 114 ms (was 192) | 474 ms (was 786) |
 | Strands 2B, Arc Pro B50 | 31 requests/s | 47 | 52 | 148 ms (was about 254) | 605 ms (was about 1,010) |
+| Strands 2B, RTX 4090 | 80 requests/s (91 with 8 callers and no sharing) | 107 | 112 | 60 ms (was 86) | 262 ms (was 341) |
 
-Strands 2B on the B50 by the questions of a request: eight requests of one question 97 ms together and 232 ms one at a time;
-eight of two questions (about 180 tokens) 204 and 270 ms; four of three questions over 1,600 tokens 1,968 ms together and
-831 ms one at a time, which is why `--join-repeat` keeps such requests out. On the RTX 4090 Strands had 64 MiB of request
-memory beside two other servers and a shared batch of 8 was no faster (111 ms against about 96 ms); that is not a fair figure
-and is not settled.
+The Intern row of the 4090 was measured with `linear=rows`, the Strands row of the B50 with `--join-repeat 192` (the batch
+of 8 before there was that option), the Strands row of the 4090 with the defaults, its tables on the host and `pool_mb=700`.
+
+`--join-repeat`, from batches of 8 Strands 2B requests of two and of three questions over states of 16 to 1,024 tokens, shared
+pass against one at a time (ms; a ratio under 1 is a gain):
+
+| rows repeated a request | Arc Pro B50, 2 questions | B50, 3 questions | RTX 4090, 2 questions | 4090, 3 questions |
+|---|---|---|---|---|
+| 16 | 146 / 241 (0.60) | | 54 / 78 (0.69) | |
+| 32 | 175 / 258 (0.68) | 214 / 276 (0.78) | 65 / 85 (0.76) | 74 / 99 (0.74) |
+| 64 | 222 / 276 (0.80) | 248 / 295 (0.84) | 85 / 107 (0.80) | 115 / 113 (1.02) |
+| 96 | 268 / 300 (0.89) | | 111 / 110 (1.00) | |
+| 128 | 317 / 328 (0.97) | 318 / 325 (0.98) | 137 / 130 (1.05) | 191 / 127 (1.50) |
+| 192 | 433 / 377 (1.15) | 407 / 343 (1.19) | 182 / 153 (1.19) | 209 / 139 (1.51) |
+| 512 | 936 / 661 (1.42) | 754 / 466 (1.62) | | 408 / 197 (2.07) |
+
+Eight requests of one question: 97 ms together, 232 ms one at a time (B50). On the RTX 4090 Strands ran with its tables on
+the host and 256 MiB of request memory, beside two other servers; a shared pass that does not fit the backend's pool
+(`pool_mb`) is slow (state of 96 tokens, 2 questions: 169 ms; 111 ms with 700 MiB). The 4090's 2-question column from 96 rows on is with
+700 MiB; its 3-question column is with 256 MiB throughout and is slowed by that, from 64 rows on at the latest. So the break
+is near 128 rows on the B50 and near 96 on the 4090, and the default is 64.
 
 ## Endpoints
 

@@ -24,6 +24,8 @@ pub struct Engine {
     /// Whether the family on this backend runs requests together at all.
     together: bool,
     pub join: Join,
+    /// Since the start: runs that several requests shared, and the requests answered by them.
+    shared: [std::sync::atomic::AtomicU64; 2],
     pub manifest: Manifest,
     pub model_file: PathBuf,
     pub model_name: String,
@@ -62,8 +64,8 @@ pub struct Join {
     /// requests itself runs them together.
     pub rows: usize,
     /// Most rows a request may be longer in such a pass than alone (`Text::repeated`: its state again for each question
-    /// after the first); one with more runs alone. Sharing saves a request the device's fixed cost, about what 100 to
-    /// 150 rows take on the cards measured, and costs these rows.
+    /// after the first); one with more runs alone. Sharing saves a request the device's fixed cost and costs these
+    /// rows: batches of 8 broke even at about 96 such rows on an RTX 4090 and 128 on an Arc Pro B50 (a 2B trunk).
     pub repeat: usize,
 }
 
@@ -78,7 +80,7 @@ impl Default for Join {
     /// A pass of 4,096 rows took 230 MiB of request memory beside the weights for a trunk 1,024 wide (measured on an
     /// RTX 4090); by width that is about 0.6 GiB for the widest trunk here, 2,560.
     fn default() -> Join {
-        Join { tokens: 1024, rows: 4096, repeat: 192 }
+        Join { tokens: 1024, rows: 4096, repeat: 64 }
     }
 }
 
@@ -151,7 +153,7 @@ impl Engine {
     #[allow(clippy::too_many_arguments)]
     pub fn of(family: &'static dyn Family, text: Box<dyn Text>, model: Box<dyn Loaded>, manifest: Manifest, model_file: PathBuf, model_name: String, device: Device, join: Join) -> Engine {
         let together = text.join(&[]).is_some() || (join.rows > 0 && model.runs_together());
-        Engine { family, text, model: Mutex::new(model), waiting: Mutex::default(), together, join, manifest, model_file, model_name, device }
+        Engine { family, text, model: Mutex::new(model), waiting: Mutex::default(), together, join, shared: Default::default(), manifest, model_file, model_name, device }
     }
 
     /// Run a prepared request on the device and shape the response.
@@ -184,6 +186,15 @@ impl Engine {
 
     /// Several requests in one run, each one's probabilities; None where the family has no such thing.
     fn joined(&self, model: &dyn Loaded, requests: &[&Prepared], cancel: Option<&AtomicBool>) -> Option<Result<Vec<Vec<Vec<f64>>>>> {
+        let done = self.joined_run(model, requests, cancel);
+        if let Some(Ok(_)) = &done {
+            self.shared[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.shared[1].fetch_add(requests.len() as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+        done
+    }
+
+    fn joined_run(&self, model: &dyn Loaded, requests: &[&Prepared], cancel: Option<&AtomicBool>) -> Option<Result<Vec<Vec<Vec<f64>>>>> {
         let Some(all) = self.text.join(requests) else {
             // not one `Prepared`, but perhaps one pass on the device
             let all = if self.join.rows > 0 { model.together(requests, self.join.rows, cancel)? } else { return None };
@@ -332,6 +343,11 @@ impl Engine {
             "model": self.model_name,
             "family": self.family.name(),
             "backend": self.device.name(),
+            "together": {
+                "runs": self.shared[0].load(std::sync::atomic::Ordering::Relaxed),
+                "requests": self.shared[1].load(std::sync::atomic::Ordering::Relaxed),
+                "join_rows": self.join.rows, "join_tokens": self.join.tokens, "join_repeat": self.join.repeat,
+            },
         });
         if let (Some(o), Value::Object(c)) = (out.as_object_mut(), self.text.capabilities()) {
             o.extend(c);

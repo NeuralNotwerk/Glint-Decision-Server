@@ -141,6 +141,7 @@ fn a_batch_shares_a_pass_around_a_refused_request() {
     assert_eq!((noul(&r[0]), noul(&r[2]), noul(&r[3])), (yes(3), yes(5), yes(2)));
     assert_eq!(r[1]["error"]["code"], 400);
     assert_eq!((out["usage"]["refused"].as_u64(), out["usage"]["requests"].as_u64(), out["usage"]["input_tokens"].as_u64()), (Some(1), Some(4), Some(10)));
+    assert_eq!((e.capabilities()["together"]["runs"].as_u64(), e.capabilities()["together"]["requests"].as_u64()), (Some(1), Some(3)));
     // one pass for the three that are valid, in their order
     assert_eq!(*calls.made.lock().unwrap(), [vec![3, 5, 2]]);
     // one valid request is no pass
@@ -184,7 +185,7 @@ fn send(e: &Arc<Engine>, n: usize) -> (std::thread::JoinHandle<Result<Value, Ref
 
 #[test]
 fn waiting_requests_are_taken_along_but_not_one_whose_caller_left() {
-    let (e, calls) = engine(Join { tokens: 100, ..Join::default() }, 300, false);
+    let (e, calls) = engine(Join { tokens: 100, repeat: 1000, ..Join::default() }, 300, false);
     // the first finds nobody waiting and runs alone, holding the device
     let (first, _) = send(&e, 1000);
     std::thread::sleep(Duration::from_millis(100));

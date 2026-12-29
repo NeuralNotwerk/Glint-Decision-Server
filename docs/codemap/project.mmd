@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 662 node(s) standing for 4006 callable(s).
+%% cgg: ROLLED UP to `type` — 662 node(s) standing for 4010 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -35,7 +35,7 @@ flowchart LR
   N26["glint_decision_server::engine::Join ⟨1 fn⟩"]
   N27["glint_decision_server::engine ⟨2 fns⟩"]
   N28["glint_decision_server::engine::Queued&lt;'_&gt; ⟨1 fn⟩"]
-  N29["glint_decision_server::engine::Engine ⟨13 fns, 17 internal⟩"]
+  N29["glint_decision_server::engine::Engine ⟨14 fns, 20 internal⟩"]
   N30["glint_decision_server::engine::tests ⟨1 fn⟩"]
   N31["glint_decision_server::family::d1::audio::EncoderSpec ⟨3 fns, 9 internal⟩"]
   N32["glint_decision_server::family::d1::audio ⟨1 fn⟩"]
@@ -650,7 +650,7 @@ flowchart LR
   N641["glint_decision_server::tests::lfm2_graph ⟨13 fns, 71 internal⟩"]
   N642["glint_decision_server::tests::lfm2_graph::Rng ⟨2 fns, 1 internal⟩"]
   N643["glint_decision_server::tests::lfm2_graph::File ⟨3 fns, 1 internal⟩"]
-  N644["glint_decision_server::tests::model_file ⟨2 fns, 3 internal⟩"]
+  N644["glint_decision_server::tests::model_file ⟨5 fns, 8 internal⟩"]
   N645["glint_decision_server::tests::nemotron_graph ⟨12 fns, 50 internal⟩"]
   N646["glint_decision_server::tests::nemotron_graph::Rng ⟨2 fns, 1 internal⟩"]
   N647["glint_decision_server::tests::nemotron_graph::File ⟨3 fns, 1 internal⟩"]
@@ -662,7 +662,7 @@ flowchart LR
   N653["glint_decision_server::tests::requests_together ⟨11 fns, 42 internal⟩"]
   N654["glint_decision_server::tests::requests_together::Words ⟨4 fns⟩"]
   N655["glint_decision_server::tests::requests_together::Made ⟨7 fns⟩"]
-  N656["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 230 cases — INFERRED⟩"]
+  N656["&lt;framework-entry&gt;::test::cargo-test ⟨test harness, 231 cases — INFERRED⟩"]
   N657["&lt;framework-entry&gt;::network::axum ⟨7 framework entries — INFERRED⟩"]
   N658["&lt;framework-entry&gt;::lifecycle::cuda ⟨52 framework entries — INFERRED⟩"]
   N659["&lt;framework-entry&gt;::lifecycle::hip ⟨29 framework entries — INFERRED⟩"]
@@ -2468,10 +2468,11 @@ flowchart LR
   N641 --> N127
   N641 -->|9x| N128
   N641 --> N10
-  N644 --> N636
-  N644 -->|2x| N9
-  N644 --> N29
+  N644 -->|2x| N636
+  N644 -->|3x| N9
+  N644 -->|2x| N29
   N644 --> N12
+  N644 -->|?2x| N146
   N645 -->|4x| N636
   N645 -->|2x| N152
   N645 --> N21
@@ -2501,7 +2502,7 @@ flowchart LR
   N653 --> N636
   N653 --> N9
   N653 --> N149
-  N653 -->|7x| N29
+  N653 -->|9x| N29
   N653 -->|5x| N26
   N9 -->|?ffi 6x| N261
   N9 -->|?ffi 6x| N262
@@ -2644,7 +2645,7 @@ flowchart LR
   N656 -->|entry 33x| N633
   N656 -->|entry 2x| N638
   N656 -->|entry| N641
-  N656 -->|entry| N644
+  N656 -->|entry 2x| N644
   N656 -->|entry| N645
   N656 -->|entry 3x| N648
   N656 -->|entry 10x| N650
