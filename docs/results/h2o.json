@@ -210,7 +210,32 @@
    "source": "docs/h2o.md"
   },
   "mxfp4": {
-   "source": "docs/h2o.md"
+   "source": "docs/h2o.md",
+   "file": "h2o-lightning-4b-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 4323299232,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6824,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L15",
+      "ffn_mid": "L0-L15",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5627
+    },
+    "mxfp4 x fp8": {
+     "work": 0.3176,
+     "inputs": {
+      "ffn_in": "L16-L31",
+      "ffn_mid": "L16-L31"
+     },
+     "file": 0.1392
+    }
+   }
   }
  },
  "runs": [
@@ -547,10 +572,22 @@
   {
    "build": "mxfp4",
    "column": "cpu",
-   "card": "EPYC 7532",
+   "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "runs",
    "against": "golden",
-   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "note": "every product of a golden request right; 142 answers of the 47 shortest requests against float32: 0.0192 mean, 0.602 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0070 mean, 0.063 largest, 0 changed; CPU against card: 0.0203 mean, 0.602 largest, 3 changed)",
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0058,
+   "p99": 0.042,
+   "max": 0.083,
+   "changed": 1,
    "source": "docs/h2o.md"
   }
  ],
