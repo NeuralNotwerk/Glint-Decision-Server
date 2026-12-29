@@ -24,6 +24,227 @@
    "file": "sensenova-decision-4b-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
    "bytes": 6133823472
+  },
+  "fp8": {
+   "source": "docs/sensenova.md",
+   "file": "sensenova-decision-4b-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 6133218088,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5813
+    }
+   }
+  },
+  "int4-all": {
+   "source": "docs/sensenova.md",
+   "fails": true,
+   "file": "sensenova-decision-4b-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 4351230808,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.4097
+    }
+   }
+  },
+  "w4a8": {
+   "source": "docs/sensenova.md",
+   "fails": true,
+   "file": "sensenova-decision-4b-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 4351230496,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.4097
+    }
+   }
+  },
+  "int4": {
+   "source": "docs/sensenova.md",
+   "fails": true,
+   "file": "sensenova-decision-4b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 5343446704,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.5566,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L8 L31",
+      "ffn_mid": "L0-L7 L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.3714
+    },
+    "int4 x int4": {
+     "work": 0.4434,
+     "inputs": {
+      "ffn_mid": "L8-L30",
+      "ffn_in": "L9-L30"
+     },
+     "file": 0.1479
+    }
+   }
+  },
+  "mxfp8": {
+   "source": "docs/sensenova.md",
+   "file": "sensenova-decision-4b-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 6244660336,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5888
+    }
+   }
+  },
+  "nvfp4": {
+   "source": "docs/sensenova.md",
+   "file": "sensenova-decision-4b-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 5441660248,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.5566,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L9",
+      "ffn_mid": "L0-L8",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.3647
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.4434,
+     "inputs": {
+      "ffn_mid": "L9-L31",
+      "ffn_in": "L10-L31"
+     },
+     "file": 0.1634
+    }
+   }
+  },
+  "mxfp4": {
+   "source": "docs/sensenova.md",
+   "file": "sensenova-decision-4b-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 5392262248,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.5566,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L9",
+      "ffn_mid": "L0-L8",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.368
+    },
+    "mxfp4 x fp8": {
+     "work": 0.4434,
+     "inputs": {
+      "ffn_mid": "L9-L31",
+      "ffn_in": "L10-L31"
+     },
+     "file": 0.1557
+    }
+   }
+  },
+  "nvfp4-ffn": {
+   "source": "docs/sensenova.md",
+   "fails": true,
+   "file": "sensenova-decision-4b-nvfp4-ffn.d1q.safetensors",
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "bytes": 5142329000,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3647,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.2529
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.6353,
+     "inputs": {
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31"
+     },
+     "file": 0.2478
+    }
+   }
+  },
+  "mxfp4-ffn": {
+   "source": "docs/sensenova.md",
+   "fails": true,
+   "file": "sensenova-decision-4b-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 5071549848,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3647,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.2564
+    },
+    "mxfp4 x fp8": {
+     "work": 0.6353,
+     "inputs": {
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31"
+     },
+     "file": 0.2373
+    }
+   }
   }
  },
  "runs": [
@@ -115,6 +336,195 @@
    "max": 0.08,
    "changed": 8,
    "speed": "71.6 s for the 106 requests (219,395 tokens)",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 141 answers of the 51 shortest requests against float32: 0.0200 mean, 0.158 largest, 4 changed (the Arc Pro B70 on the same answers: 0.0217 mean, 0.119 largest, 5 changed; CPU against card: 0.0239 mean, 0.169 largest, 7 changed)",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0163,
+   "p99": 0.103,
+   "max": 0.119,
+   "changed": 10,
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.1119,
+   "p99": 0.557,
+   "max": 0.624,
+   "changed": 48,
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0319,
+   "p99": 0.198,
+   "max": 0.646,
+   "changed": 18,
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0473,
+   "p99": 0.288,
+   "max": 0.333,
+   "changed": 23,
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 141 answers of the 51 shortest requests against float32: 0.0213 mean, 0.127 largest, 7 changed (the Arc Pro B70 on the same answers: 0.0200 mean, 0.101 largest, 2 changed; CPU against card: 0.0264 mean, 0.176 largest, 5 changed)",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0139,
+   "p99": 0.101,
+   "max": 0.111,
+   "changed": 6,
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 141 answers of the 51 shortest requests against float32: 0.0401 mean, 0.260 largest, 10 changed (the Arc Pro B70 on the same answers: 0.0337 mean, 0.158 largest, 2 changed; CPU against card: 0.0452 mean, 0.220 largest, 12 changed)",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0246,
+   "p99": 0.158,
+   "max": 0.176,
+   "changed": 9,
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 141 answers of the 51 shortest requests against float32: 0.0311 mean, 0.142 largest, 7 changed (the Arc Pro B70 on the same answers: 0.0260 mean, 0.158 largest, 2 changed; CPU against card: 0.0260 mean, 0.150 largest, 7 changed)",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0186,
+   "p99": 0.127,
+   "max": 0.176,
+   "changed": 3,
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0368,
+   "p99": 0.281,
+   "max": 0.381,
+   "changed": 13,
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0265,
+   "p99": 0.209,
+   "max": 0.296,
+   "changed": 14,
    "source": "docs/sensenova.md"
   }
  ]

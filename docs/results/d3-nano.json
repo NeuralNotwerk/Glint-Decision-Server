@@ -22,6 +22,147 @@
    "file": "d3-nano-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
    "bytes": 3416573024
+  },
+  "int4-all": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-nano-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 2730804496,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.2511
+    }
+   }
+  },
+  "w4a8": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-nano-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 2730804512,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.2511
+    }
+   }
+  },
+  "int4": {
+   "source": "docs/d3.md",
+   "file": "d3-nano-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 3353659008,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.9083,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L19 L23",
+      "ffn_mid": "L0-L18 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.3715
+    },
+    "int4 x int4": {
+     "work": 0.0917,
+     "inputs": {
+      "ffn_mid": "L19-L22",
+      "ffn_in": "L20-L22"
+     },
+     "file": 0.0188
+    }
+   }
+  },
+  "fp8": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-nano-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 3416276496,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4015
+    }
+   }
+  },
+  "mxfp8": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-nano-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 3459160264,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4089
+    }
+   }
+  },
+  "nvfp4": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-nano-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 3218101608,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6697,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L11",
+      "ffn_mid": "L0-L11",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.2854
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.3303,
+     "inputs": {
+      "ffn_in": "L12-L23",
+      "ffn_mid": "L12-L23"
+     },
+     "file": 0.0792
+    }
+   }
   }
  },
  "runs": [
@@ -116,6 +257,132 @@
    "max": 0.083,
    "changed": 2,
    "speed": "6,423 tokens/s",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0835,
+   "p99": 0.57,
+   "max": 0.576,
+   "changed": 21,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0332,
+   "p99": 0.194,
+   "max": 0.21,
+   "changed": 12,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0083,
+   "p99": 0.058,
+   "max": 0.061,
+   "changed": 3,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0141 mean, 0.154 largest, 0 changed (the Arc Pro B70 on the same answers: 0.0168 mean, 0.169 largest, 2 changed; CPU against card: 0.0178 mean, 0.172 largest, 2 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0154,
+   "p99": 0.101,
+   "max": 0.169,
+   "changed": 4,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0149 mean, 0.122 largest, 1 changed (the Arc Pro B70 on the same answers: 0.0167 mean, 0.120 largest, 1 changed; CPU against card: 0.0174 mean, 0.143 largest, 0 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0173,
+   "p99": 0.118,
+   "max": 0.12,
+   "changed": 4,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0167 mean, 0.155 largest, 1 changed (the Arc Pro B70 on the same answers: 0.0191 mean, 0.195 largest, 2 changed; CPU against card: 0.0221 mean, 0.191 largest, 3 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0188,
+   "p99": 0.151,
+   "max": 0.195,
+   "changed": 5,
    "source": "docs/d3.md"
   }
  ],

@@ -59,6 +59,231 @@
     }
    },
    "fails": true
+  },
+  "int4-all": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 1709232624,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4012
+    }
+   }
+  },
+  "w4a8": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 1709232592,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4012
+    }
+   }
+  },
+  "fp8": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 2394704512,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.5728
+    }
+   }
+  },
+  "int4": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 2332087088,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.9083,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L19 L23",
+      "ffn_mid": "L0-L18 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.5342
+    },
+    "int4 x int4": {
+     "work": 0.0917,
+     "inputs": {
+      "ffn_mid": "L19-L22",
+      "ffn_in": "L20-L22"
+     },
+     "file": 0.027
+    }
+   }
+  },
+  "nvfp4": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 2339656200,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.9083,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L19 L23",
+      "ffn_mid": "L0-L18 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.5325
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.0917,
+     "inputs": {
+      "ffn_mid": "L19-L22",
+      "ffn_in": "L20-L22"
+     },
+     "file": 0.0303
+    }
+   }
+  },
+  "mxfp4": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 2182373624,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6697,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L10 L23",
+      "ffn_mid": "L0-L10 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4209
+    },
+    "mxfp4 x fp8": {
+     "work": 0.3303,
+     "inputs": {
+      "ffn_in": "L11-L22",
+      "ffn_mid": "L11-L22"
+     },
+     "file": 0.1103
+    }
+   }
+  },
+  "mxfp4-ffn": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 1970042464,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3394,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.2363
+    },
+    "mxfp4 x fp8": {
+     "work": 0.6606,
+     "inputs": {
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23"
+     },
+     "file": 0.2443
+    }
+   }
+  },
+  "mxfp8": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 2437588280,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.5803
+    }
+   }
+  },
+  "nvfp4-ffn": {
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-nvfp4-ffn.d1q.safetensors",
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "bytes": 1998354272,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3394,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.233
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.6606,
+     "inputs": {
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23"
+     },
+     "file": 0.255
+    }
+   }
   }
  },
  "evaluation": "87 held-out real requests, 264 answers",
@@ -259,6 +484,195 @@
    "speed": "6,414 tokens/s",
    "source": "docs/calibration/intern-decision-2b.json",
    "note": "outside on decisions changed"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0939,
+   "p99": 0.275,
+   "max": 0.396,
+   "changed": 55,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0382,
+   "p99": 0.146,
+   "max": 0.174,
+   "changed": 29,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0221 mean, 0.084 largest, 8 changed (the Arc Pro B70 on the same answers: 0.0242 mean, 0.111 largest, 4 changed; CPU against card: 0.0263 mean, 0.139 largest, 6 changed)",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0228,
+   "p99": 0.086,
+   "max": 0.111,
+   "changed": 13,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0111,
+   "p99": 0.042,
+   "max": 0.062,
+   "changed": 10,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0209 mean, 0.073 largest, 6 changed (the Arc Pro B70 on the same answers: 0.0210 mean, 0.086 largest, 3 changed; CPU against card: 0.0258 mean, 0.099 largest, 7 changed)",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0216,
+   "p99": 0.082,
+   "max": 0.087,
+   "changed": 13,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0221 mean, 0.091 largest, 4 changed (the Arc Pro B70 on the same answers: 0.0245 mean, 0.098 largest, 5 changed; CPU against card: 0.0238 mean, 0.150 largest, 7 changed)",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.024,
+   "p99": 0.089,
+   "max": 0.099,
+   "changed": 16,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0314,
+   "p99": 0.129,
+   "max": 0.196,
+   "changed": 24,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0209 mean, 0.109 largest, 4 changed (the Arc Pro B70 on the same answers: 0.0222 mean, 0.105 largest, 3 changed; CPU against card: 0.0249 mean, 0.103 largest, 7 changed)",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0232,
+   "p99": 0.09,
+   "max": 0.105,
+   "changed": 16,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0514,
+   "p99": 0.18,
+   "max": 0.216,
+   "changed": 37,
+   "source": "docs/intern.md"
   }
  ]
 }

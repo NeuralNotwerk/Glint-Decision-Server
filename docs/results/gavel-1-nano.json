@@ -21,7 +21,100 @@
    "published": "NeuralNotwerk/gavel-1-nano-Glint-d1q",
    "file": "gavel-1-nano-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
-   "bytes": 3416573016
+   "bytes": 3416573016,
+   "fails": true
+  },
+  "int4-all": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "gavel-1-nano-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 2730804504,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.2511
+    }
+   }
+  },
+  "w4a8": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "gavel-1-nano-w4a8.d1q.safetensors",
+   "what": "4-bit integer weights, 8-bit integer activations",
+   "bytes": 2730804512,
+   "widths": {
+    "int4 x int8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.2511
+    }
+   }
+  },
+  "int4": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "gavel-1-nano-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 3284453088,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.8073,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L15 L23",
+      "ffn_mid": "L0-L15 L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.3371
+    },
+    "int4 x int4": {
+     "work": 0.1927,
+     "inputs": {
+      "ffn_in": "L16-L22",
+      "ffn_mid": "L16-L22"
+     },
+     "file": 0.0402
+    }
+   }
+  },
+  "mxfp8": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "gavel-1-nano-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 3459160264,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.4089
+    }
+   }
   }
  },
  "runs": [
@@ -116,6 +209,90 @@
    "max": 0.069,
    "changed": 3,
    "speed": "6,460 tokens/s",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0931,
+   "p99": 0.364,
+   "max": 0.425,
+   "changed": 30,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "w4a8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0347,
+   "p99": 0.267,
+   "max": 0.278,
+   "changed": 11,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0109,
+   "p99": 0.077,
+   "max": 0.084,
+   "changed": 5,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0151 mean, 0.095 largest, 2 changed (the Arc Pro B70 on the same answers: 0.0148 mean, 0.099 largest, 0 changed; CPU against card: 0.0164 mean, 0.133 largest, 2 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0159,
+   "p99": 0.099,
+   "max": 0.111,
+   "changed": 2,
    "source": "docs/d3.md"
   }
  ],
