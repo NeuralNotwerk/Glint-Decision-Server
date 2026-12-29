@@ -22,6 +22,27 @@
    "file": "d3-mini-w8a8.d1q.safetensors",
    "what": "8-bit integer weights and activations",
    "bytes": 6133809288
+  },
+  "int4-all": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-mini-int4-all.d1q.safetensors",
+   "what": "4-bit x 4-bit integers in every matrix",
+   "bytes": 4351230488,
+   "widths": {
+    "int4 x int4": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.4097
+    }
+   }
   }
  },
  "runs": [
@@ -114,6 +135,27 @@
    "max": 0.063,
    "changed": 1,
    "speed": "3,170 tokens/s",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4-all",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0957,
+   "p99": 0.456,
+   "max": 0.484,
+   "changed": 15,
    "source": "docs/d3.md"
   }
  ],
