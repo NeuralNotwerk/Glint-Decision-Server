@@ -257,7 +257,31 @@
    }
   },
   "mxfp4-ffn": {
-   "source": "docs/decider.md"
+   "source": "docs/decider.md",
+   "fails": true,
+   "file": "decider-4b-mapika-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 3789664752,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3647,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.3431
+    },
+    "mxfp4 x fp8": {
+     "work": 0.6353,
+     "inputs": {
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31"
+     },
+     "file": 0.3175
+    }
+   }
   }
  },
  "evaluation": "82 held-out real requests, 251 answers",
@@ -607,15 +631,6 @@
    "source": "docs/decider.md"
   },
   {
-   "build": "mxfp4-ffn",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/decider.md"
-  },
-  {
    "build": "nvfp4-ffn",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
@@ -634,6 +649,27 @@
    "p99": 0.195,
    "max": 0.3,
    "changed": 12,
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/decider.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0227,
+   "p99": 0.144,
+   "max": 0.167,
+   "changed": 6,
    "source": "docs/decider.md"
   }
  ]
