@@ -177,6 +177,40 @@
      "file": 0.3298
     }
    }
+  },
+  "nvfp4": {
+   "source": "docs/h2o.md",
+   "file": "h2o-lightning-4b-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 4358688912,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6824,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L14 L31",
+      "ffn_mid": "L0-L14 L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5581
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.3176,
+     "inputs": {
+      "ffn_in": "L15-L30",
+      "ffn_mid": "L15-L30"
+     },
+     "file": 0.1462
+    }
+   }
+  },
+  "mxfp4-ffn": {
+   "source": "docs/h2o.md"
+  },
+  "mxfp4": {
+   "source": "docs/h2o.md"
   }
  },
  "runs": [
@@ -478,6 +512,45 @@
    "p99": 0.602,
    "max": 0.602,
    "changed": 4,
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 142 answers of the 47 shortest requests against float32: 0.0121 mean, 0.602 largest, 1 changed (the Arc Pro B60 on the same answers: 0.0078 mean, 0.049 largest, 0 changed; CPU against card: 0.0127 mean, 0.602 largest, 1 changed)",
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0067,
+   "p99": 0.049,
+   "max": 0.06,
+   "changed": 0,
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
    "source": "docs/h2o.md"
   }
  ],
