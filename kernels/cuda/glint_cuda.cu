@@ -32,8 +32,9 @@
 //   tile=auto|big|mid|small, group=<n>   product tile shape and raster (default auto)
 //   ffn_rows=<n>    token rows a feed-forward range covers (default 2048)
 //   gdn_rows=<n>    token rows a gated-delta-net range covers (default 1024)
-//   linear=rows|blas  float products of at most 256 outputs by a kernel whose rows do not depend on each other
-//                   (default), or by cuBLAS, as before
+//   linear=blas|rows  float products of at most 256 outputs by cuBLAS (default), or by a kernel whose sums for a row
+//                   do not depend on the rows around it: with it requests that share a pass answer bit for bit
+//                   as alone
 //   attn_chains=0|1 attention over chains with no state before them reads each chain's keys only (default 1)
 //   gdn_chain_rows=<n>  most rows of branches the gated delta net runs side by side in one launch (default 8192; 0: one after another)
 //   attn=fused|blas attention by the fused kernel (default, head widths 32 / 64 / 128) or through cuBLAS
@@ -100,7 +101,7 @@ struct glint_device {
     int            nvfp4_native = 0;      // the NVFP4 product by a block-scaled tensor-core instruction: which (nvfp4_native_probe)
     bool           mxfp4_native = false;  // MXFP4 weights stay packed for the block-scaled instruction (option mxfp4)
     uint64_t       ffn_rows = 2048, gdn_rows = 1024, attn_bytes = (uint64_t) 128 << 20;
-    bool           linear_rows = true;  // float products of at most 256 outputs by our kernel (option linear=blas: by cuBLAS, whose result for a row depends on the number of rows)
+    bool           linear_rows = false;  // option linear=rows: float products of at most 256 outputs by our kernel, a row's sums the same whatever the rows around it (cuBLAS's depend on the number of rows)
     bool           attn_chains = true;  // attention over chains with no state: tiles by chain (option attn_chains=0: tiles of consecutive rows, every key from row 0)
     uint64_t       gdn_chain_rows = 8192;  // most rows of branches that the gated delta net runs side by side in one launch (0: one branch after another)
 

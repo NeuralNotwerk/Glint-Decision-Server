@@ -173,14 +173,18 @@ Several requests' chains share a pass as branches of an empty state (`docs/servi
 - **Attention.** With no state before the chains, a block of query rows is cut at chain ends and reads its own chain's keys
   only, from the chain's first row. Before, it read every key from row 0 and masked the others: a pass of 4,000 rows cost as
   the square of that. `attn_chains=0` gives the old walk.
-- **Float products of at most 256 outputs** (the gates' projections) run in a kernel of ours, fp32 sums in an order that
-  depends on the width alone. cuBLAS chooses its method by the shape, so a row's values moved with the number of rows in the
-  call, which made a shared pass differ from the request alone (mean 0.004, largest 0.039, 1 decision of 48). `linear=blas`
-  gives cuBLAS back. **This changes this backend's answers for a request alone** by about as much as the backends differ from
-  each other: Intern 0.8B, 48 invented requests, mean 0.011, largest 0.050, 2 decisions against the cuBLAS path; against the CPU
-  backend mean 0.010 (cuBLAS: 0.009). `gds check --golden` passes at stages, blocks and graph either way.
+- **Float products of at most 256 outputs** (the gates' projections) are cuBLAS's, as before. cuBLAS chooses its method by
+  the shape, so a row's values move with the number of rows in the call, and a shared pass differs from the request alone
+  by float noise (Intern 0.8B, 48 invented requests: mean 0.004, largest 0.039, 1 decision). `linear=rows` runs them in a
+  kernel of ours, fp32 sums in an order that depends on the width alone: then Intern 0.8B answers 256 of 256 numbers bit for
+  bit as alone. It is not the default because it moves the answers of a request alone, and against float32 on held-out
+  real requests it was no better: mean / p99 / max / decisions changed, cuBLAS then `linear=rows`: Intern 0.8B 0.0115 /
+  0.039 / 0.042 / 5 of 264 and 0.0110 / 0.037 / 0.047 / 11; decider-0.8b 0.0145 / 0.079 / 0.104 / 2 of 251 and 0.0138 /
+  0.083 / 0.128 / 2; Strands 2B 0.0051 / 0.022 / 0.027 / 5 of 699 and 0.0051 / 0.022 / 0.033 / 7. `gds check --golden`
+  passes at stages, blocks and graph either way.
 
-With these, Intern 0.8B answers 256 of 256 numbers bit for bit as alone. Intern 0.8B `w8a8`, RTX 4090 beside two other
+A shared pass's request memory should fit the pool (`pool_mb`, default 512): 2,500 rows of a 2B trunk did not fit 256 MiB
+and took 169 ms where 111 ms with 700 MiB. Intern 0.8B `w8a8`, RTX 4090 beside two other
 servers, invented requests of about 250 tokens: 85 requests a second one at a time, 140 with 8 callers; a batch of 8 (1,997
 tokens) 41 ms, was 97; a batch of 32 (8,151 tokens, two passes) 214 ms, was 383. One request alone is 430 kernel launches
 at 200 tokens; `profile=1` prints the count.
