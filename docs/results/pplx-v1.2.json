@@ -162,7 +162,32 @@
    }
   },
   "nvfp4": {
-   "source": "docs/pplx.md"
+   "source": "docs/pplx.md",
+   "file": "pplx-decider-flash-v1.2-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 5988712328,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.9074,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L25 L31",
+      "ffn_mid": "L0-L26 L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5402
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.0926,
+     "inputs": {
+      "ffn_in": "L26-L30",
+      "ffn_mid": "L27-L30"
+     },
+     "file": 0.031
+    }
+   }
   }
  },
  "runs": [
@@ -388,10 +413,22 @@
   {
    "build": "nvfp4",
    "column": "cpu",
-   "card": "EPYC 7532",
+   "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "runs",
    "against": "golden",
-   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "note": "every product of a golden request right; 111 answers of the 31 shortest requests against float32: 0.0137 mean, 0.105 largest, 2 changed (the Arc Pro B60 on the same answers: 0.0139 mean, 0.058 largest, 1 changed; CPU against card: 0.0153 mean, 0.086 largest, 3 changed)",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0108,
+   "p99": 0.051,
+   "max": 0.064,
+   "changed": 1,
    "source": "docs/pplx.md"
   }
  ],
