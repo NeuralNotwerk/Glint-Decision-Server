@@ -158,6 +158,35 @@ The answers, simulated, FP8 weights, the same 160 answers (a few answers more or
 No kernel has two-code inputs. Unrounded inputs are the option `inputs=float16` of the CPU, SYCL and HIP backends, off by default; measured figures are in
 the READMEs of `kernels/sycl` and `kernels/hip`.
 
+### NVFP4 that is not level with FP8: Intern-Decision-4B (2026-12-29)
+
+The aim is an `nvfp4` build level with `fp8` on the same requests. On Intern-Decision-4B none is, by our rule. 264 answers, 139 of them held out, SYCL on Arc Pro cards, against float32:
+
+| Build | Work in NVFP4 | Mean distance | Changed: all / held out |
+|---|---|---|---|
+| `fp8` | 0% | 0.0232 | 7 / 2 |
+| `nvfp4` as published | 9% | 0.0237 | 10 / 3 |
+| last layer kept in FP8 | 19% | 0.0237 | 8 / 3 |
+| last layer kept in FP8 | 32% | 0.0269 | 12 / 5 |
+| mix, not published | 44% | 0.0340 | 18 / 8 |
+| `nvfp4-ffn` | 64% | 0.0464 | 19 / 4 |
+
+Two builds share the fewest held-out answers changed; the rule then takes the lower share. One held-out answer lies between them and `fp8`, and three over the whole
+set. At each share the table shows the order our rule took. These counts are too few to call the published build worse with confidence, and too far apart to call it level.
+
+**Tried on this model:** GPTQ on the statistics of its own calibration requests, with the NVFP4 input noise counted in and the block scales searched over all
+E4M3 values; five shares; at four of them, both orders of the last layer; attention in FP8 throughout.
+
+**Not tried on this model, so still open:**
+
+- **Matrices ordered by their own measured loss** (`calib/widths.py`) instead of by layer from the end.
+- **The equalised model.** As int8 (`w8a8e`) it changes 1 to 6 answers over seven backends, where `w8a8` changes 6 to 12. For FP8 inputs a scale per channel gave
+  nothing on Intern-Decision-0.8B (above); NVFP4 takes one input scale per 16 channels, so it may gain more. Not measured.
+- **More calibration requests**, and a larger evaluation set to tell 10 from 7.
+
+**Unlikely to help:** a better search for the weight scales alone. Most of the loss is in the inputs, and `fp8` itself is outside this model's limits. Unrounded
+inputs (`inputs=float16`) took `nvfp4` on Intern-Decision-0.8B from 19 changed answers to 4; that option is off by default and was not run on the 4B model.
+
 ### Is there an "NVFP8"?
 
 No: NVIDIA defines no format of that name that we could find. The 8-bit floats Blackwell multiplies natively are FP8 and MXFP8, and the critical
