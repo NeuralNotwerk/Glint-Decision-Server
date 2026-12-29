@@ -191,6 +191,15 @@ servers, invented requests of about 250 tokens, default options: 85 requests a s
 batch of 8 (1,997 tokens) 41 ms, was 94; a batch of 32 (8,151 tokens, two passes) 216 ms, was 382. One request alone is 430 kernel launches
 at 200 tokens; `profile=1` prints the count.
 
+**Layer norm, a block a row (2026-12-28).** The layer norm kernel shared with the HIP backend runs a thread a row, three
+walks over the row's width in one thread; it was 9.5 of the 15.8 ms profiled for a 36-token laya request. This backend now
+has a block a row: four threads keep the four running sums of the shared kernel, in its order, and the whole block writes
+the outputs. The same bits: `tests/test_layernorm.cu`, 144 cases (float16 and float32 buffers, widths 1 to 1,536 with and
+without a remainder of four, 1 to 5,000 rows, in place and not) against `layernorm=thread`, all identical; 1,024 rows 1,024
+wide 0.008 ms, was 0.56. laya-typed-decisions `w8a8` on the RTX 4090, invented requests, answers identical (256 of 256
+numbers): one request at a time 207 a second, was 45 (4.7 ms, was 21); 8 callers 541, was 144; 32 callers 605, was 229; a
+batch of 32 39 ms, was 64.
+
 **CUDA graphs: measured, not built.** 430 kernels that do almost nothing take 1.4 to 1.6 ms launched one by one and 0.37 ms
 replayed as a captured graph (capture and instantiation 2.6 to 5.1 ms). So replay could save about 1.1 ms of the 11.4 ms a
 200-token request takes, once per exact length, and nothing more in a shared pass, where requests already share the launches.

@@ -32,6 +32,7 @@
 //   tile=auto|big|mid|small, group=<n>   product tile shape and raster (default auto)
 //   ffn_rows=<n>    token rows a feed-forward range covers (default 2048)
 //   gdn_rows=<n>    token rows a gated-delta-net range covers (default 1024)
+//   layernorm=rows|thread  layer norm a block a row (default), or a thread a row; the same bits
 //   linear=blas|rows  float products of at most 256 outputs by cuBLAS (default), or by a kernel whose sums for a row
 //                   do not depend on the rows around it: with it requests that share a pass answer bit for bit
 //                   as alone
@@ -101,6 +102,7 @@ struct glint_device {
     int            nvfp4_native = 0;      // the NVFP4 product by a block-scaled tensor-core instruction: which (nvfp4_native_probe)
     bool           mxfp4_native = false;  // MXFP4 weights stay packed for the block-scaled instruction (option mxfp4)
     uint64_t       ffn_rows = 2048, gdn_rows = 1024, attn_bytes = (uint64_t) 128 << 20;
+    bool           layernorm_rows = true;  // layer norm a block a row (option layernorm=thread: a thread a row, the kernel shared with HIP; the same bits)
     bool           linear_rows = false;  // option linear=rows: float products of at most 256 outputs by our kernel, a row's sums the same whatever the rows around it (cuBLAS's depend on the number of rows)
     bool           attn_chains = true;  // attention over chains with no state: tiles by chain (option attn_chains=0: tiles of consecutive rows, every key from row 0)
     uint64_t       gdn_chain_rows = 8192;  // most rows of branches that the gated delta net runs side by side in one launch (0: one branch after another)
@@ -246,11 +248,46 @@ void op_rmsnorm(glint_device * dev, const __half * x, const float * w, float eps
     launched("rmsnorm");
 }
 
+// Layer normalisation, a block a row. glv::layernorm_kernel (a thread a row, shared with the HIP backend) walks a row's d
+// values three times in one thread; its two sums are four running sums over k mod 4, joined as (s0 + s1) + (s2 + s3). Here
+// four threads keep one of those sums each, in the same order, and every thread of the block writes the outputs: the same
+// arithmetic, so the same bits. out may be x.
+template <class E> __global__ void layernorm_row_kernel(const E * x, const float * w, const float * b, float eps, E * out, int d) {
+    __shared__ float sm[4];
+    const int64_t base = (int64_t) blockIdx.x * d;
+    const int     tid = threadIdx.x, d4 = d - d % 4;
+    if (tid < 4) {
+        float s = 0.0f;
+        for (int k = tid; k < d4; k += 4) s += glv::ld(x, base + k);
+        if (tid == 0)
+            for (int k = d4; k < d; ++k) s += glv::ld(x, base + k);
+        sm[tid] = s;
+    }
+    __syncthreads();
+    const float mean = ((sm[0] + sm[1]) + (sm[2] + sm[3])) / (float) d;
+    __syncthreads();
+    if (tid < 4) {
+        float s = 0.0f;
+        for (int k = tid; k < d4; k += 4) { const float c = glv::ld(x, base + k) - mean; s += c * c; }
+        if (tid == 0)
+            for (int k = d4; k < d; ++k) { const float c = glv::ld(x, base + k) - mean; s += c * c; }
+        sm[tid] = s;
+    }
+    __syncthreads();
+    const float r = 1.0f / sqrtf(((sm[0] + sm[1]) + (sm[2] + sm[3])) / (float) d + eps);
+    for (int k = tid; k < d; k += blockDim.x) glv::st(out, base + k, w[k] * ((glv::ld(x, base + k) - mean) * r) + b[k]);
+}
+
+template <class E> void layernorm_launch(glint_device * dev, const E * x, const float * w, const float * b, float eps, E * out, uint64_t rows, uint64_t d) {
+    if (dev->layernorm_rows) layernorm_row_kernel<E><<<(unsigned) rows, 128>>>(x, w, b, eps, out, (int) d);
+    else glv::layernorm_kernel<E><<<blocks_for(rows, 256), 256>>>(x, w, b, eps, out, (int64_t) rows, (int) d);
+    launched("layernorm");
+}
+
 void op_layernorm(glint_device * dev, const __half * x, const float * w, const float * b, float eps, __half * out, uint64_t rows, uint64_t d) {
     prof PF(dev, "layernorm");
     if (!rows) return;
-    glv::layernorm_kernel<__half><<<blocks_for(rows, 256), 256>>>(x, w, b, eps, out, (int64_t) rows, (int) d);
-    launched("layernorm");
+    layernorm_launch(dev, x, w, b, eps, out, rows, d);
 }
 
 void op_quantize(glint_device * dev, const __half * x, const glint_quant * q, uint8_t * codes, float * step, uint64_t rows) {
@@ -737,9 +774,10 @@ int glint_open(const char * options, glint_device ** out) {
             else if (key == "gdn_chain_rows" && atoll(val.c_str()) >= 0) dev->gdn_chain_rows = (uint64_t) atoll(val.c_str());
             else if (key == "attn_chains" && (val == "0" || val == "1")) dev->attn_chains = val == "1";
             else if (key == "linear" && (val == "rows" || val == "blas")) dev->linear_rows = val == "rows";
+            else if (key == "layernorm" && (val == "rows" || val == "thread")) dev->layernorm_rows = val == "rows";
             else if (key == "attn_mb" && atoll(val.c_str()) > 0) dev->attn_bytes = (uint64_t) atoll(val.c_str()) << 20;
             else if (key == "pool_mb") dev->pool_cap = (size_t) atoll(val.c_str()) << 20;
-            else throw std::runtime_error("cuda backend: unknown option or value '" + kv + "' (known: device, tables, w4a4, w4a8, fp8, nvfp4, mxfp4, tile, group, attn, ffn_rows, gdn_rows, gdn_chain_rows, attn_chains, linear, attn_mb, pool_mb, profile)");
+            else throw std::runtime_error("cuda backend: unknown option or value '" + kv + "' (known: device, tables, w4a4, w4a8, fp8, nvfp4, mxfp4, tile, group, attn, ffn_rows, gdn_rows, gdn_chain_rows, attn_chains, linear, layernorm, attn_mb, pool_mb, profile)");
         }
         int count = 0;
         ck(cudaGetDeviceCount(&count), "cudaGetDeviceCount");
@@ -2036,10 +2074,8 @@ int glint_layernorm(glint_device * dev, const glint_buffer * x, const glint_tens
     GUARD(dev, {
         prof PF(dev, "layernorm");
         if (!x->rows) return 0;
-        const unsigned g = blocks_for(x->rows, 256);
-        if (kind) glv::layernorm_kernel<float><<<g, 256>>>(x->f, weight->f, bias->f, eps, out->f, (int64_t) x->rows, (int) d);
-        else glv::layernorm_kernel<__half><<<g, 256>>>(x->p, weight->f, bias->f, eps, out->p, (int64_t) x->rows, (int) d);
-        launched("layernorm");
+        if (kind) layernorm_launch(dev, x->f, weight->f, bias->f, eps, out->f, x->rows, d);
+        else layernorm_launch(dev, x->p, weight->f, bias->f, eps, out->p, x->rows, d);
         return 0;
     })
 }
