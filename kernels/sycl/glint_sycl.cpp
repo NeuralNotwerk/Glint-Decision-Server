@@ -106,6 +106,9 @@ struct glint_device {
     struct rope3_table { std::vector<float> inv; uint32_t span; double beta; std::vector<int32_t> pos; float * cs, * sn, * qs; };
     std::vector<rope3_table> rope3;
     std::vector<int32_t> seq_pred, seq_flags; int32_t * pred_dev = nullptr, * flags_dev = nullptr;
+    // that sequence's chains when it has no state and several of them: [n_runs][2] rows, for the delta net's scan
+    int32_t * runs_dev = nullptr; uint32_t n_runs = 0;
+    bool gdn_chains = true;  // option "gdn_chains=0": the scan walks the rows in order
     // feature level 3: the per-axis rotary tables of the current frame
     struct axial_table { uint64_t T, hd; double theta; std::vector<int32_t> py, px; float * cs, * sn; };
     std::vector<axial_table> axial;
@@ -212,7 +215,8 @@ const char * glint_last_error(glint_device * dev) { return dev ? dev->err.c_str(
 // "gemm_cols=<n>" sets the most outputs one product launch covers (default 7680);
 // "pool_mb=<n>" caps the idle request memory kept for reuse (default 192); "profile=1" times every stage;
 // "inputs=float16" keeps the activations of fp8, mxfp8, mxfp4 and nvfp4 files as fp16 values instead of FP8 or NVFP4 codes;
-// "vision=plain" runs the float32 linear products one work item a value, without the register kernel.
+// "vision=plain" runs the float32 linear products one work item a value, without the register kernel;
+// "gdn_chains=0" has the delta net walk the chains of a pass that several requests share one after another.
 int glint_open(const char * options, glint_device ** out) {
     if (!out) return fail(nullptr, "glint_open: NULL out");
     *out = nullptr;
@@ -233,6 +237,7 @@ int glint_open(const char * options, glint_device ** out) {
                     (*out)->profile = o.find("profile=1") != std::string::npos;
                     (*out)->act_half = o.find("inputs=float16") != std::string::npos;
                     (*out)->vision_plain = o.find("vision=plain") != std::string::npos;
+                    (*out)->gdn_chains = o.find("gdn_chains=0") == std::string::npos;
                     const size_t gc = o.find("gemm_cols=");
                     if (gc != std::string::npos) (*out)->gemm_tiles = (uint32_t) std::max(atoi(o.c_str() + gc + 10) / NW, NB);
                     const size_t pm = o.find("pool_mb=");
@@ -250,7 +255,7 @@ void glint_close(glint_device * dev) {
     for (auto & r : dev->rope2) { dev->disown(r.cs); dev->disown(r.sn); }
     for (auto & r : dev->axial) { dev->disown(r.cs); dev->disown(r.sn); }
     dev->disown(dev->group_dev); dev->disown(dev->blocks_dev);
-    dev->disown(dev->pred_dev); dev->disown(dev->flags_dev);
+    dev->disown(dev->pred_dev); dev->disown(dev->flags_dev); dev->disown(dev->runs_dev);
     for (auto & c : dev->request.chunks) sycl::free(c.first, dev->q);
     for (auto & c : dev->model.chunks) sycl::free(c.first, dev->q);
     delete dev;  // handles still held by the host are the host's to free first
@@ -1077,8 +1082,19 @@ uint64_t chain_upload(glint_device * dev, const glint_run_context * ctx, uint64_
         dev->seq_pred.clear(); dev->seq_flags.clear();
         dev->pred_dev = dev->own<int32_t>(T);
         dev->flags_dev = dev->own<int32_t>(T);
+        dev->disown(dev->runs_dev); dev->runs_dev = nullptr; dev->n_runs = 0;
+        std::vector<int32_t> runs;
+        for (uint64_t t = 0; !state && t < T; ++t) {
+            if (flags[t] & 4) { if (!runs.empty()) runs.push_back((int32_t) t); runs.push_back((int32_t) t); }
+        }
+        if (runs.size() > 1) {
+            runs.push_back((int32_t) T);
+            dev->runs_dev = dev->own<int32_t>(runs.size());
+            dev->q.memcpy(dev->runs_dev, runs.data(), runs.size() * 4);
+        }
         dev->q.memcpy(dev->pred_dev, pred.data(), T * 4);
         dev->q.memcpy(dev->flags_dev, flags.data(), T * 4).wait_and_throw();
+        dev->n_runs = (uint32_t) (runs.size() / 2);
         dev->seq_pred = pred; dev->seq_flags = flags;
     }
     return state;
@@ -1130,6 +1146,7 @@ int glint_gdn(glint_device * dev, const glint_buffer * qkv, const glint_buffer *
                     (uint32_t) T, (uint32_t) Hk, (uint32_t) Hv, (uint32_t) Dk, (uint32_t) Dv, (uint32_t) K, N, Dvp, eps };
         // in-order queue: the scratch is still ours until the kernels below have run
         dev->give(a.kq); dev->give(a.vo); dev->give(a.db); dev->give(a.kt); dev->give(a.kept);
+        if (dev->gdn_chains && dev->n_runs > 1) { a.runs = dev->runs_dev; a.n_runs = dev->n_runs; }
         { prof P0(dev, "gdn_aux"); gdn_aux(dev->q, a, whole); }
         { prof P1(dev, "gdn_pre"); if (whole) gdn_pre_x(dev->q, a); else gdn_pre(dev->q, a); }
         {

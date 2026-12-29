@@ -321,16 +321,41 @@ pub struct Model {
     pub level: Level,
     /// A request runs as one branched sequence; else as one causal row per question.
     pub branched: bool,
+    /// Chains that have nothing to do with each other may share a pass (`Model::chains`).
+    together: bool,
     // Dropped explicitly before the handles they are made from (`Drop for Model`).
     blocks: Vec<Block>,
+    /// On a model that does not branch: its attention blocks again, with the branch mask, for a pass of several chains
+    /// (`None` at the other blocks). Empty where `blocks` already serve.
+    apart: Vec<Option<Block>>,
     graph: Option<Graph>,
 }
 
 impl Drop for Model {
     fn drop(&mut self) {
         self.graph = None;
+        self.apart.clear();
         self.blocks.clear();
     }
+}
+
+/// Where a chain begins in a pass that several share: at a multiple of this many rows. The backends walk the keys of
+/// attention in blocks of 16 rows from a chain's first block, and sum a block at once: a chain that begins inside a
+/// block would have its keys summed in another grouping than when it runs alone, and its float values would differ in
+/// the last digit.
+pub const CHAIN_ALIGN: usize = 16;
+
+/// Request memory a row of a pass takes, in bytes for each unit of the trunk's width: what `Model::pass_rows` divides a
+/// backend's limit by. Measured 58 on the CUDA backend at the blocks level (230 MiB for 4,096 rows 1,024 wide); the
+/// rest is room for that backend's size classes.
+pub const PASS_BYTES: usize = 96;
+
+/// One chain of a pass that several share: its tokens, and the rows read of it (under a pointer head its decide row,
+/// then its options' rows: one question).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chain {
+    pub ids: Vec<i32>,
+    pub read: Vec<i32>,
 }
 
 /// What a level needs of a backend beyond feature level 1. Reading rows of
@@ -512,7 +537,14 @@ impl Model {
             bail!("the file has {} linears, the graph uses {}", manifest.linears.len(), ld.linears.len());
         }
         let Loader { weights, quants, linears, .. } = ld;
+        // chains side by side are branches of an empty state: the same operations, the same flags
+        let together = !uses.full_attention
+            && match level {
+                Level::Stages => have.ops & (OP_MASK_BRANCH | OP_GDN_BRANCH) == (OP_MASK_BRANCH | OP_GDN_BRANCH),
+                _ => have.flags & FEATURE_BRANCH != 0 && caps.flags & CAP_BLOCKS != 0,
+            };
         let mut blocks = Vec::new();
+        let mut apart = Vec::new();
         let mut graph = None;
         if level != Level::Stages {
             let eps = spec.norm_eps;
@@ -550,6 +582,26 @@ impl Model {
                         full: uses.full_attention,
                     },
                 };
+                apart.push(match &l.mixer {
+                    Mixer::Attention { q_in, w_qkv, w_gate, q_norm, k_norm, q_out, w_o } if together && !branched => Some(dev.block(&BlockDesc::GatedAttention {
+                        norm_in: &l.mixer_norm,
+                        q_in: &quants[*q_in].1,
+                        w_qkv: &weights[*w_qkv],
+                        w_gate: Some(&weights[*w_gate]),
+                        q_norm,
+                        k_norm,
+                        q_out: &quants[*q_out].1,
+                        w_o: &weights[*w_o],
+                        eps,
+                        shape: spec.attn_shape(),
+                        rope_theta: spec.rope_theta,
+                        rope_dim: spec.rope_dim,
+                        branch: true,
+                        full: false,
+                    })?),
+                    _ => None,
+                });
+                apart.push(None);
                 blocks.push(dev.block(&desc)?);
                 blocks.push(dev.block(&BlockDesc::Ffn {
                     norm_in: &l.ffn_norm,
@@ -570,7 +622,7 @@ impl Model {
         }
         dev.sync().context("uploading the model")?;
         let attention_rows = if caps.attention_query_rows > 0 { caps.attention_query_rows as usize } else { usize::MAX };
-        Ok(Model { dev: dev.clone(), caps, spec, manifest, embed, final_norm, head, uses, layers, weights, quants, linears, attention_rows, level, branched, blocks, graph })
+        Ok(Model { dev: dev.clone(), caps, spec, manifest, embed, final_norm, head, uses, layers, weights, quants, linears, attention_rows, level, branched, together, blocks, apart, graph })
     }
 
     /// A linear of the file: its weight on the device, its rows within it, and its input's quantizer.
@@ -625,6 +677,100 @@ impl Model {
             let counts = [b.len() as u32];
             out.push(self.pass(&row, None, &rows, head.map_or(Ask::Options(&counts), Ask::Head), media, None, cancel, trace.as_mut().map(|t| &mut **t as Trace))?);
             from = end;
+        }
+        Ok(out)
+    }
+
+    /// Most rows of a pass that several chains share, from the request memory the backend says a pass should fit
+    /// (`Caps::request_mb`); `usize::MAX` where it names none.
+    pub fn pass_rows(&self) -> usize {
+        match self.caps.request_mb as usize {
+            0 => usize::MAX,
+            mb => ((mb << 20) / (PASS_BYTES * self.spec.hidden)).max(1),
+        }
+    }
+
+    /// How `chains` cuts these chains into passes: the number of consecutive chains in each. A pass has at most `rows`
+    /// rows and at most `pass_rows`; a chain with more is a pass of its own.
+    pub fn passes(&self, chains: &[Chain], rows: usize) -> Vec<usize> {
+        let rows = rows.min(self.pass_rows());
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at < chains.len() {
+            let mut n = 1;
+            let mut t = chains[at].ids.len();
+            while self.together && at + n < chains.len() && t.next_multiple_of(CHAIN_ALIGN) + chains[at + n].ids.len() <= rows {
+                t = t.next_multiple_of(CHAIN_ALIGN) + chains[at + n].ids.len();
+                n += 1;
+            }
+            out.push(n);
+            at += n;
+        }
+        out
+    }
+
+    /// Whether chains that have nothing to do with each other can share a pass on this backend.
+    pub fn runs_together(&self) -> bool {
+        self.together
+    }
+
+    /// One chain a branch of a request's sequence, as a model without branches runs it: the state, then that branch
+    /// (`Model::branches` has what `branches` lists).
+    pub fn unbranched(seq: &Sequence, branches: &[Vec<usize>]) -> Result<Vec<Chain>> {
+        let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
+        let mut out = Vec::with_capacity(branches.len());
+        let mut from = seq.state_len;
+        for b in branches {
+            let Some(end) = b.iter().max().map(|m| m + 1) else { bail!("branches: nothing to read") };
+            if end > ids.len() || b.iter().any(|r| *r < from) {
+                bail!("branches: rows {b:?} of a branch that begins at {from}, of {} tokens", ids.len());
+            }
+            out.push(Chain { ids: ids[..seq.state_len].iter().chain(&ids[from..end]).copied().collect(), read: b.iter().map(|r| (r - from + seq.state_len) as i32).collect() });
+            from = end;
+        }
+        Ok(out)
+    }
+
+    /// Chains that have nothing to do with each other (other requests' among them), in as few passes as hold them at
+    /// `rows` rows a pass (and at most `pass_rows`): in a pass every chain is a branch of an empty state, so no row of one sees a row of another.
+    /// Each chain begins at a multiple of `CHAIN_ALIGN` rows: the chain before it goes on for up to 15 rows that
+    /// nothing reads, which no row before them can see (the model is causal). `head` as for `branches`; under the
+    /// pointer head a chain is one question. Returns each chain's logits: what it gives run alone. Integer sums are
+    /// the same; the float stages are too where a backend's sums for a row do not depend on the rows around it (the
+    /// CPU, SYCL and CUDA backends: bit for bit).
+    pub fn chains(&self, chains: &[Chain], head: Option<&[i32]>, rows: usize, cancel: Option<&AtomicBool>) -> Result<Vec<Vec<f32>>> {
+        if chains.iter().any(|c| c.ids.is_empty() || c.read.is_empty()) {
+            bail!("chains: a chain with nothing in it or nothing to read");
+        }
+        let mut out = Vec::with_capacity(chains.len());
+        let mut at = 0;
+        for n in self.passes(chains, rows) {
+            let pass = &chains[at..at + n];
+            at += n;
+            let t = pass.iter().fold(0, |t: usize, c| t.next_multiple_of(CHAIN_ALIGN) + c.ids.len());
+            let counts: Vec<u32> = pass.iter().map(|c| c.read.len() as u32).collect();
+            let ask = head.map_or(Ask::Options(&counts), Ask::Head);
+            if let [alone] = pass {
+                out.push(self.pass(&alone.ids, None, &alone.read, ask, None, None, cancel, None)?);
+                continue;
+            }
+            let (mut ids, mut group, mut read) = (Vec::with_capacity(t), Vec::with_capacity(t), Vec::new());
+            for (k, c) in pass.iter().enumerate() {
+                // the chain before goes on to the next multiple, with its own last token
+                let last = ids.last().copied().unwrap_or(0);
+                ids.resize(ids.len().next_multiple_of(CHAIN_ALIGN), last);
+                group.resize(ids.len(), k as i32);
+                read.extend(c.read.iter().map(|r| r + ids.len() as i32));
+                ids.extend(&c.ids);
+                group.resize(ids.len(), k as i32 + 1);
+            }
+            let all = self.pass(&ids, Some((0, &group)), &read, ask, None, None, cancel, None)?;
+            let mut rest = all.as_slice();
+            for c in pass {
+                let (own, after) = rest.split_at(head.map_or(c.read.len() - 1, |h| h.len() * c.read.len()));
+                rest = after;
+                out.push(own.to_vec());
+            }
         }
         Ok(out)
     }
@@ -717,7 +863,12 @@ impl Model {
                 bail!("backend `{}` has no stage level, which pictures are run at", dev.name());
             }
         }
-        if let (Some(graph), None, false) = (&self.graph, media, matches!(ask, Ask::States)) {
+        // several chains on a model loaded to run one: the blocks made for that, never the graph
+        let apart = branches.is_some() && !self.branched;
+        if apart && (!self.together || media.is_some()) {
+            bail!("forward: this model on this backend runs one chain at a time");
+        }
+        if let (Some(graph), None, false, false) = (&self.graph, media, matches!(ask, Ask::States), apart) {
             return match ask {
                 Ask::Options(counts) => dev.graph_run_pointer(graph, ids, rows, read, counts),
                 Ask::Head(_) if tapped.is_some() => {
@@ -771,9 +922,10 @@ impl Model {
                 _ => dev.head(&picked, &self.embed, &head_rows),
             }
         };
-        if self.level == Level::Blocks && media.is_none() {
+        if (self.level == Level::Blocks || (apart && self.level == Level::Graph)) && media.is_none() {
             for (i, block) in self.blocks.iter().enumerate() {
                 check()?;
+                let block = if apart { self.apart[i].as_ref().unwrap_or(block) } else { block };
                 dev.block_run_rows(block, rows, &h)?;
                 if i % 2 == 1 {
                     tap(i / 2 + 1, &h)?;

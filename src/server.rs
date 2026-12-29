@@ -30,7 +30,7 @@ impl Drop for Abandoned {
 /// Parse a JSON body and run `work` on it off the async threads; a request
 /// that nobody is waiting for is dropped: before it reaches the device if it
 /// is still queued, between device calls if it is running.
-async fn run(engine: Arc<Engine>, body: Bytes, work: fn(&Engine, &Value, &AtomicBool) -> Result<Value, Refusal>) -> Response {
+async fn run(engine: Arc<Engine>, body: Bytes, work: fn(&Engine, &Value, &Arc<AtomicBool>) -> Result<Value, Refusal>) -> Response {
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(e) => return reply(400, &Refusal::Invalid(format!("the request body is not JSON: {e}")).body()),
@@ -51,7 +51,7 @@ async fn run(engine: Arc<Engine>, body: Bytes, work: fn(&Engine, &Value, &Atomic
 }
 
 async fn systemone(State(engine): State<Arc<Engine>>, body: Bytes) -> Response {
-    run(engine, body, |e, v, c| e.decide(v, Some(c))).await
+    run(engine, body, |e, v, c| e.decide_while(v, c)).await
 }
 
 async fn batch(State(engine): State<Arc<Engine>>, body: Bytes) -> Response {

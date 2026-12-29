@@ -126,6 +126,15 @@ struct Load {
     /// The model's audio section, likewise (calib/audio_pack.py writes it). Without one, audio is refused
     #[arg(long)]
     audio: Option<PathBuf>,
+    /// Most rows of one device pass that several waiting requests (or the requests of a batch) share, where the family runs them together; 0 runs every request alone. Default: 4096 on the backends such passes are proven on (cpu, sycl, cuda), 0 on the others
+    #[arg(long)]
+    join_rows: Option<usize>,
+    /// Most tokens of other waiting requests that a request takes along when its turn comes
+    #[arg(long, default_value_t = glint::engine::Join::default().tokens)]
+    join_tokens: usize,
+    /// Most rows a request may be longer in a shared pass than alone (its state again for each question after the first); one with more runs alone
+    #[arg(long, default_value_t = glint::engine::Join::default().repeat)]
+    join_repeat: usize,
 }
 
 #[derive(Subcommand)]
@@ -274,6 +283,7 @@ fn load(l: &Load) -> Result<Engine> {
             vision: l.vision.as_deref(),
             audio: l.audio.as_deref(),
             media: l.release.media.limits(),
+            join: glint::engine::Join { tokens: l.join_tokens, rows: l.join_rows.unwrap_or(if glint::engine::Join::PROVEN.contains(&dev.name().to_string().as_str()) { glint::engine::Join::default().rows } else { 0 }), repeat: l.join_repeat },
         },
     )?;
     let level = engine.model.lock().unwrap().level();
