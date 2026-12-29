@@ -240,7 +240,31 @@
    }
   },
   "mxfp4-ffn": {
-   "source": "docs/intern.md"
+   "source": "docs/intern.md",
+   "fails": true,
+   "file": "intern-decision-2b-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 1970042464,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3394,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22",
+      "attn_in": "L3 L7 L11 L15 L19 L23",
+      "attn_out": "L3 L7 L11 L15 L19 L23"
+     },
+     "file": 0.2363
+    },
+    "mxfp4 x fp8": {
+     "work": 0.6606,
+     "inputs": {
+      "ffn_in": "L0-L23",
+      "ffn_mid": "L0-L23"
+     },
+     "file": 0.2443
+    }
+   }
   }
  },
  "evaluation": "87 held-out real requests, 264 answers",
@@ -592,10 +616,22 @@
   {
    "build": "mxfp4-ffn",
    "column": "cpu",
-   "card": "EPYC 7532",
+   "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "runs",
    "against": "golden",
-   "note": "156 of 156 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0314,
+   "p99": 0.129,
+   "max": 0.196,
+   "changed": 24,
    "source": "docs/intern.md"
   }
  ]
