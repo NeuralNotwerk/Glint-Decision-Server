@@ -398,6 +398,45 @@ fn intern_one_chain_read_at_several_places() {
 }
 
 /// Chains of other lengths, each of other tokens: what several requests bring.
+/// A backend that says how much request memory a pass should fit has shared passes cut to it.
+#[test]
+fn shared_passes_fit_the_request_memory_a_backend_names() {
+    if another_backend() {
+        return; // the option that names a limit is the CPU backend's
+    }
+    let arch = arch(Shape::Four);
+    let st = write_model("intern-pass-rows", &arch, intern::uses().read);
+    let load = |options: &str| Model::load(&device(options), &st, Spec::from_config(&arch).unwrap(), None, intern::uses()).unwrap();
+    let (free, held) = (load(""), load("request_mb=1"));
+    assert_eq!(free.pass_rows(), usize::MAX);
+    let fit = (1 << 20) / (glint::family::qwen35::graph::PASS_BYTES * held.spec.hidden);
+    assert_eq!(held.pass_rows(), fit);
+    // chains that one pass would hold, were it not for the limit: more rows together than fit, each within it
+    let lengths = [fit / 2, fit / 3, fit / 2, fit / 4, 40];
+    assert!(lengths.iter().sum::<usize>() > fit);
+    let chains = several(&lengths, |t| vec![t as i32 - 1, 3]);
+    let head = [1, 5, 9, 63];
+    let alone: Vec<Vec<f32>> = chains.iter().map(|c| held.forward(&c.ids, None, &c.read, Ask::Head(&head), None, None).unwrap()).collect();
+    let passes = |m: &Model| m.chains(&chains, Some(&head), usize::MAX, None).unwrap();
+    assert_eq!(passes(&held), alone);
+    assert_eq!(passes(&free), alone);
+    // without the limit one pass; with it several, none of more rows than fit
+    assert_eq!(free.passes(&chains, usize::MAX), [5]);
+    let cut = held.passes(&chains, usize::MAX);
+    assert!(cut.len() > 1 && cut.iter().sum::<usize>() == 5, "{cut:?}");
+    let mut at = 0;
+    for n in &cut {
+        assert!(chains[at..at + n].iter().fold(0, |t: usize, c| t.next_multiple_of(16) + c.ids.len()) <= fit, "{cut:?}");
+        at += n;
+    }
+    // the same passes as asking for that many rows; and a chain longer than the limit runs, alone
+    assert_eq!(held.chains(&chains, Some(&head), fit, None).unwrap(), alone);
+    let long = several(&[fit + 50, 30], |t| vec![t as i32 - 1]);
+    let alone: Vec<Vec<f32>> = long.iter().map(|c| held.forward(&c.ids, None, &c.read, Ask::Head(&head), None, None).unwrap()).collect();
+    assert_eq!(held.passes(&long, usize::MAX), [1, 1]);
+    assert_eq!(held.chains(&long, Some(&head), usize::MAX, None).unwrap(), alone);
+}
+
 fn several(lengths: &[usize], read: impl Fn(usize) -> Vec<i32>) -> Vec<Chain> {
     lengths.iter().enumerate().map(|(k, t)| Chain { ids: (0..*t).map(|i| ((i * (5 + 2 * k) + 3 * k + 1) % 64) as i32).collect(), read: read(*t) }).collect()
 }

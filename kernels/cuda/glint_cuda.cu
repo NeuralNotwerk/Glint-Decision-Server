@@ -814,6 +814,7 @@ int glint_get_caps(glint_device * dev, glint_caps * caps) {
         c.preferred_level = GLINT_LEVEL_BLOCKS;
         c.attention_query_rows = 0;
         c.max_rows = 0;
+        c.request_mb = (uint32_t) (dev->pool_cap >> 20);  // beyond the pool every block is allocated and freed again
         size_t fr = 0, tot = 0;
         if (cudaMemGetInfo(&fr, &tot) == cudaSuccess) { c.memory_total = tot; c.memory_free = fr + dev->pooled; }
         snprintf(c.device_name, sizeof(c.device_name), "%.100s (sm_%d%d)", dev->prop.name, dev->cc_major, dev->cc_minor);

@@ -183,10 +183,12 @@ Several requests' chains share a pass as branches of an empty state (`docs/servi
   0.083 / 0.128 / 2; Strands 2B 0.0051 / 0.022 / 0.027 / 5 of 699 and 0.0051 / 0.022 / 0.033 / 7. `gds check --golden`
   passes at stages, blocks and graph either way.
 
-A shared pass's request memory should fit the pool (`pool_mb`, default 512): 2,500 rows of a 2B trunk did not fit 256 MiB
-and took 169 ms where 111 ms with 700 MiB. Intern 0.8B `w8a8`, RTX 4090 beside two other
-servers, invented requests of about 250 tokens: 85 requests a second one at a time, 140 with 8 callers; a batch of 8 (1,997
-tokens) 41 ms, was 97; a batch of 32 (8,151 tokens, two passes) 214 ms, was 383. One request alone is 430 kernel launches
+A pass whose request memory does not fit the pool (`pool_mb`, default 512) is slow: every block handed back beyond it is
+freed and allocated again (2,500 rows of a 2B trunk in 256 MiB: 169 ms where 111 ms with 700 MiB). So `glint_get_caps`
+reports the pool as `request_mb`, and the host cuts a pass that several requests share to what fits it (the same batch in
+256 MiB: 115 ms). A request alone runs whatever its size, as before. Intern 0.8B `w8a8`, RTX 4090 beside two other
+servers, invented requests of about 250 tokens, default options: 85 requests a second one at a time, 139 with 8 callers; a
+batch of 8 (1,997 tokens) 41 ms, was 94; a batch of 32 (8,151 tokens, two passes) 216 ms, was 382. One request alone is 430 kernel launches
 at 200 tokens; `profile=1` prints the count.
 
 **CUDA graphs: measured, not built.** 430 kernels that do almost nothing take 1.4 to 1.6 ms launched one by one and 0.37 ms

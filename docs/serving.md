@@ -58,7 +58,7 @@ under `together`, how many runs several requests have shared since the start and
 
 | Option | Default | |
 |---|---|---|
-| `--join-rows` | 4096 on `cpu`, `sycl`, `cuda`; 0 on the others | Most rows of one shared pass; what bounds its memory (230 MiB beside the weights for a trunk 1,024 wide at 4,096 rows, RTX 4090, 2026-12-28). More requests than fit go in further passes. 0: every request alone (`laya` still packs its own). The HIP, Vulkan, Metal and Rockchip backends have the operations but shared passes were not run on them: give the option to try. |
+| `--join-rows` | 4096 on `cpu`, `sycl`, `cuda`; 0 on the others | Most rows of one shared pass; what bounds its memory (230 MiB beside the weights for a trunk 1,024 wide at 4,096 rows, RTX 4090, 2026-12-28). More requests than fit go in further passes. A backend that names the request memory a pass should fit (CUDA: its pool, `pool_mb`) has the passes cut to that as well, at 96 bytes a row for each unit of the trunk's width: 5,461 rows 1,024 wide in 512 MiB, 2,184 rows 2,560 wide. 0: every request alone (`laya` still packs its own). The HIP, Vulkan, Metal and Rockchip backends have the operations but shared passes were not run on them: give the option to try. |
 | `--join-tokens` | 1024 | Most tokens of other waiting requests that a request takes along: they all wait for the longest. |
 | `--join-repeat` | 64 | Most rows a request may be longer in a shared pass than alone (its state again for each question after the first). One with more runs alone. |
 
@@ -100,13 +100,13 @@ other servers):
 
 | | one at a time | 8 callers | 32 callers | batch of 8 | batch of 32 |
 |---|---|---|---|---|---|
-| Intern 0.8B, RTX 4090 | 85 requests/s | 140 | 141 | 41 ms (was 97) | 214 ms (was 383) |
+| Intern 0.8B, RTX 4090 | 85 requests/s | 139 | 144 | 41 ms (was 94) | 216 ms (was 382) |
 | Intern 0.8B, Arc Pro B50 | 41 requests/s | 62 | 63 | 114 ms (was 192) | 474 ms (was 786) |
 | Strands 2B, Arc Pro B50 | 31 requests/s | 47 | 52 | 148 ms (was about 254) | 605 ms (was about 1,010) |
 | Strands 2B, RTX 4090 | 80 requests/s (91 with 8 callers and no sharing) | 107 | 112 | 60 ms (was 86) | 262 ms (was 341) |
 
-The Intern row of the 4090 was measured with `linear=rows`, the Strands row of the B50 with `--join-repeat 192` (the batch
-of 8 before there was that option), the Strands row of the 4090 with the defaults, its tables on the host and `pool_mb=700`.
+The rows are with every option at its default, but: the Strands row of the B50 with `--join-repeat 192` (its batch of 8
+before there was that option), and the Strands row of the 4090 with its tables on the host and `pool_mb=700`.
 
 `--join-repeat`, from batches of 8 Strands 2B requests of two and of three questions over states of 16 to 1,024 tokens, shared
 pass against one at a time (ms; a ratio under 1 is a gain):
@@ -122,9 +122,10 @@ pass against one at a time (ms; a ratio under 1 is a gain):
 | 512 | 936 / 661 (1.42) | 754 / 466 (1.62) | | 408 / 197 (2.07) |
 
 Eight requests of one question: 97 ms together, 232 ms one at a time (B50). On the RTX 4090 Strands ran with its tables on
-the host and 256 MiB of request memory, beside two other servers; a shared pass that does not fit the backend's pool
-(`pool_mb`) is slow (state of 96 tokens, 2 questions: 169 ms; 111 ms with 700 MiB). The 4090's 2-question column from 96 rows on is with
-700 MiB; its 3-question column is with 256 MiB throughout and is slowed by that, from 64 rows on at the latest. So the break
+the host and 256 MiB of request memory, beside two other servers. These were measured before shared passes were cut to the
+backend's pool, when a pass that did not fit it was slow (state of 96 tokens, 2 questions: 169 ms; 111 ms with 700 MiB;
+115 ms with 256 MiB now). The 4090's 2-question column from 96 rows on is with 700 MiB; its 3-question column is with
+256 MiB throughout and was slowed by that, from 64 rows on at the latest. So the break
 is near 128 rows on the B50 and near 96 on the 4090, and the default is 64.
 
 ## Endpoints

@@ -345,6 +345,11 @@ impl Drop for Model {
 /// the last digit.
 pub const CHAIN_ALIGN: usize = 16;
 
+/// Request memory a row of a pass takes, in bytes for each unit of the trunk's width: what `Model::pass_rows` divides a
+/// backend's limit by. Measured 58 on the CUDA backend at the blocks level (230 MiB for 4,096 rows 1,024 wide); the
+/// rest is room for that backend's size classes.
+pub const PASS_BYTES: usize = 96;
+
 /// One chain of a pass that several share: its tokens, and the rows read of it (under a pointer head its decide row,
 /// then its options' rows: one question).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -676,6 +681,34 @@ impl Model {
         Ok(out)
     }
 
+    /// Most rows of a pass that several chains share, from the request memory the backend says a pass should fit
+    /// (`Caps::request_mb`); `usize::MAX` where it names none.
+    pub fn pass_rows(&self) -> usize {
+        match self.caps.request_mb as usize {
+            0 => usize::MAX,
+            mb => ((mb << 20) / (PASS_BYTES * self.spec.hidden)).max(1),
+        }
+    }
+
+    /// How `chains` cuts these chains into passes: the number of consecutive chains in each. A pass has at most `rows`
+    /// rows and at most `pass_rows`; a chain with more is a pass of its own.
+    pub fn passes(&self, chains: &[Chain], rows: usize) -> Vec<usize> {
+        let rows = rows.min(self.pass_rows());
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at < chains.len() {
+            let mut n = 1;
+            let mut t = chains[at].ids.len();
+            while self.together && at + n < chains.len() && t.next_multiple_of(CHAIN_ALIGN) + chains[at + n].ids.len() <= rows {
+                t = t.next_multiple_of(CHAIN_ALIGN) + chains[at + n].ids.len();
+                n += 1;
+            }
+            out.push(n);
+            at += n;
+        }
+        out
+    }
+
     /// Whether chains that have nothing to do with each other can share a pass on this backend.
     pub fn runs_together(&self) -> bool {
         self.together
@@ -699,7 +732,7 @@ impl Model {
     }
 
     /// Chains that have nothing to do with each other (other requests' among them), in as few passes as hold them at
-    /// `rows` rows a pass: in a pass every chain is a branch of an empty state, so no row of one sees a row of another.
+    /// `rows` rows a pass (and at most `pass_rows`): in a pass every chain is a branch of an empty state, so no row of one sees a row of another.
     /// Each chain begins at a multiple of `CHAIN_ALIGN` rows: the chain before it goes on for up to 15 rows that
     /// nothing reads, which no row before them can see (the model is causal). `head` as for `branches`; under the
     /// pointer head a chain is one question. Returns each chain's logits: what it gives run alone. Integer sums are
@@ -711,15 +744,10 @@ impl Model {
         }
         let mut out = Vec::with_capacity(chains.len());
         let mut at = 0;
-        while at < chains.len() {
-            let mut n = 1;
-            let mut t = chains[at].ids.len();
-            while self.together && at + n < chains.len() && t.next_multiple_of(CHAIN_ALIGN) + chains[at + n].ids.len() <= rows {
-                t = t.next_multiple_of(CHAIN_ALIGN) + chains[at + n].ids.len();
-                n += 1;
-            }
+        for n in self.passes(chains, rows) {
             let pass = &chains[at..at + n];
             at += n;
+            let t = pass.iter().fold(0, |t: usize, c| t.next_multiple_of(CHAIN_ALIGN) + c.ids.len());
             let counts: Vec<u32> = pass.iter().map(|c| c.read.len() as u32).collect();
             let ask = head.map_or(Ask::Options(&counts), Ask::Head);
             if let [alone] = pass {
