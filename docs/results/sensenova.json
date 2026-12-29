@@ -135,6 +135,34 @@
      "file": 0.5888
     }
    }
+  },
+  "nvfp4": {
+   "source": "docs/sensenova.md",
+   "file": "sensenova-decision-4b-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 5441660248,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.5566,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L9",
+      "ffn_mid": "L0-L8",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.3647
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.4434,
+     "inputs": {
+      "ffn_mid": "L9-L31",
+      "ffn_in": "L10-L31"
+     },
+     "file": 0.1634
+    }
+   }
   }
  },
  "runs": [
@@ -331,6 +359,27 @@
    "p99": 0.101,
    "max": 0.111,
    "changed": 6,
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 141 answers of the 51 shortest requests against float32: 0.0401 mean, 0.260 largest, 10 changed (the Arc Pro B70 on the same answers: 0.0337 mean, 0.158 largest, 2 changed; CPU against card: 0.0452 mean, 0.220 largest, 12 changed)",
+   "source": "docs/sensenova.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0246,
+   "p99": 0.158,
+   "max": 0.176,
+   "changed": 9,
    "source": "docs/sensenova.md"
   }
  ]
