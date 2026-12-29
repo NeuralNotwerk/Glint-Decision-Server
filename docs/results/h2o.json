@@ -130,6 +130,26 @@
      "file": 0.073
     }
    }
+  },
+  "fp8": {
+   "source": "docs/h2o.md",
+   "file": "h2o-lightning-4b-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 4854133224,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.7345
+    }
+   }
   }
  },
  "runs": [
@@ -388,6 +408,27 @@
    "mean": 0.0142,
    "p99": 0.046,
    "max": 0.054,
+   "changed": 1,
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 142 answers of the 47 shortest requests against float32: 0.0196 mean, 0.602 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0067 mean, 0.059 largest, 0 changed; CPU against card: 0.0201 mean, 0.602 largest, 3 changed)",
+   "source": "docs/h2o.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0057,
+   "p99": 0.052,
+   "max": 0.071,
    "changed": 1,
    "source": "docs/h2o.md"
   }
