@@ -22,7 +22,7 @@
 
 pub mod prompt;
 
-use super::qwen35::graph::{Ask, Model, ReadOut, Spec, Use};
+use super::qwen35::graph::{Ask, Chain, Model, ReadOut, Spec, Use};
 use super::qwen35::media::{ids, Reader, Sight};
 use super::qwen35::softmax;
 use super::qwen35::tokenizer::Tokenizer;
@@ -215,18 +215,58 @@ impl Loaded for InternModel {
         let ids: Vec<i32> = seq.ids.iter().map(|i| *i as i32).collect();
         let rows: Vec<i32> = seq.ends.iter().map(|e| *e as i32).collect();
         let logits = self.model.forward_with(&ids, &rows, Ask::Head(&tokens), placed.as_ref(), cancel, trace)?;
-        let mut out = Vec::with_capacity(rows.len());
-        for (k, row) in logits.chunks(tokens.len()).enumerate() {
-            let n = prep.readouts[k].len();
-            // the release takes softmax(log(softmax(logits)) / T), which is this
-            let mut p = softmax(&row[..n], prep.temperatures[k])?;
-            if matches!(prep.questions[k].1, Question::Noul { .. }) {
-                p.swap(0, 1); // the model's options are "no" then "yes"; the answer reads the first as yes
-            }
-            out.push(p);
-        }
-        Ok(out)
+        read(prep, &logits, tokens.len())
     }
+
+    fn runs_together(&self) -> bool {
+        self.model.runs_together()
+    }
+
+    /// Each request is one chain: several run as chains side by side.
+    fn together(&self, requests: &[&Prepared], rows: usize, cancel: Option<&AtomicBool>) -> Option<Result<Vec<Vec<Vec<f64>>>>> {
+        if !self.model.runs_together() || requests.iter().any(|p| !p.visuals.is_empty()) {
+            return None;
+        }
+        Some((|| {
+            let mut chains = Vec::with_capacity(requests.len());
+            let mut tokens: Vec<i32> = Vec::new();
+            for prep in requests {
+                let [seq] = prep.sequences.as_slice() else {
+                    bail!("an intern request is one sequence, not {}", prep.sequences.len());
+                };
+                if seq.state_len != seq.ids.len() || seq.ends.len() != prep.readouts.len() {
+                    bail!("an intern request is one chain read once per question");
+                }
+                let longest: Vec<i32> = prep.readouts.iter().max_by_key(|r| r.len()).ok_or_else(|| anyhow!("no questions"))?.iter().map(|o| o[0] as i32).collect();
+                // one list of symbols for every request, of which each reads the first ones
+                let n = longest.len().min(tokens.len());
+                if longest[..n] != tokens[..n] {
+                    bail!("requests that read different symbols");
+                }
+                if longest.len() > tokens.len() {
+                    tokens = longest;
+                }
+                chains.push(Chain { ids: seq.ids.iter().map(|i| *i as i32).collect(), read: seq.ends.iter().map(|e| *e as i32).collect() });
+            }
+            let logits = self.model.chains(&chains, Some(&tokens), rows, cancel)?;
+            requests.iter().zip(&logits).map(|(prep, l)| read(prep, l, tokens.len())).collect()
+        })())
+    }
+}
+
+/// A request's probabilities from the logits of `width` symbols at each of its questions' rows.
+fn read(prep: &Prepared, logits: &[f32], width: usize) -> Result<Vec<Vec<f64>>> {
+    let mut out = Vec::with_capacity(prep.questions.len());
+    for (k, row) in logits.chunks(width).enumerate() {
+        let n = prep.readouts[k].len();
+        // the release takes softmax(log(softmax(logits)) / T), which is this
+        let mut p = softmax(&row[..n], prep.temperatures[k])?;
+        if matches!(prep.questions[k].1, Question::Noul { .. }) {
+            p.swap(0, 1); // the model's options are "no" then "yes"; the answer reads the first as yes
+        }
+        out.push(p);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

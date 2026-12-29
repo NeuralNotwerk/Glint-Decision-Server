@@ -13,12 +13,13 @@
 //!
 //! By default the CPU reference backend is built and used. For another:
 //!   GLINT_TEST_BACKEND=/path/to/libglint_x.so [GLINT_TEST_BACKEND_OPT="k=v"] cargo test --release --test qwen35_graph
+//! With GLINT_TEST_EXACT=1, chains that share a pass must give bit for bit what each gives alone on that backend too.
 
 mod common;
 
 use glint::backend::{Caps, Device, CAP_BLOCKS, CAP_REFERENCE, CAP_STAGES, CAP_WHOLE_FORWARD};
 use glint::d1q::SafeTensors;
-use glint::family::qwen35::graph::{Ask, LayerKind, Model, Placed, ReadOut, Run, Spec, Use};
+use glint::family::qwen35::graph::{Ask, Chain, LayerKind, Model, Placed, ReadOut, Run, Spec, Use};
 use glint::family::{d3, decider, decider4b, h2o, intern, pplx, sensenova, strands, Sequence};
 use glint::model::Level;
 use serde_json::{json, Map, Value};
@@ -394,6 +395,56 @@ fn intern_one_chain_read_at_several_places() {
             got
         });
     }
+}
+
+/// Chains of other lengths, each of other tokens: what several requests bring.
+fn several(lengths: &[usize], read: impl Fn(usize) -> Vec<i32>) -> Vec<Chain> {
+    lengths.iter().enumerate().map(|(k, t)| Chain { ids: (0..*t).map(|i| ((i * (5 + 2 * k) + 3 * k + 1) % 64) as i32).collect(), read: read(*t) }).collect()
+}
+
+/// Chains that share a pass give what each gives alone: no row of one sees a row of another, and nothing is padded.
+fn together(m: &Model, caps: &Caps, chains: &[Chain], head: Option<&[i32]>) -> Vec<f32> {
+    let alone: Vec<Vec<f32>> = chains.iter().map(|c| m.forward(&c.ids, None, &c.read, head.map_or(Ask::Options(&[c.read.len() as u32]), Ask::Head), None, None).unwrap()).collect();
+    // one row a pass is every chain alone
+    assert_eq!(m.chains(chains, head, 1, None).unwrap(), alone, "one chain a pass");
+    for rows in [usize::MAX, 200, 96] {
+        let got = m.chains(chains, head, rows, None).unwrap();
+        assert_eq!(got.len(), chains.len());
+        for (k, (g, a)) in got.iter().zip(&alone).enumerate() {
+            let what = format!("chain {k} of {} in passes of {rows} rows against the chain alone (together: {})", chains.len(), m.runs_together());
+            // GLINT_TEST_EXACT=1: on a backend whose sums for a row do not depend on the rows around it, bit for bit
+            if std::env::var_os("GLINT_TEST_EXACT").is_some() {
+                assert_eq!(g, a, "{what}");
+            }
+            same(caps, g, a, &what);
+        }
+    }
+    assert!(m.chains(&[Chain { ids: vec![1, 2], read: vec![] }], head, 64, None).is_err(), "a chain with nothing to read");
+    alone.concat()
+}
+
+#[test]
+fn chains_of_several_requests_share_a_pass() {
+    // longer than the reference model's chunk of 64, one of a single token, two of one length
+    let lengths = [94, 5, 70, 1, 33, 130, 33, 64, 65];
+    // read by the vocabulary, on a model that branches nothing (intern) and on one that does (decider)
+    let head = [1, 5, 9, 63];
+    for (name, uses) in [("intern-together", intern::uses()), ("decider-together", decider::uses(true))] {
+        for shape in [Shape::Four, Shape::Small] {
+            every_level(name, shape, uses.clone(), ["glint_add", "GLINT_BLOCK_GDN", "GLINT_BLOCK_GDN"], &|m, caps| {
+                together(m, caps, &several(&lengths, |t| if t > 40 { vec![t as i32 - 1, 7, 39] } else { vec![t as i32 - 1] }), Some(&head))
+            });
+        }
+    }
+    // read by a pointer head: a chain is one question, its decide row (the last) and then its options' rows
+    let read = |t: usize| if t > 40 { vec![t as i32 - 1, 3, 17, 38] } else if t > 4 { vec![t as i32 - 1, 2] } else { vec![0, 0] };
+    every_level("decider4b-together", Shape::Four, decider4b::uses(true), ["glint_add", "glint_pointer_head", "GLINT_BLOCK_GDN"], &|m, caps| together(m, caps, &several(&lengths, read), None));
+    every_level("strands-together", Shape::Two, strands::uses(true), ["glint_layernorm", "glint_layernorm", "GLINT_BLOCK_GDN"], &|m, caps| together(m, caps, &several(&lengths, read), None));
+    // a model whose attention sees every row runs one chain at a time, whatever is asked
+    every_level("h2o-alone", Shape::Two, h2o::uses(Vec::new()), ["glint_add", "GLINT_BLOCK_GDN", "GLINT_BLOCK_GDN"], &|m, caps| {
+        assert!(!m.runs_together());
+        together(m, caps, &several(&[20, 9, 31], |t| vec![t as i32 - 1]), Some(&head))
+    });
 }
 
 #[test]

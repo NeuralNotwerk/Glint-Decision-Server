@@ -26,7 +26,7 @@ use super::qwen35::media::{split, Reader, Sight};
 use super::qwen35::softmax;
 use super::qwen35::tokenizer::Tokenizer;
 use super::vision::Bounds;
-use super::{Family, Loaded, Prepared, Source, Text};
+use super::{Family, Loaded, Prepared, Sequence, Source, Text};
 use crate::backend::{Device, Quant, Weight};
 use crate::contract::{Question, Refusal};
 use crate::d1q::SafeTensors;
@@ -168,6 +168,10 @@ pub struct DeciderText {
 }
 
 impl Text for DeciderText {
+    fn repeated(&self, prep: &Prepared) -> usize {
+        prep.sequences.iter().map(|s| s.state_len * s.slots.iter().flatten().count().saturating_sub(1)).sum()
+    }
+
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
         let (state, assets, asked) = prompt::parse(body, self.settings.isolated_levels)?;
         let own = crate::contract::body_object(body)?;
@@ -258,14 +262,54 @@ impl Loaded for DeciderModel {
         // a row (a question, or a level of a score) is a branch, read at its last token
         let read: Vec<Vec<usize>> = seq.slots.iter().flatten().map(|r| vec![*r]).collect();
         let mut rows = self.model.branches(seq, &read, Some(&tokens), placed.as_ref(), cancel, trace)?.into_iter();
-        let mut out = Vec::with_capacity(prep.questions.len());
-        for (k, (_, q)) in prep.questions.iter().enumerate() {
-            let own: Vec<Vec<f32>> = rows.by_ref().take(seq.slots[k].len()).collect();
-            let own: Vec<&[f32]> = own.iter().map(Vec::as_slice).collect();
-            out.push(distribution(q, &own, prep.readouts[k].len(), prep.temperatures[k])?);
-        }
-        Ok(out)
+        answers(prep, seq, &mut rows)
     }
+
+    fn runs_together(&self) -> bool {
+        self.model.runs_together()
+    }
+
+    /// Every row of every request (a question, or a level of a score) as a chain of its own: its state, then the row.
+    fn together(&self, requests: &[&Prepared], rows: usize, cancel: Option<&AtomicBool>) -> Option<Result<Vec<Vec<Vec<f64>>>>> {
+        if !self.model.runs_together() || requests.iter().any(|p| !p.visuals.is_empty()) {
+            return None;
+        }
+        Some((|| {
+            let mut chains = Vec::new();
+            let mut tokens: Vec<i32> = Vec::new();
+            for prep in requests {
+                let [seq] = prep.sequences.as_slice() else {
+                    bail!("a decider request is one sequence, not {}", prep.sequences.len());
+                };
+                let prefix = |k: usize| -> &[Vec<u32>] { &prep.readouts[k][..if seq.slots[k].len() > 1 { 1 } else { prep.readouts[k].len() }] };
+                let widest = (0..seq.slots.len()).map(|k| prefix(k).iter().flatten().collect::<Vec<_>>()).max_by_key(Vec::len).ok_or_else(|| anyhow!("no questions"))?;
+                let widest: Vec<i32> = widest.into_iter().map(|t| *t as i32).collect();
+                // one table of labels for every request, of which each row reads a prefix
+                let n = widest.len().min(tokens.len());
+                if widest[..n] != tokens[..n] {
+                    bail!("requests that read different labels");
+                }
+                if widest.len() > tokens.len() {
+                    tokens = widest;
+                }
+                let read: Vec<Vec<usize>> = seq.slots.iter().flatten().map(|r| vec![*r]).collect();
+                chains.extend(Model::unbranched(seq, &read)?);
+            }
+            let mut logits = self.model.chains(&chains, Some(&tokens), rows, cancel)?.into_iter();
+            requests.iter().map(|prep| answers(prep, &prep.sequences[0], &mut logits)).collect()
+        })())
+    }
+}
+
+/// A request's probabilities from its rows' logits, in order.
+fn answers(prep: &Prepared, seq: &Sequence, rows: &mut impl Iterator<Item = Vec<f32>>) -> Result<Vec<Vec<f64>>> {
+    let mut out = Vec::with_capacity(prep.questions.len());
+    for (k, (_, q)) in prep.questions.iter().enumerate() {
+        let own: Vec<Vec<f32>> = rows.by_ref().take(seq.slots[k].len()).collect();
+        let own: Vec<&[f32]> = own.iter().map(Vec::as_slice).collect();
+        out.push(distribution(q, &own, prep.readouts[k].len(), prep.temperatures[k])?);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

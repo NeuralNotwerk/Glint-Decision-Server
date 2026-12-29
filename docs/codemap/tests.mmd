@@ -227,7 +227,7 @@ flowchart LR
   N221["glint_decision_server::tests::qwen35_graph::same"]
   N222["glint_decision_server::tests::qwen35_graph::every_level"]
   N223["glint_decision_server::tests::qwen35_graph::every_level_of"]
-  N224["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:225"]
+  N224["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:226"]
   N225["glint_decision_server::tests::qwen35_graph::branched"]
   N226["glint_decision_server::tests::qwen35_graph::group"]
   N227["glint_decision_server::tests::qwen35_graph::both_ways"]
@@ -235,23 +235,49 @@ flowchart LR
   N229["glint_decision_server::tests::qwen35_graph::chain"]
   N230["glint_decision_server::tests::qwen35_graph::decider4b_branched_with_a_pointer_head"]
   N231["glint_decision_server::tests::qwen35_graph::sensenova_full_attention_with_a_head_of_its_own"]
-  N232["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:322"]
+  N232["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:323"]
   N233["glint_decision_server::tests::qwen35_graph::pplx_several_questions_read_from_one_sequence"]
-  N234["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:338"]
+  N234["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:339"]
   N235["glint_decision_server::tests::qwen35_graph::d3_full_or_causal_attention_with_a_code_matrix"]
-  N236["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:360"]
+  N236["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:361"]
   N237["glint_decision_server::tests::qwen35_graph::decider_branched_read_from_the_vocabulary"]
   N238["glint_decision_server::tests::qwen35_graph::intern_one_chain_read_at_several_places"]
-  N239["glint_decision_server::tests::qwen35_graph::strands_pointer_head_behind_a_layer_norm"]
-  N240["glint_decision_server::tests::qwen35_graph::h2o_full_attention_with_the_hidden_state_between_layers"]
-  N241["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:435"]
-  N242["glint_decision_server::tests::qwen35_graph::pictures_are_read"]
-  N243["glint_decision_server::tests::qwen35_graph::features"]
-  N244["glint_decision_server::tests::qwen35_graph::at"]
-  N245["glint_decision_server::tests::qwen35_graph::moved"]
-  N246["glint_decision_server::tests::qwen35_graph::pictures_in_the_state_at_every_level"]
-  N247["glint_decision_server::tests::qwen35_graph::one"]
-  N248["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
+  N239["glint_decision_server::tests::qwen35_graph::several"]
+  N240["glint_decision_server::tests::qwen35_graph::together"]
+  N241["glint_decision_server::tests::qwen35_graph::chains_of_several_requests_share_a_pass"]
+  N242["glint_decision_server::tests::qwen35_graph::read @ qwen35_graph.rs:440"]
+  N243["glint_decision_server::tests::qwen35_graph::strands_pointer_head_behind_a_layer_norm"]
+  N244["glint_decision_server::tests::qwen35_graph::h2o_full_attention_with_the_hidden_state_between_layers"]
+  N245["glint_decision_server::tests::qwen35_graph::load @ qwen35_graph.rs:486"]
+  N246["glint_decision_server::tests::qwen35_graph::pictures_are_read"]
+  N247["glint_decision_server::tests::qwen35_graph::features"]
+  N248["glint_decision_server::tests::qwen35_graph::at"]
+  N249["glint_decision_server::tests::qwen35_graph::moved"]
+  N250["glint_decision_server::tests::qwen35_graph::pictures_in_the_state_at_every_level"]
+  N251["glint_decision_server::tests::qwen35_graph::one"]
+  N252["glint_decision_server::tests::requests_together::device"]
+  N253["glint_decision_server::tests::requests_together::&lt;Words as Text&gt;::prepare"]
+  N254["glint_decision_server::tests::requests_together::&lt;Words as Text&gt;::max_tokens"]
+  N255["glint_decision_server::tests::requests_together::&lt;Words as Text&gt;::limit_tokens"]
+  N256["glint_decision_server::tests::requests_together::&lt;Words as Text&gt;::repeated"]
+  N257["glint_decision_server::tests::requests_together::yes"]
+  N258["glint_decision_server::tests::requests_together::&lt;Made as Loaded&gt;::level"]
+  N259["glint_decision_server::tests::requests_together::&lt;Made as Loaded&gt;::device"]
+  N260["glint_decision_server::tests::requests_together::&lt;Made as Loaded&gt;::probabilities"]
+  N261["glint_decision_server::tests::requests_together::&lt;Made as Loaded&gt;::linear"]
+  N262["glint_decision_server::tests::requests_together::&lt;Made as Loaded&gt;::linear_names"]
+  N263["glint_decision_server::tests::requests_together::&lt;Made as Loaded&gt;::runs_together"]
+  N264["glint_decision_server::tests::requests_together::&lt;Made as Loaded&gt;::together"]
+  N265["glint_decision_server::tests::requests_together::engine"]
+  N266["glint_decision_server::tests::requests_together::noul"]
+  N267["glint_decision_server::tests::requests_together::a_batch_shares_a_pass_around_a_refused_request"]
+  N268["glint_decision_server::tests::requests_together::a_request_that_a_shared_pass_would_make_much_longer_runs_alone"]
+  N269["glint_decision_server::tests::requests_together::a_pass_that_fails_leaves_each_request_to_run_alone"]
+  N270["glint_decision_server::tests::requests_together::no_rows_for_a_pass_means_every_request_alone"]
+  N271["glint_decision_server::tests::requests_together::send"]
+  N272["glint_decision_server::tests::requests_together::send::closure_at_182"]
+  N273["glint_decision_server::tests::requests_together::waiting_requests_are_taken_along_but_not_one_whose_caller_left"]
+  N274["&lt;framework-entry&gt;::test::cargo-test ⟨framework entry callback⟩"]
   N1 --> N0
   N2 --> N1
   N3 --> N1
@@ -638,28 +664,52 @@ flowchart LR
   N238 --> N222
   N238 --> N229
   N238 --> N220
-  N239 --> N222
-  N239 --> N227
-  N239 -->|2x| N209
-  N239 --> N219
-  N239 -->|2x| N215
-  N239 --> N207
-  N240 --> N229
-  N240 --> N222
-  N240 -->|2x| N209
-  N240 --> N219
-  N240 --> N215
-  N240 -->|2x| N241
-  N240 --> N207
-  N242 -->|2x| N243
-  N242 -->|3x| N244
-  N242 -->|3x| N245
-  N246 -->|4x| N222
-  N246 -->|4x| N242
-  N246 -->|2x| N228
-  N247 --> N229
+  N240 --> N221
+  N241 -->|4x| N222
+  N241 -->|4x| N240
+  N241 -->|4x| N239
+  N243 --> N222
+  N243 --> N227
+  N243 -->|2x| N209
+  N243 --> N219
+  N243 -->|2x| N215
+  N243 --> N207
+  N244 --> N229
+  N244 --> N222
+  N244 -->|2x| N209
+  N244 --> N219
+  N244 --> N215
+  N244 -->|2x| N245
+  N244 --> N207
   N246 -->|2x| N247
-  N246 --> N229
+  N246 -->|3x| N248
+  N246 -->|3x| N249
+  N250 -->|4x| N222
+  N250 -->|4x| N246
+  N250 -->|2x| N228
+  N251 --> N229
+  N250 -->|2x| N251
+  N250 --> N229
+  N260 -->|2x| N257
+  N264 -->|2x| N257
+  N265 --> N252
+  N267 --> N265
+  N267 -->|4x| N257
+  N267 -->|4x| N266
+  N268 --> N265
+  N268 -->|3x| N257
+  N268 -->|3x| N266
+  N269 --> N265
+  N269 -->|2x| N257
+  N269 -->|2x| N266
+  N270 --> N265
+  N270 -->|2x| N257
+  N270 -->|2x| N266
+  N271 --> N272
+  N273 --> N265
+  N273 -->|5x| N271
+  N273 -->|4x| N266
+  N273 -->|4x| N257
   N8 --> N126
   N33 -->|?| N20
   N33 -->|?| N54
@@ -696,12 +746,15 @@ flowchart LR
   N45 -->|?| N57
   N45 -->|?| N82
   N45 -->|?| N99
+  N46 -->|?| N261
   N57 -->|?| N13
   N57 -->|?| N82
   N57 -->|?| N99
+  N53 -->|?| N261
   N82 -->|?| N13
   N82 -->|?| N57
   N82 -->|?| N99
+  N81 -->|?| N261
   N86 -->|?2x| N13
   N86 -->|?2x| N57
   N86 -->|?2x| N82
@@ -709,6 +762,7 @@ flowchart LR
   N99 -->|?| N13
   N99 -->|?| N57
   N99 -->|?| N82
+  N104 -->|?| N261
   N117 -->|?| N62
   N125 -->|?| N13
   N125 -->|?| N57
@@ -733,58 +787,67 @@ flowchart LR
   N208 --> N126
   N218 --> N126
   N222 --> N133
-  N248 -->|entry| N2
-  N248 -->|entry| N3
-  N248 -->|entry| N5
-  N248 -->|entry| N6
-  N248 -->|entry| N7
-  N248 -->|entry| N31
-  N248 -->|entry| N32
-  N248 -->|entry| N33
-  N248 -->|entry| N34
-  N248 -->|entry| N35
-  N248 -->|entry| N39
-  N248 -->|entry| N40
-  N248 -->|entry| N41
-  N248 -->|entry| N42
-  N248 -->|entry| N44
-  N248 -->|entry| N45
-  N248 -->|entry| N46
-  N248 -->|entry| N48
-  N248 -->|entry| N52
-  N248 -->|entry| N65
-  N248 -->|entry| N66
-  N248 -->|entry| N68
-  N248 -->|entry| N70
-  N248 -->|entry| N71
-  N248 -->|entry| N75
-  N248 -->|entry| N89
-  N248 -->|entry| N92
-  N248 -->|entry| N102
-  N248 -->|entry| N103
-  N248 -->|entry| N104
-  N248 -->|entry| N109
-  N248 -->|entry| N112
-  N248 -->|entry| N113
-  N248 -->|entry| N115
-  N248 -->|entry| N119
-  N248 -->|entry| N120
-  N248 -->|entry| N124
-  N248 -->|entry| N125
-  N248 -->|entry| N149
-  N248 -->|entry| N152
-  N248 -->|entry| N168
-  N248 -->|entry| N173
-  N248 -->|entry| N188
-  N248 -->|entry| N201
-  N248 -->|entry| N202
-  N248 -->|entry| N204
-  N248 -->|entry| N230
-  N248 -->|entry| N231
-  N248 -->|entry| N233
-  N248 -->|entry| N235
-  N248 -->|entry| N237
-  N248 -->|entry| N238
-  N248 -->|entry| N239
-  N248 -->|entry| N240
-  N248 -->|entry| N246
+  N240 -->|?| N263
+  N241 -->|?| N263
+  N252 --> N126
+  N274 -->|entry| N2
+  N274 -->|entry| N3
+  N274 -->|entry| N5
+  N274 -->|entry| N6
+  N274 -->|entry| N7
+  N274 -->|entry| N31
+  N274 -->|entry| N32
+  N274 -->|entry| N33
+  N274 -->|entry| N34
+  N274 -->|entry| N35
+  N274 -->|entry| N39
+  N274 -->|entry| N40
+  N274 -->|entry| N41
+  N274 -->|entry| N42
+  N274 -->|entry| N44
+  N274 -->|entry| N45
+  N274 -->|entry| N46
+  N274 -->|entry| N48
+  N274 -->|entry| N52
+  N274 -->|entry| N65
+  N274 -->|entry| N66
+  N274 -->|entry| N68
+  N274 -->|entry| N70
+  N274 -->|entry| N71
+  N274 -->|entry| N75
+  N274 -->|entry| N89
+  N274 -->|entry| N92
+  N274 -->|entry| N102
+  N274 -->|entry| N103
+  N274 -->|entry| N104
+  N274 -->|entry| N109
+  N274 -->|entry| N112
+  N274 -->|entry| N113
+  N274 -->|entry| N115
+  N274 -->|entry| N119
+  N274 -->|entry| N120
+  N274 -->|entry| N124
+  N274 -->|entry| N125
+  N274 -->|entry| N149
+  N274 -->|entry| N152
+  N274 -->|entry| N168
+  N274 -->|entry| N173
+  N274 -->|entry| N188
+  N274 -->|entry| N201
+  N274 -->|entry| N202
+  N274 -->|entry| N204
+  N274 -->|entry| N230
+  N274 -->|entry| N231
+  N274 -->|entry| N233
+  N274 -->|entry| N235
+  N274 -->|entry| N237
+  N274 -->|entry| N238
+  N274 -->|entry| N241
+  N274 -->|entry| N243
+  N274 -->|entry| N244
+  N274 -->|entry| N250
+  N274 -->|entry| N267
+  N274 -->|entry| N268
+  N274 -->|entry| N269
+  N274 -->|entry| N270
+  N274 -->|entry| N273

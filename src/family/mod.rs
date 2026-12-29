@@ -237,6 +237,12 @@ pub trait Text: Send + Sync {
     fn join(&self, _requests: &[&Prepared]) -> Option<Prepared> {
         None
     }
+    /// How many rows more a request is in a pass it shares (`Loaded::together`) than alone. A request of several
+    /// questions after one state runs the state once alone; in a shared pass each question is a chain of its own and
+    /// has the state again. The engine shares a pass only up to `Join::repeat` such rows.
+    fn repeated(&self, _prep: &Prepared) -> usize {
+        0
+    }
     /// One question's answer object from its probabilities.
     fn answer(&self, q: &Question, p: &[f64]) -> serde_json::Value {
         crate::readout::answer(q, p)
@@ -253,6 +259,17 @@ pub trait Loaded: Send {
     fn device(&self) -> &Device;
     /// Per question, the probability of each of its options.
     fn probabilities(&self, prep: &Prepared, cancel: Option<&AtomicBool>, trace: Option<Trace>) -> Result<Vec<Vec<f64>>>;
+    /// Several requests in as few device passes as hold them at `rows` rows a pass, each request's probabilities as
+    /// `probabilities` gives them (within what the order of a float sum moves; integer sums are the same). For a model
+    /// whose sequences cannot be laid side by side in one `Prepared` (`Text::join`) but can be on the device: causal
+    /// chains, each of which sees only itself. None: these requests, or this family on this backend, run one at a time.
+    fn together(&self, _requests: &[&Prepared], _rows: usize, _cancel: Option<&AtomicBool>) -> Option<Result<Vec<Vec<Vec<f64>>>>> {
+        None
+    }
+    /// Whether `together` ever answers: whether waiting requests are worth collecting for it.
+    fn runs_together(&self) -> bool {
+        false
+    }
     /// A linear of the d1q file: its weight on the device, its rows within
     /// it, and its input's quantizer. For the golden check.
     fn linear(&self, name: &str) -> Option<(&Weight, LinearRef, &Quant)>;
