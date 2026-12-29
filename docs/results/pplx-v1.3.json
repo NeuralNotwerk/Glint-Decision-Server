@@ -43,6 +43,35 @@
      "file": 0.4097
     }
    }
+  },
+  "int4": {
+   "source": "docs/pplx.md",
+   "fails": true,
+   "file": "pplx-decider-flash-v1.3-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 5343445408,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.5566,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L9",
+      "ffn_mid": "L0-L8",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.3714
+    },
+    "int4 x int4": {
+     "work": 0.4434,
+     "inputs": {
+      "ffn_mid": "L9-L31",
+      "ffn_in": "L10-L31"
+     },
+     "file": 0.1479
+    }
+   }
   }
  },
  "runs": [
@@ -158,6 +187,27 @@
    "p99": 0.497,
    "max": 0.522,
    "changed": 12,
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0251,
+   "p99": 0.198,
+   "max": 0.224,
+   "changed": 1,
    "source": "docs/pplx.md"
   }
  ],
