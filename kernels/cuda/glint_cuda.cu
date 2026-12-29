@@ -32,6 +32,10 @@
 //   tile=auto|big|mid|small, group=<n>   product tile shape and raster (default auto)
 //   ffn_rows=<n>    token rows a feed-forward range covers (default 2048)
 //   gdn_rows=<n>    token rows a gated-delta-net range covers (default 1024)
+//   linear=rows|blas  float products of at most 256 outputs by a kernel whose rows do not depend on each other
+//                   (default), or by cuBLAS, as before
+//   attn_chains=0|1 attention over chains with no state before them reads each chain's keys only (default 1)
+//   gdn_chain_rows=<n>  most rows of branches the gated delta net runs side by side in one launch (default 8192; 0: one after another)
 //   attn=fused|blas attention by the fused kernel (default, head widths 32 / 64 / 128) or through cuBLAS
 //   attn_mb=<n>     most memory for one range of attention scores on the cuBLAS path (default 128)
 //   pool_mb=<n>     idle request memory kept for reuse (default 512)
@@ -79,7 +83,8 @@ float    h2f(uint16_t h) { return _cvtsh_ss(h); }
 void ck(cudaError_t e, const char * what) {
     if (e != cudaSuccess) throw std::runtime_error(std::string(what) + ": " + cudaGetErrorString(e));
 }
-void launched(const char * what) { ck(cudaGetLastError(), what); }
+uint64_t g_launches = 0;  // kernel launches since the last profile line (cuBLAS calls and copies are not counted)
+void launched(const char * what) { ++g_launches; ck(cudaGetLastError(), what); }
 unsigned blocks_for(uint64_t n, unsigned per) { return (unsigned) ((n + per - 1) / per); }
 }  // namespace
 
@@ -95,6 +100,9 @@ struct glint_device {
     int            nvfp4_native = 0;      // the NVFP4 product by a block-scaled tensor-core instruction: which (nvfp4_native_probe)
     bool           mxfp4_native = false;  // MXFP4 weights stay packed for the block-scaled instruction (option mxfp4)
     uint64_t       ffn_rows = 2048, gdn_rows = 1024, attn_bytes = (uint64_t) 128 << 20;
+    bool           linear_rows = true;  // float products of at most 256 outputs by our kernel (option linear=blas: by cuBLAS, whose result for a row depends on the number of rows)
+    bool           attn_chains = true;  // attention over chains with no state: tiles by chain (option attn_chains=0: tiles of consecutive rows, every key from row 0)
+    uint64_t       gdn_chain_rows = 8192;  // most rows of branches that the gated delta net runs side by side in one launch (0: one branch after another)
 
     // Request memory (buffers, codes, scratch) is recycled by size class: allocation is slow
     // beside a short request. Everything runs on one stream in call order, so a block handed
@@ -145,7 +153,7 @@ struct glint_device {
 
     // per-request constants kept between calls
     struct ints { std::vector<int32_t> host; int * dev = nullptr; };
-    ints                 cached[2];  // 0: a mask's group ids; 1: a branched sequence's predecessors and positions
+    ints                 cached[4];  // 0: a mask's group ids; 1: a branched sequence's predecessors and positions; 2: its branches' rows; 3: attention's tiles over chains
     struct rope { double theta; uint32_t angles, D; float * inv; };
     std::vector<rope> ropes;
     struct freq_table { std::vector<float> host; float * inv; };  // glint_attention_prepare_table: tables by content
@@ -213,6 +221,8 @@ void prof_report(glint_device * dev, uint64_t rows) {
     std::string line = "glint_cuda profile (ms/calls) up to this head, " + std::to_string(rows) + " rows read out:";
     char b[160];
     for (auto & kv : dev->times) { snprintf(b, sizeof(b), " %s %.3f/%llu", kv.first.c_str(), kv.second.first * 1e3, (unsigned long long) kv.second.second); line += b; }
+    line += " | kernel launches " + std::to_string(g_launches);
+    g_launches = 0;
     fprintf(stderr, "%s\n", line.c_str());
     dev->times.clear();
 }
@@ -256,6 +266,7 @@ void op_quantize(glint_device * dev, const __half * x, const glint_quant * q, ui
 // abits: the width of the activation codes
 template <int OUT> void op_gemm(glint_device * dev, const uint8_t * a, uint32_t abits, const float * step, uint64_t rows, const glint_weight * w, void * out, uint64_t ld) {
     if (!rows) return;
+    ++g_launches;
     gemm_args p{};
     p.a = a; p.w = w->w; p.step = step; p.scale = w->scale; p.out = out; p.ld = (int64_t) ld; p.kb = (int64_t) row_bytes(w->cols, abits); p.kw = (int64_t) w->kb; p.T = (int) rows; p.O = (int) w->rows;
     if constexpr (OUT == OUT_F16) {
@@ -295,6 +306,11 @@ void cb_ok(cublasStatus_t s, const char * what) {
 void op_linear(glint_device * dev, const __half * x, const __half * w, __half * out, uint64_t rows, uint64_t d, uint64_t O) {
     prof PF(dev, "linear");
     if (!rows) return;
+    if (dev->linear_rows && O <= 256) {  // the gates' projections: a kernel whose rows do not depend on each other
+        linear_rows_kernel<<<blocks_for(rows * O, 8), 256>>>(x, w, out, (int64_t) rows, (int) d, (int) O);
+        launched("linear");
+        return;
+    }
     const __half one = __float2half(1.0f), zero = __float2half(0.0f);
     cb_ok(cublasHgemm(dev->cb, CUBLAS_OP_T, CUBLAS_OP_N, (int) O, (int) rows, (int) d, &one, w, (int) d, x, (int) d, &zero, out, (int) O), "linear");
 }
@@ -419,7 +435,22 @@ void op_attention(glint_device * dev, const __half * qkv, uint64_t T, uint64_t c
         p.state_len = mode == 3 ? 0 : (int64_t) std::min<uint64_t>(mask->state_len, T);
         p.window = mask->window; p.H = (int) s->heads; p.Hk = (int) s->kv_heads; p.q0 = (int) q0; p.nq = (int) nq;
         p.scale = 1.0f / std::sqrt((float) s->head_dim);
-        ck(attn_launch(p, (int) s->head_dim, dev->tu.sms, 0), "attention");
+        if (mode == 2 && mask->state_len == 0 && dev->attn_chains) {
+            // chains with no state before them: tiles of one chain each, reading that chain's keys only (gck_attn.cuh)
+            const int64_t QT = attn_big(p.H, p.nq, dev->tu.sms) ? 128 : 32, end = (int64_t) (q0 + nq);
+            std::vector<int32_t> tiles;
+            for (int64_t a = 0; a < (int64_t) T;) {
+                int64_t b = a + 1;
+                while (b < (int64_t) T && mask->group[b] == mask->group[a]) ++b;
+                for (int64_t q = std::max<int64_t>(a, (int64_t) q0); q < std::min(b, end); q += QT) {
+                    tiles.push_back((int32_t) q); tiles.push_back((int32_t) std::min({ q + QT, b, end })); tiles.push_back((int32_t) a);
+                }
+                a = b;
+            }
+            p.n_tiles = (int) (tiles.size() / 3);
+            p.tiles = cache_ints(dev, 3, std::move(tiles));
+        }
+        ++g_launches; ck(attn_launch(p, (int) s->head_dim, dev->tu.sms, 0), "attention");
         return;
     }
     const uint64_t D = s->head_dim, H = s->heads, Hk = s->kv_heads, rep = H / Hk, ocols = H * D;
@@ -530,10 +561,21 @@ void op_gdn(glint_device * dev, const __half * qkv, const __half * z, const __ha
     if (!T) return;
     const uint64_t Hk = sh->key_heads, Hv = sh->value_heads, Dk = sh->key_dim, Dv = sh->value_dim, C = 2 * Hk * Dk + Hv * Dv;
     const uint64_t R = std::min<uint64_t>(T, std::max<uint64_t>(dev->gdn_rows, 1)), ssize = Hv * Dk * Dv;
+    // Branches side by side: consecutive branches whose rows together are at most gdn_chain_rows share one
+    // launch, a block of the recurrence a head and branch (gck_gdn.cuh). [first, last) of chain.runs each.
+    std::vector<std::pair<size_t, size_t>> sets;
+    uint64_t wide = R;
+    for (size_t i = 0; i < chain.runs.size();) {
+        size_t j = i + 1;
+        while (j < chain.runs.size() && chain.runs[j].second - chain.runs[i].first <= dev->gdn_chain_rows) ++j;
+        if (j - i > 1) wide = std::max(wide, chain.runs[j - 1].second - chain.runs[i].first);
+        sets.push_back({ i, j });
+        i = j;
+    }
     gdn_args p{};
     p.qkv = qkv; p.z = z; p.ab = ab; p.pred = chain.pred; p.kernel = kernel->f; p.a_log = a_log; p.dt_bias = dt_bias; p.norm = norm; p.out = out;
     p.Hk = (int) Hk; p.Hv = (int) Hv; p.Dk = (int) Dk; p.Dv = (int) Dv; p.K = (int) kernel->cols; p.C = (int) C; p.eps = eps;
-    p.cf = dev->take<float>(R * C); p.sc = dev->take<float2>(R * Hv); p.of = dev->take<float>(R * Hv * Dv);
+    p.cf = dev->take<float>(wide * C); p.sc = dev->take<float2>(wide * Hv); p.of = dev->take<float>(wide * Hv * Dv);
     float * carry = dev->take<float>(ssize), * at_state = chain.runs.empty() ? nullptr : dev->take<float>(ssize);
     try {
         // rows [a, b) of one chain: from the state `init` (null: zero), leaving it in `keep` if asked
@@ -543,11 +585,21 @@ void op_gdn(glint_device * dev, const __half * qkv, const __half * z, const __ha
                 p.r0 = (int64_t) r0; p.n = (int) n;
                 p.s_in = r0 == a ? init : carry;
                 p.s_out = r0 + n == b ? keep : carry;
-                ck(gdn_launch(p, 0), "gated delta net");
+                g_launches += 4; ck(gdn_launch(p, 0), "gated delta net");
             }
         };
+        const float * from = chain.state ? at_state : nullptr;
         run(0, chain.state, nullptr, chain.state ? at_state : nullptr);
-        for (const auto & br : chain.runs) run(br.first, br.second, chain.state ? at_state : nullptr, nullptr);
+        for (const auto & set : sets) {
+            if (set.second - set.first == 1) { run(chain.runs[set.first].first, chain.runs[set.first].second, from, nullptr); continue; }
+            std::vector<int32_t> rows;
+            for (size_t k = set.first; k < set.second; ++k) { rows.push_back((int32_t) chain.runs[k].first); rows.push_back((int32_t) chain.runs[k].second); }
+            p.runs = cache_ints(dev, 2, std::move(rows)); p.n_runs = (int) (set.second - set.first);
+            p.r0 = (int64_t) chain.runs[set.first].first; p.n = (int) (chain.runs[set.second - 1].second - chain.runs[set.first].first);
+            p.s_in = from; p.s_out = nullptr;
+            g_launches += 4; ck(gdn_launch(p, 0), "gated delta net");
+            p.runs = nullptr; p.n_runs = 0;
+        }
     } catch (...) {
         dev->give(p.cf); dev->give(p.sc); dev->give(p.of); dev->give(carry); dev->give(at_state);
         throw;
@@ -681,9 +733,12 @@ int glint_open(const char * options, glint_device ** out) {
             else if (key == "attn" && (val == "fused" || val == "blas")) dev->attn_blas = val == "blas";
             else if (key == "ffn_rows" && atoll(val.c_str()) > 0) dev->ffn_rows = (uint64_t) atoll(val.c_str());
             else if (key == "gdn_rows" && atoll(val.c_str()) > 0) dev->gdn_rows = (uint64_t) atoll(val.c_str());
+            else if (key == "gdn_chain_rows" && atoll(val.c_str()) >= 0) dev->gdn_chain_rows = (uint64_t) atoll(val.c_str());
+            else if (key == "attn_chains" && (val == "0" || val == "1")) dev->attn_chains = val == "1";
+            else if (key == "linear" && (val == "rows" || val == "blas")) dev->linear_rows = val == "rows";
             else if (key == "attn_mb" && atoll(val.c_str()) > 0) dev->attn_bytes = (uint64_t) atoll(val.c_str()) << 20;
             else if (key == "pool_mb") dev->pool_cap = (size_t) atoll(val.c_str()) << 20;
-            else throw std::runtime_error("cuda backend: unknown option or value '" + kv + "' (known: device, tables, w4a4, w4a8, fp8, nvfp4, mxfp4, tile, group, attn, ffn_rows, gdn_rows, attn_mb, pool_mb, profile)");
+            else throw std::runtime_error("cuda backend: unknown option or value '" + kv + "' (known: device, tables, w4a4, w4a8, fp8, nvfp4, mxfp4, tile, group, attn, ffn_rows, gdn_rows, gdn_chain_rows, attn_chains, linear, attn_mb, pool_mb, profile)");
         }
         int count = 0;
         ck(cudaGetDeviceCount(&count), "cudaGetDeviceCount");

@@ -38,6 +38,12 @@ struct attn_args {
     int            mode;      // the mask: 0 window, 1 set, 2 branch, 3 near
     unsigned       window;
     float          scale;     // 1 / sqrt(D)
+    // Branch mask with no state: the rows are chains that see only themselves. Then a CTA is a tile of one chain's
+    // queries and reads that chain's keys only, from the chain's first row on, so a row's sums are what they are
+    // when its chain runs alone. [n_tiles][3]: first query row, one past the last, the chain's first row. Null: tiles
+    // of consecutive rows, keys from row 0.
+    const int *    tiles = nullptr;
+    int            n_tiles = 0;
 };
 
 __device__ __forceinline__ void ldsm4t(unsigned & r0, unsigned & r1, unsigned & r2, unsigned & r3, unsigned addr) {
@@ -58,8 +64,9 @@ __global__ void __launch_bounds__(NW * 32) attn_kernel(const attn_args p) {
     extern __shared__ __align__(128) unsigned char smem[];
     const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5, g = lane >> 2, t = lane & 3;
     const int h = blockIdx.x / p.qtiles, qt = blockIdx.x - h * p.qtiles;
-    const int64_t i0 = (int64_t) p.q0 + (int64_t) qt * QT, ilast = min((int64_t) p.q0 + p.nq, i0 + QT) - 1;
-    const int64_t kbeg = p.mode == 3 ? max((int64_t) p.group[p.T + i0], i0 - (int64_t) p.window) : p.mode ? 0 : max((int64_t) 0, i0 + 1 - (int64_t) p.window);
+    const int64_t i0 = p.tiles ? (int64_t) p.tiles[3 * qt] : (int64_t) p.q0 + (int64_t) qt * QT;
+    const int64_t ilast = p.tiles ? (int64_t) p.tiles[3 * qt + 1] - 1 : min((int64_t) p.q0 + p.nq, i0 + QT) - 1;
+    const int64_t kbeg = p.tiles ? (int64_t) p.tiles[3 * qt + 2] : p.mode == 3 ? max((int64_t) p.group[p.T + i0], i0 - (int64_t) p.window) : p.mode ? 0 : max((int64_t) 0, i0 + 1 - (int64_t) p.window);
     const int64_t kend = p.mode == 3 ? min((int64_t) p.group[2 * p.T + ilast], ilast + 1 + (int64_t) p.window) : p.mode == 1 ? p.T : ilast + 1;
     const int     stages = (int) ((kend - kbeg + KS - 1) / KS), kvh = h / (p.H / p.Hk);
     const __half * kbase = p.qkv + (int64_t) (p.H + kvh) * D, * vbase = p.qkv + (int64_t) (p.H + p.Hk + kvh) * D;
@@ -210,16 +217,18 @@ template <int NS, int NW, int KS = 64> inline cudaError_t attn_launch_as(attn_ar
         if (e != cudaSuccess) return e;
         once = true;
     }
-    p.qtiles = (p.nq + NW * 16 - 1) / (NW * 16);
+    p.qtiles = p.tiles ? p.n_tiles : (p.nq + NW * 16 - 1) / (NW * 16);
+    if (!p.qtiles) return cudaSuccess;
     attn_kernel<NS, NW, KS, ST><<<p.H * p.qtiles, NW * 32, SMEM, stream>>>(p);
     return cudaGetLastError();
 }
 
 // head_dim 32, 64, 128 or 256 (attn_supported); the caller fills everything but qtiles.
 inline bool attn_supported(uint64_t head_dim) { return head_dim == 32 || head_dim == 64 || head_dim == 128 || head_dim == 256; }
+// 128 query rows a CTA when that still gives every multiprocessor one, else 32
+inline bool attn_big(int H, int nq, int sms) { return (int64_t) H * ((nq + 127) / 128) >= (sms > 0 ? sms : 128); }
 inline cudaError_t attn_launch(const attn_args & p, int head_dim, int sms, cudaStream_t stream) {
-    // 128 query rows a CTA when that still gives every multiprocessor one, else 32
-    const bool big = (int64_t) p.H * ((p.nq + 127) / 128) >= (sms > 0 ? sms : 128);
+    const bool big = attn_big(p.H, p.nq, sms);
     switch (head_dim) {
         case 32: return big ? attn_launch_as<2, 8>(p, stream) : attn_launch_as<2, 2>(p, stream);
         case 64: return big ? attn_launch_as<4, 8>(p, stream) : attn_launch_as<4, 2>(p, stream);
