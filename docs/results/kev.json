@@ -80,6 +80,35 @@
      "file": 0.5783
     }
    }
+  },
+  "int4": {
+   "source": "docs/decider4b.md",
+   "fails": true,
+   "file": "kev-4b-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 4534738984,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.8147,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L21 L31",
+      "ffn_mid": "L0-L20 L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.6405
+    },
+    "int4 x int4": {
+     "work": 0.1853,
+     "inputs": {
+      "ffn_mid": "L21-L30",
+      "ffn_in": "L22-L30"
+     },
+     "file": 0.0728
+    }
+   }
   }
  },
  "runs": [
@@ -297,6 +326,27 @@
    "p99": 0.425,
    "max": 0.548,
    "changed": 42,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.017,
+   "p99": 0.078,
+   "max": 0.104,
+   "changed": 3,
    "source": "docs/decider4b.md"
   }
  ],
