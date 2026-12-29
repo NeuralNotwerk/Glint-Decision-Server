@@ -195,7 +195,10 @@ typedef struct glint_caps {
     uint32_t preferred_level;  /* GLINT_LEVEL_*: how much of the graph the backend wants per call */
     uint32_t attention_query_rows; /* level 1 only: most query rows to give one glint_attention call (callers use ranges this large, not smaller); 0 = all rows in one call */
     uint32_t max_rows;         /* most token rows in one request (one call, at any level); 0 = unknown */
-    uint32_t reserved;
+    uint32_t request_mb;       /* was reserved. The request memory, in MiB, that a pass should fit to run at the
+                                  backend's speed: a backend that recycles request memory up to a limit and is slow
+                                  beyond it says the limit here, and the host keeps a pass that several requests share
+                                  within it (a request alone runs whatever its size). 0 = no such limit known */
     char preferred_build[32];  /* the model build (bit-width mix) fastest on this hardware, as a d1q file names
                                   itself in its manifest ("w8a8", "mixB", ...); "" = no preference beyond the
                                   precision list. A hint for choosing among files, never a requirement. */

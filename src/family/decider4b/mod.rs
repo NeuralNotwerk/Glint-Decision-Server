@@ -144,6 +144,10 @@ impl DeciderText {
 }
 
 impl Text for DeciderText {
+    fn repeated(&self, prep: &Prepared) -> usize {
+        prep.sequences.iter().map(|s| s.state_len * s.ends.len().saturating_sub(1)).sum()
+    }
+
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
         let (state, asked) = prompt::parse(body, &self.prompt.limits, self.prompt.rules)?;
         let packed = self.prompt.pack(&state, &asked)?;
@@ -207,5 +211,43 @@ impl Loaded for DeciderModel {
                 Ok(p)
             })
             .collect()
+    }
+
+    fn runs_together(&self) -> bool {
+        self.model.runs_together()
+    }
+
+    /// Every question of every request as a chain of its own: its state, then the question.
+    fn together(&self, requests: &[&Prepared], rows: usize, cancel: Option<&AtomicBool>) -> Option<Result<Vec<Vec<Vec<f64>>>>> {
+        if !self.model.runs_together() || requests.iter().any(|p| !p.visuals.is_empty()) {
+            return None;
+        }
+        Some((|| {
+            let mut chains = Vec::new();
+            for prep in requests {
+                let [seq] = prep.sequences.as_slice() else {
+                    bail!("a decider4b request is one sequence, not {}", prep.sequences.len());
+                };
+                let read: Vec<Vec<usize>> = seq.ends.iter().zip(&prep.readouts).map(|(end, options)| std::iter::once(*end).chain(options.iter().map(|o| o[0] as usize)).collect()).collect();
+                chains.extend(Model::unbranched(seq, &read)?);
+            }
+            let mut logits = self.model.chains(&chains, None, rows, cancel)?.into_iter();
+            requests
+                .iter()
+                .map(|prep| {
+                    prep.questions
+                        .iter()
+                        .zip(&prep.temperatures)
+                        .map(|((_, q), t)| {
+                            let mut p = softmax(&logits.next().ok_or_else(|| anyhow::anyhow!("a question without logits"))?, *t)?;
+                            if matches!(q, crate::contract::Question::Noul { .. }) {
+                                p.swap(0, 1); // as in `probabilities`
+                            }
+                            Ok(p)
+                        })
+                        .collect()
+                })
+                .collect()
+        })())
     }
 }

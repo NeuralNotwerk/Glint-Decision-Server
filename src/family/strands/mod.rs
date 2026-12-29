@@ -161,6 +161,10 @@ impl StrandsText {
 }
 
 impl Text for StrandsText {
+    fn repeated(&self, prep: &Prepared) -> usize {
+        prep.sequences.iter().map(|s| s.state_len * s.ends.len().saturating_sub(1)).sum()
+    }
+
     fn prepare(&self, body: &Value) -> Result<Prepared, Refusal> {
         let (state, asked) = prompt::parse(body)?;
         let (shown, visuals): (Vec<_>, Vec<_>) = self.reader.read(&self.tok, crate::contract::body_object(body)?)?.into_iter().map(|s| (s.ids, s.visual)).unzip();
@@ -234,6 +238,42 @@ impl Loaded for StrandsModel {
             }
         }
         Ok(out)
+    }
+
+    fn runs_together(&self) -> bool {
+        self.model.runs_together()
+    }
+
+    /// Every question of every request as a chain of its own: its state, then the question.
+    fn together(&self, requests: &[&Prepared], rows: usize, cancel: Option<&AtomicBool>) -> Option<Result<Vec<Vec<Vec<f64>>>>> {
+        if !self.model.runs_together() || requests.iter().any(|p| !p.visuals.is_empty()) {
+            return None;
+        }
+        Some((|| {
+            let mut chains = Vec::new();
+            for prep in requests {
+                for seq in &prep.sequences {
+                    let options = &prep.readouts[seq.first..seq.first + seq.ends.len()];
+                    let read: Vec<Vec<usize>> = seq.ends.iter().zip(options).map(|(end, o)| std::iter::once(*end).chain(o.iter().map(|o| o[0] as usize)).collect()).collect();
+                    chains.extend(Model::unbranched(seq, &read)?);
+                }
+            }
+            let mut logits = self.model.chains(&chains, None, rows, cancel)?.into_iter();
+            requests
+                .iter()
+                .map(|prep| {
+                    let mut out = Vec::with_capacity(prep.questions.len());
+                    for (k, (_, q)) in prep.questions.iter().enumerate() {
+                        let mut p = softmax(&logits.next().ok_or_else(|| anyhow!("a question without logits"))?, prep.temperatures[k])?;
+                        if matches!(q, Question::Noul { .. }) {
+                            p.swap(0, 1); // as in `probabilities`
+                        }
+                        out.push(p);
+                    }
+                    Ok(out)
+                })
+                .collect()
+        })())
     }
 }
 

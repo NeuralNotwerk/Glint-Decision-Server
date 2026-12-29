@@ -182,6 +182,10 @@ struct gdn_args {
     sycl::half * out;                   // [T, Hv Dv]
     uint32_t T, Hk, Hv, Dk, Dv, K, N, Dvp;
     float eps;
+    // Chains with no state before them (flag 4 at each one's first row): [n_runs][2], first row and one past the
+    // last. The scan then walks every chain at once, each as it walks it alone. Null: the rows in order.
+    const int32_t * runs = nullptr;
+    uint32_t n_runs = 0;
 };
 
 inline sycl::event gdn_aux(sycl::queue & q, gdn_args a, bool transpose) {
@@ -276,8 +280,10 @@ inline sycl::event gdn_pre_x(sycl::queue & q, gdn_args a) {
 template <int N, int G> sycl::event gdn_scan(sycl::queue & q, gdn_args a) {
     const sycl::ext::oneapi::experimental::properties props{ sycl::ext::intel::experimental::grf_size<256> };
     const uint32_t ng = a.Dvp / G;
-    return q.parallel_for(sycl::range<2>(a.Hv, ng), props, [=](sycl::id<2> idx) SYCL_ESIMD_KERNEL {
-        const size_t  h = idx[0], jb = idx[1], g = h / (a.Hv / a.Hk), stride = (size_t) a.Hv * a.Dvp;
+    return q.parallel_for(sycl::range<2>((size_t) a.Hv * (a.runs ? a.n_runs : 1), ng), props, [=](sycl::id<2> idx) SYCL_ESIMD_KERNEL {
+        const size_t   run = idx[0] / a.Hv;
+        const uint32_t t0 = a.runs ? (uint32_t) a.runs[2 * run] : 0, t1 = a.runs ? (uint32_t) a.runs[2 * run + 1] : a.T;
+        const size_t  h = idx[0] - run * a.Hv, jb = idx[1], g = h / (a.Hv / a.Hk), stride = (size_t) a.Hv * a.Dvp;
         const float * kq = a.kq + g * a.T * 2 * N;
         float *       vo = a.vo + h * a.Dvp + jb * G;
         const float * db = a.db + h * 2;
@@ -285,7 +291,7 @@ template <int N, int G> sycl::event gdn_scan(sycl::queue & q, gdn_args a) {
         es::simd<float, G> S[N];
         #pragma unroll
         for (int i = 0; i < N; ++i) S[i] = 0.0f;
-        for (uint32_t t = 0; t < a.T; ++t) {
+        for (uint32_t t = t0; t < t1; ++t) {
             const int f = a.flags[t];
             if (f & 1) {
                 #pragma unroll

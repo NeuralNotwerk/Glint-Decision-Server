@@ -163,6 +163,39 @@ Same card, the embedding server running beside the checks, so the times are not 
   are 0.0135 / 0.117 from each other.
 - The card held 5.6 GiB more at the peak of the request run.
 
+## Requests in one pass (2026-12-28)
+
+Several requests' chains share a pass as branches of an empty state (`docs/serving.md`). What this backend does for them:
+
+- **Delta net.** The recurrence was one launch set a chain, a block a value head. Consecutive chains of at most
+  `gdn_chain_rows` rows together (default 8192) now take one launch set, a block a head and chain. Same arithmetic in the same
+  order: 256 of 256 answers identical to the chain-after-chain path.
+- **Attention.** With no state before the chains, a block of query rows is cut at chain ends and reads its own chain's keys
+  only, from the chain's first row. Before, it read every key from row 0 and masked the others: a pass of 4,000 rows cost as
+  the square of that. `attn_chains=0` gives the old walk.
+- **Float products of at most 256 outputs** (the gates' projections) are cuBLAS's, as before. cuBLAS chooses its method by
+  the shape, so a row's values move with the number of rows in the call, and a shared pass differs from the request alone
+  by float noise (Intern 0.8B, 48 invented requests: mean 0.004, largest 0.039, 1 decision). `linear=rows` runs them in a
+  kernel of ours, fp32 sums in an order that depends on the width alone: then Intern 0.8B answers 256 of 256 numbers bit for
+  bit as alone. It is not the default because it moves the answers of a request alone, and against float32 on held-out
+  real requests it was no better: mean / p99 / max / decisions changed, cuBLAS then `linear=rows`: Intern 0.8B 0.0115 /
+  0.039 / 0.042 / 5 of 264 and 0.0110 / 0.037 / 0.047 / 11; decider-0.8b 0.0145 / 0.079 / 0.104 / 2 of 251 and 0.0138 /
+  0.083 / 0.128 / 2; Strands 2B 0.0051 / 0.022 / 0.027 / 5 of 699 and 0.0051 / 0.022 / 0.033 / 7. `gds check --golden`
+  passes at stages, blocks and graph either way.
+
+A pass whose request memory does not fit the pool (`pool_mb`, default 512) is slow: every block handed back beyond it is
+freed and allocated again (2,500 rows of a 2B trunk in 256 MiB: 169 ms where 111 ms with 700 MiB). So `glint_get_caps`
+reports the pool as `request_mb`, and the host cuts a pass that several requests share to what fits it (the same batch in
+256 MiB: 115 ms). A request alone runs whatever its size, as before. Intern 0.8B `w8a8`, RTX 4090 beside two other
+servers, invented requests of about 250 tokens, default options: 85 requests a second one at a time, 139 with 8 callers; a
+batch of 8 (1,997 tokens) 41 ms, was 94; a batch of 32 (8,151 tokens, two passes) 216 ms, was 382. One request alone is 430 kernel launches
+at 200 tokens; `profile=1` prints the count.
+
+**CUDA graphs: measured, not built.** 430 kernels that do almost nothing take 1.4 to 1.6 ms launched one by one and 0.37 ms
+replayed as a captured graph (capture and instantiation 2.6 to 5.1 ms). So replay could save about 1.1 ms of the 11.4 ms a
+200-token request takes, once per exact length, and nothing more in a shared pass, where requests already share the launches.
+The fixed 4 ms of a short request is mostly not launching.
+
 ## Proofs
 
 - `test_gemm random`: 1,040 cases (both widths, shapes off every tile size, four tile choices):

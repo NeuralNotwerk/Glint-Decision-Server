@@ -194,6 +194,23 @@ the stage and block levels. The 106 held-out requests (399 answers, 219,395 toke
 against the release's float32 model the answers are at mean 0.0106, 99th percentile 0.065, largest 0.112, 5 decisions changed. The whole-forward level is not implemented on this backend. `docs/sensenova.md` has every backend's row and why two correct runs differ by as much.
 d1 (142 of 142) and Decider-4B (208 of 208) still pass their golden checks here.
 
+## Requests in one pass (2026-12-28)
+
+Several requests' chains share a pass as branches of an empty state (`docs/serving.md`). The delta net's scan walked the
+rows in order, a thread a head and column group; with several chains and no state it now has a thread a chain as well
+(`gdn_chains=0`: as before). Attention already read a chain's own key blocks only. Intern 0.8B answers 256 of 256 numbers
+bit for bit as alone, before and after the change to the scan.
+
+Arc Pro B50 beside another server, `w8a8`, invented requests of about 250 tokens: Intern 0.8B 41 requests a second one at a
+time, 62 with 8 callers; a batch of 8 (1,997 tokens) 114 ms, was 192 (146 ms before the scan change); a batch of 32 474 ms,
+was 786. Strands 2B: 31 requests a second one at a time, 47 with 8 callers.
+
+**Command graphs (`sycl_ext_oneapi_graph`): they work here; not built.** oneAPI 2026.2 defines `SYCL_EXT_ONEAPI_GRAPH` 2,
+the B50 reports the aspect, and a recorded graph of 400 small kernels replays correctly with the Level Zero v1 adapter
+(`UR_LOADER_USE_LEVEL_ZERO_V2=0`): 0.40 ms against 2.7 ms submitted one by one (v2 adapter: 0.26 against 2.1 ms). A request
+is about 450 submissions, so replay could save about 2.3 ms of the 21 ms a 190-token request takes, for one exact length a
+graph, and little in a shared pass.
+
 ## The shared Qwen3.5 trunk
 
 On an Arc Pro B70, 2026-12-26: `backend_conformance` 17 of 17 and `qwen35_graph` 6 of 6, at stages and blocks. This backend has no

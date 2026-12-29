@@ -81,6 +81,7 @@ struct glint_device {
     bool float16_inputs = false; // option inputs=float16: the inputs of float weights are not rounded to codes
     glint_cpu::Choice int8; // the integer GEMM kernel (int8_kernels.hpp)
     int report = 0;         // what glint_get_features lists: 0 everything, 1 no branches, 2 level 1 only, 3 level 2 only, 4 no encoder section
+    uint32_t request_mb = 0; // option request_mb=N: what glint_get_caps says of request memory (this backend has no such limit; for tests of the host)
     mutable glint_offload unit;
 };
 struct glint_tensor {
@@ -312,9 +313,11 @@ int glint_open(const char* options, glint_device** out) {
             dev->float16_inputs = val == "float16";
         } else if (key == "report" && (val == "all" || val == "chains" || val == "level1" || val == "level2" || val == "level3")) {
             dev->report = val == "all" ? 0 : val == "chains" ? 1 : val == "level1" ? 2 : val == "level2" ? 3 : 4;
+        } else if (key == "request_mb" && std::atoi(val.c_str()) >= 0) {
+            dev->request_mb = (uint32_t) std::atoi(val.c_str());
         } else if (!dev->unit.option(key, val)) {
             delete dev;
-            return fail(nullptr, GLINT_BACKEND_NAME " backend: unknown option '" + kv + "' (known: threads=N, kernel=NAME, inputs=codes|float16, report=all|chains|level1|level2|level3" + glint_offload().options() + ")");
+            return fail(nullptr, GLINT_BACKEND_NAME " backend: unknown option '" + kv + "' (known: threads=N, kernel=NAME, inputs=codes|float16, report=all|chains|level1|level2|level3, request_mb=N" + glint_offload().options() + ")");
         }
     }
     std::string why;
@@ -352,6 +355,7 @@ int glint_get_caps(glint_device* dev, glint_caps* caps) {
         caps->precisions[i].relative_rate = 1.0f; // all run as int8 here
     }
     caps->attention_query_rows = 1024;
+    caps->request_mb = dev->request_mb;
 #if defined(GLINT_X86)
     const char* arch = "x86-64";
 #elif defined(GLINT_ARM64)

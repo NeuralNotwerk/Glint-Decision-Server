@@ -36,6 +36,10 @@ struct gdn_args {
     int64_t        r0;      // the range is rows r0 .. r0 + n
     int            n, Hk, Hv, Dk, Dv, K, C;
     float          eps;
+    // Several chains in the range, side by side: [n_runs][2], each chain's first row and one past its last (rows
+    // of the whole sequence, inside the range). Every chain starts from s_in; s_out is not written. Null: one chain.
+    const int *    runs = nullptr;
+    int            n_runs = 0;
 };
 
 __device__ __forceinline__ float silu(float v) { return v * (1.0f / (1.0f + expf(-v))); }
@@ -77,8 +81,12 @@ __global__ void gdn_unit_kernel(const gdn_args p) {
 }
 
 // step 3. R = Dk / 4 rows of one column of S a thread; threads 4 c .. 4 c + 3 own column c.
+// With p.runs a block is one value head of one chain: the chains do not wait for each other, and
+// a row's arithmetic is what it is when its chain runs alone.
 template <int R> __global__ void gdn_recur_kernel(const gdn_args p) {
-    const int     h = blockIdx.x, g = h / (p.Hv / p.Hk), col = threadIdx.x >> 2, part = threadIdx.x & 3;
+    const int     run = p.runs ? blockIdx.x / p.Hv : 0;
+    const int     t0 = p.runs ? (int) (p.runs[2 * run] - p.r0) : 0, t1 = p.runs ? (int) (p.runs[2 * run + 1] - p.r0) : p.n;
+    const int     h = blockIdx.x - run * p.Hv, g = h / (p.Hv / p.Hk), col = threadIdx.x >> 2, part = threadIdx.x & 3;
     const bool    live = col < p.Dv;
     const int     cc = live ? col : p.Dv - 1;  // spare threads of the last warp shadow a column and store nothing
     const int64_t sbase = ((int64_t) h * p.Dk + part * R) * p.Dv + cc;
@@ -90,7 +98,7 @@ template <int R> __global__ void gdn_recur_kernel(const gdn_args p) {
     }
     const int64_t qo = (int64_t) g * p.Dk + part * R, ko = (int64_t) (p.Hk + g) * p.Dk + part * R, vo = (int64_t) 2 * p.Hk * p.Dk + (int64_t) h * p.Dv + cc;
     const int64_t ocols = (int64_t) p.Hv * p.Dv;
-    for (int t = 0; t < p.n; ++t) {
+    for (int t = t0; t < t1; ++t) {
         const float * row = p.cf + (int64_t) t * p.C;
         const float2  db = p.sc[(int64_t) t * p.Hv + h];
         float         ak = 0.0f, aq = 0.0f, kq = 0.0f;
@@ -106,7 +114,7 @@ template <int R> __global__ void gdn_recur_kernel(const gdn_args p) {
         up = db.y * (row[vo] - ak);
         if (part == 0 && live) p.of[(int64_t) t * ocols + (int64_t) h * p.Dv + col] = aq + kq * up;
     }
-    if (p.s_out && live)
+    if (p.s_out && !p.runs && live)
 #pragma unroll
         for (int r = 0; r < R; ++r) p.s_out[sbase + (int64_t) r * p.Dv] = S[r] + kp[r] * up;
 }
@@ -135,11 +143,12 @@ inline cudaError_t gdn_launch(const gdn_args & p, cudaStream_t stream) {
     gdn_conv_kernel<<<(unsigned) ((n * p.C + 255) / 256), 256, 0, stream>>>(p);
     gdn_unit_kernel<<<(unsigned) ((n * 2 * p.Hk + 7) / 8), 256, 0, stream>>>(p);
     const unsigned threads = (unsigned) ((4 * p.Dv + 31) / 32 * 32);
+    const unsigned heads = (unsigned) p.Hv * (unsigned) (p.runs ? p.n_runs : 1);
     switch (p.Dk) {
-        case 16: gdn_recur_kernel<4><<<p.Hv, threads, 0, stream>>>(p); break;
-        case 32: gdn_recur_kernel<8><<<p.Hv, threads, 0, stream>>>(p); break;
-        case 64: gdn_recur_kernel<16><<<p.Hv, threads, 0, stream>>>(p); break;
-        default: gdn_recur_kernel<32><<<p.Hv, threads, 0, stream>>>(p); break;
+        case 16: gdn_recur_kernel<4><<<heads, threads, 0, stream>>>(p); break;
+        case 32: gdn_recur_kernel<8><<<heads, threads, 0, stream>>>(p); break;
+        case 64: gdn_recur_kernel<16><<<heads, threads, 0, stream>>>(p); break;
+        default: gdn_recur_kernel<32><<<heads, threads, 0, stream>>>(p); break;
     }
     gdn_norm_kernel<<<(unsigned) ((n * p.Hv + 7) / 8), 256, 0, stream>>>(p);
     return cudaGetLastError();

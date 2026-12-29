@@ -23,6 +23,22 @@ __device__ __forceinline__ float warp_max(float v) {
     return v;
 }
 // Sum (or maximum) over the block's threads; `sm` is shared scratch of one float per warp.
+// A float product with few outputs, a warp an output of a row: out[r][o] = sum_k x[r][k] w[o][k], summed in fp32
+// in an order that depends on d alone. A row's values are then the same however many rows the call has, which a
+// library product does not promise (it chooses its method by the shape).
+__global__ void linear_rows_kernel(const __half * x, const __half * w, __half * out, int64_t rows, int d, int O) {
+    const int     lane = threadIdx.x & 31;
+    const int64_t unit = (int64_t) blockIdx.x * (blockDim.x >> 5) + (threadIdx.x >> 5);
+    if (unit >= rows * O) return;
+    const int64_t r = unit / O;
+    const int     o = (int) (unit - r * O);
+    const __half * xr = x + r * d, * wo = w + (int64_t) o * d;
+    float         s = 0.0f;
+    for (int k = lane; k < d; k += 32) s += __half2float(xr[k]) * __half2float(wo[k]);
+    s = warp_sum(s);
+    if (lane == 0) out[r * O + o] = __float2half_rn(s);
+}
+
 template <bool MAX> __device__ __forceinline__ float block_reduce(float v, float * sm) {
     const int tid = threadIdx.x, nw = (blockDim.x + 31) >> 5;
     v = MAX ? warp_max(v) : warp_sum(v);
