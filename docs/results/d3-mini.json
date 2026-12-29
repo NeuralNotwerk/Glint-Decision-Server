@@ -43,6 +43,34 @@
      "file": 0.4097
     }
    }
+  },
+  "int4": {
+   "source": "docs/d3.md",
+   "file": "d3-mini-int4.d1q.safetensors",
+   "what": "4-bit x 4-bit integers, with the critical sections at 8-bit x 8-bit",
+   "bytes": 5803508640,
+   "widths": {
+    "int8 x int8": {
+     "work": 0.8147,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L21 L31",
+      "ffn_mid": "L0-L20 L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5005
+    },
+    "int4 x int4": {
+     "work": 0.1853,
+     "inputs": {
+      "ffn_mid": "L21-L30",
+      "ffn_in": "L22-L30"
+     },
+     "file": 0.0569
+    }
+   }
   }
  },
  "runs": [
@@ -156,6 +184,27 @@
    "p99": 0.456,
    "max": 0.484,
    "changed": 15,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "int4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0096,
+   "p99": 0.054,
+   "max": 0.107,
+   "changed": 1,
    "source": "docs/d3.md"
   }
  ],
