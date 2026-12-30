@@ -111,7 +111,24 @@
    }
   },
   "fp8": {
-   "source": "docs/pplx.md"
+   "source": "docs/pplx.md",
+   "file": "lemondecider-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 6133216640,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5813
+    }
+   }
   },
   "nvfp4-ffn": {
    "source": "docs/pplx.md"
@@ -299,15 +316,6 @@
    "source": "docs/pplx.md"
   },
   {
-   "build": "fp8",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/pplx.md"
-  },
-  {
    "build": "nvfp4-ffn",
    "column": "cpu",
    "card": "EPYC 7532",
@@ -323,6 +331,27 @@
    "verdict": "runs",
    "against": "golden",
    "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0117 mean, 0.057 largest, 0 changed (the Arc Pro B60 on the same answers: 0.0122 mean, 0.056 largest, 1 changed; CPU against card: 0.0145 mean, 0.081 largest, 1 changed)",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0114,
+   "p99": 0.059,
+   "max": 0.071,
+   "changed": 4,
    "source": "docs/pplx.md"
   }
  ],
