@@ -207,6 +207,38 @@
      "file": 0.3289
     }
    }
+  },
+  "mxfp4": {
+   "source": "docs/decider4b.md",
+   "fails": true,
+   "file": "kev-4b-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 4333614184,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6824,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L15",
+      "ffn_mid": "L0-L15",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5614
+    },
+    "mxfp4 x fp8": {
+     "work": 0.3176,
+     "inputs": {
+      "ffn_in": "L16-L31",
+      "ffn_mid": "L16-L31"
+     },
+     "file": 0.1388
+    }
+   }
+  },
+  "mxfp4-ffn": {
+   "source": "docs/decider4b.md"
   }
  },
  "runs": [
@@ -529,6 +561,36 @@
    "p99": 0.168,
    "max": 0.232,
    "changed": 10,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0145 mean, 0.074 largest, 4 changed (the Arc Pro B60 on the same answers: 0.0142 mean, 0.144 largest, 1 changed; CPU against card: 0.0195 mean, 0.109 largest, 5 changed)",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0174,
+   "p99": 0.105,
+   "max": 0.144,
+   "changed": 4,
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
    "source": "docs/decider4b.md"
   }
  ],
