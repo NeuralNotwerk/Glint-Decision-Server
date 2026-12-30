@@ -181,6 +181,33 @@
     }
    },
    "published": "NeuralNotwerk/nemotron-3.5-decision-8b-Glint-d1q"
+  },
+  "nvfp4": {
+   "source": "docs/nemotron.md",
+   "fails": true,
+   "file": "nemotron-3.5-decision-8b-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 7188289408,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.5962,
+     "inputs": {
+      "attn_in": "L0-L33",
+      "attn_out": "L0-L33",
+      "ffn_in": "L0-L15 L33",
+      "ffn_mid": "L0-L15 L33"
+     },
+     "file": 0.615
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.4038,
+     "inputs": {
+      "ffn_in": "L16-L32",
+      "ffn_mid": "L16-L32"
+     },
+     "file": 0.2343
+    }
+   }
   }
  },
  "runs": [
@@ -421,6 +448,27 @@
    "mean": 0.0086,
    "p99": 0.136,
    "max": 0.178,
+   "changed": 0,
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 104 answers of the 30 shortest requests against float32: 0.0069 mean, 0.100 largest, 0 changed (the Arc Pro B60 on the same answers: 0.0092 mean, 0.088 largest, 0 changed; CPU against card: 0.0088 mean, 0.092 largest, 0 changed)",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.007,
+   "p99": 0.084,
+   "max": 0.088,
    "changed": 0,
    "source": "docs/nemotron.md"
   }
