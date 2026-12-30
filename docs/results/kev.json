@@ -238,7 +238,31 @@
    }
   },
   "mxfp4-ffn": {
-   "source": "docs/decider4b.md"
+   "source": "docs/decider4b.md",
+   "fails": true,
+   "file": "kev-4b-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 3802779928,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3647,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.3419
+    },
+    "mxfp4 x fp8": {
+     "work": 0.6353,
+     "inputs": {
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31"
+     },
+     "file": 0.3164
+    }
+   }
   }
  },
  "runs": [
@@ -587,10 +611,22 @@
   {
    "build": "mxfp4-ffn",
    "column": "cpu",
-   "card": "EPYC 7532",
+   "card": "EPYC 7532, 8 threads of a busy host",
    "verdict": "runs",
    "against": "golden",
-   "note": "208 of 208 products of a golden request right, stage by stage, in whole blocks and as a graph",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/decider4b.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0296,
+   "p99": 0.127,
+   "max": 0.171,
+   "changed": 4,
    "source": "docs/decider4b.md"
   }
  ],
