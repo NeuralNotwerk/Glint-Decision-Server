@@ -180,33 +180,33 @@
   },
   "nvfp4": {
    "source": "docs/intern.md",
-   "fails": true,
    "file": "intern-decision-4b-nvfp4.d1q.safetensors",
-   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
-   "bytes": 4706835400,
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8, solved from the equalised model",
+   "bytes": 4363759776,
    "widths": {
     "fp8 x fp8": {
-     "work": 0.9074,
+     "work": 0.6824,
      "inputs": {
       "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
       "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
-      "ffn_in": "L0-L26",
-      "ffn_mid": "L0-L27",
+      "ffn_in": "L0-L14 L31",
+      "ffn_mid": "L0-L14 L31",
       "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
       "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
      },
-     "file": 0.6873
+     "file": 0.5575
     },
     "nvfp4 x nvfp4": {
-     "work": 0.0926,
+     "work": 0.3176,
      "inputs": {
-      "ffn_in": "L27-L31",
-      "ffn_mid": "L28-L31"
+      "ffn_in": "L15-L30",
+      "ffn_mid": "L15-L30"
      },
-     "file": 0.0395
+     "file": 0.146
     }
    },
-   "published": "NeuralNotwerk/Intern-Decision-4B-Glint-d1q"
+   "published": "NeuralNotwerk/Intern-Decision-4B-Glint-d1q",
+   "fails": true
   },
   "nvfp4-ffn": {
    "source": "docs/intern.md",
@@ -595,27 +595,6 @@
    "source": "docs/intern.md"
   },
   {
-   "build": "nvfp4",
-   "column": "cpu",
-   "card": "EPYC 7532, 8 threads of a busy host",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0251 mean, 0.090 largest, 4 changed (the Arc Pro B70 on the same answers: 0.0222 mean, 0.106 largest, 3 changed; CPU against card: 0.0220 mean, 0.094 largest, 3 changed)",
-   "source": "docs/intern.md"
-  },
-  {
-   "build": "nvfp4",
-   "column": "sycl",
-   "card": "Arc Pro B70",
-   "verdict": "fails",
-   "against": "float32",
-   "mean": 0.0237,
-   "p99": 0.104,
-   "max": 0.106,
-   "changed": 10,
-   "source": "docs/intern.md"
-  },
-  {
    "build": "nvfp4-ffn",
    "column": "cpu",
    "card": "EPYC 7532, 8 threads of a busy host",
@@ -676,6 +655,27 @@
    "p99": 0.084,
    "max": 0.11,
    "changed": 5,
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0198 mean, 0.083 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0195 mean, 0.080 largest, 1 changed; CPU against card: 0.0258 mean, 0.105 largest, 2 changed)",
+   "source": "docs/intern.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0239,
+   "p99": 0.156,
+   "max": 0.175,
+   "changed": 8,
    "source": "docs/intern.md"
   }
  ],
