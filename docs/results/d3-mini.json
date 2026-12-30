@@ -187,6 +187,35 @@
      "file": 0.5888
     }
    }
+  },
+  "nvfp4": {
+   "source": "docs/d3.md",
+   "fails": true,
+   "file": "d3-mini-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 5844208872,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.8147,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L21 L31",
+      "ffn_mid": "L0-L20 L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.497
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.1853,
+     "inputs": {
+      "ffn_mid": "L21-L30",
+      "ffn_in": "L22-L30"
+     },
+     "file": 0.0636
+    }
+   }
   }
  },
  "runs": [
@@ -426,6 +455,27 @@
    "p99": 0.048,
    "max": 0.056,
    "changed": 3,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0102 mean, 0.083 largest, 3 changed (the Arc Pro B70 on the same answers: 0.0102 mean, 0.078 largest, 2 changed; CPU against card: 0.0132 mean, 0.081 largest, 3 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B70",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0085,
+   "p99": 0.075,
+   "max": 0.078,
+   "changed": 2,
    "source": "docs/d3.md"
   }
  ],
