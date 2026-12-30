@@ -226,6 +226,25 @@ use, most of these runs are outside.
 `tests/qwen35_graph.rs` runs the graph on synthetic models of the 4B's and of
 the siblings' shape without any file.
 
+### NVFP4 from the equalised model (2026-12-29 and 30)
+
+A second try at `nvfp4` for the two models where the first file was not level with `fp8`: solved from the model equalised by
+`run.py eq`, every share judged in both layer orders on the same 264 answers (139 held out) as the first. Finished files on an
+Arc Pro B70, every product right there and on the CPU. Distances: mean, 99% of answers, largest.
+
+| Model | File | Work in 4 bits | All | Changed, held out |
+|---|---|---|---|---|
+| 4B | first, published | 9% | 0.0237 / 0.104 / 0.106, 10 changed | 3 |
+| 4B | equalised | 32% | 0.0239 / 0.156 / 0.175, 8 changed | 3 |
+| 4B | `fp8`, published | 0% | 0.0232 / 0.077 / 0.100, 7 changed | 2 |
+| 4B | FP8 of the equalised model, for this test only | 0% | 0.0201 / 0.118 / 0.188, 9 changed | 3 |
+| 0.8B | first, published | 16% | 0.0231 / 0.079 / 0.088, 19 changed | 11 |
+| 0.8B | equalised | 7% | 0.0263 / 0.092 / 0.134, 18 changed | 9 |
+| 0.8B | `fp8`, published | 0% | 0.0218 / 0.079 / 0.094, 16 changed | 9 |
+| 0.8B | FP8 of the equalised model, for this test only | 0% | 0.0242 / 0.089 / 0.126, 16 changed | 8 |
+
+Mixed for both: no more answers changed than by the first file, larger distances. The first files stay published for now.
+
 ## Not yet done
 
 - Every other number format.
