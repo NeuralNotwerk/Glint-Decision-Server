@@ -216,6 +216,34 @@
      "file": 0.0636
     }
    }
+  },
+  "mxfp4": {
+   "source": "docs/d3.md",
+   "file": "d3-mini-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 5602383912,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.6824,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L15",
+      "ffn_mid": "L0-L15",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.4342
+    },
+    "mxfp4 x fp8": {
+     "work": 0.3176,
+     "inputs": {
+      "ffn_in": "L16-L31",
+      "ffn_mid": "L16-L31"
+     },
+     "file": 0.1074
+    }
+   }
   }
  },
  "runs": [
@@ -475,6 +503,27 @@
    "mean": 0.0085,
    "p99": 0.075,
    "max": 0.078,
+   "changed": 2,
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 99 answers of the 28 shortest requests against float32: 0.0112 mean, 0.090 largest, 0 changed (the Arc Pro B60 on the same answers: 0.0083 mean, 0.055 largest, 2 changed; CPU against card: 0.0125 mean, 0.079 largest, 2 changed)",
+   "source": "docs/d3.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0079,
+   "p99": 0.062,
+   "max": 0.066,
    "changed": 2,
    "source": "docs/d3.md"
   }
