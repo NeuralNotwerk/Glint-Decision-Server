@@ -88,6 +88,159 @@
      "file": 0.4097
     }
    }
+  },
+  "mxfp8": {
+   "source": "docs/pplx.md",
+   "fails": true,
+   "file": "lemondecider-mxfp8.d1q.safetensors",
+   "what": "MXFP8 weights (E4M3, a power-of-two scale per 32); FP8 activations",
+   "bytes": 6244658872,
+   "widths": {
+    "mxfp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5888
+    }
+   }
+  },
+  "fp8": {
+   "source": "docs/pplx.md",
+   "file": "lemondecider-fp8.d1q.safetensors",
+   "what": "FP8 (E4M3) weights, one scale a row; FP8 activations",
+   "bytes": 6133216640,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 1.0,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.5813
+    }
+   }
+  },
+  "nvfp4-ffn": {
+   "source": "docs/pplx.md",
+   "fails": true,
+   "file": "lemondecider-nvfp4-ffn.d1q.safetensors",
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "bytes": 5142327560,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3647,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.2529
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.6353,
+     "inputs": {
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31"
+     },
+     "file": 0.2478
+    }
+   }
+  },
+  "nvfp4": {
+   "source": "docs/pplx.md",
+   "fails": true,
+   "file": "lemondecider-nvfp4.d1q.safetensors",
+   "what": "NVFP4 weights and activations (E2M1, an E4M3 scale per 16) with the critical sections in FP8",
+   "bytes": 5441658816,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.5566,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L9",
+      "ffn_mid": "L0-L8",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.3647
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.4434,
+     "inputs": {
+      "ffn_mid": "L9-L31",
+      "ffn_in": "L10-L31"
+     },
+     "file": 0.1634
+    }
+   }
+  },
+  "mxfp4-ffn": {
+   "source": "docs/pplx.md",
+   "fails": true,
+   "file": "lemondecider-mxfp4-ffn.d1q.safetensors",
+   "what": "MXFP4 weights in every feed-forward matrix, attention in FP8; FP8 activations",
+   "bytes": 5071548400,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.3647,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.2564
+    },
+    "mxfp4 x fp8": {
+     "work": 0.6353,
+     "inputs": {
+      "ffn_in": "L0-L31",
+      "ffn_mid": "L0-L31"
+     },
+     "file": 0.2373
+    }
+   }
+  },
+  "mxfp4": {
+   "source": "docs/pplx.md",
+   "fails": true,
+   "file": "lemondecider-mxfp4.d1q.safetensors",
+   "what": "MXFP4 weights (E2M1, a power-of-two scale per 32) with the critical sections in FP8; FP8 activations",
+   "bytes": 5392260800,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.5566,
+     "inputs": {
+      "gdn_out": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "gdn_in": "L0-L2 L4-L6 L8-L10 L12-L14 L16-L18 L20-L22 L24-L26 L28-L30",
+      "ffn_in": "L0-L9",
+      "ffn_mid": "L0-L8",
+      "attn_in": "L3 L7 L11 L15 L19 L23 L27 L31",
+      "attn_out": "L3 L7 L11 L15 L19 L23 L27 L31"
+     },
+     "file": 0.368
+    },
+    "mxfp4 x fp8": {
+     "work": 0.4434,
+     "inputs": {
+      "ffn_mid": "L9-L31",
+      "ffn_in": "L10-L31"
+     },
+     "file": 0.1557
+    }
+   }
   }
  },
  "runs": [
@@ -245,6 +398,132 @@
    "p99": 0.191,
    "max": 0.233,
    "changed": 11,
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0141 mean, 0.078 largest, 1 changed (the Arc Pro B60 on the same answers: 0.0135 mean, 0.098 largest, 1 changed; CPU against card: 0.0154 mean, 0.067 largest, 0 changed)",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "mxfp8",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0122,
+   "p99": 0.067,
+   "max": 0.098,
+   "changed": 2,
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "fp8",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0117 mean, 0.057 largest, 0 changed (the Arc Pro B60 on the same answers: 0.0122 mean, 0.056 largest, 1 changed; CPU against card: 0.0145 mean, 0.081 largest, 1 changed)",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "fp8",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "clean",
+   "against": "float32",
+   "mean": 0.0114,
+   "p99": 0.059,
+   "max": 0.071,
+   "changed": 4,
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0234 mean, 0.120 largest, 2 changed (the Arc Pro B60 on the same answers: 0.0216 mean, 0.109 largest, 1 changed; CPU against card: 0.0223 mean, 0.117 largest, 1 changed)",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "nvfp4",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0219,
+   "p99": 0.121,
+   "max": 0.155,
+   "changed": 7,
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0278,
+   "p99": 0.161,
+   "max": 0.21,
+   "changed": 8,
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "mxfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0179,
+   "p99": 0.09,
+   "max": 0.097,
+   "changed": 6,
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right; 121 answers of the 32 shortest requests against float32: 0.0137 mean, 0.092 largest, 0 changed (the Arc Pro B60 on the same answers: 0.0155 mean, 0.070 largest, 0 changed; CPU against card: 0.0151 mean, 0.105 largest, 0 changed)",
+   "source": "docs/pplx.md"
+  },
+  {
+   "build": "mxfp4",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0149,
+   "p99": 0.07,
+   "max": 0.119,
+   "changed": 4,
    "source": "docs/pplx.md"
   }
  ],
