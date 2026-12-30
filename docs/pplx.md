@@ -319,6 +319,14 @@ at every level the backend has:
 | the held-out answers against the CPU backend's | 60 | 0.0083 to 0.0116 | 0.061 to 0.171 | 0 to 0 |
 <!-- /measured:lemondecider -->
 
+### pplx-decider-flash-v1.2: NVFP4 from the equalised model (2026-12-30)
+
+The first `nvfp4` file changes 1 of 236 answers, `fp8` none, so we tried again from the model equalised by `run.py eq`. The
+equalised float model gives the original's answers (largest difference 1.5e-6 on 14 answers), and its GEMM inputs are the
+original's times the chosen scales (relative error 2e-6 at five inputs of layers 10 and 11). The result is worse: FP8 of the
+equalised model changes 5 answers (4 of the 121 held out), and NVFP4 changes 3 (2) at 9% of the work, 5 (4) at 32% and 12 (8) at
+64%. The first file stays. No calibration we have tried brings `nvfp4` level with `fp8` for this model.
+
 ## Not yet done
 
 - **`Family::answer_holds`** is d1's default. It holds v1.3's held-out requests on all six backend and card pairs.
