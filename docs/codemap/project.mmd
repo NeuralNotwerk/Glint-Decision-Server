@@ -2,7 +2,7 @@
 %% in your source; they represent control entering from a framework.
 %% BEST EFFORT — a framework cgg has no rules for gets no entry node, so a
 %% missing entry is not proof that nothing calls in.
-%% cgg: ROLLED UP to `type` — 664 node(s) standing for 4021 callable(s).
+%% cgg: ROLLED UP to `type` — 664 node(s) standing for 4024 callable(s).
 %% Each arrow means at least one call between the two groups; `Nx` is how
 %% many call sites it stands for. This is not the full call graph.
 flowchart LR
@@ -567,7 +567,7 @@ flowchart LR
   N558["d1q::Group ⟨4 fns, 1 internal⟩"]
   N559["d1q::QLinear ⟨2 fns⟩"]
   N560["control ⟨6 fns, 25 internal⟩"]
-  N561["dq ⟨104 fns, 63 internal⟩"]
+  N561["dq ⟨107 fns, 63 internal⟩"]
   N562["dq::CallerText ⟨3 fns⟩"]
   N563["dq::D3 ⟨4 fns, 1 internal⟩"]
   N564["tokens_server::Prompts ⟨1 fn⟩"]
@@ -1592,8 +1592,8 @@ flowchart LR
   N595 --> N591
   N598 -->|7x| N591
   N566 -->|2x| N613
-  N616 -->|3x| N561
-  N617 -->|2x| N561
+  N616 -->|4x| N561
+  N617 -->|3x| N561
   N624 -->|5x| N561
   N637 -->|3x| N635
   N637 -->|3x| N636
@@ -2431,11 +2431,13 @@ flowchart LR
   N602 -->|?| N603
   N602 -->|?| N611
   N602 -->|?| N628
-  N602 --> N561
+  N602 -->|2x| N561
   N604 -->|?| N587
+  N604 --> N561
   N605 -->|?| N623
   N605 -->|?| N561
   N604 -->|?4x| N566
+  N606 -->|?| N561
   N608 -->|2x| N561
   N608 -->|?| N617
   N610 -->|2x| N561
@@ -2448,6 +2450,7 @@ flowchart LR
   N561 -->|?| N566
   N614 -->|?| N599
   N614 -->|?| N632
+  N561 -->|?| N624
   N616 -->|?3x| N617
   N618 -->|?2x| N623
   N618 -->|?2x| N561

@@ -21,6 +21,7 @@ for gname, g in groups.items():
     todo = [ql for ql in q.values() if ql.group is g and (not pat or pat.search(ql.name)) and not solved(dq.cache_path(ql.name, wbits, abits))]
     if not todo: continue
     st = torch.load(os.path.join(base, f"{gname}.pt"))
+    if dq.EQ: st = dq.eq_stats(st, gname, torch.load(dq.EQ)["d"])       # the statistics of the equalised input, exactly
     Hn, alpha, relerr = formats.prepare(st, g.s, abits, dq.best_alpha)
     for ql in todo:
         c = formats.solve(ql.lin.weight.detach().float(), g.s, Hn, wbits, dq.gptq); e0, e1 = c["err_start"], c["err_gptq"]

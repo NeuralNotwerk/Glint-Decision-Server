@@ -2,7 +2,8 @@
 exactly. Everything about the trunk (GEMM inputs, solver, container names) is ../sensenova/dq.py's, which is the same
 Qwen3.5 trunk with the same full attention; here are the release's loading, its sequences and its configuration.
 
-Environment: DQ_BUNDLE = the release snapshot; DQ_WORK = statistics/builds/outputs.
+Environment: DQ_BUNDLE = the release snapshot; DQ_WORK = statistics/builds/outputs; DQ_EQ = a file of `run.py eq`: the
+channel equalisation of ../decider4b/dq.py (the same trunk), folded into the float model before the solve.
 Releases: pplx-decider-flash v1.2 and v1.3, gavel-1-flash (package under source/src), THX-02 (package thx02).
 LemonDecider has the same prompt and trunk in its own code (`Lemon` below).
 Importing this module registers it as `dq`, so that ../sensenova's scripts run on it (run.py)."""
@@ -14,6 +15,10 @@ _spec = importlib.util.spec_from_file_location("sensenova_dq", os.path.join(CALI
 trunk = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(trunk)
 globals().update({k: v for k, v in vars(trunk).items() if not k.startswith("__")})
 sys.modules["dq"] = sys.modules[__name__]
+
+_spec = importlib.util.spec_from_file_location("dq_qwen35", os.path.join(CALIB, "decider4b", "dq.py"))
+_qwen35 = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(_qwen35)
+eq_expand, eq_shared, eq_stats = _qwen35.eq_expand, _qwen35.eq_shared, _qwen35.eq_stats
 
 BUNDLE = os.environ.get("DQ_BUNDLE", "")
 # .../models--ORG--NAME/snapshots/REVISION
@@ -79,6 +84,25 @@ def encoder():
     return plan
 
 
+def equalise(backbone):
+    """DQ_EQ's scales into the float trunk. Its layers become float32 first, so that no scaled weight is rounded."""
+    text = backbone.language_model; c = text.config
+    _qwen35.HEADS.update(kv=c.num_key_value_heads, per_kv=c.num_attention_heads // c.num_key_value_heads, value=c.linear_num_value_heads, vdim=c.linear_value_head_dim)
+    if not EQ: return
+    for p in text.layers.parameters(): p.data = p.data.float()
+    _qwen35.equalize(text, torch.load(EQ)["d"])
+
+
+def stats_path(gname):
+    """The statistics of a GEMM input, for ../decider4b/eq.py."""
+    base = os.path.join(WORK, "stats"); return os.path.join(base, json.load(open(os.path.join(base, "meta.json"))).get("generation", ""), f"{gname}.pt")
+
+
+def Decider(threads=None):
+    """What ../decider4b/eq.py loads: the same model, its trunk's layers at `.model.layers`."""
+    dec = SenseNova(threads); dec.model.layers = dec.model.model.language_model.layers; return dec
+
+
 class Deciding:
     """The release's `Decider` on CPU in float32, with the attributes ../sensenova's scripts read of theirs."""
     def __init__(self, threads=None):
@@ -88,6 +112,7 @@ class Deciding:
         self.limit = config()["decision"]["max_length"]
         self.dec.backbone.visual = None          # text only: its memory is not needed
         if STREAM: lean(self.dec.backbone)
+        equalise(self.dec.backbone)
         self.model = types.SimpleNamespace(model=self.dec.backbone, lm_head=self.dec.readout)
         self.proc = types.SimpleNamespace(encode=lambda r: [(c.keys, types.SimpleNamespace(inputs={"input_ids": c.input_ids})) for c in self.dec.encoder.plan(r, self.limit)])
         self.groups = {}
@@ -121,6 +146,7 @@ class Lemon:
     def __init__(self, threads=None):
         torch.set_num_threads(threads or 8); self.dec = lemon_module().DecisionModel(BUNDLE, device="cpu"); net = self.dec.model
         net.backbone.visual = None; net.readout.float(); lean(net.backbone) if STREAM else net.backbone.float().eval()
+        equalise(net.backbone)
         self.model = types.SimpleNamespace(model=net.backbone, lm_head=net.readout); self.groups = {}
         self.proc = types.SimpleNamespace(encode=lambda r: [(tuple(part), types.SimpleNamespace(inputs={"input_ids": x["input_ids"]})) for part, x in self.plan(r)])
 
