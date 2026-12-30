@@ -129,7 +129,29 @@
    }
   },
   "nvfp4-ffn": {
-   "source": "docs/nemotron.md"
+   "source": "docs/nemotron.md",
+   "fails": true,
+   "file": "nemotron-3.5-decision-8b-nvfp4-ffn.d1q.safetensors",
+   "what": "NVFP4 weights and activations in every feed-forward matrix, attention in FP8",
+   "bytes": 5878101576,
+   "widths": {
+    "fp8 x fp8": {
+     "work": 0.1923,
+     "inputs": {
+      "attn_in": "L0-L33",
+      "attn_out": "L0-L33"
+     },
+     "file": 0.2426
+    },
+    "nvfp4 x nvfp4": {
+     "work": 0.8077,
+     "inputs": {
+      "ffn_in": "L0-L33",
+      "ffn_mid": "L0-L33"
+     },
+     "file": 0.5732
+    }
+   }
   },
   "mxfp4-ffn": {
    "source": "docs/nemotron.md"
@@ -314,15 +336,6 @@
    "source": "docs/nemotron.md"
   },
   {
-   "build": "nvfp4-ffn",
-   "column": "cpu",
-   "card": "EPYC 7532",
-   "verdict": "runs",
-   "against": "golden",
-   "note": "238 of 238 products of a golden request right, stage by stage, in whole blocks and as a graph",
-   "source": "docs/nemotron.md"
-  },
-  {
    "build": "mxfp4-ffn",
    "column": "cpu",
    "card": "EPYC 7532",
@@ -349,6 +362,27 @@
    "mean": 0.0047,
    "p99": 0.052,
    "max": 0.064,
+   "changed": 0,
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "cpu",
+   "card": "EPYC 7532, 8 threads of a busy host",
+   "verdict": "runs",
+   "against": "golden",
+   "note": "every product of a golden request right, stage by stage, in whole blocks and as a graph; the answers were judged on the card",
+   "source": "docs/nemotron.md"
+  },
+  {
+   "build": "nvfp4-ffn",
+   "column": "sycl",
+   "card": "Arc Pro B60",
+   "verdict": "fails",
+   "against": "float32",
+   "mean": 0.0113,
+   "p99": 0.133,
+   "max": 0.186,
    "changed": 0,
    "source": "docs/nemotron.md"
   }
